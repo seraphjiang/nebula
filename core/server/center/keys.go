@@ -207,5 +207,6 @@ func (s *Service) RevokeKey(ctx context.Context, keyID string, req ReasonRequest
 		}
 		return nil, err
 	}
+	s.tell(ctx, p.TenantID, "center.key_revoked:"+keyID, "center.key_revoked", "", "", owner, false)
 	return s.loadPublisher(ctx, p.TenantID, owner, true)
 }

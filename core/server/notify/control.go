@@ -217,3 +217,65 @@ func (s *Service) flushDigest(ctx context.Context, st *storm, now time.Time) {
 	_ = s.db.stormFlushed(ctx, st, now.Add(stormWindow))
 	s.auditSystem(st.Tenant, "notify.storm", "channel/"+st.Channel, "ok", map[string]any{"phase": "digest", "group": st.Group, "merged": st.Pending, "digest": seq})
 }
+
+// ---- notices of core features (center events, X34.4d) ----
+
+// Notice tells the people a core feature names about an event: one workflow class message from a template of the closed set, link only, to
+// the system receiver channels of the tenant (`notify.system.receivers`). A channel that needs recipients gets them from its own allowlist:
+// for an administrator notice (`admins`) every address on the allowlist (up to the recipient limit); otherwise (a notice for one
+// publisher) only `contact`, and only when it is on the allowlist, so a free text contact can never make the core mail somebody new.
+// Channels with no recipients (a chat room, a webhook) get both kinds. It is best effort, never blocks the event, and returns how many
+// messages were queued. `key` makes a repeat of the same event the same message.
+func (s *Service) Notice(ctx context.Context, tn, key, template string, vars map[string]any, contact string, admins bool) (sent int) {
+	tp, ok := Templates[template]
+	if !ok || tp.Class != ClassWorkflow || key == "" {
+		return 0
+	}
+	var channels []string
+	if s.o.SystemReceivers != nil {
+		channels = s.o.SystemReceivers(ctx, tn)
+	}
+	now := s.o.Now()
+	for _, id := range channels {
+		c, err := s.db.channel(ctx, tn, id)
+		if err != nil {
+			continue
+		}
+		ct, ok := s.channelType(ctx, c.Type)
+		if !ok {
+			continue
+		}
+		var to []string
+		if ct.Recipients != "none" && ct.Recipients != "" {
+			if admins {
+				to = c.allowedAddresses(now, s.limits(ctx, tn).MaxRecipients)
+			} else if ValidAddress(contact) && c.RecipientAllowed(contact, now) {
+				to = []string{contact}
+			}
+			if len(to) == 0 {
+				continue
+			}
+		}
+		r, err := s.SendCore(ctx, tn, "_center", SendRequest{Template: template, Vars: vars, Target: Target{Channel: id, Recipients: to}, IdempotencyKey: key + ":" + id, Purpose: "center.notice"})
+		if err == nil && r.Status == "queued" {
+			sent++
+		}
+	}
+	return sent
+}
+
+// allowedAddresses lists the addresses the channel's allowlist names now (approved external addresses and listed users that are addresses).
+func (c *Channel) allowedAddresses(now time.Time, max int) []string {
+	var out []string
+	for _, e := range c.Recipients.External {
+		if len(out) < max && ValidAddress(e.Address) && c.RecipientAllowed(e.Address, now) {
+			out = append(out, e.Address)
+		}
+	}
+	for _, u := range c.Recipients.Users {
+		if len(out) < max && ValidAddress(u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}

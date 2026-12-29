@@ -39,7 +39,7 @@ func init() {
 	)
 	RegisterServeModule(ServeModule{Name: "center", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			o := center.Options{Dir: env.DBDir, TreeDir: env.Home + "/center", Log: env.Log}
+			o := center.Options{Dir: env.DBDir, TreeDir: env.Home + "/center", Log: env.Log, Notifier: lateCenterNotifier{}}
 			if env.Services != nil && env.Services.Audit != nil {
 				o.Audit = env.Services.Audit
 			} else if env.Config != nil && env.Config.String("server.profile") == profileCenter {
@@ -80,4 +80,15 @@ func init() {
 			return svc.Module(), svc, nil
 		}
 	}})
+}
+
+// lateCenterNotifier hands the notices of center events to the notification service once it exists (X34.4d). The center profile and a server
+// without the notify module have none: nothing is sent and the center works as before.
+type lateCenterNotifier struct{}
+
+func (lateCenterNotifier) Notice(ctx context.Context, tn string, n center.Notice) {
+	if currentNotify == nil {
+		return
+	}
+	currentNotify.Notice(ctx, tn, n.Key, n.Template, n.Vars, n.Contact, n.Admins)
 }

@@ -210,6 +210,7 @@ func (s *Service) submit(ctx context.Context, tn string, pub *Publisher, archive
 		}
 		return nil, err
 	}
+	s.tell(ctx, tn, "center.submission_waiting:"+id, "center.submission_waiting", m.ID, m.Version, "", true)
 	return s.getSubmission(ctx, tn, id)
 }
 
@@ -374,11 +375,13 @@ func (s *Service) Approve(ctx context.Context, id string) (*Submission, error) {
 	if err != nil {
 		return nil, err
 	}
+	var done *Submission
 	err = func() error {
 		x, err := s.sub(ctx, p, id)
 		if err != nil {
 			return err
 		}
+		done = x
 		if x.State != "submitted" {
 			return apierr.Conflict("not_submitted", "only a submitted version can be approved (it is "+x.State+")", "")
 		}
@@ -412,6 +415,9 @@ func (s *Service) Approve(ctx context.Context, id string) (*Submission, error) {
 	if aerr := s.record(ctx, "center.submission.approve", id, err, nil); aerr != nil {
 		return nil, aerr
 	}
+	if err == nil && done != nil {
+		s.tell(ctx, p.TenantID, "center.submission_approved:"+id, "center.submission_approved", done.ExtensionID, done.Version, done.PublisherID, false)
+	}
 	return s.getSubmission(ctx, p.TenantID, id)
 }
 
@@ -421,11 +427,13 @@ func (s *Service) Reject(ctx context.Context, id string, req DecisionRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	var done *Submission
 	err = func() error {
 		x, err := s.sub(ctx, p, id)
 		if err != nil {
 			return err
 		}
+		done = x
 		if n := len(strings.TrimSpace(req.Reason)); n < 3 || n > 500 {
 			return apierr.Validation("a reason of 3 to 500 characters is required", "")
 		}
@@ -450,6 +458,9 @@ func (s *Service) Reject(ctx context.Context, id string, req DecisionRequest) (*
 	}()
 	if aerr := s.record(ctx, "center.submission.reject", id, err, map[string]any{"reason": req.Reason}); aerr != nil {
 		return nil, aerr
+	}
+	if err == nil && done != nil {
+		s.tell(ctx, p.TenantID, "center.submission_rejected:"+id, "center.submission_rejected", done.ExtensionID, done.Version, done.PublisherID, false)
 	}
 	return s.getSubmission(ctx, p.TenantID, id)
 }

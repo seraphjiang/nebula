@@ -267,6 +267,10 @@ All thirteen were decided as the recommended defaults below. They are the baseli
 12. Where does the center store its state? **Default the extension's own storage** (tenant scoped) so the center works with the platform storage backends; large package objects use the package store (local or S3) with content addressing.
 13. Should a subscriber ever auto install? **Default never auto install new extensions**; only updates of installed ones, only without new permissions.
 
+## 16a. Notices (X34.4d)
+
+The center tells people through the notification core and holds no channel, address or secret. After a change is committed and audited it queues one notice: submission waiting (to administrators), approved, rejected, version yanked, version revoked and publisher key revoked (to the publisher). The text names the extension and version and links to `/center`; a reason, a publisher name or a key id is never in it. Notices go to the system receivers (`notify.system.receivers`). A channel without recipients (a chat room) gets every notice; an address channel gets administrator notices at its own allowlisted addresses, and a publisher notice only at the publisher's contact when that exact address is already on the channel's allowlist. A refused change or a failed audit sends nothing, and a failing notifier never undoes a change.
+
 ## 17. Out of scope for the first release
 
 Ratings and reviews by users, paid extensions, automatic builds from source, WASM or container sandboxing of the review, transparency log, threshold signing (TUF roles), federation between centers (a center subscribing to another and re-serving), in app messaging from publishers to subscribers.

@@ -87,6 +87,8 @@ type Options struct {
 	// the defaults are the system resolver and netguard.NewClient.
 	LookupTXT func(ctx context.Context, name string) ([]string, error)
 	HTTP      *http.Client
+	// Notifier receives the notices of center events (submission waiting, approved, rejected, yanked, revoked, key revoked). Nil: none are sent.
+	Notifier Notifier
 }
 
 // Service is the center.
