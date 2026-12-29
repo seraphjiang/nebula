@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,6 +30,9 @@ import (
 var defaultSMTPPorts = map[int]string{465: "tls", 587: "starttls"}
 
 const (
+	maxReplyLine      = 64 << 10 // one line a relay sends, before its end (R93-03)
+	maxMailRead       = 1 << 20  // everything a relay sends in one transaction, handshake included
+	maxMailWrite      = 1 << 20
 	maxMailRecipients = 25
 	maxSubject        = 200
 )
@@ -49,7 +53,7 @@ type MailRequest struct {
 	MaxBody   int // refuse a message over this many bytes before dialing (0: 16 KiB)
 }
 
-var mailRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._%+\-]{0,63}@[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)+$`)
+var mailRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{0,63}@[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)+$`)
 var idRe = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 
 // ValidAddress says whether s is a plain mailbox: no display name, no quotes, no comments, no list, no control character.
@@ -122,10 +126,58 @@ func (d *Dialer) smtpMode(port int) (string, bool) {
 	return m, ok
 }
 
+// capConn bounds what a relay can make us read or write. net/smtp reads a reply line without a limit, so a relay that never ends a line (or
+// a reply) would fill memory until the deadline. Reading stops with errMailLimit when one line passes maxReplyLine bytes or the total passes
+// maxMailRead; the check works on the bytes as they come, before anything is buffered by the caller. Writes are capped too.
+type capConn struct {
+	net.Conn
+	line, read, wrote int
+	tripped           *atomic.Bool
+}
+
+var errMailLimit = errors.New("notify: the relay sent more than allowed")
+
+func (c *capConn) Read(p []byte) (int, error) {
+	if c.tripped.Load() {
+		return 0, errMailLimit
+	}
+	if room := maxMailRead - c.read; room < len(p) {
+		if room <= 0 {
+			c.tripped.Store(true)
+			return 0, errMailLimit
+		}
+		p = p[:room]
+	}
+	n, err := c.Conn.Read(p)
+	c.read += n
+	for _, b := range p[:n] {
+		if b == '\n' {
+			c.line = 0
+		} else if c.line++; c.line > maxReplyLine {
+			c.tripped.Store(true)
+			return 0, errMailLimit
+		}
+	}
+	if c.read >= maxMailRead && err == nil && n == 0 {
+		c.tripped.Store(true)
+		return 0, errMailLimit
+	}
+	return n, err
+}
+
+func (c *capConn) Write(p []byte) (int, error) {
+	if c.wrote+len(p) > maxMailWrite {
+		c.tripped.Store(true)
+		return 0, errMailLimit
+	}
+	c.wrote += len(p)
+	return c.Conn.Write(p)
+}
+
 // SendMail performs one SMTP transaction to a relay and returns a status class. It never returns an error and keeps nothing of the reply:
 // a 4yz answer is the retry class (status_5xx), a 5yz answer the permanent one (status_4xx), a relay that will not secure the connection is
 // refused.
-func (d *Dialer) SendMail(ctx context.Context, m MailRequest) Response {
+func (d *Dialer) SendMail(ctx context.Context, m MailRequest) (out Response) {
 	mode, ok := d.smtpMode(m.Port)
 	if !ok || !m.check() {
 		return Response{Result: ResultBlocked}
@@ -152,11 +204,18 @@ func (d *Dialer) SendMail(ctx context.Context, m MailRequest) Response {
 	}}
 	cctx, cancel := context.WithTimeout(ctx, 2*d.o.Timeout)
 	defer cancel()
-	conn, err := nd.DialContext(cctx, "tcp", net.JoinHostPort(addr.String(), strconv.Itoa(m.Port)))
+	raw, err := nd.DialContext(cctx, "tcp", net.JoinHostPort(addr.String(), strconv.Itoa(m.Port)))
 	if err != nil {
 		return Response{Result: classify(err)}
 	}
-	defer conn.Close()
+	defer raw.Close()
+	var tripped atomic.Bool
+	var conn net.Conn = &capConn{Conn: raw, tripped: &tripped}
+	defer func() {
+		if tripped.Load() {
+			out = Response{Result: ResultLimit}
+		}
+	}()
 	_ = conn.SetDeadline(time.Now().Add(2 * d.o.Timeout))
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if d.o.TLS != nil {
@@ -170,7 +229,7 @@ func (d *Dialer) SendMail(ctx context.Context, m MailRequest) Response {
 		if err := tc.HandshakeContext(cctx); err != nil {
 			return Response{Result: classify(err)}
 		}
-		if c, err = smtp.NewClient(tc, m.Host); err != nil {
+		if c, err = smtp.NewClient(tc, m.Host); err != nil { // tc sits on the capped connection (net/smtp needs the *tls.Conn itself to allow AUTH)
 			return smtpFail(err)
 		}
 	} else {

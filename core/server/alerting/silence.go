@@ -350,13 +350,14 @@ func (s *Service) Suppression(ctx context.Context, tn, ruleID string, labels map
 	if err != nil {
 		return nil
 	}
-	lb := map[string]string{"severity": rule.Body.Severity}
-	for k, v := range rule.Body.Labels {
-		lb[k] = v
-	}
+	lb := map[string]string{}
 	for k, v := range labels {
 		lb[k] = v
 	}
+	for k, v := range rule.Body.Labels {
+		lb[k] = v
+	}
+	lb["severity"] = rule.Body.Severity // the rule's own value wins over any label of the data (R93-01)
 	now := s.o.Now().UTC()
 	live := map[string]bool{}
 	var out []string

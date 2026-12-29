@@ -133,7 +133,7 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 	if !ok || !s.guard(ctx, c, ct) || len(c.SecretsSet) == 0 { // failing is a health note, not a stop (the circuit breaker is X34.2c)
 		return refused(RefDisabled)
 	}
-	if err := s.hostPolicy(ctx, tn, c.EgressHost, s.isExternal(ctx, c.EgressHost)); err != nil {
+	if err := s.hostPolicy(ctx, tn, ct, c.EgressHost, s.isExternal(ctx, c.EgressHost)); err != nil {
 		if apierr.From(err).Code == "third_party_level" || apierr.From(err).Code == "third_party_off" {
 			return refused(RefLevel)
 		}
@@ -373,7 +373,7 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 		return
 	}
 	pctx := tenant.WithPrincipal(ctx, tenant.Principal{TenantID: x.Tenant, UserID: "_notify", AuthMethod: tenant.AuthService})
-	if err := s.hostPolicy(pctx, x.Tenant, c.EgressHost, s.isExternal(pctx, c.EgressHost)); err != nil {
+	if err := s.hostPolicy(pctx, x.Tenant, ct, c.EgressHost, s.isExternal(pctx, c.EgressHost)); err != nil {
 		fin("suppressed", "policy", 0)
 		return
 	}

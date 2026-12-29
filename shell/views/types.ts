@@ -12,7 +12,7 @@ export interface StoreEntry {
   id: string; name?: string; description?: string; latestVersion: string; publisher: string; verified?: boolean;
   categories?: string[]; requestedPermissions?: string[]; installed?: boolean;
 }
-export interface VersionInfo { version: string; status: "active" | "pending" | "previous"; permissions: string[]; newPermissions: string[]; signed: boolean; signer?: string; revoked: boolean; registry?: string; security?: SecurityScan }
+export interface VersionInfo { version: string; status: "active" | "pending" | "previous"; permissions: string[]; newPermissions: string[]; signed: boolean; signer?: string; trustsKey?: string; revoked: boolean; registry?: string; security?: SecurityScan }
 export interface ExtVersions { id: string; active: VersionInfo | null; pending: VersionInfo | null; previous: VersionInfo | null; rollbackAvailable: boolean }
 export interface Revocation { registry: string; id: string; version: string; reason?: string; seenAt?: string }
 export interface TrustedKey { keyId: string; publicKey: string; label?: string; addedBy?: string; addedAt?: string }

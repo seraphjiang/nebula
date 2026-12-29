@@ -370,6 +370,9 @@ type VersionInfo struct {
 	// SignerVia says how the signer of a pending version relates to the key pinned for the extension: same, rotation (the pinned key named it),
 	// admin (the admin accepted it) or first (nothing was pinned). The approval dialog shows a change of signer prominently (S-004).
 	SignerVia string `json:"signerVia,omitempty"`
+	// TrustsKey is the id of a signer key that approving this pending version adds to the keys trusted for every source of the workspace (R93-09).
+	// The approval dialog shows it, so the administrator knows approving is also a trust decision.
+	TrustsKey string `json:"trustsKey,omitempty"`
 	// Security is the static scan result of this version (X29.3): shown in the approval dialog before the admin approves.
 	Security *extscan.Summary `json:"security,omitempty"`
 }
@@ -909,6 +912,14 @@ func (s *Service) view(ctx context.Context, tn, id string) (ExtensionVersions, e
 		granted = te.Granted
 	}
 	out := ExtensionVersions{ID: id, Active: s.info(ctx, find(rs, "active"), granted, id), Pending: s.info(ctx, find(rs, "pending"), granted, id), Previous: s.info(ctx, find(rs, "previous"), granted, id)}
+	if out.Pending != nil {
+		var pk string
+		if err := s.db.QueryRowContext(ctx, `SELECT pending_key FROM versions WHERE tenant = ? AND ext_id = ? AND version = ?`, tn, id, out.Pending.Version).Scan(&pk); err == nil && pk != "" {
+			if key, perr := sign.ParsePublicKey(pk); perr == nil {
+				out.Pending.TrustsKey = key.ID.String()
+			}
+		}
+	}
 	out.RollbackAvailable = out.Previous != nil && !out.Previous.Revoked
 	return out, nil
 }
@@ -1257,7 +1268,7 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 			return err
 		}
 		if approvedKey != "" {
-			_ = s.record(ctx, "store.trust.add", approvedKey, nil, map[string]any{"label": "center " + pend.registry})
+			_ = s.record(ctx, "store.trust.add", approvedKey, nil, map[string]any{"label": "center " + pend.registry, "scope": "all sources", "via": "update approval"})
 		}
 		if err := s.activate(ctx, p.TenantID, id, pend.version, pend.digest, pend.dir); err != nil {
 			return err

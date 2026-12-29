@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -674,6 +675,259 @@ func TestEmailRecipientExpiredBeforeSendGetsNothing(t *testing.T) {
 	m.advance(2 * time.Hour)
 	m.svc.Tick(context.Background())
 	if x, _ := m.svc.Delivery(as(sender("A", "bot")), res.ID); x.Status != "suppressed" || x.Reason != "recipient" || m.relay.counts() != 0 {
+		t.Fatalf("%+v conns %d", x, m.relay.counts())
+	}
+}
+
+// R93-03: a relay is chosen by whoever creates the channel; what it sends is bounded. A reply line without an end, an endless multi line reply
+// and an endless greeting each stop at the cap with the limit result, whatever the phase (greeting, EHLO, STARTTLS, AUTH, DATA), and memory stays small.
+
+type hostileRelay struct {
+	t       *testing.T
+	phase   string // greeting, ehlo, starttls, auth, rcpt, data, multiline
+	tls     bool
+	port    int
+	cert    tls.Certificate
+	written int64
+	mu      sync.Mutex
+}
+
+func newHostileRelay(t *testing.T, phase string, implicit bool) *hostileRelay {
+	t.Helper()
+	srv, _, _ := tlsServer(t, func(http.ResponseWriter, *http.Request) {})
+	h := &hostileRelay{t: t, phase: phase, tls: implicit, cert: srv.TLS.Certificates[0]}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	h.port = ln.Addr().(*net.TCPAddr).Port
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go h.serve(c)
+		}
+	}()
+	return h
+}
+
+func (h *hostileRelay) flood(w io.Writer, line bool) {
+	chunk := []byte(strings.Repeat("x", 32<<10))
+	if !line {
+		chunk = []byte(strings.Repeat("250-padding padding padding padding padding\r\n", 700))
+	}
+	for i := 0; i < 400; i++ { // 12 MiB at most
+		n, err := w.Write(chunk)
+		h.mu.Lock()
+		h.written += int64(n)
+		h.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (h *hostileRelay) serve(c net.Conn) {
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	var rw io.ReadWriter = c
+	if h.tls {
+		tc := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{h.cert}})
+		if tc.Handshake() != nil {
+			return
+		}
+		rw = tc
+	}
+	if h.phase == "greeting" {
+		h.flood(rw, true)
+		return
+	}
+	br := bufio.NewReader(rw)
+	say := func(s string) { _, _ = io.WriteString(rw, s+"\r\n") }
+	say("220 relay.example ESMTP")
+	secure := h.tls
+	for {
+		l, err := br.ReadString('\n')
+		if err != nil {
+			return
+		}
+		verb := strings.ToUpper(strings.Fields(l + " x")[0])
+		switch verb {
+		case "EHLO":
+			if h.phase == "ehlo" {
+				h.flood(rw, true)
+				return
+			}
+			if h.phase == "multiline" {
+				h.flood(rw, false)
+				return
+			}
+			say("250-relay.example")
+			if !secure {
+				say("250-STARTTLS")
+			} else {
+				say("250-AUTH PLAIN")
+			}
+			say("250 8BITMIME")
+		case "STARTTLS":
+			if h.phase == "starttls" {
+				h.flood(rw, true)
+				return
+			}
+			say("220 go")
+			tc := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{h.cert}})
+			if tc.Handshake() != nil {
+				return
+			}
+			rw, br, secure = tc, bufio.NewReader(tc), true
+		case "AUTH":
+			if h.phase == "auth" {
+				h.flood(rw, true)
+				return
+			}
+			say("235 ok")
+		case "MAIL":
+			say("250 ok")
+		case "RCPT":
+			if h.phase == "rcpt" {
+				h.flood(rw, true)
+				return
+			}
+			say("250 ok")
+		case "DATA":
+			if h.phase == "data" {
+				h.flood(rw, true)
+				return
+			}
+			say("354 go")
+		default:
+			say("250 ok")
+		}
+	}
+}
+
+func TestSendMailBoundsWhatARelaySends(t *testing.T) {
+	_, _, cfg := tlsServer(t, func(http.ResponseWriter, *http.Request) {})
+	for _, c := range []struct {
+		phase    string
+		implicit bool
+	}{{"greeting", false}, {"greeting", true}, {"ehlo", false}, {"multiline", false}, {"starttls", false}, {"auth", false}, {"auth", true}, {"rcpt", true}, {"data", true}} {
+		h := newHostileRelay(t, c.phase, c.implicit)
+		mode := "starttls"
+		if c.implicit {
+			mode = "tls"
+		}
+		d := NewDialer(DialerOptions{Resolve: fixed("127.0.0.1"), AllowLoopback: true, SMTPPorts: map[int]string{h.port: mode}, TLS: cfg, Timeout: 10 * time.Second})
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		resp := d.SendMail(context.Background(), MailRequest{Host: "example.com", Port: h.port, From: "nebula@example.com", To: []string{"ops@corp.example"}, Subject: "s", Text: "t",
+			Username: "bot", Password: pw, MessageID: "0123456789abcdef"})
+		runtime.ReadMemStats(&after)
+		h.mu.Lock()
+		wrote := h.written
+		h.mu.Unlock()
+		if resp.Result != ResultLimit {
+			t.Errorf("%s implicit=%v: %+v", c.phase, c.implicit, resp)
+		}
+		if time.Since(start) > 8*time.Second {
+			t.Errorf("%s: took %v", c.phase, time.Since(start))
+		}
+		_ = wrote // what the relay managed to push into kernel buffers says nothing about what the client read
+		if grown := int64(after.TotalAlloc - before.TotalAlloc); grown > 24<<20 {
+			t.Errorf("%s implicit=%v: %d bytes allocated", c.phase, c.implicit, grown)
+		}
+	}
+}
+
+// R93-04: a plain mailbox only. The percent hack ("victim%evil.example@allowed.example") is routed on by some legacy relays.
+func TestAddressWithPercentRouteIsNotAnAddress(t *testing.T) {
+	for _, bad := range []string{"a%b@c.example", "victim%evil.example@allowed.example", "%a@c.example"} {
+		if ValidAddress(bad) {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	if !ValidAddress("a+b@c.example") {
+		t.Error("plus tag rejected")
+	}
+}
+
+// R93-05: an SMTP relay holds a login and sends mail as the workspace: at every level but open it must be on the operator's list, so the
+// tenant's own switch is not enough. An empty list means "no restriction" for http-post only.
+func TestSMTPRelayNeedsTheOperatorListAboveOpen(t *testing.T) {
+	for _, level := range []string{"standard", "strict"} {
+		m := newMailEnv(t, "tls")
+		m.svc.o.StepUp = func(context.Context, tenant.Principal) bool { return true }
+		m.level = level
+		a := admin("A", "alice")
+		cfg := func() map[string]any {
+			return map[string]any{"host": "example.com", "port": strconv.Itoa(m.relay.port), "from": "nebula@example.com"}
+		}
+		m.allow = nil
+		if _, err := m.svc.Create(as(a), CreateRequest{Name: "Ops mail", Type: "test.hook", Config: cfg()}); code(err) != "host_not_allowed" {
+			t.Errorf("%s: an smtp relay with an empty operator list: %v", level, err)
+		}
+		m.allow = []string{"example.com"}
+		c, err := m.svc.Create(as(a), CreateRequest{Name: "Ops mail", Type: "test.hook", Config: cfg()})
+		if err != nil {
+			t.Errorf("%s: a listed relay: %v", level, err)
+			continue
+		}
+		_ = c
+	}
+	// hardened: the same rule, asked of the policy directly (creating there needs a second approver)
+	h := newMailEnv(t, "tls")
+	h.level = "hardened"
+	h.allow = nil
+	ct := h.typ
+	if code(h.svc.hostPolicy(context.Background(), "A", ct, "example.com", true)) != "host_not_allowed" {
+		t.Error("hardened with an empty list")
+	}
+	h.allow = []string{"example.com"}
+	if err := h.svc.hostPolicy(context.Background(), "A", ct, "example.com", true); err != nil {
+		t.Errorf("hardened, listed: %v", err)
+	}
+	h.allow = []string{"other.example"}
+	if code(h.svc.hostPolicy(context.Background(), "A", ct, "example.com", false)) != "host_not_allowed" { // an internal relay is not exempt
+		t.Error("an internal relay off the list")
+	}
+	// open keeps the old rule, and a webhook is untouched at standard with an empty list
+	m := newMailEnv(t, "tls")
+	m.allow = nil
+	if _, err := m.svc.Create(as(admin("A", "alice")), CreateRequest{Name: "Ops mail", Type: "test.hook", Config: map[string]any{"host": "example.com", "port": strconv.Itoa(m.relay.port), "from": "nebula@example.com"}}); err != nil {
+		t.Errorf("open: %v", err)
+	}
+	e := newEnv(t, "standard")
+	e.svc.o.StepUp = func(context.Context, tenant.Principal) bool { return true }
+	e.allow = nil
+	if _, err := e.svc.Create(as(admin("A", "alice")), CreateRequest{Name: "Hook", Type: "test.hook", Host: "example.com"}); err != nil {
+		t.Errorf("a webhook at standard with an empty list: %v", err)
+	}
+}
+
+func TestSMTPRelayIsCheckedAgainstTheListAtEverySendAtStandard(t *testing.T) {
+	m := newMailEnv(t, "tls")
+	m.svc.o.StepUp = func(context.Context, tenant.Principal) bool { return true }
+	m.level = "standard"
+	m.allow = []string{"example.com"}
+	a := admin("A", "alice")
+	c := m.channel(a)
+	res, _ := m.mail(c.ID, "k1", "ops@corp.example")
+	if res.Status != "queued" {
+		t.Fatalf("%+v", res)
+	}
+	m.mu.Lock()
+	m.allow = nil
+	m.mu.Unlock()
+	if r2, _ := m.mail(c.ID, "k2", "ops@corp.example"); r2.Status != "refused" {
+		t.Fatalf("a send with the list emptied: %+v", r2)
+	}
+	m.svc.Tick(context.Background())
+	if x, _ := m.svc.Delivery(as(sender("A", "bot")), res.ID); x.Status != "suppressed" || m.relay.counts() != 0 {
 		t.Fatalf("%+v conns %d", x, m.relay.counts())
 	}
 }
