@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 298404,
+  "gzipBytes": 298523,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -24,5 +24,6 @@
   "_raised20": "292973: merge of X35.6b (the SDK guard for report recipient approve and revoke routes), measured on the merged tree (16 B over 292957); still under the 307200 budget (X38.9 open).",
   "_raised21": "293247: merge of the UX pass 11 fixes (X25.96 to X25.105) with X35.6b and X45 (the SDK guard routes), measured on the merged tree (5 B over 293242); still under the 307200 budget (X38.9 open).",
   "_raised22": "293824: X34.2d-3 (ctx.alerts with its read, rule write, acknowledge and silence calls, the alerting permission guard alertingPermission for ctx.api, and the permission texts for alerts:read, alerts:write, alerts:silence and notify:send) grew the embedded shell by 577 B gzip over 293247; still under the 307200 budget (X38.9 open).",
-  "_raised23": "297827: X45.3b (centers in the Store: Add a center with the pinned key and its fingerprint, the center review block of the install and update dialogs, centerlogic.ts, centers.tsx and three view commands, all in the lazy admin chunk) grew the embedded shell by 4577 B gzip over 293250 (the initial app grew by 3 B); still under the 307200 budget (X38.9 open)."
+  "_raised23": "297827: X45.3b (centers in the Store: Add a center with the pinned key and its fingerprint, the center review block of the install and update dialogs, centerlogic.ts, centers.tsx and three view commands, all in the lazy admin chunk) grew the embedded shell by 4577 B gzip over 293250 (the initial app grew by 3 B); still under the 307200 budget (X38.9 open).",
+  "_raised24": "298523: merge of X45.3b (centers in the Store, 297827) with X34.2d-3 (ctx.alerts guard and texts, 293824), measured on the merged tree (119 B over the 298404 sum estimate); still under the 307200 budget (X38.9 open)."
 }

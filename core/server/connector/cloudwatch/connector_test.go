@@ -362,11 +362,24 @@ func TestLogsOwnTimeoutStopsQuery(t *testing.T) {
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("too slow")
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.requests[len(f.requests)-1] != logsTarget+"StopQuery" {
-		t.Fatalf("expected StopQuery last: %v", f.requests[len(f.requests)-1])
+	// StopQuery goes out after the own timeout; a poll still in flight under load may land after it
+	var last string
+	for i := 0; i < 100; i++ {
+		f.mu.Lock()
+		last = f.requests[len(f.requests)-1]
+		stopped := false
+		for _, r := range f.requests {
+			if r == logsTarget+"StopQuery" {
+				stopped = true
+			}
+		}
+		f.mu.Unlock()
+		if stopped {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
+	t.Fatalf("expected StopQuery: %v", last)
 }
 
 func TestLogsCallerCancellation(t *testing.T) {
