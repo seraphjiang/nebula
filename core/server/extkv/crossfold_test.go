@@ -2,6 +2,8 @@ package extkv
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,8 +67,116 @@ func TestPermittedCrossReadsFoldIntoOneRowAnHour(t *testing.T) {
 	}
 	// the bookkeeping forgets what has been quiet for two windows
 	now = now.Add(3 * time.Hour)
+	s.sweepFolds() // the sweep, not the read, drops what has been quiet for a window
 	read(as("A", "cy"), "nebula.dashboards", "nebula.search", "list:dashboards:")
 	if n := len(s.folds); n != 1 {
 		t.Fatalf("folds kept: %d", n)
+	}
+}
+
+// R101-01: the fold bookkeeping is bounded and cheap; a full map writes at once (more audit, never less).
+func TestAHostileCallerCannotBloatOrStallTheFoldMap(t *testing.T) {
+	aud := &recAudit{}
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	s := &Service{audit: aud, now: func() time.Time { return now }}
+	ctx := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "ann"})
+	const n = 40000
+	pad := strings.Repeat("x", 200)
+	start := time.Now()
+	for i := 0; i < n; i++ { // 40,000 distinct 200 byte prefixes of one caller, all in one window
+		s.auditCross(ctx, "nebula.dashboards", "acme.hostile", "user", fmt.Sprintf("list:%s%d", pad, i), "ok")
+	}
+	if d := time.Since(start); d > 10*time.Second { // the unbounded version took 13 s here; this is generous for a slow machine
+		t.Fatalf("40,000 distinct reads took %v", d)
+	}
+	s.foldMu.Lock()
+	size := len(s.folds)
+	s.foldMu.Unlock()
+	if size > foldCap {
+		t.Fatalf("the map holds %d entries, cap %d", size, foldCap)
+	}
+	if len(aud.e) != n { // each first read of a distinct key is written at once, also when the map is full
+		t.Fatalf("%d rows for %d distinct reads", len(aud.e), n)
+	}
+	for _, e := range aud.e {
+		if w, _ := e.Detail["what"].(string); len(w) > foldWhatMax+len("…") {
+			t.Fatalf("a row carries %d bytes of what", len(w))
+		}
+	}
+	if aud.e[0].Detail["whatLen"] == nil {
+		t.Fatal("a truncated what says how long it was")
+	}
+	// a repeat inside the window of a key that is stored still folds
+	before := len(aud.e)
+	s.auditCross(ctx, "nebula.dashboards", "acme.hostile", "user", fmt.Sprintf("list:%s%d", pad, 0), "ok")
+	if len(aud.e) != before {
+		t.Fatal("a repeat of a stored key was written again")
+	}
+	// and a denial is never folded, full map or not
+	for i := 0; i < 3; i++ {
+		s.auditCross(ctx, "nebula.dashboards", "acme.hostile", "user", "list:x", "denied")
+	}
+	if len(aud.e) != before+3 {
+		t.Fatal("denials were folded")
+	}
+	// different keys that share a long prefix are different entries (the key is a hash of the whole text, not the cut)
+	s2 := &Service{audit: &recAudit{}, now: func() time.Time { return now }}
+	s2.auditCross(ctx, "t", "c", "user", "list:"+pad+"A", "ok")
+	s2.auditCross(ctx, "t", "c", "user", "list:"+pad+"B", "ok")
+	if len(s2.audit.(*recAudit).e) != 2 {
+		t.Fatal("two keys with the same first 128 bytes were merged")
+	}
+}
+
+// R101-02: an entry that is dropped writes one closing row with its count; so does Close.
+func TestADroppedFoldEntryWritesAClosingRow(t *testing.T) {
+	aud := &recAudit{}
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	s := &Service{audit: aud, now: func() time.Time { return now }}
+	ctx := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "ann"})
+	for i := 0; i < 3; i++ {
+		s.auditCross(ctx, "nebula.dashboards", "nebula.search", "user", "list:dashboards:", "ok")
+		now = now.Add(time.Minute)
+	}
+	if len(aud.e) != 1 {
+		t.Fatalf("rows before the sweep: %d", len(aud.e))
+	}
+	s.sweepFolds() // inside the window nothing is dropped
+	if len(aud.e) != 1 {
+		t.Fatal("the sweep wrote early")
+	}
+	now = now.Add(3 * time.Hour)
+	s.sweepFolds()
+	if len(aud.e) != 2 {
+		t.Fatalf("rows after the sweep: %d", len(aud.e))
+	}
+	c := aud.e[1]
+	if c.Detail["count"] != 2 || c.Detail["closing"] != true || c.Tenant != "A" || c.Actor != "ann" || c.Target != "nebula.dashboards" || c.Detail["caller"] != "nebula.search" || c.Outcome != "ok" {
+		t.Fatalf("closing row: %+v", c)
+	}
+	s.foldMu.Lock()
+	n := len(s.folds)
+	s.foldMu.Unlock()
+	if n != 0 {
+		t.Fatalf("the dropped entry stays: %d", n)
+	}
+	s.sweepFolds()
+	if len(aud.e) != 2 {
+		t.Fatal("a closing row is written once")
+	}
+	// an entry with nothing pending is dropped without a row
+	s.auditCross(ctx, "nebula.dashboards", "nebula.search", "user", "list:x", "ok")
+	now = now.Add(2 * time.Hour)
+	s.sweepFolds()
+	if len(aud.e) != 3 {
+		t.Fatalf("a quiet entry wrote a row: %d", len(aud.e))
+	}
+	// shutdown writes what is pending
+	for i := 0; i < 4; i++ {
+		s.auditCross(ctx, "nebula.dashboards", "nebula.search", "user", "list:y", "ok")
+	}
+	s.flushFolds()
+	if last := aud.e[len(aud.e)-1]; len(aud.e) != 5 || last.Detail["count"] != 3 || last.Detail["closing"] != true {
+		t.Fatalf("flush: %d %+v", len(aud.e), last)
 	}
 }

@@ -5,6 +5,7 @@ package extkv
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
@@ -92,19 +94,34 @@ type Service struct {
 	audit  Auditor
 	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
 
-	foldMu sync.Mutex
-	folds  map[string]*foldRow // routine permitted cross reads folded into one audit row an hour (X25.p14-8)
-	now    func() time.Time    // tests set it
+	foldMu    sync.Mutex
+	folds     map[[32]byte]*foldRow // routine permitted cross reads folded into one audit row an hour (X25.p14-8, bounded by foldCap)
+	foldTimer *time.Timer           // drops the quiet entries and writes their closing rows (R101-02); stopped by Close
+	now       func() time.Time      // tests set it
 }
 
-// foldRow counts the permitted cross reads of one actor, caller, target, scope and operation since the last row written for them.
+// foldRow counts the permitted cross reads of one person, caller, target, scope and operation since the last row written for them. It keeps what is
+// needed to write the closing row without a request: who it is for and a bounded piece of what was read.
 type foldRow struct {
-	last time.Time
-	n    int
+	last                  time.Time
+	n                     int
+	tenant, actor         string
+	target, caller, scope string
+	what                  string // cut to foldWhatMax bytes
+	whatLen               int
 }
 
-// crossFold is how often the permitted cross reads of the same actor, caller, target and operation are written as one row with `count`.
-const crossFold = time.Hour
+const (
+	// crossFold is how often the permitted cross reads of the same person, caller, target and operation are written as one row with `count`.
+	crossFold = time.Hour
+	// foldCap bounds the entries: a caller can make any number of distinct keys, so past the cap a read is written at once and not remembered
+	// (more audit rows, never fewer, R101-01).
+	foldCap = 4096
+	// foldWhatMax bounds the text of what was read that a row and an entry keep; the whole text is in the key hash and its length in the row.
+	foldWhatMax = 128
+	// foldSweepEvery is how often the quiet entries are dropped. The sweep runs on a timer, never per row.
+	foldSweepEvery = crossFold / 4
+)
 
 // SetGuard turns on server-side caller checks for the HTTP API. Without a guard only the "direct call" rule applies.
 func (s *Service) SetGuard(g Guard) { s.guard = g }
@@ -124,7 +141,16 @@ func Open(dir string, limits Limits) (*Service, error) {
 	return &Service{db: db, limits: limits}, nil
 }
 
-func (s *Service) Close() error { return s.db.Close() }
+// Close writes the closing rows of the reads still pending and closes the database.
+func (s *Service) Close() error {
+	s.foldMu.Lock()
+	if s.foldTimer != nil {
+		s.foldTimer.Stop()
+	}
+	s.foldMu.Unlock()
+	s.flushFolds()
+	return s.db.Close()
+}
 
 // PurgeExt deletes everything an extension stored in a tenant (user and tenant scope). The extensions service calls it
 // when the extension is uninstalled, so a later install of the same id starts empty.
@@ -386,39 +412,71 @@ func (s *Service) auditCross(ctx context.Context, target, caller, scope, what, o
 	if s.audit == nil {
 		return
 	}
-	detail := map[string]any{"caller": caller, "scope": scope, "what": what}
-	if outcome == "ok" { // only a permitted read folds: a denial is always its own row, at once
-		count, write := s.foldCross(ctx, target, caller, scope, what)
-		if !write {
-			return
-		}
-		detail["count"] = count
+	if outcome != "ok" { // a denial is always its own row, at once, unabridged
+		_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.cross_read", Target: target, Outcome: outcome,
+			Detail: map[string]any{"caller": caller, "scope": scope, "what": what}})
+		return
 	}
-	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.cross_read", Target: target, Outcome: outcome, Detail: detail})
+	count, write := s.foldCross(ctx, target, caller, scope, what)
+	if !write {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.cross_read", Target: target, Outcome: outcome, Detail: foldDetail(caller, scope, what, count, false)})
+}
+
+// foldDetail is the detail of a permitted cross read row: what is cut to foldWhatMax bytes, with its full length when it was cut.
+func foldDetail(caller, scope, what string, count int, closing bool) map[string]any {
+	d := map[string]any{"caller": caller, "scope": scope, "what": what, "count": count}
+	if len(what) > foldWhatMax {
+		d["what"], d["whatLen"] = cutWhat(what), len(what)
+	}
+	if closing {
+		d["closing"] = true
+	}
+	return d
+}
+
+func cutWhat(w string) string {
+	if len(w) <= foldWhatMax {
+		return w
+	}
+	cut := foldWhatMax
+	for cut > 0 && !utf8.RuneStart(w[cut]) { // never cut inside a character
+		cut--
+	}
+	return w[:cut] + "…"
 }
 
 // foldCross decides whether a permitted cross read is written now. The first read of a (tenant, person, caller, target, scope, operation) is written at
-// once, and so is the first one after an hour; the reads in between are only counted and the next written row says how many it covers. A different
-// person, caller, target or key is a different entry, so nothing is merged across them, and the tenant is part of the key.
+// once, and so is the first one after an hour; the reads in between are only counted and the next written row says how many it covers (an entry that no
+// read follows writes a closing row from the sweep). A different person, caller, target or key is a different entry, so nothing is merged across them, and
+// the tenant is part of the key. The key is a hash of the whole text. The map is bounded: when it is full a new key is written at once and not stored.
+// The cost of a read is one hash and one map operation.
 func (s *Service) foldCross(ctx context.Context, target, caller, scope, what string) (count int, write bool) {
 	tn, who := "", ""
 	if p, ok := tenant.PrincipalFrom(ctx); ok {
 		tn, who = p.TenantID, p.UserID
 	}
-	now := time.Now()
-	if s.now != nil {
-		now = s.now()
+	now := s.clock()
+	h := sha256.New()
+	for _, f := range []string{tn, who, caller, target, scope, what} {
+		fmt.Fprintf(h, "%d:%s", len(f), f)
 	}
-	k := strings.Join([]string{tn, who, caller, target, scope, what}, "\x00")
+	var k [32]byte
+	h.Sum(k[:0])
 	s.foldMu.Lock()
 	defer s.foldMu.Unlock()
 	if s.folds == nil {
-		s.folds = map[string]*foldRow{}
+		s.folds = map[[32]byte]*foldRow{}
 	}
 	f := s.folds[k]
 	if f == nil {
-		f = &foldRow{}
+		if len(s.folds) >= foldCap {
+			return 1, true // full: write at once, remember nothing
+		}
+		f = &foldRow{tenant: tn, actor: who, target: target, caller: caller, scope: scope, what: cutWhat(what), whatLen: len(what)}
 		s.folds[k] = f
+		s.armFoldTimer()
 	}
 	f.n++
 	if !f.last.IsZero() && now.Sub(f.last) < crossFold {
@@ -426,12 +484,76 @@ func (s *Service) foldCross(ctx context.Context, target, caller, scope, what str
 	}
 	count = f.n
 	f.last, f.n = now, 0
-	for key, o := range s.folds { // forget what has been quiet for two windows
-		if now.Sub(o.last) > 2*crossFold {
-			delete(s.folds, key)
+	return count, true
+}
+
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// armFoldTimer starts the sweep timer when there is none (foldMu held). In tests, which drive sweepFolds by hand, now is set and no timer runs.
+func (s *Service) armFoldTimer() {
+	if s.foldTimer != nil || s.now != nil {
+		return
+	}
+	s.foldTimer = time.AfterFunc(foldSweepEvery, func() {
+		s.sweepFolds()
+		s.foldMu.Lock()
+		s.foldTimer = nil
+		if len(s.folds) > 0 {
+			s.armFoldTimer()
+		}
+		s.foldMu.Unlock()
+	})
+}
+
+// sweepFolds drops the entries that were quiet for a whole window and writes the closing row of each one that still has reads pending (R101-02).
+// A read after the drop is a first read again, which is written at once. The rows are written after the lock is released.
+func (s *Service) sweepFolds() {
+	now := s.clock()
+	var closing []foldRow
+	s.foldMu.Lock()
+	for k, f := range s.folds {
+		if now.Sub(f.last) < crossFold {
+			continue
+		}
+		if f.n > 0 {
+			closing = append(closing, *f)
+		}
+		delete(s.folds, k)
+	}
+	s.foldMu.Unlock()
+	s.writeClosing(closing)
+}
+
+// flushFolds writes the closing row of every pending entry (shutdown) and keeps the entries.
+func (s *Service) flushFolds() {
+	var closing []foldRow
+	s.foldMu.Lock()
+	for _, f := range s.folds {
+		if f.n > 0 {
+			closing = append(closing, *f)
+			f.n = 0
 		}
 	}
-	return count, true
+	s.foldMu.Unlock()
+	s.writeClosing(closing)
+}
+
+func (s *Service) writeClosing(rows []foldRow) {
+	if s.audit == nil {
+		return
+	}
+	for _, f := range rows {
+		d := foldDetail(f.caller, f.scope, f.what, f.n, true)
+		if f.whatLen > foldWhatMax {
+			d["whatLen"] = f.whatLen
+		}
+		_ = s.audit.Record(context.Background(), audit.Entry{Action: "extstorage.cross_read", Target: f.target, Outcome: "ok", Tenant: f.tenant, Actor: f.actor, Detail: d})
+	}
 }
 
 func mapErr(err error) error {

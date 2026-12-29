@@ -21,6 +21,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Fixed
 
+- Cross read audit folding is bounded (R101-01, R101-02): at most 4,096 entries (a read of a new key past the cap is written at once), the key is a hash and `what` is cut to 128 bytes in a row, the quiet entries are dropped by a timer (no whole-map scan per row), and a dropped entry with pending reads, or shutdown, writes a closing row with its `count`.
 - Audit log noise (X25.p14-8): the permitted reads of another extension's storage (`extstorage.cross_read`, ok) are folded into one row an hour per person, caller, target and operation, with a `count`; denials and first reads are still written at once.
 - UX pass 14 (X25.p14-1..7, 9, 10, 11): Home and the Alerting nav badge no longer say "No alerts are firing" when nothing is being checked; Alerting says the approved version keeps running and that paused checks need Resume, and shows when a group was last checked; Add channel offers the Store when no channel extension is installed; ended jobs say why and link to the live job; the Changes strip offers every firing service; the Center menu entry shows only while the center is on.
 
