@@ -74,4 +74,33 @@ func TestApprovingAnAlertGroupSchedulesItsEvaluationJob(t *testing.T) {
 	if n := len(jobsOf()); n != 1 {
 		t.Fatalf("still one job: %d", n)
 	}
+	// R97-01: editing the interval and approving again ten times replaces the job each time; the replaced ones are ended, so the jobs that count
+	// (everything but `disabled`) stay at one and the job limit is not eaten
+	for i := 0; i < 10; i++ {
+		cur := do("GET", "/v1/alerting/groups/"+gid, nil)
+		s.mustStatus(t, "read before edit", cur, 200)
+		iv := []string{"2m", "3m"}[i%2]
+		s.mustStatus(t, "edit the interval", do("PATCH", "/v1/alerting/groups/"+gid, map[string]any{"interval": iv}), 200)
+		cur = do("GET", "/v1/alerting/groups/"+gid, nil)
+		h, _ := cur.JSON["hash"].(string)
+		a := do("POST", "/v1/alerting/groups/"+gid+"/approve", map[string]any{"hash": h})
+		s.mustStatus(t, "approve after the edit", a, 200)
+		if sc, _ := a.JSON["schedule"].(map[string]any); sc == nil || sc["state"] != "scheduled" || strings.Contains(string(a.Raw), "could not be") {
+			t.Fatalf("round %d: %s", i, a.Raw)
+		}
+	}
+	live, ended := 0, 0
+	for _, j := range jobsOf() {
+		switch j["state"] {
+		case "disabled":
+			ended++
+		case "active":
+			live++
+		default:
+			t.Fatalf("a replaced job must be ended, not %v", j["state"])
+		}
+	}
+	if live != 1 || ended != 10 {
+		t.Fatalf("counted jobs for the group: live=%d ended=%d", live, ended)
+	}
 }

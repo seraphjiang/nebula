@@ -346,7 +346,7 @@ func (s *Service) CreateJob(ctx context.Context, spec JobSpec, dry bool) (*Job, 
 	if n, err := s.db.countJobs(ctx, p.TenantID); err != nil {
 		return nil, apierr.Internal()
 	} else if n >= lim.MaxJobs {
-		return nil, apierr.New(422, "limit_exceeded", "this workspace has reached its limit of scheduled jobs", "Delete a job or ask an administrator.")
+		return nil, apierr.New(422, "limit_exceeded", "this workspace has reached its limit of scheduled jobs", "Ask an administrator; a job that is no longer needed is ended by whatever made it (an alert group ends the old job when it is approved again).")
 	}
 	if dry {
 		return j, nil

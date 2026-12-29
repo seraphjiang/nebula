@@ -16,7 +16,7 @@ const (
 	StatePaused        = "paused"
 	StatePendingReview = "pending_review"
 	StateExpired       = "expired"
-	StateDisabled      = "disabled"
+	StateDisabled      = "disabled" // ended (EndJob): terminal, never runs, never counted against the job limit
 )
 
 // Run states (SCHEDULER 7).

@@ -143,7 +143,7 @@ func (d *db) listJobs(ctx context.Context, tenantID string) ([]*Job, error) {
 
 func (d *db) countJobs(ctx context.Context, tenantID string) (int, error) {
 	var n int
-	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sch_jobs WHERE tenant=?`, tenantID).Scan(&n)
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sch_jobs WHERE tenant=? AND state<>?`, tenantID, StateDisabled).Scan(&n) // an ended job (EndJob) is terminal and holds no slot (R97-01)
 	return n, err
 }
 
