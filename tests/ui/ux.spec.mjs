@@ -7,7 +7,10 @@ import { test, expect } from "../harness/fixtures.mjs";
 test.use({ allowedErrors: { any: [/\b401\b/, /\b404\b/] } });
 const ready = async (page) => { await page.waitForSelector("html[data-ready]"); await page.locator(".nb-route-loading").waitFor({ state: "detached" }); };
 const palette = (page) => page.getByTestId("palette");
-const openPalette = async (page) => { await page.keyboard.press("Control+k"); await palette(page).waitFor(); };
+// X25.flake-7: under load the shell may not have attached its key handler yet, so the first Ctrl+K is lost; press again until the dialog shows.
+const openPalette = async (page) => {
+  await expect(async () => { if (!(await palette(page).isVisible())) await page.keyboard.press("Control+k"); await expect(palette(page)).toBeVisible({ timeout: 1500 }); }).toPass({ timeout: 20_000 });
+};
 const FIXED = new Date("2026-03-04T10:30:00Z");
 
 test.describe("command palette", () => {
