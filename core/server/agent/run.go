@@ -391,7 +391,11 @@ func (s *Service) execTool(ctx context.Context, p tenant.Principal, sess *sessio
 	if ref.internal {
 		out, err = s.host.CallTool(ctx, call.Name, args, false)
 	} else {
-		out, err = ref.client.callTool(ctx, ref.remoteName, args)
+		var res *ProxyResult
+		res, err = s.ProxyCallTool(tenant.WithPrincipal(ctx, p), ref.server, ref.remoteName, args)
+		if err == nil {
+			out = res // keeps trust, taint, truncated and the size fields for the model
+		}
 	}
 	s.db.audit(pctx, s.cfg.Now(), p.TenantID, p.UserID, sess.ID, "tool_call", map[string]any{"tool": call.Name, "ok": err == nil, "external": !ref.internal})
 	if err != nil {
@@ -401,7 +405,7 @@ func (s *Service) execTool(ctx context.Context, p tenant.Principal, sess *sessio
 		if ref.internal {
 			return result(nil, apierr.From(err))
 		}
-		return result(nil, apierr.New(http.StatusBadGateway, "external_tool_failed", err.Error(), "The external MCP server reported an error."))
+		return result(nil, plainProxyError(err))
 	}
 	b, _ := json.Marshal(out)
 	if out == nil {

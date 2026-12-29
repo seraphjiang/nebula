@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +36,7 @@ const (
 	proxyDefaultTimeout   = 15 * time.Second
 	proxyDefaultMaxResult = 64 << 10
 	proxyDefaultParallel  = 4
+	proxyDefaultRate      = 30
 	proxyMaxArgs          = 256 << 10
 	proxyMaxDescription   = 500
 	proxyMaxSchema        = 8 << 10
@@ -69,6 +71,8 @@ type ProxyList struct {
 	Items     []ProxyTool `json:"items"`
 	Hidden    int         `json:"hidden"` // tools the server offers that the allow-list does not name
 	Truncated bool        `json:"truncated"`
+	// Redactions counts the server token and credential shaped strings replaced in names, descriptions and schemas.
+	Redactions int `json:"redactions"`
 }
 
 // ProxyResult is the answer of callAgentMcpTool.
@@ -88,8 +92,38 @@ type ProxyResult struct {
 }
 
 type proxyLimiter struct {
-	mu sync.Mutex
-	n  map[string]int
+	mu   sync.Mutex
+	n    map[string]int
+	hits map[string][]time.Time
+}
+
+// allow is a sliding one minute window per key (tenant and person): at most max requests in the last minute (R110-04).
+func (l *proxyLimiter) allow(key string, max int, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.hits == nil {
+		l.hits = map[string][]time.Time{}
+	}
+	cut := now.Add(-time.Minute)
+	h := l.hits[key]
+	i := 0
+	for i < len(h) && !h[i].After(cut) {
+		i++
+	}
+	h = h[i:]
+	if len(h) >= max {
+		l.hits[key] = h
+		return false
+	}
+	l.hits[key] = append(h, now)
+	if len(l.hits) > 10000 { // bound the map: drop idle keys
+		for k, v := range l.hits {
+			if len(v) == 0 || !v[len(v)-1].After(cut) {
+				delete(l.hits, k)
+			}
+		}
+	}
+	return true
 }
 
 func (l *proxyLimiter) acquire(tenantID string, max int) bool {
@@ -128,6 +162,13 @@ func (s *Service) proxyMaxResult() int {
 		return s.cfg.MCPProxyMaxResult
 	}
 	return proxyDefaultMaxResult
+}
+
+func (s *Service) proxyRate() int {
+	if s.cfg.MCPProxyRatePerMinute > 0 {
+		return s.cfg.MCPProxyRatePerMinute
+	}
+	return proxyDefaultRate
 }
 
 func (s *Service) proxyParallel() int {
@@ -175,14 +216,53 @@ func (s *Service) writeProxyAudit(ctx context.Context, p tenant.Principal, a pro
 	s.db.audit(context.WithoutCancel(ctx), s.cfg.Now(), p.TenantID, p.UserID, "", AuditMcpProxy, d)
 }
 
-// argsDigest returns the size of the arguments and a digest of their redacted form: credential shaped strings and values of members
-// that are named like secrets are masked before hashing, so the digest cannot be used to test a guess of a secret.
-func argsDigest(args map[string]any) (int, string) {
+// argsDigest returns the size of the arguments and a keyed digest of their redacted form: credential shaped strings and values of members
+// named like secrets are masked first, then the JSON is hashed with HMAC-SHA256 under a random key that belongs to the workspace and stays in
+// the server's agent database (R110-02). Without the key a digest cannot be tested against a guess of a low entropy value, and the digests of two
+// workspaces never match. The digest is only good for "was the same call made again" by someone who holds the key (the server).
+func (s *Service) argsDigest(ctx context.Context, tenantID string, args map[string]any) (int, string) {
 	raw, _ := json.Marshal(args)
 	red := func(x string) string { o, _ := Redact(x); return o }
 	b, _ := json.Marshal(redactJSON(args, red))
-	sum := sha256.Sum256(b)
-	return len(raw), hex.EncodeToString(sum[:16])
+	key, err := s.db.auditKey(ctx, tenantID)
+	if err != nil {
+		return len(raw), "unavailable" // never fall back to an unkeyed hash
+	}
+	m := hmac.New(sha256.New, key)
+	m.Write(b)
+	return len(raw), hex.EncodeToString(m.Sum(nil)[:16])
+}
+
+// TokenEnvPrefix is the start of every token variable name of a workspace: NEBULA_MCP_TOKEN_<TENANT>_ with the tenant id upper cased and every
+// character outside A-Z and 0-9 turned into an underscore (R110-01). The environment is shared by all workspaces, so a name carries its owner.
+func TokenEnvPrefix(tenantID string) string {
+	var b strings.Builder
+	b.WriteString("NEBULA_MCP_TOKEN_")
+	for _, r := range strings.ToUpper(tenantID) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	b.WriteByte('_')
+	return b.String()
+}
+
+// checkTokenEnv refuses a variable that is not bound to the tenant or that a server of another tenant also names. Run on save and on every use.
+func (s *Service) checkTokenEnv(ctx context.Context, tenantID, name string) error {
+	pre := TokenEnvPrefix(tenantID)
+	if !strings.HasPrefix(name, pre) || len(name) == len(pre) {
+		return errors.New("tokenEnv must start with " + pre)
+	}
+	other, err := s.db.tokenEnvUsedByOther(ctx, tenantID, name)
+	if err != nil {
+		return errors.New("tokenEnv could not be checked")
+	}
+	if other {
+		return errors.New("tokenEnv is also named by another workspace")
+	}
+	return nil
 }
 
 func proxyRefusal(status int, code, msg, hint string) *apierr.Error {
@@ -220,13 +300,21 @@ func (s *Service) proxyBegin(ctx context.Context, a *proxyAudit, started time.Ti
 	if _, uerr := checkMCPURL(srv.URL, s.cfg.MCPAllowHosts); uerr != nil {
 		return p, srv, "", nil, fail(proxyRefusal(http.StatusForbidden, "mcp_url_refused", "the server address is no longer allowed", "Ask the operator to check --agent-mcp-allow-hosts."), "denied", "url_refused")
 	}
+	if srv.TokenEnv != "" {
+		if terr := s.checkTokenEnv(ctx, p.TenantID, srv.TokenEnv); terr != nil {
+			return p, srv, "", nil, fail(proxyRefusal(http.StatusForbidden, "mcp_token_env_refused", terr.Error(), "An administrator must save the server again with tokenEnv "+TokenEnvPrefix(p.TenantID)+"<NAME>."), "denied", "token_env_refused")
+		}
+	}
+	if !s.proxy.allow(p.TenantID+"\x00"+p.UserID, s.proxyRate(), s.cfg.Now()) {
+		return p, srv, "", nil, fail(proxyRefusal(http.StatusTooManyRequests, "mcp_busy", "too many MCP requests from you in the last minute", "Try again in a moment."), "failed", "rate")
+	}
 	if !s.proxy.acquire(p.TenantID, s.proxyParallel()) {
 		return p, srv, "", nil, fail(proxyRefusal(http.StatusTooManyRequests, "mcp_busy", "too many MCP calls are running for this workspace", "Try again in a moment."), "failed", "concurrency")
 	}
 	tid := p.TenantID
 	done = func() { s.proxy.release(tid) }
 	if srv.TokenEnv != "" {
-		token = s.cfg.Getenv(srv.TokenEnv)
+		token = s.cfg.Getenv(srv.TokenEnv) // only after checkTokenEnv: the variable is bound to this workspace
 	}
 	return p, srv, token, done, nil
 }
@@ -278,6 +366,7 @@ func (s *Service) ProxyListTools(ctx context.Context, server string) (*ProxyList
 	}
 	out := &ProxyList{Server: srv.Name, Trust: "untrusted-data", Taint: Taint{Origin: "mcp", Server: srv.Name, Rule: taintRule}, Items: []ProxyTool{}}
 	for _, t := range tools {
+		t.Name, _ = maskServerText(t.Name, token)
 		if !proxyToolAllowed(srv, t.Name) {
 			out.Hidden++
 			continue
@@ -287,8 +376,16 @@ func (s *Service) ProxyListTools(ctx context.Context, server string) (*ProxyList
 			continue
 		}
 		pt := ProxyTool{Name: t.Name, Description: cutUTF8(t.Description, proxyMaxDescription), ReadOnly: t.Annotations.ReadOnly}
+		var n int
+		pt.Description, n = maskServerText(pt.Description, token)
+		out.Redactions += n
 		if b, _ := json.Marshal(t.InputSchema); len(b) <= proxyMaxSchema {
-			pt.InputSchema = t.InputSchema
+			mb, m := maskServerText(string(b), token) // R110-03: the schema is server text too (defaults and examples)
+			out.Redactions += m
+			var sch map[string]any
+			if json.Unmarshal([]byte(mb), &sch) == nil {
+				pt.InputSchema = sch
+			}
 		}
 		if len(t.Description) > proxyMaxDescription {
 			out.Truncated = true
@@ -318,7 +415,9 @@ func (s *Service) ProxyCallTool(ctx context.Context, server, tool string, args m
 	if args == nil {
 		args = map[string]any{}
 	}
-	a.argBytes, a.argDigest = argsDigest(args)
+	if pp, ok := tenant.PrincipalFrom(ctx); ok {
+		a.argBytes, a.argDigest = s.argsDigest(ctx, pp.TenantID, args)
+	}
 	p, srv, token, done, err := s.proxyBegin(ctx, &a, started, server)
 	if err != nil {
 		return nil, err
@@ -382,11 +481,7 @@ func (s *Service) shapeResult(srv McpServer, tool, token string, raw json.RawMes
 	if len(r.Structured) > 0 && string(r.Structured) != "null" {
 		texts = append(texts, string(r.Structured))
 	}
-	text := strings.Join(texts, "\n")
-	if len(token) >= 8 {
-		text = strings.ReplaceAll(text, token, "[redacted]")
-	}
-	text, n := Redact(text)
+	text, n := maskServerText(strings.Join(texts, "\n"), token)
 	res := &ProxyResult{Server: srv.Name, Tool: tool, Trust: "untrusted-data", ContentType: "text/plain", IsError: r.IsError,
 		Taint:      Taint{Origin: "mcp", Server: srv.Name, Tool: tool, Rule: taintRule},
 		Redactions: n, OmittedParts: omitted, Bytes: len(text)}
@@ -421,4 +516,32 @@ func (s *Service) callProxyTool(ctx context.Context, r *httpapi.Request) (any, e
 		return nil, err
 	}
 	return s.ProxyCallTool(ctx, r.Path["name"], body.Tool, body.Arguments)
+}
+
+// plainProxyError is what the model (and the panel) sees when the proxy refuses or fails an agent call: a plain sentence, no server text,
+// no address, no status of the upstream. The audit row has the reason.
+func plainProxyError(err error) *apierr.Error {
+	var e *apierr.Error
+	if !errors.As(err, &e) {
+		return apierr.New(http.StatusBadGateway, "external_tool_failed", "the external tool could not be used", "Tell the user it did not work; do not retry.")
+	}
+	switch e.Code {
+	case "mcp_forbidden", "mcp_tool_denied", "not_found", "mcp_url_refused", "mcp_egress_blocked":
+		return apierr.New(http.StatusForbidden, "external_tool_not_allowed", "this external tool is not available to you or to the assistant",
+			"An administrator has to allow the tool (the server's proxyTools list) and your role needs the mcp:call permission. Tell the user; do not retry.")
+	case "mcp_timeout", "mcp_busy", "mcp_arguments_too_large":
+		return apierr.New(e.Status, "external_tool_failed", e.Message, "Tell the user; you may try once more with smaller input.")
+	}
+	return apierr.New(http.StatusBadGateway, "external_tool_failed", "the external tool could not be used", "Tell the user it did not work; do not retry.")
+}
+
+// maskServerText removes the server's own bearer token and credential shaped text from text a server supplied, and counts the replacements.
+func maskServerText(s, token string) (string, int) {
+	n := 0
+	if len(token) >= 8 {
+		n = strings.Count(s, token)
+		s = strings.ReplaceAll(s, token, "[redacted]")
+	}
+	out, k := Redact(s)
+	return out, n + k
 }

@@ -80,6 +80,12 @@ CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 
 `, `
 -- M6.2: tools the permissioned proxy may call, per server. Default empty: deny.
 ALTER TABLE mcp_servers ADD COLUMN proxy_tools TEXT NOT NULL DEFAULT '[]';
+`, `
+-- R110-02: a random key per workspace for the keyed digest of proxy call arguments in audit rows.
+CREATE TABLE audit_keys (
+  tenant_id TEXT PRIMARY KEY,
+  key BLOB NOT NULL
+);
 `}
 
 // Migrations is exported for tests of the module database.
@@ -330,4 +336,32 @@ func (d *db) pendingApprovals(ctx context.Context, s *sessionRow) ([]*approvalRo
 func (d *db) expireStale(ctx context.Context, now time.Time) error {
 	_, err := d.sql.ExecContext(ctx, `UPDATE approvals SET status='expired', resolved_at=? WHERE status='pending'`, ts(now))
 	return err
+}
+
+// auditKey returns the workspace's HMAC key for audit digests, creating it on first use.
+func (d *db) auditKey(ctx context.Context, tenantID string) ([]byte, error) {
+	var key []byte
+	err := d.sql.QueryRowContext(ctx, `SELECT key FROM audit_keys WHERE tenant_id=?`, tenantID).Scan(&key)
+	if err == nil {
+		return key, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	nk := make([]byte, 32)
+	if _, err := rand.Read(nk); err != nil {
+		return nil, err
+	}
+	if _, err := d.sql.ExecContext(ctx, `INSERT OR IGNORE INTO audit_keys(tenant_id,key) VALUES(?,?)`, tenantID, nk); err != nil {
+		return nil, err
+	}
+	err = d.sql.QueryRowContext(ctx, `SELECT key FROM audit_keys WHERE tenant_id=?`, tenantID).Scan(&key)
+	return key, err
+}
+
+// tokenEnvUsedByOther reports whether a server of another tenant names the same token variable (R110-01).
+func (d *db) tokenEnvUsedByOther(ctx context.Context, tenantID, name string) (bool, error) {
+	var n int
+	err := d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM mcp_servers WHERE token_env=? AND tenant_id<>?`, name, tenantID).Scan(&n)
+	return n > 0, err
 }

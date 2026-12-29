@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
-	"slices"
 	"strings"
-	"time"
 
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -17,7 +15,7 @@ type toolRef struct {
 	def           ToolDef
 	internal      bool
 	remoteName    string
-	client        *mcpClient
+	proxied       bool // an external tool: runs through ProxyCallTool
 	server        string
 	needsApproval bool
 	supportsDry   bool
@@ -73,44 +71,32 @@ func (s *Service) buildToolSet(ctx context.Context, p tenant.Principal) *toolSet
 		s.log.Warn("agent: listing mcp servers failed", "err", err)
 		return ts
 	}
+	// M6.2b: every external tool goes through the permissioned proxy (mcpproxy.go): the person needs mcp:call, a tool must be on the
+	// server's proxyTools (and on toolAllowlist when that is set), egress is guarded and every list and call leaves an audit row.
+	// A tool the person cannot call is not offered at all. A person without mcp:call, or a server with no proxyTools yet, offers nothing
+	// and writes no row (a row per run for every person who simply lacks the scope would only be noise).
+	if !p.HasScope(McpScope) {
+		return ts
+	}
+	pctx := tenant.WithPrincipal(ctx, p)
 	for _, srv := range servers {
-		if !srv.Enabled {
+		if !srv.Enabled || len(srv.ProxyTools) == 0 {
 			continue
 		}
-		u, err := checkMCPURL(srv.URL, s.cfg.MCPAllowHosts)
-		if err != nil {
-			s.log.Warn("agent: mcp server skipped", "server", srv.Name, "err", err)
-			continue
-		}
-		token := ""
-		if srv.TokenEnv != "" {
-			token = s.cfg.Getenv(srv.TokenEnv)
-		}
-		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		c := newMCPClient(u.String(), token, s.cfg.HTTPClient)
-		tools, err := func() ([]mcpTool, error) {
-			if err := c.connect(cctx); err != nil {
-				return nil, err
-			}
-			return c.listTools(cctx)
-		}()
-		cancel()
+		list, err := s.ProxyListTools(pctx, srv.Name)
 		if err != nil {
 			s.log.Warn("agent: mcp server unavailable", "server", srv.Name, "err", err)
 			continue
 		}
-		for _, t := range tools {
-			if len(srv.ToolAllowlist) > 0 && !slices.Contains(srv.ToolAllowlist, t.Name) {
-				continue
-			}
+		for _, t := range list.Items {
 			sch := t.InputSchema
 			if sch == nil {
 				sch = map[string]any{"type": "object"}
 			}
 			add(&toolRef{def: ToolDef{Name: extName(srv.Name, t.Name), InputSchema: sch,
 				Description: "[external MCP server " + srv.Name + "] " + t.Description},
-				remoteName: t.Name, client: c, server: srv.Name,
-				needsApproval: srv.Approval != "readOnlyAnnotated" || !t.Annotations.ReadOnly})
+				remoteName: t.Name, server: srv.Name, proxied: true,
+				needsApproval: srv.Approval != "readOnlyAnnotated" || !t.ReadOnly})
 		}
 	}
 	return ts
