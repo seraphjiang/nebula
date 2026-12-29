@@ -216,3 +216,50 @@ func TestAWithdrawalNeedsTheAuthorityOfTheRevocation(t *testing.T) {
 		t.Fatal("the advisory key could not withdraw its own revocation")
 	}
 }
+
+// R91-01: a registry that lists the same entry again, unsigned, must not turn a signed revocation into an unsigned one that its own unsigned
+// withdrawal can lift.
+func TestRelistingARevocationUnsignedKeepsItSigned(t *testing.T) {
+	advSK, advPK, _ := sign.GenerateKey()
+	h := newHarnessWith(t, func(c *Config) { c.AdvisoryKeys = sign.NewKeyring(advPK) })
+	ctx := context.Background()
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Reason: "advisory", Signature: signRev(advSK, ext, "1.0.0", false)})
+	if _, err := h.svc.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.pub.dropRevocations()
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Reason: "same entry, unsigned"})
+	if _, err := h.svc.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.pub.dropRevocations()
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Withdrawn: true})
+	if _, err := h.svc.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rv, _ := h.svc.isRevoked(ext, "1.0.0"); !rv {
+		t.Fatal("re-listing a signed revocation unsigned made it liftable by an unsigned withdrawal")
+	}
+}
+
+// R91-01: rows written before the migration have unknown authority and become signed (only a signed withdrawal lifts them).
+func TestMigrationMarksOldRevocationsSigned(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.OpenModuleDB(dir, "extstore", migrations[:6])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO revocations(registry,ext_id,version,reason,seen_at,signed) VALUES('main','acme.hello','1.0.0','x','t',0)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = store.OpenModuleDB(dir, "extstore", migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var signed int
+	if err := db.QueryRow(`SELECT signed FROM revocations`).Scan(&signed); err != nil || signed != 1 {
+		t.Fatalf("signed = %d, %v", signed, err)
+	}
+}

@@ -976,9 +976,10 @@ type Token struct {
 	CanRevoke *bool `json:"canRevoke,omitempty"`
 }
 
-// tokenHeld is what an actor must hold to take away a token. A token whose data source list is empty is not limited to any data source
-// (the list reads "all data sources"), so for the comparison it carries "*", never "nothing to compare" (P11-01: a data source limited
-// administrator revoked an unrestricted administrator's token because the empty list passed every check).
+// tokenHeld is what an actor must hold to take away a token. At run time a token whose data source list is empty reaches no data source
+// (tenant.Principal.MayUseDatasource: an empty list is none, only "*" is all). For the revoke check the empty list is deliberately read
+// the stricter way, as "*": a limited administrator may not take away a token whose reach he cannot tell from everything (P11-01, R91-02).
+// The two readings differ on purpose; a token that holds nothing needs nothing to be stopped, the check only errs toward refusing.
 func tokenHeld(name string, scopes, datasources []string) Role {
 	if len(datasources) == 0 {
 		datasources = []string{"*"}
