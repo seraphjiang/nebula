@@ -6,7 +6,7 @@ import { test, expect } from "../harness/fixtures.mjs";
 import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
-import { startFakeTraces, T1 } from "../harness/faketrace.mjs";
+import { startFakeTraces, T1, T2 } from "../harness/faketrace.mjs";
 import { startFakeProm } from "../harness/fakeprom.mjs";
 import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 import { readFileSync } from "node:fs";
@@ -162,7 +162,7 @@ test.describe("linked navigation", () => {
     await page.getByTestId("event-row").first().waitFor();
     await page.getByTestId("row-toggle-0").click(); // rows open in place; the pivots are in the opened row
     await page.getByTestId("trace-link-0").click();
-    await expect(page).toHaveURL(new RegExp(`/traces/${T1}`));
+    await expect(page).toHaveURL(new RegExp(`/traces/${T2}`)); // X25.dr-1: a plain search is asked newest first, so row 0 is the newest log line (T2)
     await expect(page.getByTestId("trace-page")).toBeVisible();
     await page.goBack();
     await page.getByTestId("metrics-link-0").waitFor(); // the page comes back as it was left, the row still open
