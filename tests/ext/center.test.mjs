@@ -213,8 +213,9 @@ test("source and manifest rules", () => {
   }
   const m = JSON.parse(readFileSync(join(root, "extensions/center/nebula.json"), "utf8"));
   assert.equal(m.id, "nebula.center");
-  assert.equal(m.contributes.nav, undefined, "X25.p14-10: the menu entry is registered by the page only while the center is on");
-  assert.match(readFileSync(join(src, "index.ts"), "utf8"), /registerNav\(\{ id: "center", title: "Publish extensions", route: "\/center"/);
+  assert.equal(m.contributes.nav[0].id, "center", "X25.p14-10 reverted: the manifest holds the menu entry again (hiding it needed GET /v1/center at every page load, a 404 console error while the center is off; see X25.p14-8b)");
+  assert.equal(m.contributes.nav[0].title, "Publish extensions");
+  assert.equal(m.contributes.nav[0].route, "/center");
   // the SDK guard refuses every /v1/center call (reads too) without center:admin (R92-04); the server then decides by the signed-in person
   assert.ok(m.permissions.includes("center:admin"));
   assert.ok(!m.permissions.includes("access:admin"), "R92-04: the center no longer holds the role permission");
