@@ -1238,3 +1238,9 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 ### Reviewer pass 105
 - [x] R105-01 (nit): `extstore.SearchRegistries` asks registries one after another (5 s timeout each), uncached, on every admin store search; a dead registry costs 5 s per search. Fix: ask in parallel under one overall deadline, cache 30-60 s, cap offers per registry.
 - [x] R105-02 (nit): a refused or failed dry run still writes a `denied`/`failed` audit row with no `dryRun` marker, against the "dry run writes none" wording. Fix: add `dryRun: true` to the detail, or skip failed dry runs.
+
+### Reviewer pass 106
+- [ ] R106-01 (minor, security): `ctx.agent.ask(prompt, { autoSend: true })` lets any extension send a message to the agent as the person (`packages/sdk/src/host.ts` passes the option through; the shell sends when `autoSend === true`). Fix: honour `autoSend` only from core code, or drop it from the SDK; otherwise require an agent permission and show who asked.
+- [ ] R106-02 (nit): agent event ids restart at 1 each turn, so a stale `Last-Event-ID` from an earlier turn silently skips the first events of the current run (no 409). Fix: ids unique per session, or turn-scoped ids with a mismatch giving 409.
+- [ ] R106-03 (nit): the resume replay buffer is capped by count (2000), not bytes; tool results of 32 KiB each allow about 64 MiB per run. Fix: add a ~4 MiB byte cap.
+- [ ] R106-04 (nit): a prefilled draft from an extension has no attribution although the event carries `from`. Show "Suggested by <extension>".
