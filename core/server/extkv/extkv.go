@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -90,7 +91,20 @@ type Service struct {
 	guard  Guard
 	audit  Auditor
 	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
+
+	foldMu sync.Mutex
+	folds  map[string]*foldRow // routine permitted cross reads folded into one audit row an hour (X25.p14-8)
+	now    func() time.Time    // tests set it
 }
+
+// foldRow counts the permitted cross reads of one actor, caller, target, scope and operation since the last row written for them.
+type foldRow struct {
+	last time.Time
+	n    int
+}
+
+// crossFold is how often the permitted cross reads of the same actor, caller, target and operation are written as one row with `count`.
+const crossFold = time.Hour
 
 // SetGuard turns on server-side caller checks for the HTTP API. Without a guard only the "direct call" rule applies.
 func (s *Service) SetGuard(g Guard) { s.guard = g }
@@ -372,8 +386,52 @@ func (s *Service) auditCross(ctx context.Context, target, caller, scope, what, o
 	if s.audit == nil {
 		return
 	}
-	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.cross_read", Target: target, Outcome: outcome,
-		Detail: map[string]any{"caller": caller, "scope": scope, "what": what}})
+	detail := map[string]any{"caller": caller, "scope": scope, "what": what}
+	if outcome == "ok" { // only a permitted read folds: a denial is always its own row, at once
+		count, write := s.foldCross(ctx, target, caller, scope, what)
+		if !write {
+			return
+		}
+		detail["count"] = count
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.cross_read", Target: target, Outcome: outcome, Detail: detail})
+}
+
+// foldCross decides whether a permitted cross read is written now. The first read of a (tenant, person, caller, target, scope, operation) is written at
+// once, and so is the first one after an hour; the reads in between are only counted and the next written row says how many it covers. A different
+// person, caller, target or key is a different entry, so nothing is merged across them, and the tenant is part of the key.
+func (s *Service) foldCross(ctx context.Context, target, caller, scope, what string) (count int, write bool) {
+	tn, who := "", ""
+	if p, ok := tenant.PrincipalFrom(ctx); ok {
+		tn, who = p.TenantID, p.UserID
+	}
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
+	k := strings.Join([]string{tn, who, caller, target, scope, what}, "\x00")
+	s.foldMu.Lock()
+	defer s.foldMu.Unlock()
+	if s.folds == nil {
+		s.folds = map[string]*foldRow{}
+	}
+	f := s.folds[k]
+	if f == nil {
+		f = &foldRow{}
+		s.folds[k] = f
+	}
+	f.n++
+	if !f.last.IsZero() && now.Sub(f.last) < crossFold {
+		return 0, false
+	}
+	count = f.n
+	f.last, f.n = now, 0
+	for key, o := range s.folds { // forget what has been quiet for two windows
+		if now.Sub(o.last) > 2*crossFold {
+			delete(s.folds, key)
+		}
+	}
+	return count, true
 }
 
 func mapErr(err error) error {
