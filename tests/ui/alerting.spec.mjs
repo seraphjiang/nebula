@@ -388,6 +388,12 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("coverage-text")).not.toContainText("nothing can fire");
     await go(o, "/alerting/rules");
     await expect(o.page.getByTestId("last-checked")).toContainText("Last checked 2026-12-29 09:41");
+    // R101-03: a job whose last run was denied shows no "Last checked", and a new job id drops the old time at once
+    await o.page.route(/\/v1\/jobs\/job_y$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "job_y", lastRun: { id: "r2", jobId: "job_y", state: "denied", finishedAt: "2026-12-29T09:50:00Z" } }) }));
+    groups = [grp({ schedule: { state: "scheduled", jobId: "job_y" } })];
+    await go(o, "/alerting/rules");
+    await expect(o.page.getByTestId("group")).toBeVisible();
+    await expect(o.page.getByTestId("last-checked")).toHaveCount(0);
     groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "paused", jobId: "job_x" } })];
     await go(o, "/alerting");
     await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "jobpaused");
@@ -396,12 +402,24 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("coverage-resume")).toBeVisible();
     await checkA11y(o.page, testInfo);
     // X25.p14-9: two services firing: the strip covers every service and offers both, it does not pick one
-    groups = [grp({ approvedHash: "new-hash", hash: "new-hash" })];
+    groups = [grp({ approvedHash: "new-hash", hash: "new-hash", rules: ["ar_x"] })];
     const t = new Date(Date.now() - 600000).toISOString();
     await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [{ fingerprint: "a1", state: "firing", since: t, labels: { service: "checkout" } }, { fingerprint: "a2", state: "firing", since: t, labels: { service: "payment" } }] }) }));
     await go(o, "/alerting");
     await expect(o.page.getByTestId("changes-coverage")).toHaveText("Changes for all services");
     await expect(o.page.getByTestId("changes-service").locator("option")).toHaveText(["All services", "checkout", "payment"]);
+    // R101-05: more rules than Home asks, or a list that cannot be read, is never the ok all-clear
+    await o.page.route(/\/v1\/alerting\/rules$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: Array.from({ length: 150 }, (_, i) => ({ ...seed.rule, id: "ar_" + String(i).padStart(26, "a") })) }) }));
+    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await o.page.goto(srv.url + "/");
+    await o.page.waitForSelector("html[data-ready]");
+    await expect(o.page.getByTestId("home-firing")).toHaveText("No alerts are firing in the first 100 of 150 rules");
+    await expect(o.page.getByTestId("home-firing")).toHaveAttribute("data-tone", "warning");
+    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "The data source is down" }) }));
+    await o.page.goto(srv.url + "/");
+    await o.page.waitForSelector("html[data-ready]");
+    await expect(o.page.getByTestId("home-firing")).toContainText("Could not check what is firing");
+    await expect(o.page.getByTestId("home-firing")).toHaveAttribute("data-tone", "warning");
     await o.context.close();
   });
 

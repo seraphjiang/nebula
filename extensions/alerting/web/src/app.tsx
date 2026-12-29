@@ -250,8 +250,9 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
   const [idents, setIdents] = useState<Identity[] | null>(null);
   useEffect(() => { api.identities().then(setIdents, () => setIdents([])); }, [data.groups.length]);
   const [hist, setHist] = useState<Rule | null>(null);
-  const [last, setLast] = useState<Record<string, string>>({}); // X25.p14-7: group id -> when its job last ran
-  useEffect(() => { let live = true; for (const g of data.groups) { const id = g.schedule?.jobId; if (id && g.schedule?.state === "scheduled") void api.lastChecked(id).then((t) => { if (live && t) setLast((m) => ({ ...m, [g.id]: t })); }); } return () => { live = false; }; }, [data.groups.map((g) => g.id + (g.schedule?.jobId ?? "") + (g.schedule?.state ?? "")).join(",")]);
+  const [last, setLast] = useState<Record<string, string>>({}); // X25.p14-7, R101-03: job id -> when that job last ran successfully
+  const jobKey = data.groups.map((g) => (g.schedule?.state === "scheduled" ? g.schedule.jobId ?? "" : "")).join(",");
+  useEffect(() => { let live = true; const ids = new Set(data.groups.filter((g) => g.schedule?.state === "scheduled" && g.schedule.jobId).map((g) => g.schedule!.jobId!)); setLast((m) => Object.fromEntries(Object.entries(m).filter(([k]) => ids.has(k)))); for (const id of ids) void api.lastChecked(id).then((t) => { if (live && t) setLast((m) => ({ ...m, [id]: t })); }); return () => { live = false; }; }, [jobKey]);
   const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
   const resume = async (g: Group) => { setErr(""); try { await api.resume(g.id); reload(); } catch (e) { setErr(said(e).text); } };
   return (
@@ -273,7 +274,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
                 {can.write && g.state === "paused" && <Button size="sm" variant="outline" onClick={() => void resume(g)} aria-label={`Resume ${g.name}`} data-testid={`resume-${g.id}`}>Resume</Button>}</div>
             </div>
             <p class="al-note" data-testid="group-text">{g.state === "paused" ? `Paused ${g.pausedUntil ? until(g.pausedUntil) === "now" ? "(ending)" : "until " + stamp(g.pausedUntil) : ""}${g.pauseReason ? `: ${g.pauseReason}` : ""}.` : gs.text}{need && g.state === "active" ? " A change is waiting for approval; the approved version keeps running." : ""}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}</p>
-            {last[g.id] && <p class="al-note" data-testid="last-checked">Last checked {stamp(last[g.id])}.</p>}
+            {g.schedule?.state === "scheduled" && g.schedule.jobId && last[g.schedule.jobId] && <p class="al-note" data-testid="last-checked">Last checked {stamp(last[g.schedule.jobId])}.</p>}
             {need && can.admin && <p class="al-note" data-testid="approve-why">Approving is decided in Access, not here: it sets who the checks run as and lets the queries run on their own, so it needs you signed in as an administrator.</p>}
             {!rs.length ? <p class="al-note" data-testid="group-empty">No rules in this group yet.</p> : (
               <div class="al-scroll al-cards" tabIndex={0} role="region" aria-label={`Rules of ${g.name}`}>

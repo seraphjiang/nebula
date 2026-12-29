@@ -226,6 +226,9 @@ test("an approved group is only Running when its evaluation job is scheduled (X2
   assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } })], [r()]).kind, "unscheduled", "approved with no job: nothing is checked, so not quiet");
   assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } })], [r()]).checked, 0);
   assert.equal(M.coverage([g({ schedule: { state: "paused" } })], [r()]).kind, "jobpaused", "X25.p14-5: a paused job is not 'approved but not scheduled'");
+  assert.equal(M.lastCheckedOf({ state: "succeeded", finishedAt: "2026-12-29T09:41:00Z" }), "2026-12-29T09:41:00Z");
+  for (const st of ["failed", "denied", "skipped", "missed", "running", undefined]) assert.equal(M.lastCheckedOf({ state: st, finishedAt: "2026-12-29T09:41:00Z" }), null, "R101-03: " + st);
+  assert.equal(M.lastCheckedOf(undefined), null);
   assert.equal(M.keepsRunning([g({ hash: "h2" })]), true); assert.equal(M.keepsRunning([g({ approvedHash: undefined, state: "pending_review" })]), false); assert.equal(M.keepsRunning([]), false);
 });
 

@@ -252,3 +252,6 @@ export function pointsOf(frames: Fr[]): { points: { t: number; v: number }[] }[]
   }
   return out;
 }
+
+/** R101-03: only a run that succeeded counts as a check: a failed, denied or skipped run did not look at anything. */
+export const lastCheckedOf = (r?: { state?: string; finishedAt?: string; startedAt?: string; scheduledFor?: string }): string | null => (r && r.state === "succeeded" ? r.finishedAt ?? r.startedAt ?? r.scheduledFor ?? null : null);

@@ -3,7 +3,7 @@
 // and create on each rule, group and silence). Nothing here keeps a credential; errors become words in model.said().
 import type { AlertRuleInput, ExtensionContext, SilenceInput } from "@nebula/sdk";
 import type { AlertEvent, Can, Group, Identity, Instance, Rule, Silence } from "./model";
-import { isAdmin, pointsOf, type Fr } from "./model";
+import { isAdmin, lastCheckedOf, pointsOf, type Fr } from "./model";
 
 type Json = Record<string, unknown>;
 const e = encodeURIComponent;
@@ -58,7 +58,7 @@ export function createApi(ctx: ExtensionContext) {
     /** The service identities a group may run as (read only; Access manages them). */
     identities: () => items<Identity>("/v1/service-identities"),
     /** X25.p14-7: when the job that checks a group last ran (its last finished run); null when the person may not read jobs or none has run. */
-    lastChecked: async (jobId: string): Promise<string | null> => { try { const j = await call<{ lastRun?: { finishedAt?: string; startedAt?: string; scheduledFor?: string } }>("GET", "/v1/jobs/" + encodeURIComponent(jobId)); return j.lastRun?.finishedAt ?? j.lastRun?.startedAt ?? j.lastRun?.scheduledFor ?? null; } catch { return null; } },
+    lastChecked: async (jobId: string): Promise<string | null> => { try { const j = await call<{ lastRun?: { state?: string; finishedAt?: string; startedAt?: string; scheduledFor?: string } }>("GET", "/v1/jobs/" + encodeURIComponent(jobId)); return lastCheckedOf(j.lastRun); } catch { return null; } },
     /** Dry run first: the server checks the name, interval and identity and nothing is stored. */
     checkGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups?dryRun=true`, g),
     createGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups`, g),
