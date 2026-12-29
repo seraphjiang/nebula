@@ -55,14 +55,14 @@ const cookiesOf = (res) => res.headers.getSetCookie().map((l) => l.split(";")[0]
  * The alert is evaluated once during setup and is static afterwards (the seeded incident is fixed data); see the note at the restart.
  *
  * @param {{ keyFile?: string, dataEndpoints: DataEndpoints, bin?: string }} opts `keyFile` (the answer key written by seed-incident) is accepted
- *   for the interface and not read: the evaluator fires the alert from the live data, so nothing of the key is needed. `bin` defaults to
+ *   for the interface and not read: the evaluator fires the alert from the live data, so nothing of the key is needed. `onSpawn(pid)` is called when the server process starts (and after the restart), so a caller can record it before boot returns. `bin` defaults to
  *   NEBULA_UI_BIN, else the binary is built into a temp directory that stop() removes.
  * @returns {Promise<{ url: string, dir: string, cookie: { name: string, value: string }, csrf: string, jobState: string, stop: () => Promise<void>, pids: number[] }>}
  *   `cookie` is the editor's session cookie, for injection into a browser context (never put it in a URL). `csrf` is the editor's
  *   `nebula_csrf` cookie value, for the coordinator's own HTTP checks only: do not hand it to the player. `pids` are the processes this
  *   call started (the server; the current one after the restart). stop() is idempotent and removes every temp directory.
  */
-export async function bootDrill({ keyFile, dataEndpoints, bin } = {}) {
+export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
   void keyFile;
   for (const k of ["opensearch", "clickhouse", "prometheus"]) if (!dataEndpoints?.[k]) throw new Error(`bootDrill: dataEndpoints.${k} is missing`);
   const adminPw = randomBytes(18).toString("base64url") + "-9aZ", editorPw = randomBytes(18).toString("base64url") + "-9aZ";
@@ -76,7 +76,7 @@ export async function bootDrill({ keyFile, dataEndpoints, bin } = {}) {
       bin = process.env.NEBULA_UI_BIN;
       if (!bin) { binDir = mkdtempSync(join(tmpdir(), "nebula-drill-bin-")); bin = await buildBinary(binDir); }
     }
-    srv = await startServer({ bin, testMode: true, isolateEnv: true, env: { ...loopback, NEBULA_SERVICEIDENTITY_LEVEL: "open" }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: ["explorer", "metrics", "trace", "dashboards", "alerting"] });
+    srv = await startServer({ bin, testMode: true, isolateEnv: true, onSpawn, env: { ...loopback, NEBULA_SERVICEIDENTITY_LEVEL: "open" }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: ["explorer", "metrics", "trace", "dashboards", "alerting"] });
     const login = async (user, pw) => {
       const r = await fetch(srv.url + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: new URL(srv.url).origin }, body: JSON.stringify({ username: user, password: pw }) });
       if (!r.ok) throw new Error(`drill setup: login as ${user} failed: HTTP ${r.status}`);

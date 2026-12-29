@@ -52,7 +52,7 @@ export async function buildBinary(dir) {
  * registry, so installCoreExtensions() can install them; `core: false` leaves them out. `fixtures` are absolute paths of ready-made extension
  * directories (no build) copied into the registry as they are, for test extensions that must not live under extensions/.
  */
-export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [], isolateEnv = false } = {}) {
+export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [], isolateEnv = false, onSpawn = null } = {}) {
   if (!bin) throw new Error("startServer: no binary (the global setup sets NEBULA_UI_BIN)");
   const dir = mkdtempSync(join(tmpdir(), "nebula-ui-"));
   let p = null;
@@ -81,6 +81,7 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
       childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the harness binds 127.0.0.1 only; needed with a base path or proxy auth (R49-03b)
       if (tm) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
       p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
+      if (onSpawn && p.pid) onSpawn(p.pid); // the caller records the pid at once (a caller that is stopped while the server boots can still stop it)
       p.stdout.on("data", (d) => (out += d)); // the auth module prints its one-time setup token here
       p.stderr.on("data", (d) => (log += d));
       for (let i = 0; ; i++) {
