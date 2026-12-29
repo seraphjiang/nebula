@@ -228,7 +228,8 @@ for (const [scheme, vp] of VIEWS) {
       const err = p.getByTestId("share-error");
       await expect(err).toBeVisible();
       await expect(err).toHaveText(/^That person or group cannot be added\. Check the spelling, and that Person is the right kind/);
-      await expect.poll(top).toBe(y0);
+      // the centred dialog re-centres when the error adds a line, and a half pixel can snap either way: one pixel of rounding is not a move, a line of text (about 20 px) is
+      await expect.poll(async () => Math.abs((await top()) - y0), { message: "the field stays under its heading when the error appears" }).toBeLessThanOrEqual(1);
       const eb = await err.boundingBox(), nb = await name.boundingBox();
       expect(eb.y).toBeGreaterThanOrEqual(nb.y + nb.height - 1); // under the field it is about
       await expect(name).toHaveAttribute("aria-invalid", "true");
