@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { RowMenu } from "@nebula/ui/data";
 import { Alert as UiAlert, Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
-import { Alert, Confirm, Fold, Loading, PermList, useAsync, useNarrow } from "./kit";
+import { Alert, Confirm, Fold, Loading, NoClickActions, PermList, useAsync, useNarrow } from "./kit";
 import { scanModeNotice, scanSentence } from "./scan";
-import { bundleGroups, formatTime, isFirstPartyId, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
+import { bundleGroups, formatTime, isFirstPartyId, needsAction, permDiff, safeActionsOf, signedBadge, stateBadge, storeCategories } from "./logic";
 import type { HelpApi } from "@nebula/sdk";
 import { ShellHelpLink } from "./helplink";
 import { type Ops } from "./ops";
@@ -60,6 +60,7 @@ function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: strin
       <ScanNote sec={ext.security} />
       <h3 id="perm-h">Permissions it asks for</h3>
       <PermList perms={requested} mark={pending} firstParty={isFirstPartyId(ext.id)} vizOnly={ext.vizOnly} />
+      <NoClickActions ids={safeActionsOf(ext.manifest)} />
       <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)}
         options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
       {act.error && <Alert>{act.error}</Alert>}

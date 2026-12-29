@@ -67,6 +67,16 @@ export function PermList(p: { perms: readonly string[]; mark?: readonly string[]
   );
 }
 
+/** The agent actions an extension lists as running without a click (contributes.agent.safeActions), so the install review shows them (R116-04). Nothing when it lists none. */
+export function NoClickActions(p: { ids: readonly string[] }) {
+  if (!p.ids.length) return null;
+  return <div data-testid="no-click-actions">
+    <h3>Agent actions that run without asking you</h3>
+    <p class="nbv-muted">The agent may run these on its own, one automatic run per action per turn. Every other action it offers waits for your click.</p>
+    <ul class="nbv-list">{p.ids.map((x) => <li key={x}><code>{x}</code></li>)}</ul>
+  </div>;
+}
+
 export function Confirm(p: { busy?: boolean; onCancel(): void; onOk(): void; ok: string; danger?: boolean; disabled?: boolean }) {
   return <>
     <Button variant="outline" data-testid="dialog-cancel" onClick={p.onCancel} disabled={p.busy}>Cancel</Button>

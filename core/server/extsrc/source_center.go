@@ -249,10 +249,14 @@ type Review struct {
 	SignerTrusted     bool             `json:"signerTrusted"` // the tenant already trusts the signer key; false means install needs trustSigner
 	Scan              *extscan.Summary `json:"scan,omitempty"`
 	Dependencies      []ReviewDep      `json:"dependencies"`
+	// SafeActions are the ids the manifest lists in contributes.agent.safeActions: agent actions that run without a click once the extension holds
+	// agent:contribute. The install review shows them (R116-04).
+	SafeActions []string `json:"safeActions"`
 }
 
 var permissionPhrases = map[string]string{
 	"kv": "keep its own data", "agent:invoke": "run agents", "net": "reach the network",
+	"agent:contribute": "add tools to the agent sidebar and run the read only actions it lists without asking you",
 }
 
 // PermissionWord turns a permission string into plain words; unknown permissions are shown verbatim so nothing is hidden.
@@ -289,7 +293,7 @@ func (c *CenterSource) Review(ctx context.Context, id, version string, keys *sig
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	r := &Review{ID: id, Version: p.Version, Digest: p.Meta.Digest, Publisher: meta.Publisher, Permissions: nz(p.Meta.Permissions),
-		SignerFingerprint: t.Signer, Attested: true, Dependencies: []ReviewDep{}, PermissionWords: []string{}}
+		SignerFingerprint: t.Signer, Attested: true, Dependencies: []ReviewDep{}, PermissionWords: []string{}, SafeActions: pk.Manifest.SafeActions()}
 	for _, perm := range r.Permissions {
 		r.PermissionWords = append(r.PermissionWords, PermissionWord(perm))
 	}

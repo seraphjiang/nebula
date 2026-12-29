@@ -49,8 +49,10 @@ test("permissions are shown in words; powerful and unknown ones are flagged, nev
 });
 
 test("the permission diff leads with what needs care and always says something", () => {
-  const rows = M.diffRows({ addedPermissions: ["access:admin"], addedHosts: ["evil.example"], newServer: true, addedProvides: ["nav:x"], addedDependencies: ["acme.dep"], removedPermissions: ["kv"] });
-  assert.deepEqual(rows.map((r) => r.key), ["server", "perm+", "host+", "prov+", "dep+", "perm-"]);
+  const rows = M.diffRows({ addedPermissions: ["access:admin"], addedHosts: ["evil.example"], newServer: true, addedProvides: ["nav:x"], addedDependencies: ["acme.dep"], addedSafeActions: ["peek"], removedPermissions: ["kv"] });
+  assert.deepEqual(rows.map((r) => r.key), ["server", "perm+", "host+", "prov+", "dep+", "safe+", "perm-"]);
+  assert.deepEqual(M.diffRows({ first: true, safeActions: ["a"] }).map((r) => r.key), ["safe+"], "R116-04: a first version lists its no-click actions");
+  assert.deepEqual(M.diffRows({ previous: "1.0.0", safeActions: ["a"], addedSafeActions: [] }), [], "an unchanged no-click action is not news");
   assert.equal(rows[0].tone, "danger");
   assert.equal(rows.at(-1).tone, "success");
   assert.match(rows[1].items[0], /which role.*access:admin/);

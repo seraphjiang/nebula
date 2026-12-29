@@ -72,7 +72,12 @@ function applySnapshot(s: ChatState, d: SessionDetail): ChatState {
   for (const m of d.messages.slice(lastUserSrv + 1)) {
     if (m.role === "assistant") {
       if (m.text) tail.push({ type: "message", text: m.text });
-      for (const c of m.toolCalls ?? []) { names.set(c.id, c.name); tail.push({ type: "tool_call", id: c.id, name: c.name, input: c.input }); }
+      for (const c of m.toolCalls ?? []) {
+        names.set(c.id, c.name); tail.push({ type: "tool_call", id: c.id, name: c.name, input: c.input });
+        // The live stream showed the block of a render_ui call; the history shows it again with the same id, so a safe action in it is not run twice (R116-06).
+        const ri = c.name === "render_ui" && c.input && typeof c.input === "object" ? c.input as { component?: unknown; props?: unknown } : undefined;
+        if (ri && typeof ri.component === "string" && ri.component) tail.push({ type: "ui_block", id: c.id, component: ri.component, props: ri.props });
+      }
     } else if (m.role === "tool" && m.toolCallId) {
       tail.push(m.isError ? { type: "tool_result", id: m.toolCallId, error: { message: m.text ?? "error" } } : { type: "tool_result", id: m.toolCallId, output: m.text });
     }

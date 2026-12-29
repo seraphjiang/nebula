@@ -392,6 +392,36 @@ test("safe actions: one automatic run per block and a cap per turn (R115-03)", a
   await mountBlock(r.frontend_action({ actionId: "ext.a.peek", input: { fresh: 1 } })); await wait();
   assert.equal(runs, AC.MAX_AUTO_PER_TURN + 2);
 });
+test("safe actions: a block with a server id is not run again after a reload, where history comes back as new objects (R116-06)", async () => {
+  globalThis.sessionStorage = win.sessionStorage; win.sessionStorage.clear();
+  const wait = () => new Promise((r2) => setTimeout(r2, 10));
+  const make = () => { const { h, host } = mkActions(reviewed("peek")); const c = { runs: 0 }; h.ctx.agent.registerAction({ id: "peek", schema: {}, safe: true, run: () => { c.runs++; return { n: c.runs }; } }); return { c, r: BL.makeBlockRenderers({ components: new Map() }, host) }; };
+  const first = make();
+  let el = await mountBlock(first.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_1" })); await wait();
+  assert.equal(first.c.runs, 1);
+  // the page is reloaded: a new action host, and the history gives the same block as a new object with the same id
+  const after = make();
+  el = await mountBlock(after.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_1" })); await wait();
+  assert.equal(after.c.runs, 0, "the same block id never runs again after a reload");
+  assert.equal(el.querySelector("[data-frontend-action]").dataset.frontendAction, "done");
+  // five such blocks in history: none runs; a block with a new id does
+  for (let i = 0; i < 5; i++) { await mountBlock(after.r.frontend_action({ actionId: "ext.a.peek", input: { i } }, { id: "toolu_1" })); await wait(); }
+  assert.equal(after.c.runs, 0);
+  await mountBlock(after.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_2" })); await wait();
+  assert.equal(after.c.runs, 1, "a block that was never shown runs once");
+  // a corrupt record is ignored, not a crash
+  win.sessionStorage.setItem("nebula.agent.outcomes", "{not json");
+  const third = make();
+  await mountBlock(third.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_9" })); await wait();
+  assert.equal(third.c.runs, 1);
+  delete globalThis.sessionStorage;
+});
+test("reducer: the history shows a render_ui block again with the id of its tool call (R116-06)", () => {
+  const s = ST.reduce(ST.initialState, { type: "user_sent", text: "go" });
+  const t = ST.reduce(s, { type: "snapshot", detail: { running: false, messages: [{ role: "user", text: "go" }, { role: "assistant", toolCalls: [{ id: "toolu_7", name: "render_ui", input: { component: "frontend_action", props: { actionId: "x" } } }, { id: "toolu_8", name: "other", input: {} }] }], pendingApprovals: [] } });
+  const blocks = t.entries.filter((e) => e.type === "ui_block");
+  assert.deepEqual(blocks, [{ type: "ui_block", id: "toolu_7", component: "frontend_action", props: { actionId: "x" } }]);
+});
 test("catalog renders model text as text only and blocks unsafe links", async () => {
   const actions = mkActions().host;
   const r = BL.makeBlockRenderers({ components: new Map() }, actions);

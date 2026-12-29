@@ -75,7 +75,7 @@ export function ApprovalPrompt(p: {
   );
 }
 
-export type BlockRenderers = Record<string, (props: unknown) => ComponentChildren>;
+export type BlockRenderers = Record<string, (props: unknown, meta?: { id?: string }) => ComponentChildren>;
 
 function renderItem(it: ChatItem, last: boolean, p: ChatPanelProps) {
   switch (it.kind) {
@@ -86,7 +86,7 @@ function renderItem(it: ChatItem, last: boolean, p: ChatPanelProps) {
       decision={p.decisions?.[it.approvalId]} onDecide={p.onDecide} />;
     case "block": {
       const r = p.blocks?.[it.component];
-      return r ? <div class="nb-block">{r(it.props)}</div> : <ToolCallCard name={`ui:${it.component}`} input={it.props} status="ok" />;
+      return r ? <div class="nb-block">{r(it.props, { id: it.id })}</div> : <ToolCallCard name={`ui:${it.component}`} input={it.props} status="ok" />;
     }
     case "done": return it.usage ? <div class="nb-chat-usage">{Object.entries(it.usage).map(([k, v]) => `${k}: ${String(v)}`).join(" | ")}</div> : null;
   }

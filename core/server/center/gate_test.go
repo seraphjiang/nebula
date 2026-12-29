@@ -463,3 +463,35 @@ func TestWellKnownFetchIsGuarded(t *testing.T) {
 		t.Fatal("an oversize answer was accepted")
 	}
 }
+
+func TestReviewerSeesNewNoClickAgentActions(t *testing.T) {
+	e := newEnv(t)
+	ak := e.verified("alice", "acme")
+	acts := func(ids string) string {
+		return `"contributes":{"agent":{"safeActions":[` + ids + `]}}`
+	}
+	a := buildPkgWith(t, "acme", "acme.y", "1.0.0", []string{"kv"}, "", acts(`"peek"`))
+	first, err := e.submitPkg("alice", ak, a, "acme.y", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d ReviewDiff
+	got, _ := e.s.GetSubmission(person("root", true), first.ID)
+	json.Unmarshal(got.Diff, &d)
+	if strings.Join(d.SafeActions, ",") != "peek" || strings.Join(d.AddedSafeActions, ",") != "peek" {
+		t.Fatalf("first version: %+v", d)
+	}
+	e.s.Approve(person("rev", true), first.ID)
+	e.s.Publish(person("rev", true), first.ID)
+	b := buildPkgWith(t, "acme", "acme.y", "1.1.0", []string{"kv"}, "", acts(`"peek","wipe"`))
+	second, err := e.submitPkg("alice", ak, b, "acme.y", "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ = e.s.GetSubmission(person("alice", false), second.ID)
+	d = ReviewDiff{}
+	json.Unmarshal(got.Diff, &d)
+	if strings.Join(d.AddedSafeActions, ",") != "wipe" || strings.Join(d.SafeActions, ",") != "peek,wipe" {
+		t.Fatalf("second version: %+v", d)
+	}
+}

@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/extsrc/exttest"
+	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
 )
@@ -242,5 +244,39 @@ func TestCenterReviewPayload(t *testing.T) {
 	}
 	if _, err := s.(*extsrc.CenterSource).Review(context.Background(), "acme.good", "", ring(pkPub), nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// R116-04: the review lists the actions the manifest says may run without a click, so the person who approves can see them.
+func TestCenterReviewListsNoClickActions(t *testing.T) {
+	f := newCenter(t)
+	perms := []string{"kv", "agent:contribute"}
+	dir := exttest.Dir(t, "acme.acts", "1.0.0", perms)
+	man := `{"id":"acme.acts","name":"Acts","version":"1.0.0","publisher":"acme","engines":{"nebula":"^0.1.0","sdk":"^0.1.0"},"permissions":["kv","agent:contribute"],"web":{"entry":"web/index.js"},"contributes":{"agent":{"safeActions":["peek","list-things"]}}}`
+	if err := os.WriteFile(filepath.Join(dir, "nebula.json"), []byte(man), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := pkg.Pack(dir, pkg.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pub.Publish("acme.acts", "1.0.0", perms, archive, &f.pk)
+	f.pub.Release("acme.plain", "1.0.0", []string{"kv"}, &f.pk)
+	pkPub := publicOf(t, f.pk)
+	f.seal(nil, map[string][]string{"acme.": {pkPub.ID.String()}}, nil)
+	s, _ := f.source(t, testEnv(), nil)
+	r, err := s.(*extsrc.CenterSource).Review(context.Background(), "acme.acts", "", ring(pkPub), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.SafeActions) != 2 || r.SafeActions[0] != "peek" || r.SafeActions[1] != "list-things" {
+		t.Errorf("safe actions: %+v", r.SafeActions)
+	}
+	if !strings.Contains(strings.Join(r.PermissionWords, " "), "read only actions it lists without asking you") {
+		t.Errorf("the permission text does not say that actions run without a click: %v", r.PermissionWords)
+	}
+	plain, err := s.(*extsrc.CenterSource).Review(context.Background(), "acme.plain", "", ring(pkPub), nil)
+	if err != nil || plain.SafeActions == nil || len(plain.SafeActions) != 0 {
+		t.Errorf("an extension without them: %+v %v", plain, err)
 	}
 }

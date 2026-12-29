@@ -85,7 +85,31 @@ export function createActionHost(d: ActionDeps) {
 
   // R115-03: a safe action starts by itself, so how often is bounded. A block that is mounted again (the panel closed and opened, the list
   // redrawn) finds its earlier outcome here by the identity of its props and never runs again; and one turn starts at most MAX_AUTO_PER_TURN.
-  const outcomes = new WeakMap<object, { phase: string; out: string }>();
+  // R116-06: when the block has a stable id (the render_ui tool call id the server sent) the record is keyed by that id and kept in
+  // sessionStorage, so history that comes back as new objects after a reload does not run the safe actions again. Without an id it falls
+  // back to the identity of the props.
+  type Outcome = { phase: string; out: string };
+  const byObject = new WeakMap<object, Outcome>();
+  const SKEY = "nebula.agent.outcomes", KEEP = 200;
+  let byId: Map<string, Outcome> | undefined;
+  const loadIds = (): Map<string, Outcome> => {
+    if (byId) return byId;
+    byId = new Map();
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(SKEY) ?? "[]");
+      if (Array.isArray(raw)) for (const r of raw.slice(-KEEP)) if (Array.isArray(r) && typeof r[0] === "string" && r[1] && typeof r[1].phase === "string") byId.set(r[0], { phase: r[1].phase, out: typeof r[1].out === "string" ? r[1].out.slice(0, 4000) : "" });
+    } catch { /* no storage: the record lives as long as this page */ }
+    return byId;
+  };
+  const outcomes = {
+    get(key: object | string | undefined): Outcome | undefined { return typeof key === "string" ? loadIds().get(key) : key ? byObject.get(key) : undefined; },
+    set(key: object | string | undefined, v: Outcome): void {
+      if (typeof key !== "string") { if (key) byObject.set(key, v); return; }
+      const m = loadIds(); m.delete(key); m.set(key, v);
+      while (m.size > KEEP) m.delete(m.keys().next().value as string);
+      try { sessionStorage.setItem(SKEY, JSON.stringify([...m].map(([k, o]) => [k, { phase: o.phase, out: o.out.slice(0, 4000) }]))); } catch { /* full or blocked */ }
+    },
+  };
   let autoThisTurn = 0;
 
   return {

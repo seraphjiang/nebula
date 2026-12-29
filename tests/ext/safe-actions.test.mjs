@@ -24,7 +24,7 @@ const PINNED = {
   explorer: { ...SAFE("set-query", "set-mode", "set-view", "set-range-link", "add-column", "set-range", "set-time-field", "run", "get-state", "toggle-row", "add-filter", "share-link", "open-saved"), ...CONFIRM("save-query", "delete-saved") },
   datasources: { ...SAFE("test"), ...CONFIRM("create", "update", "set-default", "delete") },
   "sample-data": { ...SAFE("get-state", "select-datasource", "configure", "preview", "status"), ...CONFIRM("install", "remove") },
-  feedback: { ...SAFE("open", "close", "get-draft", "set-draft", "capture", "remove-screenshot", "hide-area", "attach-page-details", "my-feedback", "inbox-state", "inbox-filter", "inbox-open"), ...CONFIRM("send", "set-status", "add-note", "delete", "export") },
+  feedback: { ...SAFE("open", "get-draft", "capture", "remove-screenshot", "hide-area", "attach-page-details", "my-feedback", "inbox-state", "inbox-filter", "inbox-open"), ...CONFIRM("close", "set-draft", "send", "set-status", "add-note", "delete", "export") },
   metrics: { ...SAFE("set-query", "add-query", "remove-query", "set-datasource", "set-builder", "set-mode", "set-range", "set-step", "set-unit", "run", "zoom", "reset-zoom", "get-state", "copy-promql", "share-link", "open-saved"), ...CONFIRM("save-query", "delete-saved") },
   trace: SAFE("set-datasource", "set-range-link", "set-range", "search", "open-trace", "select-span", "toggle-span", "expand-all", "collapse-all", "load-logs", "load-services", "load-dependencies", "get-state"),
   help: SAFE("open", "topics", "search"),
