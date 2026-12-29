@@ -214,12 +214,15 @@ test("PARITY: every *.test.mjs file in the repository is run by the serial chain
   assert.deepEqual(loose, [], "test files that no npm test script runs");
 });
 
-test("scheduler: cheap tiers start first, and a red cheap group holds the slow browser tier back (reported not-run, run red) unless keep-going", async () => {
+test("scheduler: with tierFirst the cheap tiers start first, and a red cheap group holds the slow browser tier back (reported not-run, run red) unless keep-going", async () => {
   const mk = () => expandManifest(doc([{ id: "slow", tier: 2, weight: 500 }, { id: "bad", tier: 0, weight: 1 }, { id: "ok", tier: 0, weight: 2 }, { id: "go", tier: 1, weight: 9 }]));
   const order = [];
-  await schedule(mk(), { jobs: 1, exec: async (x) => { order.push(x.id); return { ok: true, ms: 1 }; } });
+  await schedule(mk(), { jobs: 1, tierFirst: true, exec: async (x) => { order.push(x.id); return { ok: true, ms: 1 }; } });
   assert.deepEqual(order, ["ok", "bad", "go", "slow"], "tier first, longest chain within a tier");
-  const res = await schedule(mk(), { jobs: 1, stopTier: 2, exec: async (x) => ({ ok: x.id !== "bad", ms: 1 }) });
+  const longest = [];
+  await schedule(mk(), { jobs: 1, exec: async (x) => { longest.push(x.id); return { ok: true, ms: 1 }; } });
+  assert.deepEqual(longest, ["slow", "go", "ok", "bad"], "default: longest chain first, whatever the tier");
+  const res = await schedule(mk(), { jobs: 1, stopTier: 2, tierFirst: true, exec: async (x) => ({ ok: x.id !== "bad", ms: 1 }) });
   const st = Object.fromEntries(res.map((r) => [r.id, r.status]));
   assert.deepEqual(st, { slow: "not-run", bad: "failed", ok: "passed", go: "passed" });
   assert.equal(verdict(res).ok, false);

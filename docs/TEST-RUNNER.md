@@ -41,7 +41,7 @@ Fields of a group:
 
 ## Scheduling
 
-1. The groups form a DAG through `needs`. A group is ready when everything it needs has passed. Ready groups are started by the length of the longest chain behind them (sum of `weight`), so `build-bin` and the Playwright shards go first.
+1. The groups form a DAG through `needs`. A group is ready when everything it needs has passed. Ready groups are started by the length of the longest chain behind them (sum of `weight`), whatever their tier (`tier` only breaks ties), so `build-bin`, the Playwright shards and the big Go groups go before the quick checks and the browser stage starts as soon as the binary is built, not after the Go groups. A red group still holds back every tier 2 group that has not started yet. `weight` is measured seconds of a clean run: re-measure it (`reports/test-runner/summary.json`) when a group changes a lot. `npm run test:group -- a b c` goes through the same scheduler and the same capacity as `npm test`; it never starts everything at once.
 2. **Load aware**: before every start the runner reads the one minute load average, subtracts the cpu its own running groups account for, and uses the rest of the cores as the budget (never below three quarters of the cores, so a box that other jobs already saturate still makes progress). A group starts when its `cpu` fits the budget, `--jobs` is not reached, and for `browser` groups the browser budget (budget / 4, so at most 3 browser groups at once on 16 cores) allows it. A group always starts when nothing else is running, so nothing deadlocks.
 3. **Failure propagation**: a red group marks everything that needs it, transitively, `skipped` with the reason. Independent groups keep running unless `--fail-fast`.
 4. Every group gets its own `TMPDIR` (`<run dir>/tmp/<id>`), `NEBULA_UI_REPORT_DIR` (`reports/test-runner/<id>`, which also separates the Playwright login state), `NEBULA_TEST_GROUP`. Go build and module caches are pinned to the user's, so all groups share one build cache (safe for concurrent use). `HOME` is not replaced: some specs read the optional `~/.config/nebula/devdata.env`, and servers under test already get `--home <tmp>`.
@@ -57,10 +57,19 @@ Shared mutable state was the reason the old chain had to be serial. Now:
 
 ## Sharding
 
-- `ui-e2e` (tests/ui, 28 spec files, fully parallel inside): 4 Playwright shards, `NEBULA_UI_WORKERS=3` each. Every shard starts its own server from the one prebuilt binary. `--check-parity --deep` lists each shard and proves the union is the full list with no overlap.
+- `ui-e2e` (tests/ui, 28 spec files, fully parallel inside): 6 Playwright shards (127 to 231 s each in a measured run; four shards were 200 to 250 s: playwright splits by test count, not by duration), `NEBULA_UI_WORKERS=2` each. Every shard starts its own server from the one prebuilt binary. `--check-parity --deep` lists each shard and proves the union is the full list with no overlap.
 - `go-wasmhost-1..4`: wasmhost is the longest package (three tests of 25 to 40 seconds each), split with `-run` and `-skip`; the last part is "everything named in none of the others", so a new test lands somewhere by construction. Other heavy packages (hygiene, auth, core/dev, extstore, datasource, httpapi with cmd/nebula and agent) get their own group; the rest share `go-rest`.
 - The 8 browser e2e files (`node --test`) are split in five groups (the dev supervisor test, the longest, alone; the rest in pairs); `tsc` projects in two groups.
+- `ux` (the density ratchet) is two parts, one per viewport width (`--widths=1440`, `--widths=390`), about 100 s each.
 - Vanilla stays one Playwright group (small).
+
+## Slow-machine headroom
+
+The runner sets `NEBULA_TEST_SLOW` (default 2; set it yourself to override, 1 for none) in every group. The Playwright config multiplies the test and `expect` timeouts by it, and Go tests of `core/server/workflow` scale `waitFor` and wall-clock limits by it (`slowFactor()`). Only timeouts grow, no assertion changes. Prefer waiting on a condition (`waitFor`, a state to reach, `settled()` in the ux screens) over a sleep or a fixed number.
+
+## Not done: skipping unchanged Go groups
+
+A content hash of a Go group's packages and test inputs (the `-race` groups cost about 1,000 core-seconds) was considered and left out: the inputs of a test are not only the package (embedded dist, `testdata`, other packages' sources through imports, generated files, the environment), and a wrong skip is a silent hole in the suite. `go test` itself already caches nothing here (`-count=1`). If it is added, it must print every skip, hash the transitive imports from `go list -deps -test`, and `--no-cache` plus a clean checkout must run everything.
 
 ## Flake policy
 

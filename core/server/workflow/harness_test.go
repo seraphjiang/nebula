@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -141,6 +143,9 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 	t.Helper()
 	e := &env{t: t, aud: &fakeAudit{}, be: &fakeBackend{}, lim: DefaultLimits(), now: time.Now}
 	e.lim.Heartbeat = 20 * time.Millisecond
+	// A goroutine worker under -race on a loaded box can miss several 20 ms beats in a row (X25.flake-5: no_heartbeat in tests that only wait for a
+	// result). The beat stays fast, the window before a worker counts as lost is 2 s; tests that want a lost worker (FaultDie) still get it, 2 s later.
+	e.lim.MissedBeats = 100
 	e.lim.StepGrace = 100 * time.Millisecond
 	e.lim.CancelGrace = 100 * time.Millisecond
 	e.lim.QueueTimeout = 2 * time.Second
@@ -242,7 +247,7 @@ func (e *env) waitState(ctx context.Context, id, state string) *Run {
 
 func waitFor(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(10 * time.Second * slowFactor())
 	for time.Now().Before(deadline) {
 		if f() {
 			return
@@ -317,4 +322,12 @@ func blockOn(gate chan struct{}) func(ctx context.Context, r query.Request) (*qu
 		}
 		return &query.Result{Frames: []connector.Frame{series("v", 1)}}, nil
 	}
+}
+
+// slowFactor is the slow-machine headroom of wall-clock limits: NEBULA_TEST_SLOW (set by scripts/test.mjs for a full run, default 1).
+func slowFactor() time.Duration {
+	if n, err := strconv.Atoi(os.Getenv("NEBULA_TEST_SLOW")); err == nil && n > 1 {
+		return time.Duration(n)
+	}
+	return 1
 }

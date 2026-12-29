@@ -1,6 +1,6 @@
 {
  "version": 1,
- "comment": "Test groups for scripts/test.mjs (design: docs/TEST-RUNNER.md). npm run test:serial is the reference chain; node scripts/test.mjs --check-parity proves both run the same test units. tier: 0 cheap deterministic checks (build, contract, typecheck, unit, size and budget, security, ux ratchet), 1 Go tests, 2 the slow browser stage; quick: part of npm run test:quick.",
+ "comment": "Test groups for scripts/test.mjs (design: docs/TEST-RUNNER.md). npm run test:serial is the reference chain; node scripts/test.mjs --check-parity proves both run the same test units. tier: 0 cheap deterministic checks (build, contract, typecheck, unit, size and budget, security, ux ratchet), 1 Go tests, 2 the slow browser stage; quick: part of npm run test:quick. Weights are measured seconds of a clean run (docs/TEST-RUNNER.md, \"Scheduling\"): the scheduler starts the longest remaining chain first.",
  "artifacts": {
   "shell": {
    "env": {
@@ -145,7 +145,7 @@
    "id": "tsc-a",
    "title": "Type check sdk, shell and the first extensions",
    "command": "tsc --noEmit -p packages/sdk && tsc --noEmit -p shell && tsc --noEmit -p extensions/hello-ext && tsc --noEmit -p extensions/dashboards && tsc --noEmit -p extensions/search && tsc --noEmit -p extensions/agent-sample && tsc --noEmit -p extensions/help && tsc --noEmit -p extensions/access && tsc --noEmit -p extensions/workflows && tsc --noEmit -p extensions/jobs && tsc --noEmit -p extensions/alerting && tsc --noEmit -p extensions/center && tsc --noEmit -p extensions/sample-data && tsc --noEmit -p extensions/viz-basic && tsc --noEmit -p extensions/viz-text && tsc --noEmit -p extensions/viz-controls",
-   "weight": 40,
+   "weight": 70,
    "graph": [
     "sdk",
     "ui",
@@ -169,7 +169,7 @@
    "id": "tsc-b",
    "title": "Type check the remaining extensions",
    "command": "tsc --noEmit -p extensions/explore && tsc --noEmit -p extensions/explorer && tsc --noEmit -p extensions/devtools && tsc --noEmit -p extensions/trace && tsc --noEmit -p extensions/metrics && tsc --noEmit -p extensions/datasources && tsc --noEmit -p extensions/migrate && tsc --noEmit -p extensions/feedback",
-   "weight": 40,
+   "weight": 27,
    "graph": [
     "sdk",
     "ui",
@@ -193,7 +193,7 @@
    "id": "unit",
    "title": "Node unit tests (sdk, tests/unit, tests/ext logic, perf lib), two parts",
    "command": "node --test --test-concurrency=1 {{variant}}",
-   "weight": 20,
+   "weight": 50,
    "paths": [
     ".github/**",
     "AGENTS.md",
@@ -391,7 +391,7 @@
    "id": "security",
    "title": "Security scan (Go scanner packages, scanner and AI scan runner tests)",
    "command": "go test -race -count=1 {{go}} && node --test --test-concurrency=1 tests/unit/security-scan.test.mjs tests/unit/security-ai-scan.test.mjs",
-   "weight": 40,
+   "weight": 30,
    "cpu": 2,
    "go": [
     "./core/secscan",
@@ -414,9 +414,9 @@
   },
   {
    "id": "ux",
-   "title": "UX ratchet: information density and the 40 px touch target (built binary, headless Chromium)",
-   "command": "node scripts/ux-metrics.mjs --only=density --out={{reports}} --budget=ratchet --budget-file=docs/ux/review3/budget-ratchet.json",
-   "weight": 45,
+   "title": "UX ratchet: information density and the 40 px touch target (built binary, headless Chromium) (one viewport width per part)",
+   "command": "node scripts/ux-metrics.mjs --only=density {{variant}} --out={{reports}} --budget=ratchet --budget-file=docs/ux/review3/budget-ratchet.json",
+   "weight": 100,
    "needs": [
     "build-bin",
     "build-ext"
@@ -443,7 +443,11 @@
     "ext:*",
     "server"
    ],
-   "tier": 0
+   "tier": 0,
+   "variants": [
+    "--widths=1440",
+    "--widths=390"
+   ]
   },
   {
    "id": "go-wasmhost",
@@ -463,7 +467,7 @@
    "graph": [
     "server"
    ],
-   "cpu": 2,
+   "cpu": 3,
    "variants": [
     "-run '^(TestKVKeyQuota|TestKVQuotaHoldsUnderConcurrency)$'",
     "-run '^TestRoutesEndToEnd$'",
@@ -479,7 +483,7 @@
    "id": "go-fuzz",
    "title": "Go fuzz targets, 10 seconds each (scripts/fuzz.mjs: FuzzCronNext, FuzzTriggerEnvelope)",
    "command": "node scripts/fuzz.mjs",
-   "weight": 30,
+   "weight": 25,
    "timeoutSec": 300,
    "paths": [
     "core/server/scheduler/**",
@@ -500,161 +504,10 @@
    "id": "go-hygiene",
    "title": "Go hygiene (tracked files scan)",
    "command": "go test -race -count=1 {{gocover}} {{go}}",
-   "weight": 53,
+   "weight": 125,
    "go": [
     "./core/server/hygiene"
    ],
-   "paths": [
-    "**/*.go",
-    "go.mod",
-    "go.sum",
-    "api/**",
-    "schema/**"
-   ],
-   "graph": [
-    "server",
-    "supervisor"
-   ],
-   "cpu": 2,
-   "needs": [
-    "build-shell"
-   ],
-   "tier": 1
-  },
-  {
-   "id": "go-auth",
-   "title": "Go auth",
-   "command": "go test -race -count=1 {{gocover}} {{go}}",
-   "weight": 48,
-   "go": [
-    "./core/server/auth"
-   ],
-   "paths": [
-    "**/*.go",
-    "go.mod",
-    "go.sum",
-    "api/**",
-    "schema/**"
-   ],
-   "graph": [
-    "server",
-    "supervisor"
-   ],
-   "cpu": 2,
-   "needs": [
-    "build-shell"
-   ],
-   "tier": 1
-  },
-  {
-   "id": "go-dev",
-   "title": "Go dev supervisor and graph",
-   "command": "go test -race -count=1 {{gocover}} {{go}}",
-   "weight": 36,
-   "go": [
-    "./core/dev",
-    "./core/dev/graph"
-   ],
-   "paths": [
-    "**/*.go",
-    "go.mod",
-    "go.sum",
-    "api/**",
-    "schema/**"
-   ],
-   "graph": [
-    "server",
-    "supervisor"
-   ],
-   "cpu": 2,
-   "needs": [
-    "build-shell"
-   ],
-   "tier": 1
-  },
-  {
-   "id": "go-extstore",
-   "title": "Go extstore",
-   "command": "go test -race -count=1 {{gocover}} {{go}}",
-   "weight": 34,
-   "go": [
-    "./core/server/extstore"
-   ],
-   "paths": [
-    "**/*.go",
-    "go.mod",
-    "go.sum",
-    "api/**",
-    "schema/**"
-   ],
-   "graph": [
-    "server",
-    "supervisor"
-   ],
-   "cpu": 2,
-   "needs": [
-    "build-shell"
-   ],
-   "tier": 1
-  },
-  {
-   "id": "go-datasource",
-   "title": "Go datasource",
-   "command": "go test -race -count=1 {{gocover}} {{go}}",
-   "weight": 33,
-   "go": [
-    "./core/server/datasource"
-   ],
-   "paths": [
-    "**/*.go",
-    "go.mod",
-    "go.sum",
-    "api/**",
-    "schema/**"
-   ],
-   "graph": [
-    "server",
-    "supervisor"
-   ],
-   "cpu": 2,
-   "needs": [
-    "build-shell"
-   ],
-   "tier": 1
-  },
-  {
-   "id": "go-api",
-   "title": "Go httpapi, cmd/nebula, agent",
-   "command": "go test -race -count=1 {{gocover}} {{go}}",
-   "weight": 40,
-   "go": [
-    "./core/server/httpapi",
-    "./cmd/nebula",
-    "./core/server/agent"
-   ],
-   "paths": [
-    "**/*.go",
-    "go.mod",
-    "go.sum",
-    "api/**",
-    "schema/**"
-   ],
-   "graph": [
-    "server",
-    "supervisor"
-   ],
-   "cpu": 2,
-   "needs": [
-    "build-shell"
-   ],
-   "tier": 1
-  },
-  {
-   "id": "go-rest",
-   "title": "Go: every other package",
-   "command": "go test -race -count=1 {{gocover}} {{go}}",
-   "weight": 45,
-   "go": "rest",
    "paths": [
     "**/*.go",
     "go.mod",
@@ -673,10 +526,161 @@
    "tier": 1
   },
   {
+   "id": "go-auth",
+   "title": "Go auth",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 90,
+   "go": [
+    "./core/server/auth"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 3,
+   "needs": [
+    "build-shell"
+   ],
+   "tier": 1
+  },
+  {
+   "id": "go-dev",
+   "title": "Go dev supervisor and graph",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 40,
+   "go": [
+    "./core/dev",
+    "./core/dev/graph"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 3,
+   "needs": [
+    "build-shell"
+   ],
+   "tier": 1
+  },
+  {
+   "id": "go-extstore",
+   "title": "Go extstore",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 60,
+   "go": [
+    "./core/server/extstore"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 3,
+   "needs": [
+    "build-shell"
+   ],
+   "tier": 1
+  },
+  {
+   "id": "go-datasource",
+   "title": "Go datasource",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 55,
+   "go": [
+    "./core/server/datasource"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 3,
+   "needs": [
+    "build-shell"
+   ],
+   "tier": 1
+  },
+  {
+   "id": "go-api",
+   "title": "Go httpapi, cmd/nebula, agent",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 105,
+   "go": [
+    "./core/server/httpapi",
+    "./cmd/nebula",
+    "./core/server/agent"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 4,
+   "needs": [
+    "build-shell"
+   ],
+   "tier": 1
+  },
+  {
+   "id": "go-rest",
+   "title": "Go: every other package",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 130,
+   "go": "rest",
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 5,
+   "needs": [
+    "build-shell"
+   ],
+   "tier": 1
+  },
+  {
    "id": "e2e-shell",
    "title": "Browser e2e (node:test): shell.test.mjs, agent.test.mjs",
    "command": "node --test --test-concurrency=1 tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs",
-   "weight": 60,
+   "weight": 25,
    "needs": [
     "build-bin",
     "build-ext"
@@ -712,7 +716,7 @@
    "id": "e2e-views",
    "title": "Browser e2e (node:test): views.test.mjs, samples.test.mjs",
    "command": "node --test --test-concurrency=1 tests/e2e/views.test.mjs tests/e2e/samples.test.mjs",
-   "weight": 60,
+   "weight": 50,
    "needs": [
     "build-bin",
     "build-ext"
@@ -748,7 +752,7 @@
    "id": "e2e-isolation",
    "title": "Browser e2e (node:test): isolation.test.mjs",
    "command": "node --test --test-concurrency=1 tests/e2e/isolation.test.mjs",
-   "weight": 60,
+   "weight": 48,
    "needs": [
     "build-bin",
     "build-ext"
@@ -784,7 +788,7 @@
    "id": "e2e-dev",
    "title": "Browser e2e (node:test): dev.test.mjs, drill/env.test.mjs, drill/driver.test.mjs",
    "command": "node --test --test-concurrency=1 tests/e2e/dev.test.mjs tests/drill/env.test.mjs tests/drill/driver.test.mjs",
-   "weight": 60,
+   "weight": 150,
    "needs": [
     "build-bin",
     "build-ext"
@@ -822,7 +826,7 @@
    "id": "e2e-kit",
    "title": "Browser e2e (node:test): testkit.test.mjs, conformance.test.mjs",
    "command": "node --test --test-concurrency=1 tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs",
-   "weight": 60,
+   "weight": 45,
    "needs": [
     "build-bin",
     "build-ext"
@@ -858,8 +862,8 @@
    "id": "ui-e2e",
    "title": "Playwright harness suite (tests/ui)",
    "command": "playwright test -c tests/harness/playwright.config.mjs --shard={{shard}}",
-   "weight": 300,
-   "shards": 4,
+   "weight": 150,
+   "shards": 6,
    "needs": [
     "build-bin",
     "build-ext"
@@ -901,7 +905,7 @@
    "id": "vanilla-e2e",
    "title": "Vanilla Playwright suite (core alone)",
    "command": "playwright test -c tests/vanilla/playwright.config.mjs",
-   "weight": 60,
+   "weight": 20,
    "needs": [
     "build-bin"
    ],

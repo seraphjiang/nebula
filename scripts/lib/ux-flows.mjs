@@ -237,6 +237,23 @@ export const SCREENS = [
   { name: "not-found", path: "/no/such/page", wait: "h1, h2" },
 ];
 
+/**
+ * Waits until the main area stops changing instead of a fixed 400 ms (X25.flake-4: under load an extension finished rendering after the
+ * measurement, so `search@390` read an empty page). The page counts as settled when its text length and height are the same in 3
+ * samples 150 ms apart and at least 400 ms have passed; gives up after 20 s (the budget check then reports what it measured).
+ */
+async function settled(page) {
+  const t0 = Date.now();
+  let last = "", same = 0;
+  while (Date.now() - t0 < 20000) {
+    await page.waitForTimeout(150);
+    const sig = await page.evaluate(() => { const m = document.querySelector("#nb-main"); return m ? `${m.innerText.length}:${m.scrollHeight}:${m.querySelectorAll("*").length}` : "none"; }).catch(() => "err");
+    same = sig === last ? same + 1 : 0;
+    last = sig;
+    if (same >= 3 && Date.now() - t0 >= 400) return;
+  }
+}
+
 export async function openScreen(env, s, { width, theme }) {
   const { ctx, url } = await env.context({ width, theme, bare: !!s.bare, anon: !!s.anon });
   const page = await ctx.newPage();
@@ -244,6 +261,6 @@ export async function openScreen(env, s, { width, theme }) {
   if (!s.anon) await ready(page);
   if (s.wait) await page.locator(s.wait).first().waitFor({ timeout: 10000 }).catch(() => {});
   if (s.act) await s.act(page);
-  await page.waitForTimeout(400);
+  await settled(page);
   return { page, ctx };
 }
