@@ -153,7 +153,7 @@ paths:
       x-nebula-scope: read
       x-nebula-authz: { check: scope }
       tags: [store]
-      summary: Search registries the tenant allows
+      summary: Search the local catalog and, for an administrator (the right that lists registries), the registries the tenant can install from. A registry entry names its registry; an id the local catalog has is listed once, as the local entry.
       x-nebula-mcp: { readOnly: true }
       parameters:
         - { name: q, in: query, schema: { type: string } }
@@ -4211,6 +4211,7 @@ components:
         requestedPermissions: { type: array, items: { type: string } }
         installed: { type: boolean }
         core: { type: boolean, description: "A required core extension (manifest coreExtension): provisioning installs it default-on." }
+        registry: { type: string, description: "The registry the entry comes from; absent for the local catalog. Only an administrator is offered registry entries." }
     StoreEntryPage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/StoreEntry" } } } } ]
     Datasource:

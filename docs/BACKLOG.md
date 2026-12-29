@@ -66,7 +66,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M2.4 hello-ext built and loaded without rebuilding core (the proof)
 - [x] M2.5 Isolation tests (CSS leak, DOM access) in a real browser Done: CSS leak and shadow-DOM isolation e2e in headless Chromium (tests/e2e/shell.test.mjs). Todo: review for more attack cases, run against remote BASE_URL
 - [x] M2.6 Shell screens for login/setup, extension store (M2c), agent chat (M2b.2/3) using @nebula/ui
-- [ ] M2.7 Audit rows for local installExtension, setMyExtensionEnabled and policy changes; searchStore over registries
+- [x] M2.7 DONE 2026-12-29 (branch m2-7) Audit rows for local installExtension, setMyExtensionEnabled and policy changes; searchStore over registries
 
 ## M2c Store UI
 - [x] M2c.1 Admin: browse, install, review permissions, approve, policy, uninstall Gaps: local installs are not in the audit log yet (only registry ops); searchStore lists only the local catalog

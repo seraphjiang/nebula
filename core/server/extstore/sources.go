@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/extscan"
 	"net/http"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
+	"nebula.dev/nebula/core/server/semver"
 	"nebula.dev/nebula/core/server/tenant"
 )
 
@@ -300,6 +302,51 @@ func (s *Service) ListRegistryExtensions(ctx context.Context, name, q string) ([
 		return nil, apierr.Conflict("registry_error", scrub(err), "Check the registry, or retry later.")
 	}
 	return ms, nil
+}
+
+// SearchRegistries is what searchStore merges in for an administrator (M2.7): the extensions every registry the tenant can install from offers,
+// matching q, with the highest version that is not revoked as the latest and the permissions that version asks for. It needs the same right as
+// listRegistries and answers nothing otherwise; an unreachable or failing registry is left out, so one bad registry never fails the search. It reads
+// the registry listings only: nothing is downloaded, installed or stored.
+func (s *Service) SearchRegistries(ctx context.Context, q string) []extensions.RegistryOffer {
+	if _, err := admin(ctx); err != nil {
+		return nil
+	}
+	regs, err := s.registries(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []extensions.RegistryOffer
+	for _, r := range regs {
+		src, err := s.src(ctx, r.Name)
+		if err != nil {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ms, err := src.List(cctx, extsrc.Query{Text: q})
+		cancel()
+		if err != nil {
+			continue
+		}
+		for _, m := range ms {
+			best := -1
+			for i, v := range m.Versions {
+				if v.Revoked {
+					continue
+				}
+				if best < 0 || semver.CompareStrings(v.Version, m.Versions[best].Version) > 0 {
+					best = i
+				}
+			}
+			if best < 0 {
+				continue
+			}
+			v := m.Versions[best]
+			out = append(out, extensions.RegistryOffer{Registry: r.Name, ID: m.ID, Name: m.Name, Description: m.Description, Publisher: m.Publisher,
+				LatestVersion: v.Version, Categories: m.Categories, Permissions: v.Permissions})
+		}
+	}
+	return out
 }
 
 // ---- upload ----

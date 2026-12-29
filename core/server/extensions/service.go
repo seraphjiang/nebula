@@ -43,6 +43,7 @@ type Service struct {
 	installCheck []func(ctx context.Context, m *manifest.Manifest) error
 	scan         *extscan.Service
 	firstParty   FirstPartyCheck
+	regSearch    RegistrySearch
 }
 
 // SetScanner installs the security scan (X29.3): installs from the local catalog are scanned before anything is
@@ -172,7 +173,22 @@ type StoreEntry struct {
 	RequestedPermissions []string `json:"requestedPermissions"`
 	Installed            bool     `json:"installed"`
 	Core                 bool     `json:"core,omitempty"` // a required core extension (manifest coreExtension)
+	// Registry names the registry the entry comes from; empty for the local catalog. Only an administrator is offered registry entries.
+	Registry string `json:"registry,omitempty"`
 }
+
+// RegistryOffer is one extension a registry offers, as the store search merges it (M2.7).
+type RegistryOffer struct {
+	Registry, ID, Name, Description, Publisher, LatestVersion string
+	Categories, Permissions                                   []string
+}
+
+// RegistrySearch asks the registries the tenant can install from for what matches q. It is called only for an administrator (the right that lists
+// registries) and must answer from the caller's own tenant; an unreachable registry is left out, not an error.
+type RegistrySearch func(ctx context.Context, q string) []RegistryOffer
+
+// SetRegistrySearch lets searchStore include the offers of the registries (nil: the local catalog only).
+func (s *Service) SetRegistrySearch(f RegistrySearch) { s.regSearch = f }
 
 type StorePage struct {
 	Items      []StoreEntry `json:"items"`
@@ -555,7 +571,41 @@ func (s *Service) Get(ctx context.Context, id string) (Extension, error) {
 	return s.view(ctx, te)
 }
 
+// audited writes the one audit row of an operation (M2.7): tenant and actor from the signed-in principal, the id as the target, the outcome from the
+// error (denied for 401 and 403, failed otherwise). Detail holds ids, versions and names of permissions, never a manifest, a file or a secret. Without
+// an audit log it is a no-op; an audit failure after a success is returned, like everywhere else in this service.
+func (s *Service) audited(ctx context.Context, action, target string, err error, detail map[string]any) error {
+	if s.deps == nil {
+		return err
+	}
+	if _, perr := principal(ctx); perr != nil {
+		return err // nobody to record the row for
+	}
+	return s.deps.Record(ctx, action, target, err, detail)
+}
+
 func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) (Extension, error) {
+	d := map[string]any{}
+	out, err := s.install(ctx, req, dryRun, d)
+	if err == nil && dryRun {
+		return out, nil // a dry run stores nothing, so there is nothing to record
+	}
+	if rerr := s.audited(ctx, "extension.install", req.ID, err, d); err == nil && rerr != nil {
+		return Extension{}, rerr
+	}
+	return out, err
+}
+
+func (s *Service) install(ctx context.Context, req InstallRequest, dryRun bool, d map[string]any) (Extension, error) {
+	if req.Version != "" {
+		d["requestedVersion"] = req.Version
+	}
+	if len(req.GrantPermissions) > 0 {
+		d["granted"] = req.GrantPermissions
+	}
+	if req.AllowUnsigned {
+		d["allowUnsigned"] = true
+	}
 	p, err := principal(ctx)
 	if err != nil {
 		return Extension{}, err
@@ -582,10 +632,12 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 		}
 		plan = extdeps.PlanInstall(u, req.ID, false)
 		if perr := plan.Err(); perr != nil {
-			return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, perr, map[string]any{"problems": plan.Problems})
+			d["problems"] = plan.Problems
+			return Extension{}, perr
 		}
 		if cerr := extdeps.CheckInstallConfirmation(plan, req.WithDependencies, req.Confirm); cerr != nil {
-			return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, cerr, map[string]any{"plan": plan.Steps})
+			d["plan"] = plan.Steps
+			return Extension{}, cerr
 		}
 	}
 	if !dryRun {
@@ -595,7 +647,8 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 			for _, st := range plan.Steps[:len(plan.Steps)-1] {
 				offers := s.deps.LocalOffers(ctx, st.ID)
 				if len(offers) != 1 || offers[0].Digest != st.Digest || st.Source != "local" {
-					return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, apierr.Conflict("plan_changed", "the source of "+st.ID+" changed since the plan was made", "Plan again and confirm the new plan."), map[string]any{"step": st})
+					d["step"] = st
+					return Extension{}, apierr.Conflict("plan_changed", "the source of "+st.ID+" changed since the plan was made", "Plan again and confirm the new plan.")
 				}
 				dep, _ := s.cat.Get(st.ID)
 				if !s.cfg.AllowUnsigned && !req.AllowUnsigned {
@@ -619,12 +672,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 			return Extension{}, err
 		}
 		s.recordScan(ctx, entry, sum)
-		if s.deps != nil {
-			detail := map[string]any{"version": te.Version, "plan": plan.Steps}
-			if aerr := s.deps.Record(ctx, "extension.install", req.ID, nil, detail); aerr != nil {
-				return Extension{}, aerr
-			}
-		}
+		d["version"], d["plan"] = te.Version, plan.Steps
 	}
 	out, err := s.view(ctx, te)
 	if dryRun && sum != nil && err == nil {
@@ -678,6 +726,27 @@ func (s *Service) prepareInstall(ctx context.Context, req InstallRequest) (*mani
 }
 
 func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRun bool) (Extension, error) {
+	d := map[string]any{}
+	out, err := s.patch(ctx, id, patch, dryRun, d)
+	if err == nil && dryRun {
+		return out, nil
+	}
+	if rerr := s.audited(ctx, "extension.policy", id, err, d); err == nil && rerr != nil {
+		return Extension{}, rerr
+	}
+	return out, err
+}
+
+func (s *Service) patch(ctx context.Context, id string, patch PolicyPatch, dryRun bool, d map[string]any) (Extension, error) {
+	if patch.Policy != nil {
+		d["policy"] = *patch.Policy
+	}
+	if patch.PinVersion != nil {
+		d["pinVersion"] = *patch.PinVersion
+	}
+	if len(patch.GrantPermissions) > 0 {
+		d["granted"] = patch.GrantPermissions
+	}
 	te, p, err := s.get(ctx, id)
 	if err != nil {
 		return Extension{}, err
@@ -713,7 +782,7 @@ func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRu
 	var changes []store.TenantExt // other extensions this change moves (dependencies raised, dependents blocked)
 	if s.deps != nil && patch.Policy != nil {
 		var err error
-		if changes, err = s.planPolicy(ctx, te, *patch.Policy, patch); err != nil {
+		if changes, err = s.planPolicy(ctx, te, *patch.Policy, patch, d); err != nil {
 			return Extension{}, err
 		}
 	}
@@ -726,14 +795,12 @@ func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRu
 		if err := s.st.PutExt(ctx, te); err != nil {
 			return Extension{}, err
 		}
-		if s.deps != nil && patch.Policy != nil {
+		if len(changes) > 0 {
 			ids := []string{}
 			for _, c := range changes {
 				ids = append(ids, c.ID+"="+c.Policy)
 			}
-			if aerr := s.deps.Record(ctx, "extension.policy", id, nil, map[string]any{"policy": *patch.Policy, "alsoChanged": ids}); aerr != nil {
-				return Extension{}, aerr
-			}
+			d["alsoChanged"] = ids
 		}
 	}
 	return s.view(ctx, te)
@@ -741,7 +808,7 @@ func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRu
 
 // planPolicy checks a policy change against the dependency graph. It returns the other extensions that must
 // change with it: dependencies raised to the new policy (withDependencies) or dependents blocked (cascade).
-func (s *Service) planPolicy(ctx context.Context, te store.TenantExt, policy string, patch PolicyPatch) ([]store.TenantExt, error) {
+func (s *Service) planPolicy(ctx context.Context, te store.TenantExt, policy string, patch PolicyPatch, d map[string]any) ([]store.TenantExt, error) {
 	if cur, ok, err := s.st.GetExt(ctx, te.ID); err != nil || (ok && cur.Policy == policy) {
 		return nil, err // unchanged policy: nothing to resolve (te already carries the new value)
 	}
@@ -751,7 +818,8 @@ func (s *Service) planPolicy(ctx context.Context, te store.TenantExt, policy str
 	}
 	plan := extdeps.PlanPolicy(u, te.ID, policy, patch.Cascade, patch.WithDependencies)
 	if perr := plan.Err(); perr != nil {
-		return nil, s.deps.Record(ctx, "extension.policy", te.ID, perr, map[string]any{"policy": policy, "problems": plan.Problems})
+		d["problems"] = plan.Problems
+		return nil, perr
 	}
 	others := plan.Steps[:max(len(plan.Steps)-1, 0)]
 	if policy == "blocked" {
@@ -760,7 +828,7 @@ func (s *Service) planPolicy(ctx context.Context, te store.TenantExt, policy str
 	if len(others) > 0 {
 		if policy == "blocked" {
 			if plan.Confirm == "" || patch.Confirm != plan.Confirm {
-				return nil, s.deps.Record(ctx, "extension.policy", te.ID, extdeps.NeedConfirmation(plan, "cascade=true"), map[string]any{"policy": policy})
+				return nil, extdeps.NeedConfirmation(plan, "cascade=true")
 			}
 		} else if !patch.WithDependencies {
 			return nil, extdeps.NeedConfirmation(plan, "withDependencies=true")
@@ -850,6 +918,19 @@ func (s *Service) SetMine(ctx context.Context, id string, enabled bool) (Extensi
 
 // SetMineCascade is SetMine with the cascade option for disabling.
 func (s *Service) SetMineCascade(ctx context.Context, id string, enabled bool, cascade bool, confirm string) (Extension, error) {
+	d := map[string]any{}
+	out, err := s.setMine(ctx, id, enabled, cascade, confirm, d)
+	action := "extension.disable-mine"
+	if enabled {
+		action = "extension.enable-mine"
+	}
+	if rerr := s.audited(ctx, action, id, err, d); err == nil && rerr != nil {
+		return Extension{}, rerr
+	}
+	return out, err
+}
+
+func (s *Service) setMine(ctx context.Context, id string, enabled bool, cascade bool, confirm string, d map[string]any) (Extension, error) {
 	te, _, err := s.get(ctx, id)
 	if err != nil {
 		return Extension{}, err
@@ -866,8 +947,19 @@ func (s *Service) SetMineCascade(ctx context.Context, id string, enabled bool, c
 			return Extension{}, err
 		}
 		if enabled {
-			if err := s.enableWithDependencies(ctx, u, id, map[string]bool{}); err != nil {
+			seen := map[string]bool{}
+			if err := s.enableWithDependencies(ctx, u, id, seen); err != nil {
 				return Extension{}, err
+			}
+			if len(seen) > 1 {
+				with := []string{}
+				for k := range seen {
+					if k != id {
+						with = append(with, k)
+					}
+				}
+				slices.Sort(with)
+				d["alsoEnabled"] = with
 			}
 			return s.view(ctx, te)
 		}
@@ -880,9 +972,9 @@ func (s *Service) SetMineCascade(ctx context.Context, id string, enabled bool, c
 		if len(on) > 0 {
 			token := extdeps.ConfirmToken(id, on)
 			if !cascade || confirm != token {
-				e := apierr.Conflict("has_dependents", id+" is required by "+strings.Join(on, ", ")+", which you have enabled",
+				d["dependents"] = on
+				return Extension{}, apierr.Conflict("has_dependents", id+" is required by "+strings.Join(on, ", ")+", which you have enabled",
 					"Disable them first, or repeat with cascade=true and confirm="+token+".")
-				return Extension{}, s.deps.Record(ctx, "extension.disable-mine", id, e, map[string]any{"dependents": on})
 			}
 			for _, d := range on {
 				if dte, ok, _ := s.st.GetExt(ctx, d); ok && dte.Policy == "required" {
@@ -892,7 +984,7 @@ func (s *Service) SetMineCascade(ctx context.Context, id string, enabled bool, c
 					return Extension{}, err
 				}
 			}
-			_ = s.deps.Record(ctx, "extension.disable-mine", id, nil, map[string]any{"cascade": on})
+			d["cascade"] = on
 		}
 	}
 	if err := s.st.SetUserPref(ctx, id, enabled); err != nil {
@@ -928,7 +1020,8 @@ func (s *Service) enableWithDependencies(ctx context.Context, u extdeps.Universe
 }
 
 func (s *Service) Search(ctx context.Context, q, category, cursor string, limit int) (StorePage, error) {
-	if _, err := principal(ctx); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return StorePage{}, err
 	}
 	installed, err := s.st.ListExt(ctx)
@@ -940,10 +1033,32 @@ func (s *Service) Search(ctx context.Context, q, category, cursor string, limit 
 		have[te.ID] = true
 	}
 	limit = clampLimit(limit)
-	page := StorePage{Items: []StoreEntry{}}
+	var all []StoreEntry // local catalog first, then what the registries offer that the catalog does not already have
+	local := map[string]bool{}
 	for _, e := range s.cat.All() {
 		m := e.Manifest
-		if m.ID <= cursor || !m.Matches(q) || (category != "" && !slices.Contains(m.Categories, category)) {
+		if !m.Matches(q) || (category != "" && !slices.Contains(m.Categories, category)) {
+			continue
+		}
+		local[m.ID] = true
+		all = append(all, StoreEntry{ID: m.ID, Name: m.Name, Description: m.Description,
+			LatestVersion: m.Version, Publisher: m.Publisher, Categories: nz(m.Categories),
+			RequestedPermissions: nz(m.Permissions), Installed: have[m.ID], Core: m.CoreExtension})
+	}
+	if s.regSearch != nil && requireAdmin(p) == nil { // the registries are listed by administrators only: the same right
+		for _, o := range s.regSearch(ctx, q) {
+			if o.ID == "" || local[o.ID] || (category != "" && !slices.Contains(o.Categories, category)) {
+				continue
+			}
+			local[o.ID] = true // the first registry that offers an id wins
+			all = append(all, StoreEntry{ID: o.ID, Name: o.Name, Description: o.Description, LatestVersion: o.LatestVersion, Publisher: o.Publisher,
+				Categories: nz(o.Categories), RequestedPermissions: nz(o.Permissions), Installed: have[o.ID], Registry: o.Registry})
+		}
+		slices.SortStableFunc(all, func(a, b StoreEntry) int { return strings.Compare(a.ID, b.ID) })
+	}
+	page := StorePage{Items: []StoreEntry{}}
+	for _, e := range all {
+		if e.ID <= cursor {
 			continue
 		}
 		if len(page.Items) == limit {
@@ -951,9 +1066,7 @@ func (s *Service) Search(ctx context.Context, q, category, cursor string, limit 
 			page.NextCursor = &next
 			break
 		}
-		page.Items = append(page.Items, StoreEntry{ID: m.ID, Name: m.Name, Description: m.Description,
-			LatestVersion: m.Version, Publisher: m.Publisher, Categories: nz(m.Categories),
-			RequestedPermissions: nz(m.Permissions), Installed: have[m.ID], Core: m.CoreExtension})
+		page.Items = append(page.Items, e)
 	}
 	return page, nil
 }

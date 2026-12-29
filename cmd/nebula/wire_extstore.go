@@ -210,6 +210,7 @@ func init() {
 			if env.Ext != nil {
 				env.Ext.SetGate(svc)
 				env.Ext.SetFirstPartyCheck(svc.FirstParty)
+				env.Ext.SetRegistrySearch(svc.SearchRegistries) // searchStore also lists what the registries offer, for an administrator (M2.7)
 			}
 			if env.Services != nil {
 				env.Services.ExtStore = svc

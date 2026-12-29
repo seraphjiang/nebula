@@ -266,7 +266,11 @@ func (s *Service) Record(ctx context.Context, action, target string, err error, 
 		}
 		detail["error"] = err.Error()
 	}
-	if aerr := l.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: out, Detail: detail}); aerr != nil && err == nil {
+	e := audit.Entry{Action: action, Target: target, Outcome: out, Detail: detail}
+	if p, ok := tenant.PrincipalFrom(ctx); ok { // tenant and actor are written explicitly, from the same principal the log would take (M2.7)
+		e.Tenant, e.Actor = p.TenantID, p.UserID
+	}
+	if aerr := l.Record(ctx, e); aerr != nil && err == nil {
 		return aerr
 	}
 	return err
