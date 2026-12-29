@@ -242,11 +242,11 @@ test.describe("Traces (fake OpenSearch)", () => {
   test("X25.dr-2: Traces shows the deploys and releases found in the logs near this time, and is silent when the logs have none", async ({ browser, a11y }) => {
     const o = await openOn(browser, env.srv.url, "admin", "acme", "/");
     const { page, context } = o;
-    let asked = null, lines = [[Date.now() - 25 * 60000, "payment", "deployed payment v2.14.0: gateway client timeout lowered"]];
+    const asks = []; let lines = [[Date.now() - 25 * 60000, "payment", "deployed payment v2.14.0: gateway client timeout lowered"]];
     await page.route(/\/v1\/query$/, (r) => {
       const b = r.request().postDataJSON();
       if (!/like\(body,/.test(b.text)) return r.fallback();
-      asked = b;
+      asks.push(b);
       return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ frames: [{ name: "ppl", fields: [{ name: "@timestamp", type: "time" }, { name: "service", type: "string" }, { name: "body", type: "string" }], values: [lines.map((l) => l[0]), lines.map((l) => l[1]), lines.map((l) => l[2])] }] }) });
     });
     await page.goto(env.srv.url + "/traces?service=payment");
@@ -257,13 +257,17 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(strip.getByTestId("changes-explorer")).toHaveAttribute("href", /^\/explorer\?q=service%3Apayment/);
     await expect(strip.getByTestId("changes-coverage")).toHaveText("Changes for payment"); // X25.p13-3: the strip says what it covers
     await expect(strip.getByTestId("changes-service")).toHaveValue("payment"); // and lets a person pick another service
-    expect(asked.text).toMatch(/where service = 'payment'/);
-    expect(asked.text).toMatch(/source=otel-logs-demo/); // the logs source of this page's pair
-    expect(asked.timeRange.from).toBe("now-6h"); // a change comes before its effects: the hour on screen is looked at from six hours back
-    asked = null;
+    // the set of questions asked, not the last one (a superseded question may be issued late under load): one with the service, all on the logs source of this page's pair, none twice
+    const ask = asks.find((b) => /where service = 'payment'/.test(b.text));
+    expect(ask, "a question about payment was asked").toBeTruthy();
+    expect(asks.every((b) => /source=otel-logs-demo/.test(b.text))).toBe(true);
+    expect(ask.timeRange.from).toBe("now-6h"); // a change comes before its effects: the hour on screen is looked at from six hours back
+    const keyOf = (b) => [b.datasource, b.text, b.timeRange.from, b.timeRange.to].join("|");
+    expect(new Set(asks.map(keyOf)).size, "no question is asked twice").toBe(asks.length);
+    asks.length = 0;
     await strip.getByTestId("changes-service").selectOption("");
     await expect(strip.getByTestId("changes-coverage")).toHaveText("Changes for all services");
-    await expect.poll(() => asked?.text ?? "").not.toMatch(/where service =/);
+    await expect.poll(() => asks.some((b) => !/where service =/.test(b.text))).toBe(true);
     await a11y(page);
     // nothing found: no strip, no empty box
     lines = [];
@@ -272,6 +276,34 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(page.getByTestId("trace-results")).toBeVisible();
     await expect(page.getByTestId("changes-none")).toContainText("No deploy or release found in this range"); // an empty answer is said, never a vanished strip
     await expect(page.getByTestId("changes-none")).toContainText("otel-logs-demo");
+    await context.close();
+  });
+  // X25.p13b: an answer to an older question never replaces the answer to the newer one (a person would read another service's changes under "Changes for payment")
+  test("X25.p13b: the Changes strip ignores a late answer to an older question and a superseded question asks nothing", async ({ browser }) => {
+    const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/");
+    const asks = [];
+    const reply = (rows) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ frames: [{ name: "ppl", fields: [{ name: "@timestamp", type: "time" }, { name: "service", type: "string" }, { name: "body", type: "string" }], values: [rows.map(() => Date.now() - 25 * 60000), rows.map((r) => r[0]), rows.map((r) => r[1])] }] }) });
+    await page.route(/\/v1\/query$/, async (r) => {
+      const b = r.request().postDataJSON();
+      if (!/like\(body,/.test(b.text)) return r.fallback();
+      asks.push(b);
+      if (/where service = 'payment'/.test(b.text)) return r.fulfill(reply([["payment", "deployed payment v2.14.0"]]));
+      await new Promise((x) => setTimeout(x, 2500)); // the all-services answer is slow, so it arrives after the newer question's answer
+      return r.fulfill(reply([["checkout", "deployed checkout v9.9.9"]]));
+    });
+    await page.goto(env.srv.url + "/traces?service=payment");
+    await page.getByTestId("traces").waitFor();
+    const strip = page.getByTestId("changes");
+    await expect(strip.getByTestId("change")).toContainText("deployed payment v2.14.0");
+    await strip.getByTestId("changes-service").selectOption(""); // question A: every service (slow)
+    await expect(strip).toHaveAttribute("data-status", "loading");
+    await strip.getByTestId("changes-service").selectOption("payment"); // question B: payment, answered at once
+    await expect(strip.getByTestId("changes-coverage")).toHaveText("Changes for payment");
+    await expect(strip.getByTestId("change")).toContainText("deployed payment v2.14.0");
+    await page.waitForTimeout(3200); // A's answer has come by now
+    await expect(strip.getByTestId("changes-coverage")).toHaveText("Changes for payment");
+    await expect(strip.getByTestId("change")).toContainText("deployed payment v2.14.0");
+    await expect(strip.getByTestId("change")).not.toContainText("checkout");
     await context.close();
   });
 

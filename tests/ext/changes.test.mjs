@@ -79,6 +79,14 @@ test("when the service has none, every service is asked, because one service's c
   assert.equal(r.status, "found"); assert.equal(r.scope, "all"); assert.equal(r.changes[0].service, "payment");
   assert.match(asked[0].text, /where service = 'checkout'/); assert.doesNotMatch(asked[1].text, /where service/);
 });
+test("X25.p13b: a question that was superseded asks nothing, before the first query or between the two", async () => {
+  const one = fakeCtx({ answers: [[["2026-12-29T08:41:00Z", "checkout", "deployed checkout v2"]]] });
+  await C.findChanges(one.ctx, RANGE, "checkout", undefined, () => false);
+  assert.equal(one.asked.length, 0);
+  let calls = 0; const two = fakeCtx({ answers: [[], [["2026-12-29T08:41:00Z", "payment", "deployed payment v2"]]] });
+  await C.findChanges(two.ctx, RANGE, "checkout", undefined, () => ++calls <= 2); // alive for the start and the first query, then superseded
+  assert.equal(two.asked.length, 1, "the fallback to every service is not asked once the question is stale");
+});
 test("nothing found anywhere says none, with the words and the source; no logs source says nosource; a refusal says why", async () => {
   const none = await C.findChanges(fakeCtx({ answers: [[], []], pref: { source: "otel-logs-drill" } }).ctx, RANGE, "checkout");
   assert.equal(none.status, "none"); assert.equal(none.source, "otel-logs-drill"); assert.deepEqual(none.words, C.DEFAULT_WORDS);
