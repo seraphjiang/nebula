@@ -395,6 +395,13 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("coverage-text")).not.toContainText("approve it again");
     await expect(o.page.getByTestId("coverage-resume")).toBeVisible();
     await checkA11y(o.page, testInfo);
+    // X25.p14-9: two services firing: the strip covers every service and offers both, it does not pick one
+    groups = [grp({ approvedHash: "new-hash", hash: "new-hash" })];
+    const t = new Date(Date.now() - 600000).toISOString();
+    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [{ fingerprint: "a1", state: "firing", since: t, labels: { service: "checkout" } }, { fingerprint: "a2", state: "firing", since: t, labels: { service: "payment" } }] }) }));
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("changes-coverage")).toHaveText("Changes for all services");
+    await expect(o.page.getByTestId("changes-service").locator("option")).toHaveText(["All services", "checkout", "payment"]);
     await o.context.close();
   });
 

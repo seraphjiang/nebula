@@ -1,5 +1,6 @@
 // The "Changes around this time" strip (X25.dr-2, X25.dr-5, X25.p13-3): deploys and releases found in the logs near an incident, so a person who starts from the symptom
 // sees what changed. It always says something: the lines found, or in words that none was found, that there is no logs source, or why the look failed.
+import { Select } from "@nebula/ui";
 import { useEffect, useState } from "preact/hooks";
 import type { ExtensionContext } from "@nebula/sdk";
 import { findChanges, relation, type Looked } from "./changes";
@@ -34,8 +35,8 @@ export function ChangesStrip({ ctx, range, at, service, choices, prefer, go }: {
     : found.status === "none" ? `No deploy or release found in this range (${day(range.from)} to ${day(range.to)}), looking for ${found.words.join(", ")} in ${found.source}.` : "";
   const services = [...new Set([...(service ? [service] : []), ...(scope ? [scope] : []), ...(choices ?? []), ...seen])];
   const picker = services.length > 0 || scope ? (
-    <label class="ch-pick"><span class="ch-rel">Service</span> <select aria-label="Show changes for service" data-testid="changes-service" value={scope ?? ""} onChange={(e) => setPick((e.currentTarget as HTMLSelectElement).value)}>
-      <option value="">All services</option>{services.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+    <span class="ch-pick"><span class="ch-rel">Service</span> <Select aria-label="Show changes for service" data-testid="changes-service" value={scope ?? ""} onChange={(e: Event) => setPick((e.currentTarget as HTMLSelectElement).value)}
+      options={[{ value: "", label: "All services" }, ...services.map((s) => ({ value: s, label: s }))]} /></span>
   ) : null;
   const summary = text ? `${cov}: ${text}` : `${cov}: ${oneLine(first!)}`;
   return (
