@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Alert groups approved by an administrator who holds only the admin role no longer fall back to "Changed, needs approval" (X25.p15-1): the author check intersected scope names as strings, so the scope list `["admin"]` never matched `query`; it now uses the rights the author really has (admin implies read, write and query), never more than the run principal allows. Scheduled reports had the same check and are fixed. The review audit row now names the cause (`why`).
+
 - Agent resume ids across restarts (R107-03): event ids start at the process start time in seconds shifted by 20 bits (below 2^53), so a `Last-Event-ID` kept from before a restart answers 409 `resume_gap`; the per-session counter map is capped at 4096 (a full map raises one floor for all sessions, ids only grow). The id parameter pattern allows up to 16 digits.
 
 - Agent resume (R106-02, R106-03): event ids continue across the turns of a session, so a stale `Last-Event-ID` from an earlier turn answers 409 `resume_gap` instead of skipping events; the replay buffer is also capped at 4 MiB (oldest events dropped first, a resume that needs one gets 409 `resume_gap`).

@@ -147,10 +147,12 @@ func (s *Service) isLagging(group string) bool {
 
 // ---- authority ----
 
-func intersectScopes(a, b []string) []string {
+// intersectScopes keeps the scopes of a that the person b really holds, the ones "admin" implies included (X25.p15-1): a person whose only role is
+// admin has the scope list ["admin"] and still holds read, write and query. Nothing is added to a: the result is never wider than a.
+func intersectScopes(a []string, b tenant.Principal) []string {
 	out := []string{}
 	for _, x := range a {
-		if slices.Contains(b, x) && !slices.Contains(out, x) {
+		if b.HasScope(x) && !slices.Contains(out, x) {
 			out = append(out, x)
 		}
 	}
@@ -189,9 +191,9 @@ func (s *Service) effective(ctx context.Context, tn string, rp tenant.Principal,
 		return rp, p, "author_gone"
 	}
 	eff = rp
-	eff.Scopes = intersectScopes(rp.Scopes, p.Scopes)
+	eff.Scopes = intersectScopes(rp.Scopes, p)
 	eff.Datasources = intersectDS(rp.Datasources, p.Datasources)
-	if !slices.Contains(eff.Scopes, "query") {
+	if !eff.HasScope("query") {
 		return rp, p, "query_scope_lost"
 	}
 	return eff, p, ""
@@ -579,7 +581,7 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobID, jobIden
 		todo = append(todo, s.prepare(ctx, tn, rp, row, rule, now))
 	}
 	cache := map[string]queryOutcome{}
-	reviewNeeded := false
+	reviewNeeded, reviewWhy := false, ""
 	for i, pr := range todo {
 		var obs []Obs
 		failed := true
@@ -587,6 +589,9 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobID, jobIden
 		case pr.denied != "":
 			res.Denied++
 			reviewNeeded = true
+			if reviewWhy == "" {
+				reviewWhy = pr.denied
+			}
 			s.o.Log.Warn("alerting: rule denied", "rule", pr.rule.ID, "why", pr.denied)
 		case pr.failed != "":
 			s.o.Log.Warn("alerting: rule cannot run", "rule", pr.rule.ID, "why", pr.failed)
@@ -645,7 +650,7 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobID, jobIden
 	res.Notified = s.drainOutbox(ctx, tn) // everything pending of the workspace, this round's and what a crash left
 	s.noteLag(ctx, tn, g.ID, res)
 	if reviewNeeded {
-		s.groupNeedsReview(ctx, tn, g)
+		s.groupNeedsReview(ctx, tn, g, reviewWhy)
 	}
 	s.auditRound(tn, g.ID, res, now)
 	return res, nil
@@ -785,7 +790,7 @@ func (s *Service) noteLag(ctx context.Context, tn, group string, res GroupResult
 
 // groupNeedsReview moves a group with a denied rule to pending_review once, so a person sees it (ALERTING 3.2). Its approved version keeps
 // running for the other rules; nothing is silently stopped.
-func (s *Service) groupNeedsReview(ctx context.Context, tn string, g *GroupRow) {
+func (s *Service) groupNeedsReview(ctx context.Context, tn string, g *GroupRow, why string) {
 	cur, err := s.db.group(ctx, tn, g.ID)
 	if err != nil || cur.State == "pending_review" || cur.State == "paused" {
 		return
@@ -796,7 +801,7 @@ func (s *Service) groupNeedsReview(ctx context.Context, tn string, g *GroupRow) 
 	if err := s.db.putGroup(ctx, cur, prev, false); err != nil {
 		return
 	}
-	s.auditSystem(tn, "alerting.group.review", "group/"+g.ID, "denied", map[string]any{"reason": "a rule's author lost the right to run it"})
+	s.auditSystem(tn, "alerting.group.review", "group/"+g.ID, "denied", map[string]any{"reason": "a rule's author lost the right to run it", "why": why})
 	if s.o.Notify != nil {
 		s.o.Notify.Signal(ctx, tn, "alert_review:"+g.ID, "system.alert_review", map[string]any{"group": g.Body.Name, "link": "/alerting?group=" + g.ID}, "")
 	}

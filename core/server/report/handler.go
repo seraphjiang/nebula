@@ -49,10 +49,11 @@ func intersectDS(a, b []string) []string {
 	return out
 }
 
-func intersectScopes(a, b []string) []string {
+// intersectScopes keeps the scopes of a that the person b really holds, those "admin" implies included (X25.p15-1); never wider than a.
+func intersectScopes(a []string, b tenant.Principal) []string {
 	out := []string{}
 	for _, x := range a {
-		if slices.Contains(b, x) && !slices.Contains(out, x) {
+		if b.HasScope(x) && !slices.Contains(out, x) {
 			out = append(out, x)
 		}
 	}
@@ -82,12 +83,12 @@ func (s *Service) effective(ctx context.Context, j *scheduler.Job, reportID stri
 		}
 	}
 	eff := rp
-	eff.Scopes = intersectScopes(rp.Scopes, ap.Scopes)
+	eff.Scopes = intersectScopes(rp.Scopes, ap)
 	eff.Datasources = intersectDS(rp.Datasources, ap.Datasources)
 	if eff.Datasources == nil {
 		eff.Datasources = []string{} // never unrestricted: a run principal has an allowlist
 	}
-	if !slices.Contains(eff.Scopes, "query") {
+	if !eff.HasScope("query") {
 		return rp, "query_scope_lost"
 	}
 	return eff, ""
