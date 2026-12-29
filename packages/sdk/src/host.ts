@@ -262,6 +262,8 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   if (/^\/v1\/scheduler\/trigger-keys(\/|$)/i.test(q)) return !read;
   // X34.2b: channels are egress sinks with their own allowlists and secrets: every channel write is an authority change
   if (/^\/v1\/notify\/channels(\/|$)/i.test(q)) return !read;
+  // M6.3: outbound OAuth integrations (client secrets, tokens, who may use them) and webhooks (where data is sent): every write, authorize and test is an authority change
+  if (/^\/v1\/(integrations|webhooks)(\/|$)/i.test(q)) return !read;
   // X35.6b: approving an external recipient of a report lets data links leave the workspace: an authority change of the same kind
   if (/^\/v1\/reports\/[^/]+\/recipients(\/|$)/i.test(q)) return !read;
   // X34.2d: approving an alert group binds an identity and a data source to unattended evaluation, the routing policy decides where alerts go and

@@ -23,7 +23,7 @@ So the model is: **tenant isolation (strong) plus scope by operation (coarse) pl
 | ext | 4 | `/v1/x/...`: the extension decides (S-035). |
 | public | 1 | `/healthz`. |
 
-Routes outside the spec (served by `httpapi` and the auth module): `GET /openapi.json` and `GET /llms.txt` (public, describe the API: S-036), `GET /ext/{id}/{version}/{path}` (authenticated, tenant scoped, type allowlisted, S-001 fixed), `POST|DELETE /ext/_session` (mints and clears the asset session; authenticated), `GET /` and `/_shell/*` (public static shell), `/auth/status|setup|login|logout|oidc/*` (login surface; `setup` only while no user exists), `/oauth/*` and the two `/.well-known` documents (OAuth server, each handler checks its own state; X30.14), the test mode login (`NEBULA_TEST_MODE`, refused in production by S-019). None of these touches tenant data without a credential, except the login surface by design.
+Routes outside the spec (served by `httpapi` and the auth module): `GET /openapi.json` and `GET /llms.txt` (public, describe the API: S-036), `GET /ext/{id}/{version}/{path}` (authenticated, tenant scoped, type allowlisted, S-001 fixed), `POST|DELETE /ext/_session` (mints and clears the asset session; authenticated), `GET /` and `/_shell/*` (public static shell), `/auth/status|setup|login|logout|oidc/*` (login surface; `setup` only while no user exists), `/oauth/*` and the two `/.well-known` documents (OAuth server, each handler checks its own state; X30.14), `GET /integrations/oauth/callback` (M6.3: the redirect target of an outbound OAuth provider; public, accepts only a valid, unexpired, unused state that names the tenant and the administrator who started it, never takes a tenant or a destination from the request), the test mode login (`NEBULA_TEST_MODE`, refused in production by S-019). None of these touches tenant data without a credential, except the login surface by design.
 
 MCP: `POST /mcp` needs `read`; `tools/list` shows only tools whose scope the caller has; `tools/call` checks the scope again and runs `execute`, so MCP cannot be looser than REST (the same code path). Tools marked `requiresApproval` stop unless the token has `approve:auto`. 82 of 125 operations are tools. Gap: the tool surface has no resource level rule either, so an agent with `query` and a datasource allowlist is the only resource scoped path.
 
@@ -152,6 +152,17 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/x/{extId}/{path}` | callExtensionPost | admin | explicit | no | ext | admin scope; the extension decides |
 | PUT `/v1/x/{extId}/{path}` | callExtensionPut | admin | explicit | no | ext | admin scope |
 | DELETE `/v1/x/{extId}/{path}` | callExtensionDelete | admin | explicit | no | ext | admin scope |
+| GET `/v1/integrations` | listIntegrations | admin | explicit | no | admin | tenant from the credential; secrets and tokens never returned |
+| PUT `/v1/integrations/{name}` | putIntegration | admin | explicit | no | admin | client secret write only (vault); new integration disabled and granted to nobody; changing endpoint, client or scopes drops stored tokens; audited |
+| DELETE `/v1/integrations/{name}` | deleteIntegration | admin | explicit | no | admin | removes the client secret and tokens from the vault; audited |
+| POST `/v1/integrations/{name}/authorize` | authorizeIntegration | admin | explicit | no | admin | state bound to the administrator and workspace, PKCE S256, single use, 10 minute expiry; the answer is a secret response (never replayed from the idempotency cache); audited |
+| POST `/v1/integrations/{name}/test` | testIntegration | admin | explicit | no | admin | reports only ok and expiry, never the token; audited |
+| POST `/v1/integrations/{name}/revoke` | revokeIntegration | admin | explicit | no | admin | removes tokens and disables; audited |
+| GET `/v1/webhooks` | listWebhooks | admin | explicit | no | admin | signing secret never returned |
+| PUT `/v1/webhooks/{name}` | putWebhook | admin | explicit | no | admin | secret write only (vault); https URL without credentials, checked again by the network guard at every delivery; audited |
+| DELETE `/v1/webhooks/{name}` | deleteWebhook | admin | explicit | no | admin | removes the secret and pending deliveries; audited |
+| POST `/v1/webhooks/{name}/test` | testWebhook | admin | explicit | no | admin | sends the fixed webhook.test event once; no effect under server.no_effects; audited |
+| GET `/v1/webhooks/{name}/deliveries` | listWebhookDeliveries | admin | explicit | no | admin | outcome, sizes and a keyed digest only |
 | GET `/v1/agent/mcp-servers` | listAgentMcpServers | admin | explicit | no | admin |  |
 | PUT `/v1/agent/mcp-servers/{name}` | putAgentMcpServer | admin | explicit | no | admin |  |
 | DELETE `/v1/agent/mcp-servers/{name}` | deleteAgentMcpServer | admin | explicit | no | admin |  |
