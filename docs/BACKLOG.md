@@ -1047,3 +1047,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] X45.2 `extensions/center` extension (server and UI) per the design; slices decided in X45.1
 - [ ] X45.3 Subscribe and trust flow in the Store (add center, pin key, per-extension enable), simplified install (one click with permission review)
 - [ ] X45.4 Tests: permission matrix, malicious publishers and packages, trust pin changes, two-instance e2e (center plus subscriber)
+
+## Reviewer pass 91 (2026-12-29)
+- [ ] R91-01 (minor, security first) revocations upsert `INSERT OR REPLACE ... signed=b2i(signed)`: a registry can re-list the same entry unsigned and a later unsigned withdrawal then lifts a signed revocation; keep `MAX(signed)` on conflict, check the migration marking old rows unsigned, regression test (owner: x45 lane)
+- [ ] R91-02 (nit) `tokenHeld` treats an empty token data source list as all while `MayUseDatasource` treats it as none; decision: at runtime an empty list stays none, the revoke check stays the stricter reading; fix the comment and commit text, document in AUTHORIZATION docs
+- [ ] R91-03 (nit) a scalar alert rule stays in `error` after a successful empty round until `nodata_rounds` elapse; fix with X34.2e evaluator
