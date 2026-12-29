@@ -95,3 +95,13 @@
 .ac-facts > div { display: flex; flex-direction: column; min-width: 0; }
 .ac-facts dt { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
 .ac-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* X25.p12-03: notifications */
+.ac-n-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ac-n-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ac-n-h3 { margin: 0; font-size: var(--nb-text-lg); }
+.ac-n-grow { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.ac-n-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ac-n-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ac-n-check { display: flex; gap: 8px; align-items: flex-start; font-size: var(--nb-text-sm); }
+.ac-n-routes > li { padding: 6px 10px; }
+@media (max-width: 640px) { .ac-n-acts .nb-btn { min-height: 40px; } }

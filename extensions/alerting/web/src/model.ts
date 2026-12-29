@@ -155,3 +155,35 @@ export function said(e: unknown): Said {
   return { code, text: m && !dev ? stop(m.replace(/^./, (c) => c.toUpperCase())) + (x.hint ? " " + stop(String(x.hint).trim().replace(/^./, (c) => c.toUpperCase())) : "") : "Something went wrong. Try again.", status };
 }
 export const isAdmin = (u: { roles: readonly string[]; scopes?: readonly string[] }): boolean => !!u.scopes?.includes("admin") || u.roles.includes("admin");
+
+/** X25.p12-01: is anything actually being checked? "Nothing is firing" is only true when something is checked and nothing is wrong. */
+export interface Coverage { kind: "none" | "waiting" | "paused" | "empty" | "partial" | "ok"; waiting: Group[]; checked: number }
+export function coverage(groups: Group[], rules: Rule[]): Coverage {
+  const waiting = groups.filter((g) => needsApproval(g));
+  const running = groups.filter((g) => g.state === "active" || (g.state === "paused" ? false : !!g.approvedHash));
+  const checked = rules.filter((r) => running.some((g) => g.id === r.group) && r.state !== "draft" && r.state !== "paused").length;
+  if (!groups.length) return { kind: "none", waiting, checked };
+  if (checked > 0) return { kind: waiting.length ? "partial" : "ok", waiting, checked };
+  if (waiting.length) return { kind: "waiting", waiting, checked };
+  if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked };
+  return { kind: "empty", waiting, checked };
+}
+
+// ---------- a new group (X25.p12-02) ----------
+
+export interface Identity { id: string; name: string; purpose?: string; purposeKind?: string; state?: string }
+export const INTERVALS = [["1m", "every minute"], ["5m", "every 5 minutes"], ["15m", "every 15 minutes"], ["1h", "every hour"]] as const;
+/** Only an active identity made for alerts can run a group. */
+export const alertIdentities = (l: Identity[]): Identity[] => l.filter((i) => i.purposeKind === "alert" && (!i.state || i.state === "active"));
+export function checkGroup(name: string, interval: string, identity: string): { field: "name" | "interval" | "identity"; text: string } | null {
+  const n = name.trim();
+  if ([...n].length < 3 || [...n].length > 80) return { field: "name", text: "Give the group a name of 3 to 80 characters, for example Checkout health." };
+  if (!/^[0-9]{1,6}[smhd]$/.test(interval)) return { field: "interval", text: "Choose how often the rules are checked." };
+  if (!identity) return { field: "identity", text: "Choose who the group runs as. The checks run with that identity's rights, not yours." };
+  return null;
+}
+/** Why "New rule" is off, in a sentence next to the button. */
+export const newRuleOff = (groups: Group[]): string => (groups.length ? "" : "A rule belongs to a group. Create a group first.");
+
+/** The name of the service identity a group runs as. The raw id is never shown in a sentence: an identity this person cannot read is "a service identity". */
+export const identityLabel = (list: Identity[] | null | undefined, id: string): string => (list ?? []).find((i) => i.id === id)?.name || "a service identity";

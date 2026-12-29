@@ -94,6 +94,38 @@ test.describe("Alerting", () => {
     expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "help:viewer"]);
   });
 
+  test("X25.p12-01: the Alerts tab does not say nothing is firing while a group waits for approval or none exists", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "waiting");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("not checked and nothing can fire");
+    await expect(o.page.getByTestId("alerts-summary")).toContainText("Nothing is being checked yet");
+    await expect(o.page.getByTestId("alerts-summary")).not.toContainText("Nothing is firing");
+    await expect(o.page.getByTestId("alerts-empty")).toContainText("Nothing is being checked");
+    await expect(o.page.getByTestId("alerts-empty")).not.toContainText("quiet");
+    await o.page.waitForTimeout(300);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("coverage-approve").click();
+    await expect.poll(() => o.page.url()).toContain(`/access/approvals?group=${seed.group.id}`);
+    await o.context.close();
+    // an editor is told who can approve and gets no link
+    const e = await open(browser, "/alerting", { who: "editor" });
+    await e.page.route(/\/v1\/alerting\/groups$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [seed.group] }) }));
+    await go(e, "/alerting");
+    await expect(e.page.getByTestId("coverage-text")).toContainText("Only an administrator can approve");
+    await expect(e.page.getByTestId("coverage-approve")).toHaveCount(0);
+    await e.context.close();
+    // no group at all
+    const n = await open(browser);
+    await n.page.route(/\/v1\/alerting\/(groups|rules)$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await go(n, "/alerting");
+    await expect(n.page.getByTestId("coverage")).toHaveAttribute("data-kind", "none");
+    await expect(n.page.getByTestId("coverage")).toContainText("No rule group exists, so nothing is being checked");
+    await n.page.getByTestId("coverage-rules").click();
+    await expect(n.page.getByTestId("tab-rules")).toBeVisible();
+    await n.context.close();
+  });
+
   test("alerts: firing first, acknowledge mutes nothing, labels may be hidden, history is plain", async ({ browser }, testInfo) => {
     const o = await open(browser);
     const seen = await mockStates(o.page);
@@ -139,7 +171,8 @@ test.describe("Alerting", () => {
     const g = o.page.getByTestId("group");
     await expect(g).toHaveAttribute("data-state", "pending_review");
     await expect(o.page.getByTestId("group-text")).toContainText("Nothing is checked until a person approves");
-    await expect(g).toContainText("Every 1m");
+    await expect(g).toContainText("Every 1m, runs as alert-eval"); // X25.p12-05: a name, not an si_ id
+    expect(await g.innerText()).not.toMatch(/si_/);
     await expect(o.page.getByTestId("rule-row")).toContainText("Checkout is down");
     await expect(o.page.getByTestId("rule-row")).toContainText("Alert when the last value is below 1, for 5m");
     await expect(o.page.getByTestId("rule-row")).toContainText("Critical".toLowerCase());
@@ -162,11 +195,48 @@ test.describe("Alerting", () => {
     await e.context.close();
   });
 
+  test("X25.p12-02: a group is made in the page, and New rule says why it is off when there is none", async ({ browser }, testInfo) => {
+    const n = await open(browser);
+    await n.page.route(/\/v1\/alerting\/(groups|rules)$/, (r) => r.request().method() === "GET" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }) : r.continue());
+    await go(n, "/alerting/rules");
+    await expect(n.page.getByTestId("rule-new")).toBeDisabled();
+    await expect(n.page.getByTestId("rule-off")).toContainText("Create a group first");
+    await expect(n.page.getByTestId("rules-empty")).toContainText("Create the first one with New group");
+    await n.context.close();
+    const o = await open(browser);
+    await go(o, "/alerting/rules");
+    await o.page.getByTestId("group-new").click();
+    await o.page.getByTestId("group-create").click();
+    await expect(o.page.getByRole("dialog")).toContainText("3 to 80 characters");
+    await o.page.getByTestId("group-name").fill("Search health");
+    await o.page.getByTestId("group-interval").selectOption("5m");
+    await expect(o.page.getByTestId("group-identity")).toContainText("alert-eval"); // the name, not an id
+    await o.page.getByTestId("group-identity").selectOption({ label: "alert-eval" });
+    await o.page.waitForTimeout(300);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("group-create").click();
+    await expect(o.page.getByTestId("rule-done")).toContainText("waits for an administrator to approve");
+    await expect(o.page.getByTestId("group")).toHaveCount(2);
+    const made = (await api("GET", "/v1/alerting/groups")).items.find((g) => g.name === "Search health");
+    expect(made.state).toBe("pending_review"); expect(made.interval).toBe("5m");
+    await o.context.close();
+    // no identity made for alerts: the dialog says what to do and keeps Create off
+    const e = await open(browser);
+    await e.page.route(/\/v1\/service-identities$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [{ id: "si_x", name: "report-bot", purposeKind: "report", state: "active" }] }) }));
+    await go(e, "/alerting/rules");
+    await e.page.getByTestId("group-new").click();
+    await expect(e.page.getByTestId("group-no-identity")).toContainText('purpose "alert"');
+    await expect(e.page.getByTestId("group-create")).toBeDisabled();
+    await e.context.close();
+  });
+
   test("rules: a rule is checked first, nothing is stored by the check, and a change needs a new check", async ({ browser }, testInfo) => {
     const o = await open(browser);
     await go(o, "/alerting/rules");
     await o.page.getByTestId("rule-new").click();
     await expect(o.page.getByTestId("rule-create")).toBeDisabled(); // not before a check
+    await expect(o.page.getByTestId("rule-routing-note")).toContainText("Who gets told is decided by the routing");
+    await expect(o.page.getByTestId("rule-go-notifications")).toBeVisible();
     await o.page.getByTestId("rule-check").click();
     await expect(o.page.getByRole("dialog")).toContainText("3 to 80 characters");
     await o.page.getByTestId("rule-name").fill("Latency is high");

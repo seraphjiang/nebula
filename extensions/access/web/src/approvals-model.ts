@@ -57,3 +57,6 @@ export function createApprovals(ctx: ExtensionContext) {
 }
 export type ApprovalsApi = ReturnType<typeof createApprovals>;
 
+
+/** The name of the service identity a group runs as. The raw id is never shown in a sentence: an identity this person cannot read is "a service identity". */
+export const identityLabel = (list: { id: string; name: string }[] | undefined, id: string): string => (list ?? []).find((i) => i.id === id)?.name || "a service identity";

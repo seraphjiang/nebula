@@ -20,6 +20,7 @@ const load = async (entry, name) => {
 const M = await load("extensions/access/web/src/model.ts", "model");
 const S = await load("extensions/access/web/src/store.ts", "store");
 const A = await load("extensions/access/web/src/approvals-model.ts", "approvals");
+const N = await load("extensions/access/web/src/notifications-model.ts", "notifications");
 
 const role = (name, scopes, datasources = ["*"], builtin = false) => ({ name, scopes, datasources, builtin, bindings: 0 });
 const base = () => ({
@@ -423,4 +424,61 @@ test("the approval calls: a dry run first, then the approval with the hash that 
   assert.deepEqual(calls.map((c) => (c.init?.method ?? "GET") + " " + c.path), ["GET /v1/alerting/groups", "GET /v1/alerting/rules?group=ag_x", "POST /v1/alerting/groups/ag_x/approve?dryRun=true", "POST /v1/alerting/groups/ag_x/approve"]);
   assert.deepEqual(JSON.parse(calls[3].init.body), { hash: "h1" });
   assert.ok(calls[3].init.headers["Idempotency-Key"]);
+});
+
+// ---- X25.p12-03: notification channels and routing ----
+test("a channel form is checked before anything is sent, and the secret rules are said plainly", () => {
+  const ok = { ...N.emptyChannel(), name: "Ops hook", host: "hooks.example.com", secret: "https://hooks.example.com/abc" };
+  assert.equal(N.checkChannel(ok), null);
+  assert.equal(N.checkChannel({ ...ok, name: "ab" }).field, "name");
+  assert.equal(N.checkChannel({ ...ok, host: "https://hooks.example.com/x" }).field, "host");
+  assert.equal(N.checkChannel({ ...ok, host: "" }).field, "host");
+  assert.equal(N.checkChannel({ ...ok, secret: "" }).field, "secret");
+  assert.equal(N.checkChannel({ ...ok, secret: "http://hooks.example.com/abc" }).field, "secret");
+  const slack = { ...N.emptyChannel(), type: "nebula.notify.slack", name: "Slack ops", secret: "https://hooks.slack.com/services/T/B/x" };
+  assert.equal(N.checkChannel(slack), null);
+  assert.equal(N.checkChannel({ ...slack, secret: "https://evil.example/x" }).field, "secret");
+  const mail = { ...N.emptyChannel(), type: "nebula.notify.email", name: "Mail ops", host: "smtp.example.com", port: "465", from: "alerts@example.com", domains: "example.com, corp.example", secret: "user:pass" };
+  assert.equal(N.checkChannel(mail), null);
+  assert.match(N.checkChannel({ ...mail, port: "25" }).text, /Port 25 and plain text are refused/);
+  assert.equal(N.checkChannel({ ...mail, from: "nope" }).field, "from");
+  assert.equal(N.checkChannel({ ...mail, domains: "" }).field, "domains");
+  assert.equal(N.checkChannel({ ...mail, secret: "nocolon" }).field, "secret");
+  assert.deepEqual(N.splitList("Example.com, corp.example  a.b"), ["example.com", "corp.example", "a.b"]);
+  assert.deepEqual(N.createBody(slack), { name: "Slack ops", type: "nebula.notify.slack" });
+  assert.deepEqual(N.createBody(mail), { name: "Mail ops", type: "nebula.notify.email", host: "smtp.example.com", config: { port: "465", from: "alerts@example.com" } });
+  assert.ok(!JSON.stringify(N.createBody(mail)).includes("pass"), "the secret is never in the create body");
+});
+
+test("channel states, failed tests and routing read as sentences", () => {
+  for (const s of ["active", "disabled", "failing", "blocked", "pending_review"]) assert.ok(N.channelState(s).label && N.channelState(s).text, s);
+  assert.equal(N.deliveryText({ status: "sent" }).tone, "success");
+  assert.match(N.deliveryText({ status: "failed", reason: "tls" }).text, /secure connection failed/);
+  assert.match(N.deliveryText({ status: "dead", reason: "status_4xx" }).text, /rejected the message/);
+  assert.match(N.refusalText("rate"), /5 an hour/);
+  const p = N.withDefaultChannel(null, "nc_1", [], true);
+  assert.deepEqual(p, { receivers: [{ id: "default", channel: "nc_1", sendResolved: true }], routes: [], default: "default" });
+  const q = N.withDefaultChannel({ receivers: [{ id: "oncall", channel: "nc_2" }, { id: "def", channel: "nc_3" }], routes: [{ match: [{ key: "team", op: "=", value: "pay" }], receiver: "oncall" }], default: "def" }, "nc_9", ["a@x.com"], false);
+  assert.equal(q.receivers.find((r) => r.id === "def").channel, "nc_9"); assert.equal(q.receivers.length, 2); assert.equal(q.routes.length, 1);
+  assert.equal(N.describeRoute(q.routes[0], (r) => r), "When team is pay: oncall");
+  assert.match(N.said({ code: "in_use" }).text, /routing policy still sends/);
+});
+
+test("the notification calls: write only secret, review with the hash, test then delivery", async () => {
+  const calls = [];
+  const ctx = { api: { fetch: async (p, i) => { calls.push({ p, m: i?.method ?? "GET", b: i?.body }); return { ok: true, status: 200, json: async () => ({ items: [] }) }; } } };
+  const api = N.createNotifyApi(ctx);
+  await api.channels(); await api.checkCreate({ a: 1 }); await api.create({ a: 1 }); await api.recipients("nc_1", 3, ["x.com"]); await api.setSecret("nc_1", "target", "s3cret"); await api.approve("nc_1", "h"); await api.state("nc_1", "disable"); await api.test("nc_1"); await api.delivery("nd_1"); await api.policy(); await api.checkPolicy({ receivers: [], routes: [], default: "d" }); await api.savePolicy({ receivers: [], routes: [], default: "d" });
+  assert.deepEqual(calls.map((c) => c.m + " " + c.p), ["GET /v1/notify/channels", "POST /v1/notify/channels?dryRun=true", "POST /v1/notify/channels", "PATCH /v1/notify/channels/nc_1", "PUT /v1/notify/channels/nc_1/secrets/target", "POST /v1/notify/channels/nc_1/review", "POST /v1/notify/channels/nc_1/state", "POST /v1/notify/channels/nc_1/test", "GET /v1/notify/deliveries/nd_1", "GET /v1/alerting/policy", "POST /v1/alerting/policy/dry-run", "PUT /v1/alerting/policy"]);
+  assert.deepEqual(JSON.parse(calls[3].b), { recipients: { domains: ["x.com"] }, version: 3 });
+  assert.deepEqual(JSON.parse(calls[4].b), { value: "s3cret" });
+  assert.deepEqual(JSON.parse(calls[5].b), { expectHash: "h" });
+  assert.deepEqual(JSON.parse(calls[6].b), { action: "disable" });
+});
+
+test("X25.p12-05: the identity a group runs as is shown by name, never as an si_ id", () => {
+  const l = [{ id: "si_1", name: "alert-eval" }];
+  assert.equal(A.identityLabel(l, "si_1"), "alert-eval");
+  assert.equal(A.identityLabel(l, "si_2"), "a service identity");
+  assert.equal(A.identityLabel(undefined, "si_2"), "a service identity");
 });

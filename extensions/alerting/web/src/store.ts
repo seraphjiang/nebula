@@ -2,7 +2,7 @@
 // checked by the SDK host against the granted alerts:read, alerts:write and alerts:silence, and then by the server for the signed-in person (read, write
 // and create on each rule, group and silence). Nothing here keeps a credential; errors become words in model.said().
 import type { AlertRuleInput, ExtensionContext, SilenceInput } from "@nebula/sdk";
-import type { AlertEvent, Can, Group, Instance, Rule, Silence } from "./model";
+import type { AlertEvent, Can, Group, Identity, Instance, Rule, Silence } from "./model";
 import { isAdmin } from "./model";
 
 type Json = Record<string, unknown>;
@@ -42,6 +42,11 @@ export function createApi(ctx: ExtensionContext) {
       return { read: r || w, write: w, silence: s, ...base };
     },
     groups: () => items<Group>(`${P}/groups`),
+    /** The service identities a group may run as (read only; Access manages them). */
+    identities: () => items<Identity>("/v1/service-identities"),
+    /** Dry run first: the server checks the name, interval and identity and nothing is stored. */
+    checkGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups?dryRun=true`, g),
+    createGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups`, g),
     rules: () => items<Rule>(`${P}/rules`),
     /** The alerts of every rule the person may read (the first 100 rules, like ctx.alerts.instances). */
     async instances(rules: Rule[]): Promise<Instance[]> {

@@ -84,10 +84,15 @@ test.describe("Access: approvals of alert groups", () => {
     await expect(o.page.getByTestId("approval")).toHaveCount(3);
     await expect(o.page.locator(`[data-testid=approval][data-id="${groups.first.id}"]`)).toContainText("New, needs approval");
     await expect(o.page.getByTestId("approvals-jobs")).toContainText("approved on the Jobs page");
+    // X25.p12-05: the identity is named, never shown as an si_ id
+    await expect(o.page.locator(`[data-testid=approval][data-id="${groups.first.id}"]`)).toContainText("Runs as alert-eval");
+    expect(await o.page.getByTestId("approvals").innerText()).not.toMatch(/si_/);
     await checkA11y(o.page, testInfo);
     await o.page.getByTestId(`approve-${groups.first.id}`).click();
     const dlg = o.page.getByRole("dialog");
     await expect(dlg.getByTestId("approve-facts")).toContainText("Runs as");
+    await expect(dlg.getByTestId("approve-facts")).toContainText("alert-eval");
+    expect(await dlg.getByTestId("approve-facts").innerText()).not.toMatch(/si_/);
     await expect(dlg.getByTestId("approve-facts")).toContainText("1m");
     await expect(dlg.getByTestId("approve-rules")).toContainText("Checkout is down");
     await expect(dlg.getByTestId("approve-rules")).toContainText("process_cpu_usage");

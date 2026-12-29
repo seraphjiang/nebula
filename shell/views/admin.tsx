@@ -213,7 +213,8 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
 
 /** Same set, ignoring order: the permissions the install answered with must be exactly the ones the dialog showed before it grants them. */
 export const samePerms = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
-type InstallResult = { message: string; ok: boolean; active: boolean };
+/** page: false when the extension has no page of its own (no nav entry), so there is nothing to reload for. */
+type InstallResult = { message: string; ok: boolean; active: boolean; page?: boolean };
 const TAB = "nebula.admin-ext-tab"; // the tab open when the person chose to reload
 
 function InstallDialog(p: { scanMode?: string; entry: StoreEntry; offer?: CenterOffer; o: Ops; onClose(): void; onDone(r: InstallResult): void }) {
@@ -247,7 +248,7 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; offer?: Center
         if (policy === "opt-in" && forMe) await p.o.setMine(entry.id, true);
       } catch (e) { failure = describeError(e); throw e; }
     });
-    if (ok) p.onDone({ message: `${label(entry)} installed and ${policy === "opt-in" ? (forMe ? "turned on for you" : "available to opt in") : "on for everyone"} (${POLICY_SHORT[policy]}).`, ok: true, active: policy !== "opt-in" || forMe });
+    if (ok) p.onDone({ message: `${label(entry)} installed and ${policy === "opt-in" ? (forMe ? "turned on for you" : "available to opt in") : "on for everyone"} (${POLICY_SHORT[policy]}).`, ok: true, active: policy !== "opt-in" || forMe, page: installed?.manifest ? (installed.manifest.contributes?.nav?.length ?? 0) > 0 : undefined });
     else if (installed) p.onDone({ message: `${label(entry)} was installed but not approved: ${failure}`, ok: false, active: false });
   };
   return (
@@ -279,6 +280,8 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; offer?: Center
   );
 }
 
+const permText = (n: number) => (n ? `${n} permission${n === 1 ? "" : "s"}` : "No permissions");
+
 function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r: InstallResult): void }) {
   const [cv, setCv] = useState(0), [addOpen, setAddOpen] = useState(false);
   const centers = useCenters(p.o, p.version + cv);
@@ -286,6 +289,7 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
   const cats = useAsync(() => p.o.store("", ""), [p.version]);
   const res = useAsync(() => p.o.store(applied, cat), [applied, cat, p.version]);
   const [pick, setPick] = useState<StoreEntry | null>(null);
+  const [showInstalled, setShowInstalled] = useState(false); // X25.p12-06: what is already installed is not a choice, so it stays folded away
   const { toast } = useToast();
   const categories = useMemo(() => storeCategories(cats.data ?? []), [cats.data]);
   const allUnsigned = (res.data ?? []).length > 1 && (res.data ?? []).every((x) => !x.verified); // said once above the table, not on every row
@@ -308,17 +312,18 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
         <div class="nbv-wrap nbv-cards"><Table caption="Store">
           <thead><tr><th scope="col">Extension</th>{hasCats && <th scope="col">Categories</th>}<th scope="col">Permissions</th><th scope="col"><span class="nb-sr">Install</span></th></tr></thead>
           <tbody>
-            {res.data!.map((x) => (
+            {res.data!.filter((x) => showInstalled || !x.installed).map((x) => (
               <tr key={x.id} data-store={x.id}>
                 <td data-label="Extension"><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span>{!allUnsigned && <> <span class="nbv-sig"><span class="nb-dot" data-tone={x.verified ? "success" : "warning"} aria-hidden="true" />{signedBadge(x.verified).text}</span></>}
                   <span class="nbv-sub">{x.description}</span></td>
                 {hasCats && <td data-label="Categories"><div class="nbv-actions">{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</div></td>}
-                <td data-label="Permissions">{(x.requestedPermissions ?? []).length || "No permissions"}</td>
+                <td data-label="Permissions">{permText((x.requestedPermissions ?? []).length)}</td>
                 <td data-label="">{x.installed ? <span class="nbv-got"><Icon name="check" size={14} />Installed</span> : <Button size="sm" data-testid={`install-${x.id}`} aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
               </tr>
             ))}
           </tbody>
         </Table></div>
+        {(() => { const n = res.data!.filter((x) => x.installed).length; return n > 0 && <p class="nbv-note" data-testid="store-installed-fold">{showInstalled ? "Showing" : "Hiding"} {n} extension{n === 1 ? "" : "s"} you already installed. <Button variant="ghost" size="sm" data-testid="store-installed-toggle" aria-expanded={showInstalled} onClick={() => setShowInstalled((v) => !v)}>{showInstalled ? "Hide installed" : "Show installed"}</Button></p>; })()}
         </div>
         <aside class="nbv-side" aria-label="How installing works" data-testid="store-help">
           <h2 class="nbv-sh">How installing works</h2>
@@ -448,7 +453,7 @@ export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api;
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
           { id: "store", label: "Store", content: <StoreTab scanMode={mode} o={o} version={version} onInstalled={(r) => {
             bump(); // stay on the Store tab: the row is marked Installed and the place in the list is kept (P10-10, P11-02: also after "Install and enable", no page load)
-            if (r.ok && r.active && p.reload) setNewNav(true);
+            if (r.ok && r.active && r.page !== false && p.reload) setNewNav(true); // X25.p12-06: no reload notice for an extension without a page
           }} /> },
           { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} /> },
           { id: "audit", label: "Audit log", content: <AuditTab o={o} /> },

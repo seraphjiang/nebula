@@ -154,7 +154,7 @@ export const plural = (n: number, one: string, many = one + "s"): string => `${n
 export type CenterStatus = { kind: "checking" } | { kind: "off" } | { kind: "error"; text: string } | { kind: "on"; info?: Info };
 export function statusLine(s: CenterStatus): { tone: Tone; title: string; text: string } {
   if (s.kind === "checking") return { tone: "neutral", title: "Checking", text: "Asking this instance whether it serves a center." };
-  if (s.kind === "off") return { tone: "warning", title: "This instance does not serve a center", text: "Nothing below works until an operator switches the center on (setting center.enabled)." };
+  if (s.kind === "off") return { tone: "warning", title: "This instance does not publish extensions", text: "To install extensions, use Extensions in the admin menu. Publishing works once an operator switches the center on (setting center.enabled); until then there is nothing to do here." };
   if (s.kind === "error") return { tone: "danger", title: "Could not tell", text: s.text };
   const i = s.info;
   if (!i) return { tone: "success", title: "This instance serves an extension center", text: "Publishers can join, submit and manage their versions here." };
