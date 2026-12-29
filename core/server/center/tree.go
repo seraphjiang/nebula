@@ -15,10 +15,12 @@ import (
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // Info says what a subscriber needs to know to pin this center: the index key and the serial of the tree being served.
 type Info struct {
+	Enabled     bool   `json:"enabled"` // false: the center is not switched on; every other field is then empty
 	Configured  bool   `json:"configured"`
 	IndexKeyID  string `json:"indexKeyId,omitempty"`
 	IndexKey    string `json:"indexKey,omitempty"` // public key file text, what a subscriber sets as the source's indexKey
@@ -30,11 +32,22 @@ type Info struct {
 
 // GetInfo is the administrator's overview.
 func (s *Service) GetInfo(ctx context.Context) (*Info, error) {
+	// X25.p14-8b: an administrator asking an instance whose center is off gets the fact (enabled false), not a 404: a page that only asks does not log an error
+	if s.enabled(ctx) != nil {
+		p, ok := tenant.PrincipalFrom(ctx)
+		if !ok {
+			return nil, apierr.Unauthorized("missing or invalid credentials")
+		}
+		if !p.HasScope("admin") {
+			return nil, apierr.Forbidden("insufficient_scope", "this needs the admin scope", "Ask an administrator.")
+		}
+		return &Info{Enabled: false}, nil
+	}
 	p, err := s.admin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	in := &Info{Configured: s.sgn != nil, IndexKeyID: s.IndexKeyID(), IndexKey: s.IndexPublicKey()}
+	in := &Info{Enabled: true, Configured: s.sgn != nil, IndexKeyID: s.IndexKeyID(), IndexKey: s.IndexPublicKey()}
 	_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(serial),0) FROM tree_state WHERE tenant=?`, p.TenantID).Scan(&in.Serial)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT ext_id) FROM published WHERE tenant=?`, p.TenantID).Scan(&in.Extensions)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM publishers WHERE tenant=?`, p.TenantID).Scan(&in.Publishers)

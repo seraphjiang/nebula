@@ -35,7 +35,8 @@ export function CenterApp({ api, admin, tab: first }: { api: Api; nav?: Nav; adm
     let on = true;
     try {
       const info = admin ? await api.info() : undefined;
-      setStatus({ kind: "on", info });
+      if (info && info.enabled === false) { setStatus({ kind: "off" }); on = false; } // X25.p14-8b: an instance without a center answers 200 enabled:false, so asking logs no error
+      else setStatus({ kind: "on", info });
     } catch (e) {
       const x = said(e);
       if (x.code === "center_disabled") { setStatus({ kind: "off" }); on = false; } else setStatus({ kind: "error", text: x.text });

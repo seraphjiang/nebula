@@ -213,11 +213,17 @@ test("source and manifest rules", () => {
   }
   const m = JSON.parse(readFileSync(join(root, "extensions/center/nebula.json"), "utf8"));
   assert.equal(m.id, "nebula.center");
-  assert.equal(m.contributes.nav, undefined, "X25.p14-10: the menu entry is registered by the page only while the center is on");
-  assert.match(readFileSync(join(src, "index.ts"), "utf8"), /registerNav\(\{ id: "center", title: "Publish extensions", route: "\/center"/);
+  assert.equal(m.contributes.nav[0].route, "/center"); // the entry stays in the manifest: hiding it needs a request at load, which logs a 404 while the center is off (X25.p14-10, reverted)
   // the SDK guard refuses every /v1/center call (reads too) without center:admin (R92-04); the server then decides by the signed-in person
   assert.ok(m.permissions.includes("center:admin"));
   assert.ok(!m.permissions.includes("access:admin"), "R92-04: the center no longer holds the role permission");
+  assert.equal(m.contributes.nav[0].adminOnly, undefined, "publishers who are not administrators need the page too");
   const help = readFileSync(join(root, "extensions/center/web/help/center.md"), "utf8");
   for (const s of m.contributes.help[0].sections) assert.ok(help.includes(`{#${s.id}}`), "help has section " + s.id);
+});
+
+test("X25.p14-8b: the overview of an instance without a center is enabled:false, and the page reads that as off", async () => {
+  const { ctx } = fakeCtx(() => ({ status: 200, body: { enabled: false, configured: false, serial: 0, extensions: 0, publishers: 0, openSubmissions: 0 } }));
+  assert.equal((await S.createApi(ctx).info()).enabled, false);
+  assert.match(readFileSync(join(root, "extensions/center/web/src/app.tsx"), "utf8"), /info\.enabled === false\) \{ setStatus\(\{ kind: "off" \}\)/);
 });
