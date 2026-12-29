@@ -469,6 +469,22 @@ test("ctx.alerts and the alerting routes of ctx.api need the alerts permissions 
     assert.throws(() => mk().hc.ctx.api.fetch(p, { method: "POST", body: "{}" }), /datasource:<type>/, p);
     for (const g of ["datasource:*", "datasource:opensearch"]) await mk({ grantedPermissions: [g] }).hc.ctx.api.fetch(p, { method: "POST", body: "{}" });
   }
+  // R96-04: the forms that slipped: path parameters and an encoded slash inside an id
+  for (const p of ["/v1/query;a=b", "/v1/query;a=b/", "/v1/datasources/a%2Fb/query", "/v1/datasources/ds_1;x=y/query", "/v1/%2576uery"]) {
+    if (p === "/v1/%2576uery") { assert.equal(H.isDatasourceQuery(p), false, "a double encoded name is not decoded twice"); continue; }
+    assert.equal(H.isDatasourceQuery(p), true, p);
+    assert.throws(() => mk().hc.ctx.api.fetch(p, { method: "POST", body: "{}" }), /datasource:<type>/, p);
+  }
+  // R94-02: send and deliveries need notify:send
+  for (const [p, m] of [["/v1/notify/send", "POST"], ["/v1/notify/send/", "POST"], ["/v1/notify/send;a=b", "POST"], ["/v1/notify/%73end", "POST"], ["/v1/notify/deliveries/nd_1", "GET"], ["/v1/notify/deliveries/nd%2F1", "GET"], ["/v1/notify/deliveries", "POST"], ["/v1//notify//send", "POST"]]) {
+    assert.ok(H.notifyPermission(p, m), p);
+    assert.throws(() => mk().hc.ctx.api.fetch(p, { method: m, body: m === "GET" ? undefined : "{}" }), /notify:send/, p + " without a grant");
+    await mk({ grantedPermissions: ["notify:send"] }).hc.ctx.api.fetch(p, { method: m, body: m === "GET" ? undefined : "{}" });
+  }
+  // access:admin may read a delivery (the test of a channel in Access) but never send
+  await mk({ grantedPermissions: ["access:admin"] }).hc.ctx.api.fetch("/v1/notify/deliveries/nd_1");
+  assert.throws(() => mk({ grantedPermissions: ["access:admin"] }).hc.ctx.api.fetch("/v1/notify/send", { method: "POST", body: "{}" }), /notify:send/);
+  for (const p of ["/v1/notify/channels", "/v1/notify/channels/nc_1/test", "/v1/notify/sender"]) assert.equal(H.notifyPermission(p, "GET"), null, p);
   for (const p of ["/v1/query/analyze", "/v1/datasources", "/v1/datasources/ds_1"]) assert.equal(H.isDatasourceQuery(p), false, p);
   assert.equal(H.alertingPermission("/v1/alerting/policy", "PUT"), null); // X25.p12-03: access:admin alone, like approving a group
   assert.equal(H.alertingPermission("/v1/alerting/policy/dry-run", "POST"), null);
