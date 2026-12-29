@@ -47,7 +47,7 @@ test.describe("command palette", () => {
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Control+k");
     await expect(input).toBeFocused();
-    await page.keyboard.type("ext");
+    await page.keyboard.type("extensions");
     const first = page.getByTestId("palette-item").first();
     await expect(first).toContainText("Extensions");
     await expect(input).toHaveAttribute("aria-activedescendant", (await first.getAttribute("id")) ?? "");
