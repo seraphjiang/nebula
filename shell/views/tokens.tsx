@@ -87,7 +87,7 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
       {list.error && <Alert>{list.error}</Alert>}
       <div class="nbv-row">
         <Button data-testid="token-new" onClick={() => setDlg({ kind: "new" })}>New token</Button>
-        {p.isAdmin && <label class="nbv-check"><input type="checkbox" data-testid="token-all" checked={all} onClick={(e) => { e.preventDefault(); setAll((v) => !v); }} /> Show everyone's tokens</label>}
+        {p.isAdmin && <label class="nbv-check"><input type="checkbox" data-testid="token-all" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} /> Show everyone's tokens</label>}
       </div>
       {items && items.length > 0 && (() => { const c = { active: 0, expired: 0, revoked: 0 }; for (const t of items) c[state(t, now) as keyof typeof c]++; return (
         <dl class="nbv-stats" data-testid="token-summary" aria-label="Token summary">

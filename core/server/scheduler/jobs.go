@@ -486,6 +486,17 @@ func (s *Service) ListJobs(ctx context.Context) ([]*Job, error) {
 // choice 18); for workflow.run the author and the approver both hold `execute` on the workflow now and the workflow hash is read
 // again; a kind that needs a service identity cannot be approved until service identities exist (X35.3).
 func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, error) {
+	return s.approveJob(ctx, id, expectHash, false)
+}
+
+// CheckApprove is the dry run of ApproveJob (P11-05): the checks that depend on the caller and the security level (session, write, step-up, four eyes,
+// identity support) without the hash and without storing anything, so the page can say up front that approving is not possible here.
+func (s *Service) CheckApprove(ctx context.Context, id string) error {
+	_, err := s.approveJob(ctx, id, "", true)
+	return err
+}
+
+func (s *Service) approveJob(ctx context.Context, id, expectHash string, dry bool) (*Job, error) {
 	p, err := principalOf(ctx)
 	if err != nil {
 		return nil, err
@@ -513,6 +524,9 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 	kind := BuiltinKinds[j.Kind]
 	if kind.Identity == "required" && s.o.Identities == nil {
 		return nil, apierr.New(501, "identity_unavailable", "service identities are not available on this server, so this kind of job cannot be approved", "Ask an operator.")
+	}
+	if dry {
+		return j, nil
 	}
 	wh := ""
 	if j.Kind == KindWorkflowRun {

@@ -2635,6 +2635,7 @@ paths:
       summary: Approve the stored version of a job. Needs write and a signed-in session. Send the `hash` of the version the approver was shown; a job changed since answers 409. Step-up at standard and strict, four eyes at hardened (fail closed); a workflow job also needs execute of the author and the approver on the workflow; a job of an identity kind needs a live binding for exactly this version.
       parameters:
         - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, additionalProperties: false, required: [hash], properties: { hash: { type: string, maxLength: 128 } } } } }

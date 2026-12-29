@@ -54,6 +54,26 @@ const view = async (browser, srv, role, path, [w, scheme]) => {
   return o;
 };
 
+test("P11-10: Where it is used is a picker of the jobs the person may use, and a duplicate name reads as a sentence", async ({ browser }, testInfo) => {
+  const made = await api(open_, "POST", "/v1/service-identities", { name: "picker-bot", purpose: "picker test", purposeKind: "report", scopes: ["read"], datasources: [] });
+  expect([200, 201]).toContain(made.status);
+  const dup = await api(open_, "POST", "/v1/service-identities", { name: "picker-bot", purpose: "picker test", purposeKind: "report", scopes: ["read"], datasources: [] });
+  expect(dup.status).toBe(409);
+  const job = await api(open_, "POST", "/v1/jobs", { name: "Picker heartbeat", kind: "heartbeat", schedules: [{ type: "interval", everySec: 3600 }] });
+  expect([200, 201]).toContain(job.status);
+  const { page, context } = await view(browser, open_, "admin", "/access/identities", VIEWS[0]);
+  await page.getByTestId("open-identity-picker-bot").click();
+  await page.getByTestId("binding-kind").selectOption("job");
+  const pick = page.getByTestId("binding-subject");
+  await expect(pick).toHaveJSProperty("tagName", "SELECT");
+  await pick.selectOption({ label: "Picker heartbeat" });
+  await page.getByTestId("binding-look").click();
+  await expect(page.getByTestId("binding-none")).toBeVisible();
+  // a limited look: no word "Credential: none" above the issue button
+  await expect(page.locator('[data-testid="identity-panel"]')).not.toContainText("Credential: none");
+  await context.close();
+});
+
 test.describe("Access, UX pass 10", () => {
   test.describe.configure({ mode: "serial" });
   VIEWS.forEach((v, i) => {
@@ -77,6 +97,7 @@ test.describe("Access, UX pass 10", () => {
       await page.getByTestId("unbind-admin").click();
       await page.getByTestId("takeaway-confirm").click();
       await expect(page.getByTestId("panel-done")).toHaveText(`Took admin away from peer${i}.`);
+      await expect(page.getByTestId("panel-done")).toBeInViewport(); // P11-11: the result line is not below the fold
       await axe(page, testInfo);
       await context.close();
     });
@@ -89,6 +110,9 @@ test.describe("Access, UX pass 10", () => {
       await page.screenshot({ path: testInfo.outputPath(`P10-self-${w(v)}.png`) });
       await page.getByTestId("takeaway-confirm").click();
       await expect(page.getByTestId("access-no-longer")).toContainText("You are no longer an administrator");
+      // P11-11: the user chip and the navigation follow without a page load (Access is for administrators)
+      await expect(page.locator(".nb-user-role")).not.toContainText("admin");
+      await expect(page.getByTestId("nav-access")).toHaveCount(0);
       await expect(page.getByTestId("load-error")).toHaveCount(0);
       await axe(page, testInfo);
       await page.getByTestId("access-home").click();

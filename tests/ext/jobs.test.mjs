@@ -59,6 +59,23 @@ test("time words", () => {
   assert.equal(M.took({ startedAt: "2026-12-28T10:00:00Z" }), "");
 });
 
+test("P11-03: the zero time is never printed; a manual run shows when it started; no expiry reads as none", () => {
+  const zero = "0001-01-01T00:00:00Z";
+  assert.equal(M.stamp(zero), "");
+  assert.equal(M.isSet(zero), false);
+  assert.equal(M.until(zero), "");
+  assert.equal(M.runWhen({ scheduledFor: zero, startedAt: "2026-12-28T10:05:59Z", createdAt: "2026-12-28T10:05:00Z" }), "2026-12-28 10:05 UTC");
+  assert.equal(M.runWhen({ scheduledFor: zero, createdAt: "2026-12-28T10:05:00Z" }), "2026-12-28 10:05 UTC");
+  assert.equal(M.runWhen({ scheduledFor: zero }), "");
+});
+
+test("P11-08: a heartbeat runs as nothing, not as a person who approved it", () => {
+  assert.match(M.runsAs({ kind: "heartbeat" }), /Nothing/);
+  assert.equal(M.runsAs({ kind: "workflow.run" }), "The person who approved it");
+  assert.equal(M.runsAs({ kind: "workflow.run" }, true), "The person who approves it");
+  assert.equal(M.runsAs({ kind: "workflow.run", identity: { type: "service", id: "si_x" } }), "service si_x");
+});
+
 test("the needs-a-person queue lists what will not run by itself, and only that", () => {
   const jobs = [
     { id: "a", name: "A", state: "active", kind: "heartbeat" },

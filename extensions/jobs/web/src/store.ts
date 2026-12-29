@@ -48,6 +48,8 @@ export function createApi(ctx: ExtensionContext) {
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
+    /** The checks of an approval without the approval (dry run): rejects with the server's plain refusal when approving cannot work here (P11-05). */
+    checkApprove: (id: string, hash: string) => call<unknown>("POST", job(id) + "/approve?dryRun=true", { hash }),
     approve: (id: string, hash: string) => call<Job>("POST", job(id) + "/approve", { hash }),
   };
 }

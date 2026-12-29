@@ -40,7 +40,7 @@ export function Identities({ x, actor, dir, identities, busy, selected, onSelect
             </div>
           )}
         </div>
-        {one && <IdentityPanel key={one.id} x={x} actor={actor} credentials={svc?.credentials ?? true} identity={one} dsName={dsName} busy={busy} onClose={() => onSelect("")} />}
+        {one && <IdentityPanel key={one.id} x={x} actor={actor} credentials={svc?.credentials ?? true} identity={one} dir={dir} dsName={dsName} busy={busy} onClose={() => onSelect("")} />}
       </div>
       <NewIdentity open={making} x={x} dir={dir} onClose={() => setMaking(false)} onMade={() => setMaking(false)} />
     </section>
@@ -106,12 +106,14 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
   );
 }
 
-function IdentityPanel({ x, actor, identity, dsName, busy, onClose, credentials }: { credentials: boolean; x: Store; actor?: Actor; identity: SvcIdentity; dsName: (id: string) => string; busy: boolean; onClose: () => void }) {
+function IdentityPanel({ x, actor, dir, identity, dsName, busy, onClose, credentials }: { credentials: boolean; dir: Directory; x: Store; actor?: Actor; identity: SvcIdentity; dsName: (id: string) => string; busy: boolean; onClose: () => void }) {
   const head = useRef<HTMLHeadingElement>(null);
   const [err, setErr] = useState<{ at: string; p: Plain } | null>(null);
   const [done, setDone] = useState(""); const [confirm, setConfirm] = useState<"" | "revoke" | "disable">("");
   const [secret, setSecret] = useState<{ token: string; expiresAt: string } | null>(null);
   const [kind, setKind] = useState<"workflow" | "job">("workflow"); const [subject, setSubject] = useState(""); const [bound, setBound] = useState<SvcBinding | null | undefined>(undefined);
+  const [choices, setChoices] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { let live = true; void x.bindableSubjects?.(kind).then((c) => { if (live) setChoices(c); }); return () => { live = false; }; }, [x, kind]);
   useEffect(() => { head.current?.focus(); head.current?.scrollIntoView?.({ block: "nearest" }); }, []);
   const [warnClose, setWarnClose] = useState(false); const [copied, setCopied] = useState(false);
   useEffect(() => () => setSecret(null), []); // leaving the panel forgets the secret
@@ -119,7 +121,7 @@ function IdentityPanel({ x, actor, identity, dsName, busy, onClose, credentials 
   const run = async (at: string, f: () => Promise<void>, ok: string) => { setErr(null); setDone(""); try { await f(); setDone(ok); } catch (e) { setErr({ at, p: e as Plain }); } };
   const live = identity.state === "active";
   // R87-01: stopping an identity that is not yours needs its scopes and data sources (run and approve:auto are never implied by admin and are left out)
-  const lack = actor && identity.owner !== actor.me ? missing(actor, identity.scopes.filter((s) => s !== "run" && s !== "approve:auto"), identity.datasources) : [];
+  const lack = actor && identity.owner !== actor.me ? missing(actor, identity.scopes.filter((s) => s !== "run" && s !== "approve:auto"), identity.datasources, dir) : [];
   const cannotStop = lack.length > 0;
   return (
     <aside class="ac-panel" aria-labelledby="ac-identity-h" data-testid="identity-panel">
@@ -132,12 +134,14 @@ function IdentityPanel({ x, actor, identity, dsName, busy, onClose, credentials 
       <p class="ac-note" data-testid="identity-scopes">{identity.scopes.length ? identity.scopes.map(svcScopeText).join("; ") : "Nothing"}</p>
       <h3 class="ac-h3">Data sources</h3>
       <p class="ac-note" data-testid="identity-datasources">{identity.datasources.length ? identity.datasources.map(dsName).join(", ") : "None"}</p>
-      <p class="ac-note">Ends {identity.expiresAt ? svcDate(identity.expiresAt) : "never"}. Credential: {identity.credentialMode === "none" ? "none (jobs and workflows use run principals)" : `version ${identity.credentialVersion}`}.</p>
+      <p class="ac-note">Ends {identity.expiresAt ? svcDate(identity.expiresAt) : "never"}. {identity.credentialMode === "none" ? "No credential has been issued (jobs and workflows do not need one)." : `Credential: version ${identity.credentialVersion}.`}</p>
 
       <h3 class="ac-h3">Where it is used</h3>
       <div class="ac-add">
-        <Select label="Kind" value={kind} data-testid="binding-kind" onChange={(e: Event) => { setKind((e.target as HTMLSelectElement).value as "workflow" | "job"); setBound(undefined); }} options={[{ value: "workflow", label: "Workflow" }, { value: "job", label: "Scheduled job" }]} />
-        <Input label="Id" value={subject} data-testid="binding-subject" onInput={(e: Event) => { setSubject((e.target as HTMLInputElement).value); setBound(undefined); }} />
+        <Select label="Kind" value={kind} data-testid="binding-kind" onChange={(e: Event) => { setKind((e.target as HTMLSelectElement).value as "workflow" | "job"); setSubject(""); setBound(undefined); }} options={[{ value: "workflow", label: "Workflow" }, { value: "job", label: "Scheduled job" }]} />
+        {choices.length > 0
+          ? <Select label={kind === "workflow" ? "Workflow" : "Scheduled job"} value={subject} data-testid="binding-subject" onChange={(e: Event) => { setSubject((e.target as HTMLSelectElement).value); setBound(undefined); }} options={[{ value: "", label: "Choose one" }, ...choices.map((c) => ({ value: c.id, label: c.name }))]} />
+          : <Input label="Id" value={subject} data-testid="binding-subject" onInput={(e: Event) => { setSubject((e.target as HTMLInputElement).value); setBound(undefined); }} />}
         <Button size="sm" variant="outline" disabled={!subject.trim() || busy} data-testid="binding-look" onClick={() => void run("binding", async () => { setBound(await x.identityBinding(kind, subject.trim())); }, "")}>Look up</Button>
       </div>
       <FieldError err={err} at="binding" />
@@ -158,7 +162,7 @@ function IdentityPanel({ x, actor, identity, dsName, busy, onClose, credentials 
         <>
           <h3 class="ac-h3">Credential</h3>
           <p class="ac-note">Only for a caller outside Nebula (for example CI). Off unless an operator allows it. Jobs and workflows never need one.</p>
-          <Button size="sm" variant="outline" disabled={busy || !live || !credentials} aria-describedby={!credentials ? "ac-cred-off" : undefined} data-testid="identity-issue" onClick={() => void run("credential", async () => { setSecret(await x.issueCredential(identity.id)); }, "")}>{identity.credentialMode === "none" ? "Issue a credential" : "Rotate the credential"}</Button>
+          <Button size="sm" variant="outline" disabled={busy || !live || !credentials || cannotStop} aria-describedby={!credentials ? "ac-cred-off" : cannotStop ? "ac-stop-why" : undefined} data-testid="identity-issue" onClick={() => void run("credential", async () => { setSecret(await x.issueCredential(identity.id)); }, "")}>{identity.credentialMode === "none" ? "Issue a credential" : "Rotate the credential"}</Button>
           {!credentials && <p class="ac-note" id="ac-cred-off" data-testid="credentials-off">Credentials are switched off on this server, so none can be issued. An operator can turn them on.</p>}
           <FieldError err={err} at="credential" />
         </>

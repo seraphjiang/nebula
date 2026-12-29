@@ -142,6 +142,8 @@ function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean, go: (to: str
   const role = document.createElement("div");
   role.className = "nb-user-role";
   role.textContent = d.user.roles.join(", ") || "member";
+  // P11-11: the shell re-read the session (the person's roles changed on this page): the chip says what is true now
+  document.addEventListener("nebula:session-refreshed", () => { who.title = d.user.roles.join(", "); role.textContent = d.user.roles.join(", ") || "member"; });
   meta.append(who, role);
   box.append(av, meta);
   let signOut: HTMLButtonElement | null = null;

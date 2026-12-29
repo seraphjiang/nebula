@@ -77,6 +77,11 @@ test.describe("Jobs extension", () => {
     await page.getByTestId("run-now").click();
     await expect(page.getByTestId("run-item").first()).toBeVisible();
     await expect(page.getByTestId("run-item").first()).toHaveAttribute("data-state", /queued|running|succeeded/);
+    await expect(page.getByTestId("action-note")).toContainText("run history"); // P11-08: Run now says something
+    await expect(page.getByTestId("run-item").first()).not.toContainText("0001"); // P11-03
+    await expect(page.getByTestId("run-item").first()).toContainText(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+    await expect(page.locator(".jb-facts")).toContainText("it only checks the clock"); // P11-08: a heartbeat has no identity
+    await expect(page.locator(".jb-facts")).not.toContainText("0001");
     await page.getByTestId("pause-open").click();
     await page.getByTestId("pause-confirm").click();
     await expect(page.getByTestId("pause-error")).toContainText("Say why you pause it");
@@ -116,6 +121,34 @@ test.describe("Jobs extension", () => {
     await page.getByTestId("approve-confirm").click();
     await expect(page.getByTestId("approve-error")).toContainText("changed this job after you opened it");
     expect(posted).toEqual({ hash: "h1" });
+    await context.close();
+  });
+
+  test("P11-03: a job without an end date says so, never year 0001", async ({ browser }) => {
+    const zero = "0001-01-01T00:00:00Z";
+    const pend = { id: "zero1", name: "Unlimited", kind: "heartbeat", state: "pending_review", hash: "h3", expiresAt: zero, schedules: [{ type: "interval", everySec: 3600 }] };
+    const { page, context } = await open(browser, "/");
+    await page.route("**/v1/jobs/zero1", (r) => r.fulfill({ json: pend }));
+    await page.route("**/v1/jobs/zero1/runs?*", (r) => r.fulfill({ json: { items: [{ id: "r1", state: "succeeded", scheduledFor: zero, startedAt: "2026-12-28T10:05:00Z", createdAt: zero, triggerSource: "manual" }] } }));
+    await page.goto(srv.url + "/jobs/zero1");
+    await expect(page.getByTestId("job")).toContainText("No end date");
+    await expect(page.getByTestId("job")).not.toContainText("0001");
+    await expect(page.getByTestId("run-item")).toContainText("2026-12-28 10:05 UTC");
+    await context.close();
+  });
+
+  test("P11-05: when approving cannot work here, the button is off with the reason before any click", async ({ browser }) => {
+    const pending = { id: "wait2", name: "Blocked job", kind: "heartbeat", state: "pending_review", stateReason: "binding_not_approved", hash: "h2", schedules: [{ type: "interval", everySec: 3600 }] };
+    const { page, context } = await open(browser, "/");
+    let asked = "";
+    await page.route("**/v1/jobs", async (r) => { if (r.request().method() !== "GET") return r.continue(); const res = await r.fetch(); const j = await res.json(); await r.fulfill({ response: res, json: { ...j, items: [...j.items, pending] } }); });
+    await page.route("**/v1/jobs/wait2/approve?dryRun=true", (r) => { asked = r.request().url(); return r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "step_up_required", message: "confirm" }) }); });
+    await page.goto(srv.url + "/jobs");
+    await page.getByTestId("approve-wait2").click();
+    await expect(page.getByTestId("approve-blocked")).toContainText("cannot ask for that yet");
+    await expect(page.getByTestId("approve-blocked")).not.toContainText("security level");
+    await expect(page.getByTestId("approve-confirm")).toBeDisabled();
+    expect(asked).toContain("dryRun=true");
     await context.close();
   });
 

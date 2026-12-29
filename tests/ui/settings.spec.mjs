@@ -208,6 +208,13 @@ test("settings hub: grouped sections, opens on Account, appearance works, tokens
     await page.getByRole("tab", { name: "API tokens" }).click();
     await expect(page.getByTestId("settings-tokens")).toBeVisible();
     await expect(page.getByTestId("settings-tokens")).not.toContainText("defined in the API but not implemented");
+    // P11-04: the box reacts to a real mouse click (and to its label), not only to the keyboard
+    const all = page.getByTestId("token-all");
+    if (await all.count()) {
+      await all.click(); await expect(all).toBeChecked();
+      await all.click(); await expect(all).not.toBeChecked();
+      await page.getByText("Show everyone's tokens").click(); await expect(all).toBeChecked();
+    }
     // agent provider: facts or a notice, and the key field is a redacted password input
     await page.getByRole("tab", { name: "Agent provider" }).click();
     await expect(page.getByTestId("settings-agent")).toBeVisible();

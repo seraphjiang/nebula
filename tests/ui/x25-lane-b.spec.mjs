@@ -52,7 +52,7 @@ test("X25.7: a failing connection is saved and reported, not lost; credentials o
   } finally { await srv.stop(); }
 });
 
-test("X25.8: Install and enable: acknowledgement and policy on the dialog, permissions listed first, one action, the extension appears without Reload now", async ({ browser }) => {
+test("X25.8: Install and enable: acknowledgement and policy on the dialog, permissions listed first, one action, the Store tab stays, the page loads again when the person chooses (P11-02)", async ({ browser }) => {
   const srv = await startServer({ extensions: ["hello-ext"] });
   try {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions");
@@ -64,11 +64,17 @@ test("X25.8: Install and enable: acknowledgement and policy on the dialog, permi
     await page.getByTestId("install-unsigned-ack").check();
     await expect(dlg.getByLabel("Who can use it")).toBeVisible();
     await page.getByTestId("install-enable").click();
-    // the page loads again by itself and the new page is in the navigation; nothing asks for "Reload now"
+    // P11-02: no page load; the Store tab stays open, the row is marked Installed, the toast says what happened
+    await expect(page.getByText("installed and turned on for you")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Store" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('tr[data-store="nebula.hello"]')).toContainText("Installed");
+    await expect(page.getByTestId("reload-for-nav")).toBeVisible();
+    // the person decides when to load the page again; it comes back on the tab that was open and the page is in the navigation
+    await page.getByTestId("reload-now").click();
     await page.waitForSelector("html[data-ready]");
     await expect(page.getByTestId("nav-hello")).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole("button", { name: "Reload now" })).toHaveCount(0);
-    await expect(page.getByText("installed and turned on for you")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Store" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "Installed" }).click();
     await expect(page.locator('tr[data-ext="nebula.hello"]')).not.toContainText("Awaiting approval");
     await context.close();
   } finally { await srv.stop(); }
