@@ -1,0 +1,8 @@
+{
+  "service": "payment",
+  "cause": "payment service card authorization failing with gateway timeout calling payment-gateway (checkout errors are downstream of it)",
+  "first_bad": "07:19",
+  "at": "2026-12-29T07:31:59.336Z",
+  "actions": 24,
+  "ms": 64544
+}
