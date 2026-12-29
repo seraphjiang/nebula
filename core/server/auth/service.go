@@ -976,6 +976,16 @@ type Token struct {
 	CanRevoke *bool `json:"canRevoke,omitempty"`
 }
 
+// tokenHeld is what an actor must hold to take away a token. A token whose data source list is empty is not limited to any data source
+// (the list reads "all data sources"), so for the comparison it carries "*", never "nothing to compare" (P11-01: a data source limited
+// administrator revoked an unrestricted administrator's token because the empty list passed every check).
+func tokenHeld(name string, scopes, datasources []string) Role {
+	if len(datasources) == 0 {
+		datasources = []string{"*"}
+	}
+	return Role{Name: name, Scopes: scopes, Datasources: datasources}
+}
+
 // CreateToken mints a token for the calling principal. It can never exceed the caller's own scopes or datasource
 // access, and a token cannot mint further tokens (that would launder the expiry).
 func (s *Service) CreateToken(ctx context.Context, p tenant.Principal, scopes, datasources []string, ttl time.Duration, label string) (*Token, error) {
@@ -1140,7 +1150,7 @@ func (s *Service) ListTokens(ctx context.Context, p tenant.Principal, all bool) 
 			return nil, err
 		}
 		t.Scopes, t.Datasources = parseList(sc), parseList(ds)
-		can := !p.HasScope("admin") || t.Owner == p.UserID || holdsRole(p, Role{Name: "token " + t.ID, Scopes: t.Scopes, Datasources: t.Datasources}) == nil
+		can := !p.HasScope("admin") || t.Owner == p.UserID || holdsRole(p, tokenHeld("token "+t.ID, t.Scopes, t.Datasources)) == nil
 		t.CanRevoke = &can
 		t.CreatedAt, t.ExpiresAt, t.Revoked = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC(), rv != 0
 		if lu != 0 {
@@ -1162,7 +1172,7 @@ func (s *Service) RevokeToken(ctx context.Context, p tenant.Principal, id string
 		var owner, sc, ds string
 		err := s.db.QueryRowContext(ctx, `SELECT owner_id,scopes,datasources FROM tokens WHERE tenant_id=? AND id=? AND revoked_at=0`, p.TenantID, id).Scan(&owner, &sc, &ds)
 		if err == nil && owner != p.UserID {
-			if herr := holdsRole(p, Role{Name: "token " + id, Scopes: parseList(sc), Datasources: parseList(ds)}); herr != nil {
+			if herr := holdsRole(p, tokenHeld("token "+id, parseList(sc), parseList(ds))); herr != nil {
 				s.auditTok(ctx, p, "token.revoke", id, "denied", map[string]any{"reason": "escalation_refused"})
 				return herr
 			}

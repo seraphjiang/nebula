@@ -63,3 +63,42 @@ func TestRestrictedAdminCannotRevokeTokensHeDoesNotHold(t *testing.T) {
 		t.Errorf("administrator revokes the wide token: %d %s", r.Status, r.Raw)
 	}
 }
+
+// P11-01: a token whose data source list is empty is not limited to any data source (the list says "all"); a limited administrator
+// holds less than it, so he cannot revoke it and the list says so. The same actor still revokes a token inside his hold.
+func TestEmptyTokenDatasourceListMeansAllForTheHoldCheck(t *testing.T) {
+	e := newEnv(t, opts{})
+	admin := e.adminSession()
+	if err := e.s.PutRole(context.Background(), "acme", Role{Name: "delegate", Scopes: []string{"admin", "read", "query"}, Datasources: []string{"prometheus"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.mkUser(admin, "frank", "delegate")
+	frank, _ := e.login("frank", "a-long-password-frank")
+	var ids []string
+	for _, body := range []map[string]any{
+		{"scopes": []string{"admin"}},
+		{"scopes": []string{"admin"}, "datasources": []string{}},
+	} {
+		r := e.do("POST", "/v1/tokens", body, admin.opts()...)
+		if r.Status/100 != 2 {
+			t.Fatalf("mint: %d %s", r.Status, r.Raw)
+		}
+		ids = append(ids, r.JSON["id"].(string))
+	}
+	l := e.do("GET", "/v1/tokens?all=true", nil, frank.opts()...)
+	for _, it := range l.JSON["items"].([]any) {
+		if m := it.(map[string]any); m["canRevoke"] != false {
+			t.Errorf("canRevoke of %v = %v, want false", m["id"], m["canRevoke"])
+		}
+	}
+	for _, id := range ids {
+		if r := e.do("DELETE", "/v1/tokens/"+id, nil, frank.opts()...); r.Status != 403 || r.code() != "escalation_refused" {
+			t.Errorf("revoke %s: %d %s", id, r.Status, r.Raw)
+		}
+	}
+	for _, id := range ids {
+		if r := e.do("DELETE", "/v1/tokens/"+id, nil, admin.opts()...); r.Status/100 != 2 {
+			t.Errorf("unrestricted administrator revokes %s: %d %s", id, r.Status, r.Raw)
+		}
+	}
+}
