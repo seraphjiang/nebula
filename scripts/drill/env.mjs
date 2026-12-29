@@ -3,11 +3,10 @@
 // workspace up (data sources, the five extensions, the alert), and hands back the session cookie of an `editor` user. Nothing here
 // prints a token, a password or a cookie.
 import { randomBytes } from "node:crypto";
-import { readFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, installExtension, installCoreExtensions, buildBinary } from "../../tests/harness/server.mjs";
-import { httpLogin } from "../../tests/harness/auth.mjs";
 
 /** The extensions an on-call engineer has in the drill workspace (spec, "Builder check: answers" point 3): Explorer, Metrics, Traces, Dashboards, Alerting. */
 export const DRILL_EXTENSIONS = ["nebula.explorer", "nebula.metrics", "nebula.trace", "nebula.dashboards", "nebula.alerting"];
@@ -45,39 +44,47 @@ const must = (r, what, ok = [200, 201, 204]) => {
   return r.json;
 };
 
+const cookiesOf = (res) => res.headers.getSetCookie().map((l) => l.split(";")[0]).map((p) => ({ name: p.slice(0, p.indexOf("=")), value: p.slice(p.indexOf("=") + 1) }));
+
 /**
  * Boot the drill Nebula.
- * @param {{ keyFile?: string, dataEndpoints: DataEndpoints, bin?: string }} opts keyFile is the answer key written by seed-incident; it is read only
- *   for the alert's firing time and never printed. bin defaults to NEBULA_UI_BIN, else the binary is built into a temp directory.
+ *
+ * The scheduler only lets a person approve a job without step-up at security level `open`, which the server reaches only in test or dev
+ * mode. Test mode also serves `POST /_test/login` (an admin session for any loopback caller), so the setup runs in test mode and the
+ * server is then restarted on the same data directory with test mode off. What the player can reach has no test login and no dev surface.
+ *
+ * @param {{ keyFile?: string, dataEndpoints: DataEndpoints, bin?: string }} opts `keyFile` (the answer key written by seed-incident) is accepted
+ *   for the interface and not read: the evaluator fires the alert from the live data, so nothing of the key is needed. `bin` defaults to
+ *   NEBULA_UI_BIN, else the binary is built into a temp directory that stop() removes.
  * @returns {Promise<{ url: string, dir: string, cookie: { name: string, value: string }, csrf: string, stop: () => Promise<void>, pids: number[] }>}
- *   `csrf` is the value of the editor's `nebula_csrf` cookie, for clients that send writes without a browser. `cookie` is the editor's session cookie, for injection into a browser context (never put it in a URL). `pids` are the processes started.
+ *   `cookie` is the editor's session cookie, for injection into a browser context (never put it in a URL). `csrf` is the editor's
+ *   `nebula_csrf` cookie value, for the coordinator's own HTTP checks only: do not hand it to the player. `pids` are the processes this
+ *   call started (the server; the current one after the restart). stop() is idempotent and removes every temp directory.
  */
-export async function bootDrill({ keyFile, dataEndpoints, bin }) {
+export async function bootDrill({ keyFile, dataEndpoints, bin } = {}) {
+  void keyFile;
   for (const k of ["opensearch", "clickhouse", "prometheus"]) if (!dataEndpoints?.[k]) throw new Error(`bootDrill: dataEndpoints.${k} is missing`);
-  void keyFile; // the evaluator fires the alert from the live data, so the key (alertFiredAt) is not needed
-  if (!bin) bin = process.env.NEBULA_UI_BIN || (await buildBinary(mkdtempSync(join(tmpdir(), "nebula-drill-bin-"))));
   const adminPw = randomBytes(18).toString("base64url") + "-9aZ", editorPw = randomBytes(18).toString("base64url") + "-9aZ";
   const loopback = { NEBULA_CONNECTORS_ALLOWED_RANGES: "127.0.0.1/32" }; // operator policy: connectors may reach loopback (the drill stores run there)
-  const srv = await startServer({ bin, testMode: true, env: { ...loopback, NEBULA_SERVICEIDENTITY_LEVEL: "open" }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: ["explorer", "metrics", "trace", "dashboards", "alerting"] });
-  let stopped = null;
-  const stop = () => (stopped ??= srv.stop());
+  let srv = null, binDir = null, stopped = null;
+  const stop = () => (stopped ??= (async () => {
+    try { await srv?.stop(); } finally { if (binDir) rmSync(binDir, { recursive: true, force: true }); }
+  })());
   try {
-    const setup = /"token":"([^"]+)"/.exec(srv.stdout())?.[1];
-    const s = await fetch(srv.url + "/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: setup, username: "drill-admin", password: adminPw }) });
-    if (s.status !== 201) throw new Error("drill setup: first administrator was refused: HTTP " + s.status);
+    if (!bin) {
+      bin = process.env.NEBULA_UI_BIN;
+      if (!bin) { binDir = mkdtempSync(join(tmpdir(), "nebula-drill-bin-")); bin = await buildBinary(binDir); }
+    }
+    srv = await startServer({ bin, testMode: true, isolateEnv: true, env: { ...loopback, NEBULA_SERVICEIDENTITY_LEVEL: "open" }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: ["explorer", "metrics", "trace", "dashboards", "alerting"] });
     const login = async (user, pw) => {
       const r = await fetch(srv.url + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: new URL(srv.url).origin }, body: JSON.stringify({ username: user, password: pw }) });
       if (!r.ok) throw new Error(`drill setup: login as ${user} failed: HTTP ${r.status}`);
-      return r;
+      return cookiesOf(r);
     };
-    // httpLogin reads its credentials from the environment: set them for this call only
-    const saved = { u: process.env.NEBULA_UI_USER_ADMIN, p: process.env.NEBULA_UI_PASSWORD_ADMIN };
-    Object.assign(process.env, { NEBULA_UI_USER_ADMIN: "drill-admin", NEBULA_UI_PASSWORD_ADMIN: adminPw });
-    let adminLogin;
-    try { adminLogin = await httpLogin(srv.url, "admin", TENANT); } finally {
-      for (const [k, v] of [["NEBULA_UI_USER_ADMIN", saved.u], ["NEBULA_UI_PASSWORD_ADMIN", saved.p]]) v === undefined ? delete process.env[k] : (process.env[k] = v);
-    }
-    const admin = sessionApi(srv.url, adminLogin.storageState.cookies);
+    const setup = /"token":"([^"]+)"/.exec(srv.stdout())?.[1];
+    const s = await fetch(srv.url + "/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: setup, username: "drill-admin", password: adminPw }) });
+    if (s.status !== 201) throw new Error("drill setup: first administrator was refused: HTTP " + s.status);
+    const admin = sessionApi(srv.url, await login("drill-admin", adminPw));
 
     const tok = must(await admin("POST", "/v1/tokens", { scopes: ["admin"], label: "drill-setup", ttlSeconds: 600 }), "setup token");
     // The core extensions are what `nebula provision` installs; then the five. The editor gets no right to install more.
@@ -88,10 +95,6 @@ export async function bootDrill({ keyFile, dataEndpoints, bin }) {
     // The rules are authored by this administrator, and an evaluation is narrowed to what the author may query: the setup account also holds the editor role.
     const me = must(await admin("GET", "/v1/auth/me"), "read the setup account");
     must(await admin("PATCH", "/v1/auth/users/" + me.id, { roles: ["admin", "editor"] }), "give the setup account the editor role");
-    must(await admin("POST", "/v1/auth/users", { username: "editor", password: editorPw, roles: ["editor"] }), "create the editor");
-    const ed = await login("editor", editorPw);
-    const edCookies = ed.headers.getSetCookie().map((l) => l.split(";")[0]).map((p) => ({ name: p.slice(0, p.indexOf("=")), value: p.slice(p.indexOf("=") + 1) }));
-    const session = edCookies.find((c) => /session/i.test(c.name)) ?? edCookies[0];
 
     const ds = {};
     ds.prometheus = must(await admin("POST", "/v1/datasources", { name: "drill-prometheus", type: "prometheus", config: { baseUrl: dataEndpoints.prometheus } }), "prometheus data source");
@@ -108,6 +111,15 @@ export async function bootDrill({ keyFile, dataEndpoints, bin }) {
     must(await admin("POST", `/v1/alerting/groups/${group.id}/approve`, { hash: group.hash }), "approve the group");
     await fireAlert(admin, group.id, si.id);
     await waitFiring(admin, rule.id);
+
+    // From here on the server has no test login. State is in the data directory; the evaluator keeps running as the approved job.
+    await srv.restart({ testMode: false });
+    const admin2 = sessionApi(srv.url, await login("drill-admin", adminPw));
+    await waitFiring(admin2, rule.id);
+    must(await admin2("POST", "/v1/auth/users", { username: "editor", password: editorPw, roles: ["editor"] }), "create the editor");
+    const edCookies = await login("editor", editorPw);
+    const session = edCookies.find((c) => c.name === "nebula_session");
+    if (!session) throw new Error("drill setup: the editor login set no session cookie");
 
     return { url: srv.url, dir: srv.dir, cookie: session, csrf: edCookies.find((c) => c.name === "nebula_csrf")?.value ?? "", stop, pids: [srv.pid] };
   } catch (e) { await stop(); throw e; }

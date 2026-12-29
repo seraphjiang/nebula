@@ -3,7 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bootDrill } from "../../scripts/drill/env.mjs";
@@ -57,6 +57,14 @@ test("bootDrill signs in an editor, shows the alert, and stops cleanly", async (
   const ds = (await (await call("GET", "/v1/datasources")).json()).items.map((d) => d.type).sort();
   assert.deepEqual(ds, ["clickhouse", "opensearch", "prometheus"]);
 
+  // the player's server has no test login (it would hand out an administrator session) and no dev surface
+  for (const role of ["admin", "editor"]) {
+    const tl = await fetch(drill.url + "/_test/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, tenant: "drill" }) });
+    assert.ok([404, 405].includes(tl.status), "test login answered " + tl.status);
+    assert.ok(!/token/.test(await tl.text()));
+  }
+  assert.equal((await fetch(drill.url + "/healthz")).status, 200);
+
   const inst403 = await call("POST", "/v1/extensions", { id: "nebula.search", allowUnsigned: true });
   assert.equal(inst403.status, 403, JSON.stringify(await inst403.clone().json()));
 
@@ -68,4 +76,31 @@ test("bootDrill signs in an editor, shows the alert, and stops cleanly", async (
   assert.ok(!existsSync(dir));
   assert.ok(port);
   drill = null;
+});
+
+// Orphaned harness servers (nebula-ui-*) and temp directories of harness servers and of the drill (nebula-drill-bin-*).
+const leftovers = () => ({
+  dirs: readdirSync(tmpdir()).filter((d) => /^nebula-(ui|drill-bin)-/.test(d)).sort(),
+  // a server whose data directory is gone is an orphan; servers of other sessions that run right now still have theirs
+  procs: readdirSync("/proc").filter((d) => /^\d+$/.test(d)).filter((d) => { try { const m = /--home\0([^\0]*nebula-ui-[^\0]*)\0/.exec(readFileSync(`/proc/${d}/cmdline`, "utf8")); return !!m && !existsSync(m[1]); } catch { return false; } }),
+});
+
+const assertNothingNew = (before) => {
+  const now = leftovers();
+  assert.deepEqual(now.dirs.filter((d) => !before.dirs.includes(d)), []);
+  assert.deepEqual(now.procs.filter((d) => !before.procs.includes(d)), []);
+};
+
+test("bootDrill refuses a missing endpoint before it starts anything", async () => {
+  const before = leftovers();
+  await assert.rejects(bootDrill({ keyFile, dataEndpoints: { ...endpoints, clickhouse: "" } }), /dataEndpoints\.clickhouse is missing/);
+  await assert.rejects(bootDrill({ keyFile }), /dataEndpoints\.opensearch is missing/);
+  assertNothingNew(before);
+});
+
+test("a failure in the middle of the boot leaves no process and no directory", async () => {
+  const before = leftovers();
+  // the server starts, then the data source with this URL is refused
+  await assert.rejects(bootDrill({ keyFile, dataEndpoints: { ...endpoints, opensearch: "not a url" } }), /drill setup/);
+  assertNothingNew(before);
 });
