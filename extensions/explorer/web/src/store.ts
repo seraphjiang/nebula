@@ -9,7 +9,7 @@ import { readPref } from "../../../_shared/src/prefs";
 import {
   WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, validSource, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
-  canModify, metricsLink, startersFor, type Bucket, type Range, type Saved, type SavedItem,
+  canModify, metricsLink, startersFor, coverageOf, orderedText, type Order, type Coverage, type Bucket, type Range, type Saved, type SavedItem,
 } from "./logic";
 
 export interface Ds { id: string; name: string; type: string; default?: boolean; queryLanguages?: string[] }
@@ -21,7 +21,7 @@ export interface Outcome { frames: Frame[]; warnings: string[]; ms: number; lang
 export interface State {
   loading: boolean; ready: boolean; setupError: string;
   datasources: Ds[]; languages: { id: string; label: string; datasourceTypes: string[] }[];
-  dsId: string; lang: string; text: string; range: Range; timeField: string; maxRows: number;
+  dsId: string; lang: string; text: string; range: Range; timeField: string; maxRows: number; order: Order;
   status: "idle" | "running" | "ok" | "error"; error: string; errorHint: string; out: Outcome | null; hist: Hist | null; histNote: string;
   analysis: Analysis | null; saved: SavedItem[]; notice: string; expanded: number[]; savedScope: "user" | "tenant";
   // X24.2: what the person typed is a search, PPL or SQL (inferred, or forced from the mode label); `compiled` is what runs.
@@ -36,7 +36,7 @@ export interface State {
 
 type Json = Record<string, unknown>;
 const initial: State = {
-  loading: true, ready: false, setupError: "", datasources: [], languages: [], dsId: "", lang: "ppl", text: "", range: DEFAULT_RANGE, timeField: DEFAULT_TIME_FIELD, maxRows: 500,
+  loading: true, ready: false, setupError: "", datasources: [], languages: [], dsId: "", lang: "ppl", text: "", range: DEFAULT_RANGE, timeField: DEFAULT_TIME_FIELD, maxRows: 500, order: "newest",
   status: "idle", error: "", errorHint: "", out: null, hist: null, histNote: "", analysis: null, saved: [], notice: "", expanded: [], savedScope: "user",
   mode: "search", forced: null, compiled: { text: "", lang: "ppl", notes: [] }, source: "", linked: true, override: null,
   view: "events", columns: null, recent: [], histOpen: true, bannerOpen: false, widened: null, alt: null, errKind: "query", typos: [], fieldNames: [],
@@ -182,6 +182,13 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     /** Keep this page's range (true) or follow the shared one again (false). */
     setLinked(linked: boolean) { if (!time) return; if (linked) time.link(); else time.unlink(); set({ range: effRange(), linked: time.linked, override: null }); },
     setTimeField(f: string) { set({ timeField: f.trim() || DEFAULT_TIME_FIELD }); },
+    /** Which end of a capped result the rows come from (a plain search only): the cap hides the other end, so the earliest match is findable. */
+    setOrder(o: Order) { if (o !== s.order) { set({ order: o }); if (s.status === "ok") void api.run(); } },
+    /** The shown rows against the whole result: how many exist, when the first and last began (from the histogram over the whole range). */
+    coverage(): Coverage | null {
+      const f = s.out?.frames[0];
+      return f && (f.meta as { shape?: string } | undefined)?.shape !== "trace" ? coverageOf(f.values[0]?.length ?? 0, !!f.meta?.truncated, s.hist) : null;
+    },
     setMaxRows(n: number) { set({ maxRows: Math.max(1, Math.min(10000, Math.floor(n) || 500)) }); },
     toggleRow(i: number) { set({ expanded: s.expanded.includes(i) ? s.expanded.filter((x) => x !== i) : [...s.expanded, i] }); },
     setView(v: "events" | "table") { set({ view: v }); remember({ view: v }); },
@@ -226,7 +233,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       const interval = intervalFor(res.to - res.from);
       const hq = histogramQuery(lang, text, tf, interval);
       try {
-        const main = call<{ frames: Frame[]; warnings?: string[]; language: string; datasource: string; text: string }>("POST", "/v1/query", body(text), ac.signal);
+        const main = call<{ frames: Frame[]; warnings?: string[]; language: string; datasource: string; text: string }>("POST", "/v1/query", body(orderedText(lang, mode, text, tf, s.order)), ac.signal);
         const histP = hq ? call<{ frames: Frame[] }>("POST", "/v1/query", body(hq, { maxRows: 2000 }), ac.signal).then((r) => r.frames[0], () => undefined) : Promise.resolve(undefined);
         const [r, hf] = await Promise.all([main, histP]);
         if (ac.signal.aborted) return;
@@ -340,6 +347,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       return { datasourceId: s.dsId, datasourceName: ds()?.name, language: s.lang, mode: s.mode, text: s.text, compiled: s.compiled.text, range: s.range, rangeLinked: s.linked, widened: s.widened ? { from: s.widened.from } : undefined,
         status: s.status, error: s.error || undefined, view: s.view,
         rows: s.out ? s.out.frames.map((x) => ({ name: x.name, shape: (x.meta as { shape?: string } | undefined)?.shape ?? "table", rows: x.values[0]?.length ?? 0, fields: x.fields.map((y) => y.name) })) : null,
+        coverage: api.coverage(), order: s.order,
         histogram: s.hist ? { buckets: s.hist.buckets.length, total: s.hist.buckets.reduce((a, b) => a + b.count, 0), source: s.hist.source } : null,
         diagnostics: s.analysis ? { valid: s.analysis.valid, errors: s.analysis.diagnostics.filter((d) => d.severity === "error").map((d) => d.message) } : null,
         expandedRows: s.expanded, firstRow: f ? Object.fromEntries(f.fields.map((x, i) => [x.name, f.values[i]?.[0] ?? null])) : null };

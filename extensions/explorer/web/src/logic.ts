@@ -110,6 +110,23 @@ export function densify(b: Bucket[], from: number, to: number, width: number, ca
 export function histogramQuery(lang: string, text: string, timeField: string, interval: string): string | null {
   return lang === "ppl" ? pplHistogram(text, timeField, interval) : null;
 }
+// ---------- what the rows cover (X25.dr-1) ----------
+export type Order = "newest" | "oldest";
+/** What the shown rows are of the whole result: the row cap hides the rest, and the histogram (over the whole range) knows how many there are and when they began and ended. */
+export interface Coverage { shown: number; total: number | null; capped: boolean; first: number | null; last: number | null; width: number }
+export function coverageOf(shown: number, truncated: boolean, hist: { buckets: Bucket[]; from: number; to: number; source: string } | null): Coverage | null {
+  if (!shown) return null;
+  const q = hist && hist.source === "query" ? hist : null;
+  const full = q?.buckets.filter((b) => b.count > 0) ?? [];
+  const total = q ? full.reduce((n, b) => n + b.count, 0) : null;
+  const width = q && q.buckets.length > 1 ? q.buckets[1]!.t - q.buckets[0]!.t : 0;
+  return { shown, total, capped: truncated || (total !== null && total > shown), first: full[0]?.t ?? null, last: full.length ? full[full.length - 1]!.t + width : null, width };
+}
+/** The PPL order of the rows asked for: only for a plain search (typed PPL and SQL keep the order the person wrote). */
+export const orderedText = (lang: string, mode: string, text: string, tf: string, order: Order): string => {
+  const f = fieldRef(tf);
+  return lang === "ppl" && mode === "search" && f && text && !/\|\s*sort\b/i.test(text) ? `${text} | sort ${order === "oldest" ? "+" : "-"} ${f}` : text;
+};
 /** Add `field = 'value'` (or !=) to a PPL search. Other languages, and text or values that cannot be quoted safely, return null: the filter is typed by hand. */
 export function addFilter(lang: string, text: string, field: string, value: string, negate = false): string | null {
   return lang === "ppl" ? pplFilter(text, field, value, negate) : null;

@@ -448,7 +448,7 @@ test("X24.2 store: a plain search compiles and runs as PPL; the sidebar adds a t
   const { x, queryLog } = await fresh();
   x.setText("severity_text:ERROR"); await x.run();
   const qs = queryLog.filter((q) => q.path === "/v1/query").map((q) => q.body);
-  assert.equal(qs[qs.length - 2].text, "source=otel-logs-demo | where severity_text = 'ERROR'");
+  assert.equal(qs[qs.length - 2].text, "source=otel-logs-demo | where severity_text = 'ERROR' | sort - @timestamp"); // X25.dr-1: the newest end is asked for by name
   assert.equal(x.get().mode, "search");
   assert.equal(x.addFilter("service", "a"), "severity_text:ERROR service:a");
   x.setText("source=l"); assert.equal(x.get().mode, "ppl");
@@ -541,4 +541,20 @@ test("R34-03 an open quote or bracket gives a plain hint", () => {
 });
 test("R34-04 SQL != with several values keeps NULL rows", () => {
   assert.equal(L.compileSearch(L.parseSearch("-a:(x OR y)"), "t", "sql").text, "SELECT * FROM t WHERE (a IS NULL OR a NOT IN ('x', 'y')) LIMIT 100");
+});
+
+test("X25.dr-1: coverage says what the rows are of the whole result, and the order is asked for in PPL for a plain search only", () => {
+  const b = (t, count) => ({ t, count });
+  const hist = { source: "query", from: 0, to: 40, buckets: [b(0, 0), b(10, 3), b(20, 0), b(30, 7)] };
+  const c = L.coverageOf(5, true, hist);
+  assert.deepEqual({ shown: c.shown, total: c.total, capped: c.capped, first: c.first, last: c.last, width: c.width }, { shown: 5, total: 10, capped: true, first: 10, last: 40, width: 10 });
+  assert.equal(L.coverageOf(10, false, hist).capped, false);
+  assert.equal(L.coverageOf(5, false, hist).capped, true, "fewer rows than the histogram counts is capped even when the server did not say so");
+  assert.equal(L.coverageOf(5, true, { ...hist, source: "rows" }).total, null, "counts from the rows themselves say nothing about the rest");
+  assert.equal(L.coverageOf(0, false, hist), null);
+  assert.equal(L.orderedText("ppl", "search", "source=a | where x = 'y'", "@timestamp", "newest"), "source=a | where x = 'y' | sort - @timestamp");
+  assert.equal(L.orderedText("ppl", "search", "source=a", "@timestamp", "oldest"), "source=a | sort + @timestamp");
+  assert.equal(L.orderedText("ppl", "ppl", "source=a", "@timestamp", "oldest"), "source=a", "typed PPL keeps the order the person wrote");
+  assert.equal(L.orderedText("sql", "search", "SELECT * FROM a", "@timestamp", "oldest"), "SELECT * FROM a");
+  assert.equal(L.orderedText("ppl", "search", "source=a | sort - level", "@timestamp", "oldest"), "source=a | sort - level");
 });

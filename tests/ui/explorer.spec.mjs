@@ -7,6 +7,7 @@ import { startServer, installExtension, installCoreExtensions } from "../harness
 import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runWithPerson, openOn } from "../harness/agent.mjs";
 import { startFakeOpenSearch, ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
+import { checkA11y } from "../harness/a11y.mjs";
 import { readFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -251,6 +252,42 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await expect(page.getByTestId("saved-Five_rows")).toHaveCount(0);
     await context.close();
   });
+
+  for (const [scheme, width] of [["light", 1280], ["dark", 1280], ["dark", 390]]) {
+    test(`X25.dr-1: a capped result says how many rows are shown of how many, when the first and last match began, and offers oldest first (${scheme} ${width})`, async ({ browser }, testInfo) => {
+      const { page, context } = await open(browser, env.srv);
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await runCommand(page, X("set-range"), { from: "now-1h", to: "now" });
+      await runCommand(page, X("set-query"), { datasource: "fake-logs", text: "request" }); await runCommand(page, X("set-mode"), { mode: "search" }); // a plain search
+      if (width < 600) await page.getByRole("button", { name: /Filters/ }).click(); // on a phone the scope bar folds into Filters
+      await page.getByTestId("options").click();
+      await page.getByRole("spinbutton", { name: "Row limit" }).fill("10"); await page.getByRole("spinbutton", { name: "Row limit" }).blur();
+      await runCommand(page, X("run"));
+      const cov = page.getByTestId("coverage");
+      await expect(cov).toHaveAttribute("data-capped", "true");
+      await expect(page.getByTestId("coverage-text")).toContainText("Showing the newest 10 of 60 events. The row limit (10) hides the rest.");
+      await expect(page.getByTestId("coverage-text")).toContainText("First match in");
+      await expect(page.getByTestId("coverage-text")).toContainText("latest in");
+      // the newest end is asked for by name, never by luck of the index order
+      await expect.poll(() => fake.requests.filter((r) => r.path === "/_plugins/_ppl").some((r) => /\| sort - @timestamp$/.test(String(r.body.query)))).toBe(true);
+      await page.getByTestId("coverage-order").click();
+      await expect(page.getByTestId("coverage-text")).toContainText("Showing the oldest 10 of 60 events");
+      await expect(page.getByTestId("coverage-order")).toHaveText("Show newest first");
+      await expect.poll(() => fake.requests.filter((r) => r.path === "/_plugins/_ppl").some((r) => /\| sort \+ @timestamp$/.test(String(r.body.query)))).toBe(true);
+      // the line and its button stay inside the screen (the shell top bar grows an "Automation active" chip while a command runs, so the page width is not measured here)
+      const box = await cov.boundingBox();
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      await checkA11y(page, testInfo);
+      // nothing is hidden: no cap sentence, no button
+      await page.getByRole("spinbutton", { name: "Row limit" }).fill("500"); await page.getByRole("spinbutton", { name: "Row limit" }).blur();
+      await runCommand(page, X("run"));
+      await expect(cov).toHaveAttribute("data-capped", "false");
+      await expect(page.getByTestId("coverage-text")).toContainText("60 events, all shown.");
+      await expect(page.getByTestId("coverage-order")).toHaveCount(0);
+      await context.close();
+    });
+  }
 
   test("a viewer (no query scope) gets the server's refusal shown as a plain message, not a crash", async ({ browser }) => {
     const { page, context } = await openOn(browser, env.srv.url, "viewer", "acme", "/explorer");
