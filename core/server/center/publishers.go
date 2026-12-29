@@ -205,7 +205,7 @@ func (s *Service) loadPublisher(ctx context.Context, tn, id string, private bool
 	}
 	pub.CreatedAt = time.Unix(created, 0).UTC()
 	pub.Keys, pub.Namespaces = []PublisherKey{}, []NamespaceInfo{}
-	rows, err := s.db.QueryContext(ctx, `SELECT key_id,state,created_at FROM publisher_keys WHERE tenant=? AND publisher_id=? ORDER BY created_at, key_id`, tn, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT key_id,CASE WHEN revoked_at<>0 THEN 'revoked' ELSE state END,created_at FROM publisher_keys WHERE tenant=? AND publisher_id=? ORDER BY created_at, key_id`, tn, id)
 	if err != nil {
 		return nil, err
 	}

@@ -118,6 +118,20 @@ func (s *Service) Module() httpapi.Module {
 		"retireCenterPublisherKey": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			return s.RetireKey(ctx, r.Path["keyId"])
 		},
+		"rotateCenterPublisherKey": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[RotateRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.RotateKey(ctx, r.Path["keyId"], req)
+		},
+		"revokeCenterPublisherKey": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[ReasonRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.RevokeKey(ctx, r.Path["keyId"], req)
+		},
 		"claimCenterNamespace": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[ClaimRequest](r.Body)
 			if err != nil {
