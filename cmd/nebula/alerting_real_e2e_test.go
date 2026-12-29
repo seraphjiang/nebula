@@ -80,3 +80,33 @@ func TestRealServerRefusesAGroupWhoseIdentityCannotQuery(t *testing.T) {
 		t.Fatalf("no job: %d", n)
 	}
 }
+
+// The Alerting page saves the data source by NAME; identities list data source ids. Approving must hold both spellings the same way.
+func TestRealServerApprovalResolvesADataSourceNameOrID(t *testing.T) {
+	s := startRealServer(t, "NEBULA_SERVICEIDENTITY_LEVEL=open")
+	hdr := s.Setup("root", "Setup-person-pass-2026-xyz!")
+	do := func(m, p string, b any) authzResp { return s.Do(m, p, "", b, hdr...) }
+	mk := func(name string) string {
+		r := do("POST", "/v1/datasources", map[string]any{"name": name, "type": "static", "config": map[string]any{}})
+		s.mustStatus(t, "datasource "+name, r, 201)
+		id, _ := r.JSON["id"].(string)
+		return id
+	}
+	held, other := mk("held-ds"), mk("other-ds")
+	idr := do("POST", "/v1/service-identities", map[string]any{"name": "alert-eval", "purpose": "evaluate alerts", "purposeKind": "alert", "scopes": []string{"query"}, "datasources": []string{held}})
+	s.mustStatus(t, "identity", idr, 200)
+	id, _ := idr.JSON["id"].(string)
+	for _, c := range []struct {
+		ref  string
+		want int
+	}{{"held-ds", 200}, {held, 200}, {"other-ds", 422}, {other, 422}} {
+		gr := do("POST", "/v1/alerting/groups", map[string]any{"name": "G " + c.ref, "interval": "1m", "identity": id})
+		s.mustStatus(t, "group", gr, 200)
+		gid, _ := gr.JSON["id"].(string)
+		s.mustStatus(t, "rule", do("POST", "/v1/alerting/rules", map[string]any{"group": gid, "name": "Rule", "expr": map[string]any{"kind": "query", "datasource": c.ref, "query": "x"}, "condition": map[string]any{"op": "gt", "value": 1, "reduce": "last"}, "severity": "critical"}), 200)
+		hash, _ := do("GET", "/v1/alerting/groups/"+gid, nil).JSON["hash"].(string)
+		if ap := do("POST", "/v1/alerting/groups/"+gid+"/approve", map[string]any{"hash": hash}); ap.Status != c.want {
+			t.Errorf("rule on %q: approve answered %d (%s), want %d", c.ref, ap.Status, ap.Raw, c.want)
+		}
+	}
+}

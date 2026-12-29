@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Alert groups and data source names (X25.p16-3 follow-up): a rule saved from the Alerting page names its data source by name, while identities and tokens list ids. Approval (`identity_cannot_query`), the evaluator and the query now resolve a name or an id to the id before comparing, so a rule on `prom` is held by an identity that lists `ds_...` and is approved; an identity that lacks the data source is still refused either way.
+
 - First administrator on a real server (X25.p16-1, X25.p16-3): the scheduler now follows the interim level `serviceidentity.level` like service identities, group approval, notifications and reports (before, only dev and test servers were `open` and every other server was `standard` for jobs), so at `open` approving an alert group also leaves its evaluation job approved and active, and at `standard` or above approval is refused up front together with the identity. Approving a group whose service identity cannot run what a rule queries (no "Run queries" right, or not that data source) is refused with 422 `identity_cannot_query`, naming the rule and data source, instead of being approved and never checked. The Go harness has `startRealServer` (no dev, no test mode, real sign-in with the setup token).
 
 - Integrations follow-up (R114-01 to R114-03): a webhook PUT with the masked URL from a list (`***` in path or query) answers 422 and changes nothing; the integration lock is reference counted (no growth from random names) and a person who is not granted no longer waits behind a token refresh; the callback exchange is covered by a lock test.
