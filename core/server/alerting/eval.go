@@ -8,7 +8,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -586,14 +585,15 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobIdentity, e
 		}
 		res.Changes += len(changes)
 		for _, c := range changes {
-			n, sil := s.route(ctx, tn, c)
-			res.Notified += n
-			res.Silenced += sil
+			if c.Transition.Notify && len(c.Silenced) > 0 {
+				res.Silenced++
+			}
 		}
 		if s.noteStreak(ctx, tn, pr.rule, failed, lim) {
 			res.Paused++
 		}
 	}
+	res.Notified = s.drainOutbox(ctx, tn) // everything pending of the workspace, this round's and what a crash left
 	s.noteLag(ctx, tn, g.ID, res)
 	if reviewNeeded {
 		s.groupNeedsReview(ctx, tn, g)
@@ -680,80 +680,4 @@ func (s *Service) groupNeedsReview(ctx context.Context, tn string, g *GroupRow) 
 	if s.o.Notify != nil {
 		s.o.Notify.Signal(ctx, tn, "alert_review:"+g.ID, "system.alert_review", map[string]any{"group": g.Body.Name, "link": "/alerting?group=" + g.ID}, "")
 	}
-}
-
-// ---- routing ----
-
-func fmtValue(v float64) string { return strconv.FormatFloat(v, 'g', 6, 64) }
-
-// route sends the notification of one change to the receivers of the policy in force. A silenced change sends nothing (the history has it).
-func (s *Service) route(ctx context.Context, tn string, c Change) (sent, silenced int) {
-	if !c.Transition.Notify || s.o.Notify == nil {
-		return 0, 0
-	}
-	if len(c.Silenced) > 0 {
-		return 0, 1
-	}
-	var state string
-	switch c.Transition.To {
-	case StateFiring:
-		state = "firing"
-	case StateNoData:
-		state = "nodata"
-	case StateError:
-		state = "error"
-	case StateResolved:
-		state = "resolved"
-	default:
-		return 0, 0
-	}
-	firing := 0
-	if xs, err := s.db.instances(ctx, tn, c.Rule.ID); err == nil {
-		for _, x := range xs {
-			if x.State == StateFiring || x.State == StateResolving {
-				firing++
-			}
-		}
-	}
-	link := "/alerting?rule=" + c.Rule.ID
-	for _, rcv := range s.RouteFor(ctx, tn, c.Instance.Labels, c.Rule.Severity) {
-		req := notify.SendRequest{Target: notify.Target{Receiver: rcv.ID}, Purpose: "alert." + state, IdempotencyKey: idemKey(c.EventID, rcv.ID)}
-		if state == "resolved" {
-			if !rcv.SendResolved {
-				continue
-			}
-			req.Template, req.Vars = "alert.resolved", map[string]any{"rule": c.Rule.Name, "link": link}
-		} else {
-			vars := map[string]any{"rule": c.Rule.Name, "state": state, "count": max(firing, 1), "link": link, "severity": c.Rule.Severity}
-			if state == "firing" {
-				vars["value"] = fmtValue(c.Value)
-			}
-			req.Template, req.Vars = "alert.group", vars
-		}
-		var res *notify.SendResult
-		var err error
-		for try := 0; try < 2; try++ { // one retry; the idempotency key makes it safe
-			if res, err = s.o.Notify.SendCore(ctx, tn, evalSender, req); err == nil {
-				break
-			}
-		}
-		switch {
-		case err != nil:
-			s.auditSystem(tn, "alerting.notify", "rule/"+c.Rule.ID, "error", map[string]any{"event": c.EventID, "receiver": rcv.ID})
-		case res != nil && res.Status == "refused":
-			s.auditSystem(tn, "alerting.notify", "rule/"+c.Rule.ID, "denied", map[string]any{"event": c.EventID, "receiver": rcv.ID, "reason": string(res.Reason)})
-		default:
-			sent++
-		}
-	}
-	return sent, 0
-}
-
-func idemKey(event, receiver string) string {
-	k := event + ":" + receiver
-	if len(k) <= 120 {
-		return k
-	}
-	h := sha256.Sum256([]byte(k))
-	return event + ":" + hex.EncodeToString(h[:8])
 }

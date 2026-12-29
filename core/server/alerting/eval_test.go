@@ -521,3 +521,99 @@ func TestHandlerIsStrictAndMapsErrors(t *testing.T) {
 		t.Fatalf("%v %v", out, err)
 	}
 }
+
+type flakyNotify struct {
+	*fakeNotify
+	mu2   sync.Mutex
+	fails int // sends that fail before the service answers again
+}
+
+func (f *flakyNotify) SendCore(ctx context.Context, tn, sender string, req notify.SendRequest) (*notify.SendResult, error) {
+	f.mu2.Lock()
+	if f.fails > 0 {
+		f.fails--
+		f.mu2.Unlock()
+		return nil, errors.New("notification service away")
+	}
+	f.mu2.Unlock()
+	return f.fakeNotify.SendCore(ctx, tn, sender, req)
+}
+
+// X34.2e-2: a notice survives a crash between the history write and the send, and a service that is away; it is sent once per receiver.
+func TestOutboxSendsWhatACrashLeftAndRetriesAnAwayService(t *testing.T) {
+	ee := newEvalEnv(t)
+	ee.policy()
+	g := ee.group(ee.ed, "api")
+	r := ee.ruleQ(g, "Latency", "q1")
+	ee.approve(ee.ed, g)
+	ee.answer("q1", vec(9, nil), nil)
+	// "crash": the change is committed (history and outbox) and nothing is sent
+	ctx := context.Background()
+	if _, err := ee.svc.Observe(ctx, "A", r.ID, "ev0", []Obs{{Kind: ObsBreach, Value: 9, Labels: map[string]string{"team": "core"}}}, ee.now); err != nil {
+		t.Fatal(err)
+	}
+	if ee.svc.PendingNotices(ctx, "A") != 1 || ee.nf.n() != 0 {
+		t.Fatalf("pending=%d sent=%d", ee.svc.PendingNotices(ctx, "A"), ee.nf.n())
+	}
+	// the next round of any group of the workspace sends it, once
+	g2 := ee.group(ee.ed, "web")
+	ee.ruleQ(g2, "Other", "q2")
+	ee.approve(ee.ed, g2)
+	ee.answer("q2", vec(1, nil), nil)
+	if res, _ := ee.eval(g2); res.Notified != 1 || ee.nf.n() != 1 || ee.svc.PendingNotices(ctx, "A") != 0 {
+		t.Fatalf("%+v sent=%d", res, ee.nf.n())
+	}
+	ee.eval(g2)
+	if ee.nf.n() != 1 {
+		t.Fatal("a sent notice is never sent again")
+	}
+	// the notification service is away: the row stays and is retried, with the same idempotency key
+	fl := &flakyNotify{fakeNotify: ee.nf, fails: 4}
+	ee.svc.o.Notify = fl
+	ee.answer("q1", vec(1, nil), nil)
+	ee.tick(time.Minute)
+	ee.eval(g) // resolves; two sends fail (quick retry included)
+	if ee.svc.PendingNotices(ctx, "A") != 1 || ee.nf.n() != 1 {
+		t.Fatalf("pending=%d sent=%d", ee.svc.PendingNotices(ctx, "A"), ee.nf.n())
+	}
+	ee.eval(g2) // two more failures
+	ee.eval(g2) // the service is back
+	if ee.svc.PendingNotices(ctx, "A") != 0 || ee.nf.n() != 2 || ee.nf.sent[1].Template != "alert.resolved" {
+		t.Fatalf("pending=%d %+v", ee.svc.PendingNotices(ctx, "A"), ee.nf.sent)
+	}
+	// a service that stays away: the row is closed as failed after ten attempts, with an audit row; the history still has the change
+	fl.fails = 1 << 20
+	ee.answer("q1", vec(9, nil), nil)
+	ee.tick(time.Minute)
+	ee.eval(g)
+	for i := 0; i < outboxMaxAttempts+1; i++ {
+		ee.eval(g2)
+	}
+	if ee.svc.PendingNotices(ctx, "A") != 0 || ee.aud.count("alerting.notify") == 0 {
+		t.Fatalf("pending=%d", ee.svc.PendingNotices(ctx, "A"))
+	}
+	if bad, _ := ee.svc.VerifyHistory(ctx, "A"); bad != 0 {
+		t.Fatal("history")
+	}
+}
+
+// A silenced change and a tenant without a notifier leave no outbox row.
+func TestOutboxHoldsOnlyWhatIsToBeSent(t *testing.T) {
+	ee := newEvalEnv(t)
+	g := ee.group(ee.ed, "api")
+	r := ee.ruleQ(g, "Latency", "q1")
+	ee.approve(ee.ed, g)
+	ctx := context.Background()
+	if _, err := ee.silence(ee.ed, 2, "maintenance", []Matcher{eq("team", "core")}, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	ee.svc.Observe(ctx, "A", r.ID, "e1", []Obs{{Kind: ObsBreach, Value: 9, Labels: map[string]string{"team": "core"}}}, ee.now)
+	if ee.svc.PendingNotices(ctx, "A") != 0 {
+		t.Fatal("a silenced change has no outbox row")
+	}
+	ee.svc.o.Notify = nil
+	ee.svc.Observe(ctx, "A", r.ID, "e2", []Obs{{Kind: ObsOK, Value: 1, Labels: map[string]string{"team": "core"}}}, ee.now.Add(time.Minute))
+	if ee.svc.PendingNotices(ctx, "A") != 0 {
+		t.Fatal("no notifier, no outbox")
+	}
+}

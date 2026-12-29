@@ -576,6 +576,13 @@ func (s *Service) Observe(ctx context.Context, tn, ruleID, evalID string, obs []
 		if _, err := appendEvent(ctx, tx, tn, ev, it.obs.Value, out.Labels); err != nil {
 			return nil, err
 		}
+		// X34.2e-2: the notice is written in the same transaction as the history row, so a crash after the commit cannot lose it; the
+		// evaluator sends from this table (outbox.go)
+		if tr.Notify && len(silenced) == 0 && s.o.Notify != nil {
+			if err := putOutbox(ctx, tx, tn, ev.ID, rule, tr.To, out.Labels, it.obs.Value, now); err != nil {
+				return nil, err
+			}
+		}
 		changes = append(changes, Change{EventID: ev.ID, Rule: rule, Instance: out, Transition: *tr, Value: it.obs.Value, Silenced: silenced})
 	}
 	if err := tx.Commit(); err != nil {

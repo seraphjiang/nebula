@@ -1068,8 +1068,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] X45.2h Rule for every module: migrations are append only; add the frozen-hash test to the other modules with migrations (alerting, notify, scheduler, svcid, report, workflow, extstore, auth, authz) so the same slip fails in CI
 
 ## X34.2e follow-ups (2026-12-29)
-- [ ] X34.2e-1 verify the scanner finding GO-SQL-INJECTION at `core/server/alerting/store.go` `rulesQ`: confirm only placeholders carry values (no string concatenation of user input); allowlist with the reason or fix
-- [ ] X34.2e-2 notification outbox for alerts: a crash between the history write and the send loses that notice; needs a notified marker or an outbox table and a migration (append only)
+- [x] X34.2e-1 (done: false positive, only constants and bound parameters; `rulesQ` now uses two fixed statements and the finding is gone) verify the scanner finding GO-SQL-INJECTION at `core/server/alerting/store.go` `rulesQ`: confirm only placeholders carry values (no string concatenation of user input); allowlist with the reason or fix
+- [x] X34.2e-2 (done: migration 3 `al_outbox`, written in the transaction of the history row, drained after every group round, retried for ten attempts or an hour, then closed as failed with an audit row; frozen hash added; `Service.PendingNotices`) notification outbox for alerts: a crash between the history write and the send loses that notice; needs a notified marker or an outbox table and a migration (append only)
 - [ ] X34.2e-3 optional `Expr.Language` (hashed only when set) so an inline rule on a data source type with several languages is unambiguous
 - [ ] X34.2e-4 chaos cases for `alert.evaluate` under tag `schedulerfault`; production saved-query resolver; target hash hook for the kind
 

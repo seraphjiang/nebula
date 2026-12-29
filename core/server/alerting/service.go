@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -86,6 +87,7 @@ type Service struct {
 	// testBeforeApprove runs between the checks and the write of an approval (tests edit a rule there).
 	testBeforeApprove func()
 	ev                evalState
+	outboxMu          sync.Mutex
 }
 
 // Open opens the module database in dir (empty: memory).
