@@ -180,6 +180,34 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return s.CheckNamespace(ctx, req)
 		},
+		"listCenterExtensions": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			v, err := s.ListExtensions(ctx)
+			return items(v), err
+		},
+		"yankCenterVersion": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[ReasonRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.Yank(ctx, r.Path["id"], r.Path["version"], req)
+		},
+		"unyankCenterVersion": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return s.Unyank(ctx, r.Path["id"], r.Path["version"])
+		},
+		"deprecateCenterVersion": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[DeprecateRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.Deprecate(ctx, r.Path["id"], r.Path["version"], req)
+		},
+		"revokeCenterVersion": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[ReasonRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.Revoke(ctx, r.Path["id"], r.Path["version"], req)
+		},
 		"publishCenterSubmission": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			return s.Publish(ctx, r.Path["id"])
 		},

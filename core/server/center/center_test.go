@@ -25,7 +25,7 @@ type recAudit struct {
 }
 
 func (a *recAudit) Record(_ context.Context, e audit.Entry) error {
-	if a.fail && strings.HasPrefix(e.Action, "center.submission.publish") && e.Outcome == "ok" {
+	if a.fail && (strings.HasPrefix(e.Action, "center.submission.publish") || strings.HasPrefix(e.Action, "center.version.")) && e.Outcome == "ok" {
 		return errors.New("audit down")
 	}
 	a.rows = append(a.rows, e)

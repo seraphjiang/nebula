@@ -363,3 +363,35 @@ func TestIndexKeyRotationStatementsAreValidated(t *testing.T) {
 		t.Error("too many statements accepted")
 	}
 }
+
+// X45.2d: yanked versions leave latest and search but stay downloadable by exact version; a revoked latest never wins.
+func TestYankedVersionsLeaveLatestOnly(t *testing.T) {
+	dir := t.TempDir()
+	publish(t, dir, 1, func(ix *Index) {
+		ix.Extensions[0].Versions = []Version{
+			{Version: "1.0.0", SHA256: ix.Extensions[0].Versions[0].SHA256, Size: ix.Extensions[0].Versions[0].Size},
+			{Version: "1.1.0", SHA256: ix.Extensions[0].Versions[0].SHA256, Size: ix.Extensions[0].Versions[0].Size, Yanked: &Yank{At: "2026-01-01T00:00:00Z", Reason: "bug"}},
+			{Version: "1.2.0", SHA256: ix.Extensions[0].Versions[0].SHA256, Size: ix.Extensions[0].Versions[0].Size},
+		}
+		ix.Revoked = []Revocation{{ID: "acme.hello", Version: "1.2.0", Reason: "cve"}}
+	})
+	for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
+		os.MkdirAll(filepath.Join(dir, "acme.hello", v), 0o755)
+		os.WriteFile(filepath.Join(dir, "acme.hello", v, "acme.hello-"+v+".nebulaext"), []byte("not a real archive but hashed like one"), 0o644)
+	}
+	c, _ := New("main", dir, Options{})
+	ctx := context.Background()
+	d, err := c.Fetch(ctx, "acme.hello", "")
+	if err != nil || d.Version.Version != "1.0.0" {
+		t.Fatalf("latest: %v %+v", err, d)
+	}
+	if _, err := c.Fetch(ctx, "acme.hello", "1.1.0"); err != nil {
+		t.Fatalf("a pinned install of a yanked version: %v", err)
+	}
+	if _, err := c.Fetch(ctx, "acme.hello", "1.2.0"); err == nil {
+		t.Fatal("a revoked version downloads")
+	}
+	if h, _ := c.Search(ctx, "", ""); len(h) != 1 || h[0].Latest.Version != "1.0.0" {
+		t.Fatalf("search: %+v", h)
+	}
+}

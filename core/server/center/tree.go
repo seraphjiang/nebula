@@ -100,27 +100,9 @@ func (s *Service) Publish(ctx context.Context, id string) (*Submission, error) {
 		if _, err := tx.ExecContext(ctx, `UPDATE submissions SET state='published', updated_at=? WHERE tenant=? AND id=?`, now, p.TenantID, x.ID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO tree_state(tenant,serial,signed_serial,updated_at) VALUES(?,0,0,?)`, p.TenantID, now); err != nil {
-			return err
-		}
-		var prev int64
-		if err := tx.QueryRowContext(ctx, `SELECT signed_serial FROM tree_state WHERE tenant=?`, p.TenantID).Scan(&prev); err != nil {
-			return err
-		}
-		serial = prev + 1
-		body, err := s.buildIndex(ctx, tx, p.TenantID, serial)
-		if err != nil {
-			return err
-		}
-		sig, err := s.sgn.signIndex(ctx, tx, p.TenantID, body)
-		if err != nil {
-			return err
-		}
-		if err := s.writeVersionDir(ctx, tx, p.TenantID, serial, body, sig); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE tree_state SET serial=?, updated_at=? WHERE tenant=?`, serial, now, p.TenantID); err != nil {
-			return err
+		var err2 error
+		if serial, err2 = s.cut(ctx, tx, p.TenantID, now); err2 != nil {
+			return err2
 		}
 		// the audit row is written before the commit and the swap: a center that cannot audit does not publish
 		if aerr := s.record(ctx, "center.submission.publish", x.ExtensionID+"@"+x.Version, nil, map[string]any{"digest": x.Digest, "approval": x.ApprovalID, "serial": serial}); aerr != nil {
@@ -146,7 +128,7 @@ func (s *Service) Publish(ctx context.Context, id string) (*Submission, error) {
 func (s *Service) buildIndex(ctx context.Context, q interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
 }, tn string, serial int64) ([]byte, error) {
-	rows, err := q.QueryContext(ctx, `SELECT p.ext_id, p.version, p.digest, p.attestation, p.published_at, s.size, s.permissions, s.name, s.description, p.publisher_id, u.display_name
+	rows, err := q.QueryContext(ctx, `SELECT p.ext_id, p.version, p.digest, p.attestation, p.published_at, s.size, s.permissions, s.name, s.description, p.publisher_id, u.display_name, p.yanked_at, p.yank_reason, p.deprecated, p.revoked_at, p.revoked_reason
 		FROM published p JOIN submissions s ON s.tenant=p.tenant AND s.ext_id=p.ext_id AND s.version=p.version
 		JOIN publishers u ON u.tenant=p.tenant AND u.id=p.publisher_id WHERE p.tenant=?`, tn)
 	if err != nil {
@@ -154,12 +136,13 @@ func (s *Service) buildIndex(ctx context.Context, q interface {
 	}
 	type row struct {
 		ext, ver, digest, att, perms, name, desc, pub, pubName string
-		at, size                                               int64
+		yankReason, deprecated, revReason                      string
+		at, size, yankedAt, revokedAt                          int64
 	}
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.ext, &r.ver, &r.digest, &r.att, &r.at, &r.size, &r.perms, &r.name, &r.desc, &r.pub, &r.pubName); err != nil {
+		if err := rows.Scan(&r.ext, &r.ver, &r.digest, &r.att, &r.at, &r.size, &r.perms, &r.name, &r.desc, &r.pub, &r.pubName, &r.yankedAt, &r.yankReason, &r.deprecated, &r.revokedAt, &r.revReason); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -168,6 +151,7 @@ func (s *Service) buildIndex(ctx context.Context, q interface {
 	rows.Close()
 	byExt := map[string]*registry.Extension{}
 	var ids []string
+	var revoked []registry.Revocation
 	for _, r := range all {
 		e := byExt[r.ext]
 		if e == nil {
@@ -182,11 +166,21 @@ func (s *Service) buildIndex(ctx context.Context, q interface {
 		}
 		var att registry.Attestation
 		_ = json.Unmarshal([]byte(r.att), &att)
-		e.Versions = append(e.Versions, registry.Version{Version: r.ver, Permissions: perms, SHA256: r.digest, Size: r.size,
-			PublishedAt: timeStr(r.at), Attestations: []registry.Attestation{att}})
+		v := registry.Version{Version: r.ver, Permissions: perms, SHA256: r.digest, Size: r.size,
+			PublishedAt: timeStr(r.at), Attestations: []registry.Attestation{att}, Deprecated: r.deprecated}
+		if r.yankedAt != 0 {
+			v.Yanked = &registry.Yank{At: timeStr(r.yankedAt), Reason: r.yankReason}
+		}
+		e.Versions = append(e.Versions, v)
+		if r.revokedAt != 0 {
+			revoked = append(revoked, registry.Revocation{ID: r.ext, Version: r.ver, Reason: r.revReason})
+		}
 	}
 	sort.Strings(ids)
-	ix := registry.Index{Schema: 1, Serial: serial, GeneratedAt: timeStr(s.now().Unix()), Extensions: []registry.Extension{}}
+	sort.Slice(revoked, func(i, j int) bool {
+		return revoked[i].ID+"@"+revoked[i].Version < revoked[j].ID+"@"+revoked[j].Version
+	})
+	ix := registry.Index{Schema: 1, Serial: serial, GeneratedAt: timeStr(s.now().Unix()), Extensions: []registry.Extension{}, Revoked: revoked}
 	for _, id := range ids {
 		e := byExt[id]
 		sort.Slice(e.Versions, func(i, j int) bool { return registry.CompareVersions(e.Versions[i].Version, e.Versions[j].Version) < 0 })
@@ -298,3 +292,31 @@ func (s *Service) swap(tn string, serial int64) error {
 // TreeDir is the directory a read only route (X45.2c) or a mirror serves: it holds index.json, index.json.minisig and the packages of the
 // current serial. Empty until something was published.
 func (s *Service) TreeDir(tn string) string { return filepath.Join(s.root(tn), "current") }
+
+// cut builds the next index (serial = last signed serial + 1) from the published state, has the signer sign it, lays out its directory and records
+// the serial. It runs in the caller's transaction; nothing is served until swap.
+func (s *Service) cut(ctx context.Context, tx *sql.Tx, tn string, now int64) (int64, error) {
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO tree_state(tenant,serial,signed_serial,updated_at) VALUES(?,0,0,?)`, tn, now); err != nil {
+		return 0, err
+	}
+	var prev int64
+	if err := tx.QueryRowContext(ctx, `SELECT signed_serial FROM tree_state WHERE tenant=?`, tn).Scan(&prev); err != nil {
+		return 0, err
+	}
+	serial := prev + 1
+	body, err := s.buildIndex(ctx, tx, tn, serial)
+	if err != nil {
+		return 0, err
+	}
+	sig, err := s.sgn.signIndex(ctx, tx, tn, body)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.writeVersionDir(ctx, tx, tn, serial, body, sig); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tree_state SET serial=?, updated_at=? WHERE tenant=?`, serial, now, tn); err != nil {
+		return 0, err
+	}
+	return serial, nil
+}

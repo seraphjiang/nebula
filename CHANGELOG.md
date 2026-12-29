@@ -15,6 +15,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Extension Center versions (X45.2d): a publisher or administrator can yank, deprecate or revoke a published version; each change is a new signed index, and a yank is never mistaken for a revocation.
 - Extension Center review (X45.2c): submissions are scanned and checked for dependencies and shown with a diff against the previous version, reviewers comment, send back or approve, the signed tree is served read only at `/center/v1/`, and a namespace named after a domain is verified by a DNS TXT record or a well-known file read through the guarded client.
 - Extension Center core (X45.2a): publishers join by invite, claim namespaces, submit signed packages; an administrator approves and publishes them into a signed registry tree whose index and attestations only the core signer can sign, and only for digests with an approval record (config `center.enabled`, `center.index_key_file`; docs/EXTENSION-CENTER.md).
 

@@ -231,3 +231,43 @@ func TestHTTPReviewQueueAndDomainClaim(t *testing.T) {
 		t.Fatalf("request changes: %d %v", c, m)
 	}
 }
+
+func TestHTTPVersionControls(t *testing.T) {
+	e, ts := httpEnv(t)
+	sk, pkf, _ := sign.GenerateKey()
+	_, inv := call(t, ts, "root", "POST", "/v1/center/invites", map[string]any{})
+	call(t, ts, "alice", "POST", "/v1/center/publishers", map[string]any{"invite": inv["code"], "id": "acme", "displayName": "Acme", "contact": "a@example.org", "publicKey": pkf.File()})
+	call(t, ts, "root", "POST", "/v1/center/publishers/acme/status", map[string]any{"status": "verified", "reason": "known company"})
+	call(t, ts, "alice", "POST", "/v1/center/publishers/me/namespaces", map[string]any{"prefix": "acme."})
+	call(t, ts, "root", "POST", "/v1/center/namespaces/verify", map[string]any{"prefix": "acme.", "note": "checked by phone"})
+	a := buildPkg(t, "acme", "acme.hello", "1.0.0", []string{"kv"}, "")
+	_, sub := multipartReq(t, ts, "alice", a, signPkg(sk, a, "acme.hello", "1.0.0"))
+	id := sub["id"].(string)
+	call(t, ts, "rev", "POST", "/v1/center/submissions/"+id+"/approve", nil)
+	call(t, ts, "rev", "POST", "/v1/center/submissions/"+id+"/publish", nil)
+	base := "/v1/center/extensions/acme.hello/versions/1.0.0/"
+	if c, m := call(t, ts, "bob", "POST", base+"yank", map[string]any{"reason": "not mine"}); c != 404 {
+		t.Fatalf("stranger: %d %v", c, m)
+	}
+	if c, m := call(t, ts, "tok", "POST", base+"revoke", map[string]any{"reason": "by token"}); c != 403 || m["code"] != "session_required" {
+		t.Fatalf("token: %d %v", c, m)
+	}
+	if c, m := call(t, ts, "alice", "POST", base+"yank", map[string]any{"reason": "found a bug"}); c != 200 || m["versions"].([]any)[0].(map[string]any)["yanked"] != true {
+		t.Fatalf("yank: %d %v", c, m)
+	}
+	if c, m := call(t, ts, "alice", "POST", base+"deprecate", map[string]any{"message": "use 2.0"}); c != 200 {
+		t.Fatalf("deprecate: %d %v", c, m)
+	}
+	if c, m := call(t, ts, "alice", "POST", base+"unyank", nil); c != 200 || m["versions"].([]any)[0].(map[string]any)["yanked"] != false {
+		t.Fatalf("unyank: %d %v", c, m)
+	}
+	if c, m := call(t, ts, "alice", "POST", base+"revoke", map[string]any{"reason": "secret in the bundle"}); c != 200 || m["versions"].([]any)[0].(map[string]any)["revoked"] != true {
+		t.Fatalf("revoke: %d %v", c, m)
+	}
+	if c, m := call(t, ts, "alice", "GET", "/v1/center/extensions", nil); c != 200 || len(m["items"].([]any)) != 1 {
+		t.Fatalf("list: %d %v", c, m)
+	}
+	if ix := e.index(); len(ix.Revoked) != 1 || ix.Serial != 5 {
+		t.Fatalf("%+v", ix)
+	}
+}

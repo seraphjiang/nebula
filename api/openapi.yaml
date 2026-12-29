@@ -951,6 +951,74 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/center/extensions:
+    get:
+      operationId: listCenterExtensions
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Published extensions with their versions and flags: all for an administrator, the publisher's own otherwise (session only)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/CenterExtension" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/extensions/{id}/versions/{version}/yank:
+    post:
+      operationId: yankCenterVersion
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Hide a published version from new installs and from latest; not a revocation, nothing installed changes. Its publisher or an administrator (session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 100 } }, { name: version, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterReasonRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterExtension" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/extensions/{id}/versions/{version}/unyank:
+    post:
+      operationId: unyankCenterVersion
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Bring a yanked version back; what a reviewer yanked only a reviewer brings back (session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 100 } }, { name: version, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterExtension" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/extensions/{id}/versions/{version}/deprecate:
+    post:
+      operationId: deprecateCenterVersion
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Set or, with an empty message, clear the deprecation message of a version (session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 100 } }, { name: version, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterDeprecateRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterExtension" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/extensions/{id}/versions/{version}/revoke:
+    post:
+      operationId: revokeCenterVersion
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Revoke a published version: listed as revoked in the signed index; there is no withdrawal. Its publisher revokes only his own versions, an administrator any (session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 100 } }, { name: version, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterReasonRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterExtension" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/store/registry-types:
     get:
       operationId: listRegistryTypes
@@ -3576,6 +3644,41 @@ components:
         scan: { type: object, description: "The static scan result (one submission only)" }
         diff: { type: object, description: "What changed against the previous published version: permissions, hosts, server, provides, dependencies (one submission only)" }
         comments: { type: array, items: { $ref: "#/components/schemas/CenterComment" } }
+    CenterVersionInfo:
+      type: object
+      required: [version, digest, publishedAt, yanked, revoked]
+      additionalProperties: false
+      properties:
+        version: { type: string }
+        digest: { type: string }
+        publishedAt: { type: string, format: date-time }
+        yanked: { type: boolean }
+        yankReason: { type: string }
+        yankedBy: { type: string, enum: [publisher, reviewer] }
+        deprecated: { type: string }
+        revoked: { type: boolean }
+        revokeReason: { type: string }
+        revokedBy: { type: string, enum: [publisher, reviewer] }
+    CenterExtension:
+      type: object
+      required: [id, publisherId, versions]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        publisherId: { type: string }
+        versions: { type: array, items: { $ref: "#/components/schemas/CenterVersionInfo" } }
+    CenterReasonRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    CenterDeprecateRequest:
+      type: object
+      required: [message]
+      additionalProperties: false
+      properties:
+        message: { type: string, maxLength: 200 }
     CenterComment:
       type: object
       required: [id, author, role, kind, text, at]
