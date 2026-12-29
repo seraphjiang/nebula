@@ -1017,7 +1017,7 @@ func TestManagedShareeWriteKeepsOwnersAlias(t *testing.T) {
 		t.Fatalf("sharee reads: %+v", it)
 	}
 	// bob writes back what he read, edited
-	edited := strings.Replace(string(it.Value), "v1", "v2", 1)
+	edited := strings.Replace(string(it.Value), `"name":"v1"`, `"name":"v2"`, 1) // X25.flake-8: the stored id is random and can contain "v1"
 	if _, err := e.kv.Put(bg, bob, dash, "tenant", stored, json.RawMessage(edited)); err != nil {
 		t.Fatal(err)
 	}
