@@ -349,8 +349,8 @@ export interface AgentApi {
   setContext(key: string, snapshot: unknown, opts?: ContextOpts): Disposable;
   registerAction<I, O>(def: FrontendActionDef<I, O> | AgentActionDef<I, O>): Disposable;
   registerComponent<P>(def: AgentComponentDef<P>): Disposable;
-  /** Open the agent panel with a prompt, optionally attaching context keys. */
-  ask(prompt: string, opts?: { contextKeys?: string[]; autoSend?: boolean }): void;
+  /** Open the agent panel with the prompt as an editable draft, shown as "Suggested by <your extension>". It is never sent for the person: only they send it (R106-01). */
+  ask(prompt: string, opts?: { contextKeys?: string[] }): void;
 }
 
 // ---------- Storage, API, events, logging ----------

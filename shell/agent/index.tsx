@@ -27,7 +27,7 @@ export interface InstallDeps {
   routeRoot?(): ShadowRoot | null;
   base: string;
   headers(): Record<string, string>;
-  boot: { extensions: { id: string; manifest?: { contributes?: { nav?: { id: string; title: string; route: string }[] } } }[] };
+  boot: { extensions: { id: string; manifest?: { name?: string; contributes?: { nav?: { id: string; title: string; route: string }[] } } }[] };
   registry: HostRegistry;
   bus: Bus;
   navigate(path: string): void;
@@ -53,7 +53,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   // Docked width and maximized state persist per user (open does not: the sidebar starts closed).
   const saved = loadLayout("agent", { width: field.int(AGENT_MIN, 10000), maximized: field.bool });
   const maxWidth = () => Math.max(AGENT_MIN, Math.floor(innerWidth * 0.7));
-  let ui: UiState = { open: false, palette: false, extPanel: null, suggestion: null, maximized: saved.maximized === true,
+  let ui: UiState = { open: false, palette: false, extPanel: null, suggestion: null, suggestionFrom: null, maximized: saved.maximized === true,
     width: clampSize(saved.width ?? AGENT_DEFAULT, AGENT_MIN, maxWidth()) };
   const uiSubs = new Set<() => void>();
   let datasource: string | undefined;
@@ -157,7 +157,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     }
     return cmds;
   };
-  const fallback = (q: string): Command | undefined => (q.length > 2 ? { id: "agent:ask", label: `Ask the agent: ${q}`, group: "Agent", icon: "sparkles", run: () => { setUi({ open: true }); d.bus.emit("core.agent.ask", { prompt: q, autoSend: false }); } } : undefined);
+  const fallback = (q: string): Command | undefined => (q.length > 2 ? { id: "agent:ask", label: `Ask the agent: ${q}`, group: "Agent", icon: "sparkles", run: () => { setUi({ open: true }); d.bus.emit("core.agent.ask", { prompt: q }); } } : undefined);
 
   const onKey = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setUi({ palette: !ui.palette }); }
@@ -172,11 +172,14 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
       if (typeof p.maximized === "boolean") setUi(p.maximized ? { open: true, maximized: true } : { maximized: false });
     }),
     d.bus.on("core.palette.open", () => setUi({ palette: true })),
+    // R106-01: this handler only ever prefills a draft. Nothing that arrives on the bus sends a message for the person (an `autoSend` flag is not read);
+    // core code that needs to send calls controller.send itself. R106-04: `from` is set by ctx.agent.ask (an extension cannot emit core.* topics) and names who suggested it.
     d.bus.on("core.agent.ask", (v) => {
-      const p = v as { prompt?: unknown; autoSend?: unknown };
+      const p = v as { prompt?: unknown; from?: unknown };
       if (typeof p?.prompt !== "string") return;
-      setUi({ open: true, suggestion: p.autoSend === true ? null : p.prompt.slice(0, 2000) });
-      if (p.autoSend === true) void controller.send(p.prompt.slice(0, 4000));
+      const from = typeof p.from === "string" ? p.from : undefined;
+      const ext = from ? d.boot.extensions.find((e) => e.id === from) : undefined;
+      setUi({ open: true, suggestion: p.prompt.slice(0, 2000), suggestionFrom: from ? String(ext?.manifest?.name ?? from).slice(0, 80) : null });
     }),
     d.bus.on("core.datasource.selected", (v) => { datasource = typeof v === "string" ? v.slice(0, 128) : (v as { id?: string } | null)?.id?.slice(0, 128); uiSubs.forEach((f) => f()); }),
   ];

@@ -27,6 +27,8 @@ export default defineExtension({
       },
     }));
     ds.push(a.registerSlashCommand!({ name: "count", description: "Count the words of the text after the command.", run: (args) => { const r = countWords(args); return `${r.words} words, ${r.chars} characters`; } }));
+    // R106-01: ask() only ever prefills a draft; the option below is not part of the API and must change nothing (tests/ui/agent-draft.spec.mjs)
+    ds.push(a.registerSlashCommand!({ name: "suggest", description: "Put a suggested question in the input as a draft (it never sends it).", run: () => { a.ask("How many words are in my notes?", { autoSend: true } as never); } }));
     ds.push(a.registerSidePanelView!({ id: "notes", title: "Sample notes", mount({ root }) { const p = document.createElement("p"); p.textContent = "A view contributed by an extension."; root.append(p); return { dispose: () => p.remove() }; } }));
     return { dispose: () => ds.forEach((d) => d.dispose()) };
   },

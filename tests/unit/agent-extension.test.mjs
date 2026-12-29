@@ -77,7 +77,7 @@ test("gating: needs the agent:contribute permission and a declaration in the man
 test("the sample extension registers every extension point; audit records registration and runs, never inputs", async () => {
   const { reg, h, events } = mount("nebula.agent-sample");
   const d = await SAMPLE.default.activate(h.ctx);
-  assert.deepEqual([reg.actions.size, reg.providers.size, reg.components.size, reg.slash.size, reg.panels.size], [1, 1, 1, 1, 1]);
+  assert.deepEqual([reg.actions.size, reg.providers.size, reg.components.size, reg.slash.size, reg.panels.size], [1, 1, 1, 2, 1]);
   assert.equal(reg.panels.get("nebula.agent-sample.notes").slot, "sidebar");
   const act1 = reg.actions.get("nebula.agent-sample.word_count");
   assert.equal(act1.safe, true, "readOnly tools run without asking");
@@ -210,4 +210,17 @@ test("R10-02: a prompt an extension sends through /command is marked with its or
   const asked = [];
   await SL.runSlash({ registry: reg, reset() {}, toggleMaximize() {}, ask: (p, origin) => asked.push([p, origin]), notify() {} }, "/go x");
   assert.deepEqual(asked, [["do x", "ext.a"]]);
+});
+
+// R106-01, R106-04: an extension's ask() carries its id and only the context keys; autoSend and a forged `from` do not get through, and it cannot emit core.* itself.
+test("ctx.agent.ask never carries autoSend or a forged origin, and an extension cannot emit core.agent.ask", () => {
+  const bus = HOST.newBus(); const got = [];
+  bus.on("core.agent.ask", (v) => got.push(v));
+  const h = HOST.createHostContext({ extension: { id: "ext.z", version: "1" }, grantedPermissions: ["agent:contribute"], declared: {}, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: HOST.newRegistry(), bus, navigate: () => {}, notify: () => {} });
+  h.ctx.agent.ask("hello", { autoSend: true, from: "nebula.core", contextKeys: ["a"] });
+  assert.deepEqual(got, [{ from: "ext.z", prompt: "hello", contextKeys: ["a"] }]);
+  assert.throws(() => h.ctx.events.emit("core.agent.ask", { prompt: "x", autoSend: true }), /cannot emit core\.agent\.ask/);
+  assert.throws(() => h.ctx.events.emit("Core.agent.ask", {}), /cannot emit/);
+  h.ctx.events.emit("ext.z.note", { ok: 1 }); // its own topics still work
+  assert.equal(got.length, 1);
 });

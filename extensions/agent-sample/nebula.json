@@ -11,7 +11,7 @@
       "tools": [{ "name": "word_count", "description": "Count the words and characters of a text.", "inputSchema": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string", "maxLength": 10000 } } }, "readOnly": true }],
       "contextProviders": [{ "id": "sample_state", "description": "How many times the sample tool ran.", "sensitive": false }],
       "renderers": [{ "id": "counter", "description": "A big number with a label.", "propsSchema": { "type": "object", "required": ["label", "value"], "properties": { "label": { "type": "string", "maxLength": 80 }, "value": { "type": "number" } } } }],
-      "slashCommands": [{ "name": "count", "description": "Count the words of the text after the command." }],
+      "slashCommands": [{ "name": "count", "description": "Count the words of the text after the command." }, { "name": "suggest", "description": "Put a suggested question in the input as a draft (it never sends it)." }],
       "views": [{ "id": "notes", "title": "Sample notes" }]
     }
   },

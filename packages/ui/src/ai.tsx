@@ -109,7 +109,7 @@ export interface ChatPanelProps {
   /** Headline and sentence of the empty state. */
   emptyTitle?: string; emptyText?: string;
   /** M2b.6: text placed in the composer as an editable draft. A new `seq` replaces what is typed; it is shown as plain text and is never sent until the person sends it. */
-  draft?: { text: string; seq: number };
+  draft?: { text: string; seq: number; /** who suggested it: shown as plain text "Suggested by ..." next to the composer until the draft is sent */ from?: string };
 }
 export function ChatPanel(p: ChatPanelProps) {
   const [text, setText] = useState("");
@@ -118,17 +118,18 @@ export function ChatPanel(p: ChatPanelProps) {
   useEffect(() => { const l = log.current; if (l) l.scrollTop = l.scrollHeight; }, [items.length, p.events.length]);
   const box = useRef<HTMLTextAreaElement>(null);
   const seen = useRef(0);
+  const [from, setFrom] = useState<string | undefined>();
   useEffect(() => { // a draft is put in the field and focused (cursor at the end); it is never submitted from here
     const d = p.draft;
     if (!d || d.seq === seen.current) return;
-    seen.current = d.seq; setText(d.text);
+    seen.current = d.seq; setText(d.text); setFrom(d.from);
     requestAnimationFrame(() => { const b = box.current; if (b) { b.focus(); b.setSelectionRange(d.text.length, d.text.length); } });
   }, [p.draft?.seq]);
   const send = (e: Event) => {
     e.preventDefault();
     const t = text.trim();
     if (!t || p.streaming) return;
-    p.onSend(t); setText("");
+    p.onSend(t); setText(""); setFrom(undefined);
   };
   // The composer is a multi-line field that grows with its text (up to about eight lines): Enter sends, Shift+Enter starts a new line.
   useEffect(() => { const b = box.current; if (!b) return; b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 168) + "px"; }, [text]);
@@ -142,6 +143,7 @@ export function ChatPanel(p: ChatPanelProps) {
         {items.map((it, i) => <div key={i} style="display:contents">{renderItem(it, i === items.length - 1, p)}</div>)}
       </div>
       <form class="nb-chat-form" onSubmit={send}>
+        {from && <span class="nb-chat-draftnote" data-testid="draft-from">Suggested by {from}</span>}
         <div class="nb-chat-compose">
           <textarea ref={box} class="nb-chat-input" rows={1} aria-label="Message" aria-describedby={hintId} placeholder={p.placeholder ?? "Ask the agent..."} value={text}
             onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
