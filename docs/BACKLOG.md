@@ -1331,3 +1331,11 @@ Evidence: docs/UX-REVIEW-3.md "Pass 16", docs/ux/review3/{shots,video}/p16-*. Co
 - [x] R116-01 fallout (R115-02 test grants): the UI specs that install first-party extensions with a hard coded grant list now include `agent:contribute` (migrate, sample-data, dashboard-templates, explorer, density, trace, ux-pass10, devtools); the Migration scripted-model spec confirms `create` through a person (and checks a declined one).
 - [x] R116-02 (minor, authorisation): canQueryRef authorised raw or resolved id and the resolver preferred ids only within a page. Fixed: only the resolved id is authorised, ResolveRef is one lookup on the unique indexes, ambiguity is refused (tests in core/server/alerting/r116_test.go and core/server/datasource/resolveref_test.go).
 - [x] R116-03 (nit): the 20-page List scan per resolution is replaced by ResolveRef cached per evaluation round; a failed lookup is distinct from not found.
+
+### Reviewer pass 117
+Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the server half of R117-01 is on r117a.
+- [x] R117-01 (minor, UI half): the `unknown` sentence is "You cannot see whether <group> is being checked." (no "Not checked", no wrong blame) on Alerting, Approvals, Home and the approval answer; it is used for a missing schedule and for pending groups whose job state is unknown. Server half: r117a answers `unknown` for a 403 on the job read.
+- [x] R117-02 (nit): an approved group with no schedule is `unknown`, never `running`; `approvedText` is built from the server's state, hashes and schedule (a group the server did not approve is said not to be).
+- [x] R117-03 (nit): Home's "N more groups are not checked either" counts only groups nothing checks; groups whose approved version runs while a change waits are a separate sentence.
+- [x] R117-04 (nit): the paused sentence gives the end time and says it resumes by itself (shared `pausedUntil`); `review` is not said when the job state is unknown; the Jobs page's own sentence drops "Open Jobs" and "Resume it on the Jobs page".
+- [x] R117-05 (nit): the rate refusal has a sentence per cause (token, workspace, workspace budget, upstream throttle, MCP per person, MCP calls running) and a generic "Too many requests" for the rest. Tests: tests/unit/firing.test.mjs.

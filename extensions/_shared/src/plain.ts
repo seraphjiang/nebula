@@ -14,7 +14,14 @@ const RULES: [RegExp, string][] = [
   [/no such datasource|datasource .*(not found|does not exist|deleted)/i, "This panel's data source no longer exists. Choose another one."],
   [/no data source is selected/i, "No data source is chosen for this panel."],
   [/failed to fetch|networkerror|network error|load failed|econnrefused/i, "Could not reach Nebula. Check your connection and try again."],
-  [/exceeded its query rate|rate[_ ]limit|too many requests|\b429\b/i, "Too many queries from this workspace in the last minute. Wait a few seconds and try again."], // X25.p16-9: no token or header talk
+  // R117-05: each cause its own words (the server's messages: guard.go, the connectors, the MCP proxy); the generic line is last
+  [/this token exceeded its query rate/i, "This access token ran too many queries in the last minute. Wait a few seconds and try again."],
+  [/this (tenant|workspace) exceeded its query cost budget/i, "This workspace used up its query budget for the last minute. Wait a few seconds, or make the query cheaper."],
+  [/this (tenant|workspace) exceeded its query rate/i, "Too many queries from this workspace in the last minute. Wait a few seconds and try again."],
+  [/upstream_rate_limited|aws throttled|datadog rate limit|upstream.*(rate limit|throttl)/i, "The service behind this data source is limiting requests. Wait a little and try again."],
+  [/too many mcp requests/i, "You sent too many MCP requests in the last minute. Try again in a moment."],
+  [/too many mcp calls/i, "Too many MCP calls are running in this workspace. Try again in a moment."],
+  [/exceeded its query rate|rate[_ ]?limit|too many requests|\b429\b/i, "Too many requests. Wait a few seconds and try again."],
   [/timed? ?out|deadline exceeded/i, "The data source took too long to answer. Try a shorter time range."],
   [/\b(401|unauthori[sz]ed)\b|not signed in|session expired/i, "Your session has ended. Sign in again."],
   [/\b403\b|forbidden|permission denied|not allowed|scope/i, "You do not have access to this. Ask an admin for permission."],

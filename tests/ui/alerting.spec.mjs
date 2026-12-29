@@ -433,7 +433,7 @@ test.describe("Alerting", () => {
 
   test("rules: pause needs a reason and resume ends it (a group that already runs)", async ({ browser }, testInfo) => {
     const o = await open(browser);
-    const running = { ...seed.group, state: "active", approvedHash: seed.group.hash };
+    const running = { ...seed.group, state: "active", approvedHash: seed.group.hash, schedule: { state: "scheduled", jobId: "job_x" } };
     const seen = {};
     await o.page.route(/\/v1\/alerting\/groups$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [seen.paused ? { ...running, state: "paused", pausedUntil: new Date(Date.now() + 3600000).toISOString(), pauseReason: "Planned database work" } : running] }) }));
     await o.page.route(/\/v1\/alerting\/groups\/[^/]+\/pause$/, (r) => { seen.pause = r.request().postDataJSON(); seen.paused = true; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...running, state: "paused" }) }); });
