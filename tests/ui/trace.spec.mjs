@@ -255,9 +255,15 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(strip).toBeVisible();
     await expect(strip.getByTestId("change")).toContainText("deployed payment v2.14.0");
     await expect(strip.getByTestId("changes-explorer")).toHaveAttribute("href", /^\/explorer\?q=service%3Apayment/);
+    await expect(strip.getByTestId("changes-coverage")).toHaveText("Changes for payment"); // X25.p13-3: the strip says what it covers
+    await expect(strip.getByTestId("changes-service")).toHaveValue("payment"); // and lets a person pick another service
     expect(asked.text).toMatch(/where service = 'payment'/);
     expect(asked.text).toMatch(/source=otel-logs-demo/); // the logs source of this page's pair
     expect(asked.timeRange.from).toBe("now-6h"); // a change comes before its effects: the hour on screen is looked at from six hours back
+    asked = null;
+    await strip.getByTestId("changes-service").selectOption("");
+    await expect(strip.getByTestId("changes-coverage")).toHaveText("Changes for all services");
+    await expect.poll(() => asked?.text ?? "").not.toMatch(/where service =/);
     await a11y(page);
     // nothing found: no strip, no empty box
     lines = [];

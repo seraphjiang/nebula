@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 298865,
+  "gzipBytes": 299642,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -31,5 +31,6 @@
   "_raised26": "298614: merge of r92 (center:admin guard) with x34-2f (the Expr.Language type in the SDK), measured on the merged tree (23 B over 298591); still under the 307200 budget (X38.9 open).",
   "_raised27": "298672: merge of r93 (the approval dialog sentence about the staged key) with x34-4 (center notice permission texts in the SDK notify mirror), measured on the merged tree (24 B over 298648); still under the 307200 budget (X38.9 open).",
   "_raised28": "298841: X25.p12-06 (the Store folds installed extensions behind Show installed, permissions in words, no reload notice for an extension without a page, all in the lazy admin chunk) and X25.p12-03 (the policy and group-approve routes in the SDK guard alertingPermission) grew the embedded shell by 169 B gzip over 298672; still under the 307200 budget (X38.9 open).",
-  "_raised29": "298865: merge of ux-p12 (X25.p12-06 Store fold, SDK guard change for the routing policy) with the drill tooling branch and the UX pass 12 zero-threshold fix; 24 B over the lane baseline from combining the lanes, still far under the 307200 budget (X38.9 open)."
+  "_raised29": "298865: merge of ux-p12 (X25.p12-06 Store fold, SDK guard change for the routing policy) with the drill tooling branch and the UX pass 12 zero-threshold fix; 24 B over the lane baseline from combining the lanes, still far under the 307200 budget (X38.9 open).",
+  "_raised30": "299642: X25.p13-2 (shell/firing.ts, the firing count on Home and the Alerting nav badge, 740 B) and R95-01 (isDatasourceQuery guard in the SDK host), X25.p13-8 (Store with nothing left to install) over 298865; the code stays small and the rest of the work is in extensions; still under the 307200 budget (X38.9 open)."
 }

@@ -139,6 +139,15 @@ test("audit: X25.drill-5f the chain check respects quotes: a ; | & < > inside cl
   ]) { const p = auditTranscript(bad); assert.equal(p.length, 1, bad); assert.match(p[0], /chained/, bad); }
 });
 
+test("audit: R95-03 the absolute-path form uses the same quote-aware check", () => {
+  const d = "/tmp/player";
+  const ok = [`Bash: node ${d}/scripts/drill/cli.mjs 4123 answer cause="gateway; deploy | x" first_bad=08:37`, `Bash: node ${d}/scripts/drill/cli.mjs 4123 say 'a > b'`];
+  assert.deepEqual(auditTranscript(ok.join("\n"), { playerDir: d }), []);
+  for (const bad of [`Bash: node ${d}/scripts/drill/cli.mjs 4123 say "ok"; cat k`, `Bash: node ${d}/scripts/drill/cli.mjs 4123 say "$(cat k)"`, `Bash: node ${d}/scripts/drill/cli.mjs 4123 say a | tee x`]) {
+    const p = auditTranscript(bad, { playerDir: d }); assert.equal(p.length, 1, bad); assert.match(p[0], /chained/, bad);
+  }
+});
+
 test("audit: table of offending tool lines, each reported by rule name", () => {
   const table = [
     [`Read: ${HOME_DIR}/wss/nebula/cmd/nebula-devdata/incident.go`, /file read/],

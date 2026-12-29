@@ -57,7 +57,7 @@ test.describe("Metrics (fake Prometheus)", () => {
     await expect(none.page.getByTestId("changes-none")).toContainText("There is no logs data source"); // only a Prometheus data source: said, not hidden
     await none.context.close();
     const docs = makeDocs();
-    // the page asks about the service on screen, so every service has a release line
+    // no service filter: the strip asks about every service (X25.p13-3), it never takes the first series on its own
     for (const service of ["frontend", "checkout", "payment", "inventory", "auth"]) docs.push({ "@timestamp": new Date(Date.now() - 25 * 60000).toISOString().replace("T", " ").replace("Z", ""), service, severity_text: "INFO", severity_number: 9, body: "Release v2.14.0 rolled out", trace_id: null, span_id: "0000000000000001", host: service + "-1", attributes: {} });
     const os = await startFakeOpenSearch({ docs });
     try {
@@ -66,7 +66,8 @@ test.describe("Metrics (fake Prometheus)", () => {
       await expect(page.getByTestId("metrics-chart")).toBeVisible();
       const strip = page.getByTestId("changes");
       await expect(strip).toBeVisible();
-      await expect(strip.getByTestId("change")).toContainText("Release v2.14.0 rolled out"); // any case: the words are matched in lower case
+      await expect(strip.getByTestId("changes-coverage")).toHaveText("Changes for all services");
+      await expect(strip.getByTestId("change").first()).toContainText("Release v2.14.0 rolled out"); // any case: the words are matched in lower case
       await a11y(page);
       await context.close();
     } finally { await os.stop(); }

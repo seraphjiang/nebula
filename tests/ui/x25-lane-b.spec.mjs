@@ -97,6 +97,11 @@ test("X25.8: Install only keeps the review-later path, the extension waits for a
     // X25.p12-06: what is installed is folded away; the note says how many, and Show installed brings the row back marked Installed
     await expect(page.locator('tr[data-store="nebula.hello"]')).toHaveCount(0);
     await expect(page.getByTestId("store-installed-fold")).toContainText("Hiding 1 extension you already installed");
+    // X25.p13-8: a search that finds only installed extensions says so instead of a table with headings only; the Available tile counts what is left to install
+    await page.getByLabel("Search the store").fill("nebula.hello"); await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(page.getByTestId("store-all-installed")).toBeVisible();
+    await expect(page.getByRole("table", { name: "Store" })).toHaveCount(0);
+    await expect(page.getByTestId("store-summary").locator("li").nth(1)).toContainText("Installed1"); await expect(page.getByTestId("store-summary").locator("li").first()).toContainText("not installed yet");
     await page.getByTestId("store-installed-toggle").click();
     await expect(page.locator('tr[data-store="nebula.hello"]')).toContainText("Installed");
     await expect(page.getByTestId("store-installed-fold")).toContainText("Showing 1");

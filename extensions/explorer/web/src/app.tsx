@@ -11,7 +11,7 @@ import type { ExtensionContext } from "@nebula/sdk";
 import { plural } from "../../../_shared/src/count";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
-import { WIDE_RANGE, canOrder, freeWords, fieldStats, plain, serviceOf, shapeOf, spanRows } from "./logic";
+import { WIDE_RANGE, canOrder, dominantService, freeWords, fieldStats, plain, serviceOf, shapeOf, spanRows } from "./logic";
 import { DocTable, Events, ViewToggle } from "./events";
 import { QueryBar } from "./querybar";
 import type { Explorer, State } from "./store";
@@ -81,7 +81,7 @@ function CoverageLine({ x, st }: { x: Explorer; st: State }) {
   const can = canOrder(st.lang, st.mode, st.compiled.text); // a search that only filters rows is ordered by the page; PPL that cuts or aggregates, and SQL, keep the order they were written in
   const which = can ? (st.order === "oldest" ? "oldest " : "newest ") : "";
   const lead = c.capped ? `Showing ${can ? "the " : ""}${which}${n(c.shown)}${c.total !== null ? ` of ${n(c.total)}` : ""} events. The row limit (${n(st.maxRows)}) hides the rest.` : `${n(c.shown)} event${c.shown === 1 ? "" : "s"}, all shown.`;
-  const range = c.first !== null && c.last !== null ? ` First match in ${fmtTime(c.first, span)} to ${fmtTime(c.first + c.width, span)}, latest in ${fmtTime(c.last - c.width, span)} to ${fmtTime(c.last, span)}.` : "";
+  const range = c.first !== null && c.last !== null ? ` First match in ${fmtTime(c.first, span)} to ${fmtTime(c.end !== null ? Math.min(c.first + c.width, c.end) : c.first + c.width, span)}, latest in ${fmtTime(c.lastAt ?? c.last - c.width, span)} to ${fmtTime(c.last, span)}.` : "";
   return (
     <p class="ex-cover nb-hint" data-testid="coverage" data-capped={String(c.capped)} data-order={st.order}>
       <span data-testid="coverage-text">{lead}{range}</span>
@@ -238,7 +238,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
   if (!st.datasources.length) {
     return <div class="ex" data-testid="explorer"><div data-testid="empty-no-datasource"><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse data source. Install the example data to try it, or add your own." actions={<><Button data-testid="install-sample" onClick={() => jump("/sample-data")}>Install sample data</Button><Button variant="outline" data-testid="no-datasource-link" onClick={() => jump("/settings/datasources")}>Add data source</Button></>} /></div></div>;
   }
-  const svc = (first && st.out && shapeOf(first) !== "trace" ? serviceOf(frameToObjects(first, 1)[0] ?? {}) : undefined);
+  const svc = (first && st.out && shapeOf(first) !== "trace" ? dominantService(frameToObjects(first, 200)) : undefined);
   const rows = st.out ? st.out.frames.reduce((n, f) => n + frameLength(f), 0) : 0;
   const copy = async () => {
     const link = location.origin + (document.querySelector("base")?.getAttribute("href")?.replace(/\/$/, "") ?? "") + x.shareLink();

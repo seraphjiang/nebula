@@ -431,8 +431,9 @@ test("a channel form is checked before anything is sent, and the secret rules ar
   const ok = { ...N.emptyChannel(), name: "Ops hook", host: "hooks.example.com", secret: "https://hooks.example.com/abc" };
   assert.equal(N.checkChannel(ok), null);
   assert.equal(N.checkChannel({ ...ok, name: "ab" }).field, "name");
-  assert.equal(N.checkChannel({ ...ok, host: "https://hooks.example.com/x" }).field, "host");
-  assert.equal(N.checkChannel({ ...ok, host: "" }).field, "host");
+  assert.equal(N.checkChannel({ ...ok, host: "" }), null, "X25.p13-7: a webhook names its host once, in its address");
+  assert.equal(N.createBody(ok).host, "hooks.example.com"); assert.equal(N.hostOf({ ...ok, secret: "https://bad host/x" }), ""); assert.equal(N.checkChannel({ ...ok, secret: "https://bad host/x" }).field, "secret");
+  assert.match(N.said({ message: "The server cannot use that" }).text, /\.$/, "an error ends with a full stop");
   assert.equal(N.checkChannel({ ...ok, secret: "" }).field, "secret");
   assert.equal(N.checkChannel({ ...ok, secret: "http://hooks.example.com/abc" }).field, "secret");
   const slack = { ...N.emptyChannel(), type: "nebula.notify.slack", name: "Slack ops", secret: "https://hooks.slack.com/services/T/B/x" };

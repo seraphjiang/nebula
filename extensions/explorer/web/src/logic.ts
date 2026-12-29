@@ -1,7 +1,7 @@
 // Pure logic of the Explorer: field statistics, histogram buckets, query rewriting, share links, saved query model.
 // No DOM and no network, so everything here is unit tested (tests/ext/explorer.test.mjs).
 export { splitPipes } from "../../../_shared/src/ppl";
-import { plainSearch, histogram as pplHistogram, filter as pplFilter, fieldRef, stringLiteral } from "../../../_shared/src/ppl";
+import { plainSearch, splitPipes, commandName, histogram as pplHistogram, filter as pplFilter, fieldRef, stringLiteral } from "../../../_shared/src/ppl";
 import { cellText, frameLength, type Frame } from "@nebula/sdk";
 
 export const LANGS = ["ppl", "sql"] as const;
@@ -113,17 +113,22 @@ export function histogramQuery(lang: string, text: string, timeField: string, in
 // ---------- what the rows cover (X25.dr-1) ----------
 export type Order = "newest" | "oldest";
 /** What the shown rows are of the whole result: the row cap hides the rest, and the histogram (over the whole range) knows how many there are and when they began and ended. */
-export interface Coverage { shown: number; total: number | null; capped: boolean; first: number | null; last: number | null; width: number }
+export interface Coverage { shown: number; total: number | null; capped: boolean; first: number | null; last: number | null; width: number; /** the start of the last bucket with events */ lastAt: number | null; /** the end of the range asked for (a bucket never runs past it, X25.p13-4) */ end: number | null }
 export function coverageOf(shown: number, truncated: boolean, hist: { buckets: Bucket[]; from: number; to: number; source: string } | null): Coverage | null {
   if (!shown) return null;
   const q = hist && hist.source === "query" ? hist : null;
   const full = q?.buckets.filter((b) => b.count > 0) ?? [];
   const total = q ? full.reduce((n, b) => n + b.count, 0) : null;
   const width = q && q.buckets.length > 1 ? q.buckets[1]!.t - q.buckets[0]!.t : 0;
-  return { shown, total, capped: truncated || (total !== null && total > shown), first: full[0]?.t ?? null, last: full.length ? full[full.length - 1]!.t + width : null, width };
+  return { shown, total, capped: truncated || (total !== null && total > shown), first: full[0]?.t ?? null, last: full.length ? Math.min(full[full.length - 1]!.t + width, q!.to) : null, width, lastAt: full.length ? full[full.length - 1]!.t : null, end: q ? q.to : null };
 }
 /** The PPL order of the rows asked for: only for a plain search (typed PPL and SQL keep the order the person wrote). */
-export const canOrder = (lang: string, mode: string, text: string): boolean => lang === "ppl" && !!text && (mode === "search" || plainSearch(text) !== null) && !/\|\s*sort\b/i.test(text);
+export const canOrder = (lang: string, mode: string, text: string): boolean => {
+  if (lang !== "ppl" || !text || /\|\s*sort\b/i.test(text)) return false;
+  // R95-02: a sort goes right after the source and its filters. After fields, rename, eval or parse the time field may be gone (the server then fails), so those get no sort.
+  const segs = mode === "search" || plainSearch(text) !== null ? splitPipes(text) : null;
+  return !!segs && segs.slice(1).every((s) => commandName(s) === "where");
+};
 export const orderedText = (lang: string, mode: string, text: string, tf: string, order: Order): string => {
   const f = fieldRef(tf);
   return f && canOrder(lang, mode, text) ? `${text} | sort ${order === "oldest" ? "+" : "-"} ${f}` : text;
@@ -145,6 +150,13 @@ export const TRACE_ROUTE = "/traces";
 export const traceLink = (id: string, ds?: string) => `${TRACE_ROUTE}/${encodeURIComponent(id)}${ds ? "?ds=" + encodeURIComponent(ds) : ""}`;
 
 export { metricsLink, serviceOf } from "../../../_shared/src/links";
+import { serviceOf as serviceOfRow } from "../../../_shared/src/links";
+/** X25.p13-4: the service the Related links are about: the one most rows have (ties: the first by name), so the links do not change when only the order of the rows does. */
+export function dominantService(rows: Record<string, unknown>[]): string | undefined {
+  const n = new Map<string, number>();
+  for (const r of rows.slice(0, 200)) { const s = serviceOfRow(r); if (s) n.set(s, (n.get(s) ?? 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
+}
 export interface Starter { label: string; text: string; lang: "ppl" | "sql" }
 /** One-click starter queries for a datasource type, built from the same source name as the example query. */
 export function startersFor(lang: string, example: string): Starter[] {

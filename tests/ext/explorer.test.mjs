@@ -548,6 +548,8 @@ test("X25.dr-1: coverage says what the rows are of the whole result, and the ord
   const hist = { source: "query", from: 0, to: 40, buckets: [b(0, 0), b(10, 3), b(20, 0), b(30, 7)] };
   const c = L.coverageOf(5, true, hist);
   assert.deepEqual({ shown: c.shown, total: c.total, capped: c.capped, first: c.first, last: c.last, width: c.width }, { shown: 5, total: 10, capped: true, first: 10, last: 40, width: 10 });
+  assert.equal(c.last, 40); assert.equal(c.lastAt, 30);
+  assert.equal(L.coverageOf(5, true, { ...hist, to: 35 }).last, 35, "X25.p13-4: the last bucket never runs past the end of the range (now)");
   assert.equal(L.coverageOf(10, false, hist).capped, false);
   assert.equal(L.coverageOf(5, false, hist).capped, true, "fewer rows than the histogram counts is capped even when the server did not say so");
   assert.equal(L.coverageOf(5, true, { ...hist, source: "rows" }).total, null, "counts from the rows themselves say nothing about the rest");
@@ -558,6 +560,8 @@ test("X25.dr-1: coverage says what the rows are of the whole result, and the ord
   assert.equal(L.orderedText("ppl", "ppl", "source=a | head 5", "@timestamp", "oldest"), "source=a | head 5", "PPL that cuts or aggregates keeps the order the person wrote");
   assert.equal(L.orderedText("ppl", "ppl", "source=a | stats count() by service", "@timestamp", "oldest"), "source=a | stats count() by service");
   assert.equal(L.canOrder("ppl", "search", "source=a"), true); assert.equal(L.canOrder("ppl", "ppl", "source=a | head 5"), false); assert.equal(L.canOrder("sql", "sql", "SELECT 1"), false);
+  for (const t of ["source=a | fields body", "source=a | rename body as b", "source=a | eval x = 1", "source=a | parse body 'x(?<y>.)'", "source=a | where x = 1 | fields body"]) { assert.equal(L.canOrder("ppl", "ppl", t), false, "R95-02: " + t); assert.equal(L.orderedText("ppl", "ppl", t, "@timestamp", "oldest"), t); }
+  assert.equal(L.canOrder("ppl", "ppl", "source=a | where x = 'a|b' | where y = 2"), true, "R95-02: filters only, a quoted pipe is no segment");
   assert.equal(L.orderedText("sql", "search", "SELECT * FROM a", "@timestamp", "oldest"), "SELECT * FROM a");
   assert.equal(L.orderedText("ppl", "search", "source=a | sort - level", "@timestamp", "oldest"), "source=a | sort - level");
 });
@@ -567,4 +571,10 @@ test("X25.dr-8: a bare word is free text searched in the message; the words that
   assert.deepEqual(L.freeWords("severity_text:ERROR"), []);
   assert.deepEqual(L.freeWords("a b service:x"), ["a", "b"]);
   assert.deepEqual(L.freeWords(""), []);
+});
+
+test("X25.p13-4: the service of the Related links is the most common one, whatever the order of the rows", () => {
+  const rows = [{ service: "b" }, { service: "a" }, { service: "b" }, { service: "c" }];
+  assert.equal(L.dominantService(rows), "b"); assert.equal(L.dominantService([...rows].reverse()), "b");
+  assert.equal(L.dominantService([{ service: "z" }, { service: "m" }]), "m", "a tie goes to the first by name"); assert.equal(L.dominantService([]), undefined);
 });

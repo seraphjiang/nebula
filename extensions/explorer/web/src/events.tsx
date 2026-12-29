@@ -138,7 +138,7 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
       })}
       </div>
       <div ref={end} class="ex-end" aria-hidden="true" />
-      <p class="ex-footer" data-testid="events-footer" aria-live="polite">Showing {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()}{frame.meta?.truncated ? `. Cut by the row limit (${st.maxRows}): narrow the search or the time range.` : ""}</p>
+      <p class="ex-footer" data-testid="events-footer" aria-live="polite">Showing {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()}</p>
     </div>
   );
 }
@@ -182,7 +182,7 @@ export function DocTable({ x, st, frame }: { x: Explorer; st: State; frame: Fram
         </table>
       </div>
       <div ref={end} class="ex-end" aria-hidden="true" />
-      <p class="ex-footer" data-testid="events-footer" aria-live="polite">Showing {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()}{frame.meta?.truncated ? `. Cut by the row limit (${st.maxRows}): narrow the search or the time range.` : ""}</p>
+      <p class="ex-footer" data-testid="events-footer" aria-live="polite">Showing {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()}</p>
     </div>
   );
 }

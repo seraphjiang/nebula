@@ -252,7 +252,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
         const src = mode !== "search" ? sourceOfText(raw) : undefined;
         if (src && src !== prefs.sources?.[d.id]) remember({ sources: { ...(prefs.sources ?? {}), [d.id]: src } });
         if (raw.trim() && total > 0) { const rec = [raw.trim(), ...s.recent.filter((x) => x !== raw.trim())].slice(0, 20); set({ recent: rec }); remember({ recent: rec }); }
-        set(derive({ status: "ok", out: { frames, warnings: r.warnings ?? [], ms: Math.round(performance.now() - t0), language: lang, datasource: d.id, executed: first?.meta?.executedQuery }, hist, histNote, fieldNames: names }));
+        set(derive({ status: "ok", out: { frames, warnings: (r.warnings ?? []).filter((w) => !/^frame ".*" truncated to \d+ rows$/.test(w)), /* the row limit is said once, by the coverage line (X25.p13-4) */ ms: Math.round(performance.now() - t0), language: lang, datasource: d.id, executed: first?.meta?.executedQuery }, hist, histNote, fieldNames: names }));
         if (total === 0) {
           // empty: widen once on the first automatic run, otherwise say what a wider range would find
           const span = res.to - res.from;

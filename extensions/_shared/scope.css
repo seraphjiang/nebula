@@ -20,3 +20,5 @@
 
 /* X25.65: the small text buttons of the scope bar reach 24 px for a mouse too */
 @media (min-width: 641px) and (pointer: fine) { .sc-btn { display: inline-flex; align-items: center; min-height: 24px; box-sizing: border-box; } }
+/* X25.p13-3: on a phone the dismiss button sits at the end of the text instead of on a line of its own */
+@media (max-width: 640px) { .sc-banner { flex-wrap: nowrap; align-items: center; } .sc-banner .sc-btn { flex: none; } }

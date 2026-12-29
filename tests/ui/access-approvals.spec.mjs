@@ -95,6 +95,8 @@ test.describe("Access: approvals of alert groups", () => {
     expect(await dlg.getByTestId("approve-facts").innerText()).not.toMatch(/si_/);
     await expect(dlg.getByTestId("approve-facts")).toContainText("1m");
     await expect(dlg.getByTestId("approve-rules")).toContainText("Checkout is down");
+    await expect(dlg.getByTestId("approve-rules")).toContainText("on fake-prom"); // X25.p13-6: the data source by name, never its ds_ id
+    await expect(dlg.getByTestId("approve-rules")).not.toContainText(/ds_[a-z0-9]/);
     await expect(dlg.getByTestId("approve-rules")).toContainText("process_cpu_usage");
     await expect(dlg.getByTestId("approve-rules")).toContainText("New: never approved");
     await expect(dlg.getByTestId("approve-session")).toContainText("Only a person who is signed in can approve");

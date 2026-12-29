@@ -10,7 +10,7 @@ import { ChangesStrip } from "../../../_shared/src/changes-strip";
 import { windowAround } from "../../../_shared/src/changes";
 import { logsLink, tracesLink } from "../../../_shared/src/links-lite";
 import {
-  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, alertService, beganAt, onsetOf, type Identity,
+  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, whyNotChecked, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, alertService, beganAt, onsetOf, type Identity,
   labelsText, needsApproval, prefill, queryText, ruleInput, ruleState, said, stamp, until, type AlertEvent, type Can, type Group, type Instance, type Rule, type RuleForm, type Said, type Silence,
 } from "./model";
 import type { Api } from "./store";
@@ -125,7 +125,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
             <tbody>{shown.map((i) => { const r = data.rules.find((x) => x.id === i.rule); const st = instanceState(i.state); const svc = alertService(i, r); const began = r && i.state === "firing" ? beganAt(i.since, r.for) : null; const muted = data.silences.some((s) => s.active && (s.scope ?? s.ruleIds ?? []).includes(i.rule)); return (
               <tr key={i.rule + i.fingerprint} data-testid="al-row" data-state={i.state} data-rule={i.rule}>
                 <th scope="row" class="al-name">{r?.name ?? i.rule}{r && <span class="al-sub">{conditionText(r)}</span>}{svc && <Related svc={svc} since={i.since} query={r?.expr?.kind === "query" ? r.expr.query : undefined} go={go} />}</th>
-                <td data-label="State"><Badge tone={st.tone} dot>{st.label}</Badge>{muted && <> <Badge>Notices muted</Badge></>}<span class="al-sub">{i.ack ? <span data-testid="acked">Acknowledged by {i.ack.by}{i.ack.note ? `: ${i.ack.note}` : ""}</span> : st.text}</span></td>
+                <td data-label="State"><Badge tone={st.tone} dot>{st.label}</Badge>{muted && <> <Badge>Notices muted</Badge></>}<span class="al-sub">{i.ack ? <span data-testid="acked">Acknowledged by {i.ack.by}{i.ack.note ? `: ${i.ack.note}` : ""}</span> : <span data-testid="state-text">{st.text}{whyNotChecked(i.state, r?.expr)}</span>}</span></td>
                 <td data-label="Labels">{i.masked ? <span class="al-note">Hidden: you may not query this data source</span> : labelsText(i.labels) || <span class="al-note">None</span>}</td>
                 <td data-label="Since"><span title={stamp(i.since)} data-testid="since">{stamp(i.since)}</span><span class="al-sub" data-testid="since-ago">{ago(i.since)}</span>{r && i.state === "firing" && <Began api={api} rule={r} since={i.since} fallback={began} />}</td>
                 <td class="al-acts">

@@ -237,7 +237,7 @@ export function SearchPage({ x }: { x: TraceStore }) {
       ] : []} />
       <ChangesStrip ctx={x.ctx} range={lookback(st.range)} service={svc || undefined} prefer={{ datasource: st.logDsId || st.dsId, source: st.sources[(x.ds()?.type as "opensearch" | "clickhouse") ?? "opensearch"]?.logs }} go={(p) => x.navigate(p)} />
       <div class="sc-notes" aria-live="polite">
-        <ScopeNotes banner={st.bannerOpen ? <>Showing the latest traces from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; filter by service, status or duration, or change the range, any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
+        <ScopeNotes banner={st.bannerOpen ? <>Showing the latest traces from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; filter or change the range any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
       </div>
       <Tabs label="Trace views" value={tab} onChange={setTab} tabs={[
         { id: "traces", label: "Traces", content: <Results x={x} st={st} onService={showTraces} /> },

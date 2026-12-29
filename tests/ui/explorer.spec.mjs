@@ -267,6 +267,8 @@ test.describe("Explorer (fake OpenSearch)", () => {
       const cov = page.getByTestId("coverage");
       await expect(cov).toHaveAttribute("data-capped", "true");
       await expect(page.getByTestId("coverage-text")).toContainText("Showing the newest 10 of 60 events. The row limit (10) hides the rest.");
+      await expect(page.getByText(/frame ".*" truncated/)).toHaveCount(0); // X25.p13-4: the cap is said once, in the coverage line, not as a raw server notice or again in the footer
+      await expect(page.getByText(/Cut by the row limit/)).toHaveCount(0);
       await expect(page.getByTestId("coverage-text")).toContainText("First match in");
       await expect(page.getByTestId("coverage-text")).toContainText("latest in");
       // the newest end is asked for by name, never by luck of the index order
