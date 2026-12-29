@@ -60,6 +60,9 @@ const BUDGET = {
   // X35.6b adds the link page of a delivered report (about 0.8 KB gzip). X35.4b Jobs (nebula.jobs): list with provider banner, needs-a-person queue and approve dialog, job page with facts, run now, pause and resume, run history and cancel.
   // New extension, so a first budget, not a raise: measured 8,312 B JS / 2,659 B CSS gzip (the CSS is the shared help-link rules plus the card layout); budget about 3% above.
   "extensions/jobs": { js: 9_700, css: 2_800 },
+  // X34.3a Alerting (nebula.alerting): alerts with acknowledge and history, groups with the approval review and pause, a rule editor that checks before it creates, silences with the reach shown first,
+  // and the permission probe. New extension, so a first budget, not a raise: measured 11,779 B JS / 2,700 B CSS gzip; budget about 1% above (tight on purpose: a larger page needs a reason).
+  "extensions/alerting": { js: 11_900, css: 2_800 },
   // X45.2e Extension center (nebula.center): status bar, publishers (invite shown once, status, keys, namespaces), submit with the gate result, review queue with the permission diff,
   // published versions with yank, unyank, deprecate and revoke. New extension, so a first budget, not a raise: measured 16,203 B JS / 3,023 B CSS gzip; budget about 1% above (tight on purpose: a larger page needs a reason).
   // X45.6 raise: key hand-over (new key, validity, the exact text to sign per extension, signature fields) and key revoke (acknowledged) for publishers and administrators, +2.2 KB gzip: measured 18,445 B JS / 3,070 B CSS, budget about 1% above.

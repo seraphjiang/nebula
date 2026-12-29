@@ -1,0 +1,68 @@
+// Calls of the Alerting page. Reads and group controls go through ctx.api.fetch, rule, acknowledge and silence writes through ctx.alerts: both are
+// checked by the SDK host against the granted alerts:read, alerts:write and alerts:silence, and then by the server for the signed-in person (read, write
+// and create on each rule, group and silence). Nothing here keeps a credential; errors become words in model.said().
+import type { AlertRuleInput, ExtensionContext, SilenceInput } from "@nebula/sdk";
+import type { AlertEvent, Can, Group, Instance, Rule, Silence } from "./model";
+import { isAdmin } from "./model";
+
+type Json = Record<string, unknown>;
+const e = encodeURIComponent;
+
+export function createApi(ctx: ExtensionContext) {
+  const call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (method !== "GET") headers["Idempotency-Key"] = crypto.randomUUID();
+    const r = await ctx.api.fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (r.status === 204) return undefined as T;
+    let j: Json = {};
+    try { j = (await r.json()) as Json; } catch { /* no body */ }
+    if (!r.ok) {
+      const x = (j.error && typeof j.error === "object" ? j.error : j) as Json;
+      throw Object.assign(new Error(String(x.message ?? `Request failed (${r.status}).`)), { code: x.code as string | undefined, hint: x.hint as string | undefined, status: r.status });
+    }
+    return j as T;
+  };
+  const items = async <T,>(path: string): Promise<T[]> => ((await call<{ items?: T[] }>("GET", path)).items ?? []);
+  const alerts = () => { if (!ctx.alerts) throw new Error("ctx.alerts: this host does not offer alerting to extensions"); return ctx.alerts; };
+  const P = "/v1/alerting";
+  /** A refusal of the host about a missing permission, not an answer of the server. */
+  const refused = (x: unknown) => /needs the "alerts:/.test(String((x as Error)?.message ?? ""));
+  return {
+    /** What this extension may do, found by asking for something that does not exist: the host refuses before any request when the permission is missing. */
+    async can(): Promise<Can> {
+      const a = ctx.alerts;
+      const base = { admin: isAdmin(ctx.user) };
+      if (!a) return { read: false, write: false, silence: false, ...base };
+      const [r, w, s] = await Promise.all([
+        a.groups().then(() => true, (x) => !refused(x)),
+        a.ack("ar_aaaaaaaaaaaaaaaaaaaaaaaaaa", "0000000000000000").then(() => true, (x) => !refused(x)),
+        a.expireSilence("as_aaaaaaaaaaaaaaaaaaaaaaaaaa").then(() => true, (x) => !refused(x)),
+      ]);
+      return { read: r || w, write: w, silence: s, ...base };
+    },
+    groups: () => items<Group>(`${P}/groups`),
+    rules: () => items<Rule>(`${P}/rules`),
+    /** The alerts of every rule the person may read (the first 100 rules, like ctx.alerts.instances). */
+    async instances(rules: Rule[]): Promise<Instance[]> {
+      const out = await Promise.all(rules.slice(0, 100).map((r) => items<Instance>(`${P}/rules/${e(r.id)}/instances`).then((l) => l.map((x) => ({ ...x, rule: x.rule ?? r.id })), () => [] as Instance[])));
+      return out.flat();
+    },
+    history: (rule: string) => items<AlertEvent>(`${P}/rules/${e(rule)}/history?limit=50`),
+    silences: () => items<Silence>(`${P}/silences`),
+    datasources: async (): Promise<{ id: string; name: string; type?: string }[]> => { try { return await items(`/v1/datasources`); } catch { return []; } },
+    /** Dry run: the server checks the rule and nothing is stored. */
+    checkRule: (r: AlertRuleInput) => alerts().createRule(r, { dryRun: true }),
+    createRule: (r: AlertRuleInput) => alerts().createRule(r),
+    ack: (rule: string, fingerprint: string, note?: string) => alerts().ack(rule, fingerprint, note),
+    checkSilence: (s: SilenceInput) => alerts().createSilence(s, { dryRun: true }) as Promise<Silence>,
+    createSilence: (s: SilenceInput) => alerts().createSilence(s) as Promise<Silence>,
+    expireSilence: (id: string) => alerts().expireSilence(id),
+    pause: (id: string, until: string, reason: string) => call<Group>("POST", `${P}/groups/${e(id)}/pause`, { until, reason }),
+    resume: (id: string) => call<Group>("POST", `${P}/groups/${e(id)}/resume`),
+    /** Approving binds an identity and a data source to unattended checks: the host lets only an extension that holds access:admin send it, and the server needs an administrator's own session. */
+    checkApprove: (id: string, hash: string) => call<Group>("POST", `${P}/groups/${e(id)}/approve?dryRun=true`, { hash }),
+    approve: (id: string, hash: string) => call<Group>("POST", `${P}/groups/${e(id)}/approve`, { hash }),
+  };
+}
+export type Api = ReturnType<typeof createApi>;

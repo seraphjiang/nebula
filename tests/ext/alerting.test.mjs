@@ -1,0 +1,146 @@
+// Unit tests of the Alerting extension (X34.3a): plain words, a rule as a sentence, the editor and silence checks, the probe of what the extension may do,
+// refusals as sentences, the API paths (dry run before create) and the source and manifest rules (no access:admin, not a core extension).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const dir = mkdtempSync(join(tmpdir(), "alerting-unit-"));
+const load = async (entry, name) => {
+  const outfile = join(dir, name + ".mjs");
+  await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", external: ["preact", "preact/*", "@nebula/*"] });
+  return import(pathToFileURL(outfile).href);
+};
+const M = await load("extensions/alerting/web/src/model.ts", "model");
+const S = await load("extensions/alerting/web/src/store.ts", "store");
+
+test("every state has a plain label and unknown ones stay readable", () => {
+  for (const s of ["firing", "pending", "resolving", "resolved", "normal", "nodata", "error"]) assert.ok(M.instanceState(s).label && M.instanceState(s).text && !M.instanceState(s).label.includes("_"), s);
+  for (const s of ["active", "paused", "pending_review", "denied"]) assert.ok(M.groupState(s).label && M.groupState(s).text, s);
+  for (const s of ["draft", "active", "paused", "pending_review", "denied"]) assert.ok(M.ruleState(s).label && !M.ruleState(s).label.includes("_"), s);
+  assert.equal(M.instanceState("odd_one").label, "odd one");
+  assert.match(M.groupState("pending_review").text, /Nothing is checked until a person approves/);
+});
+
+test("a rule reads as a sentence and a group needs approval when it is not the approved one", () => {
+  assert.equal(M.conditionText({ condition: { op: "gt", value: 5, reduce: "avg", window: "5m" }, for: "10m" }), "Alert when the average is above 5 over 5m, for 10m");
+  assert.equal(M.conditionText({ condition: { op: "absent" } }), "Alert when the query returns no series at all");
+  assert.equal(M.needsApproval({ state: "pending_review", hash: "a" }), true);
+  assert.equal(M.needsApproval({ state: "active", hash: "b", approvedHash: "a" }), true);
+  assert.equal(M.needsApproval({ state: "active", hash: "a", approvedHash: "a" }), false);
+});
+
+test("the rule form is checked before anything is sent, and the input has no recipient", () => {
+  const ok = { ...M.emptyRule("ag_x"), name: "Errors too high", datasource: "logs", query: "source = x | stats count()", value: "5" };
+  assert.equal(M.checkRule(ok), null);
+  assert.equal(M.checkRule({ ...ok, group: "" }).field, "group");
+  assert.equal(M.checkRule({ ...ok, name: "ab" }).field, "name");
+  assert.equal(M.checkRule({ ...ok, name: "<b>bold</b>" }).field, "name");
+  assert.equal(M.checkRule({ ...ok, query: " " }).field, "query");
+  assert.equal(M.checkRule({ ...ok, value: "five" }).field, "value");
+  assert.equal(M.checkRule({ ...ok, op: "absent", value: "" }), null);
+  const i = M.ruleInput(ok);
+  assert.deepEqual(i.condition, { op: "gt", value: 5, reduce: "last" });
+  assert.deepEqual(Object.keys(i).sort(), ["condition", "expr", "for", "group", "name", "severity"]);
+  assert.equal(M.ruleInput({ ...ok, draft: true }).draft, true);
+  assert.deepEqual(M.ruleInput({ ...ok, op: "absent" }).condition, { op: "absent" });
+});
+
+test("a rule can be opened from a query link, text only and capped", () => {
+  const p = M.prefill(new URLSearchParams({ datasource: "logs", query: "q".repeat(9000), name: "n".repeat(200), group: "ag_other", draft: "1" }));
+  assert.equal(p.datasource, "logs"); assert.equal(p.query.length, 4000); assert.equal(p.name.length, 80);
+  assert.equal(p.group, undefined); assert.equal(p.draft, undefined); // a link never picks the group or skips the check
+});
+
+test("silence and pause forms say what to fix", () => {
+  assert.equal(M.checkSilence("ok", 4, ["ar_x"], "", "").field, "reason");
+  assert.equal(M.checkSilence("Deploy in progress", 0, ["ar_x"], "", "").field, "hours");
+  assert.equal(M.checkSilence("Deploy in progress", 4, [], "", "").field, "rule");
+  assert.equal(M.checkSilence("Deploy in progress", 4, [], "team", "pay"), null);
+  assert.equal(M.checkSilence("x".repeat(201), 4, ["ar_x"], "", "").field, "reason");
+  assert.match(M.checkPause("", 4), /why/); assert.equal(M.checkPause("Planned work", 4), "");
+});
+
+test("refusals become sentences, and a missing permission is told apart from the server", () => {
+  assert.match(M.said(new Error('ctx.alerts.createRule: nebula.alerting needs the "alerts:write" permission')).text, /not given the right to change alert rules/);
+  assert.equal(M.said(new Error('ctx.alerts.createSilence: nebula.alerting needs the "alerts:silence" permission')).permission, "alerts:silence");
+  assert.match(M.said(new Error('ctx.api.fetch: nebula.alerting needs the "access:admin" permission to change groups, roles or role assignments')).text, /not allowed to approve groups/);
+  assert.match(M.said({ status: 403, message: "no write on group" }).text, /do not have permission/);
+  assert.match(M.said({ code: "session_required", status: 403 }).text, /signed-in person/);
+  assert.match(M.said({ status: 409 }).text, /changed/);
+  assert.doesNotMatch(M.said({ status: 400, message: "decode {\"a\"} at pkg.fn /v1/alerting" }).text, /\/v1\//);
+});
+
+const fakeCtx = (handler, grants = ["alerts:read", "alerts:write", "alerts:silence"]) => {
+  const calls = [];
+  const need = (p, what) => { const ok = grants.includes(p) || (p === "alerts:read" && grants.includes("alerts:write")); if (!ok) throw new Error(`${what}: nebula.alerting needs the "${p}" permission`); };
+  const ctx = {
+    user: { id: "u", roles: ["editor"], scopes: ["read", "write"] },
+    api: { fetch: async (path, init) => { calls.push({ path, init }); const r = handler(path, init); return { status: r.status ?? 200, ok: (r.status ?? 200) < 400, json: async () => r.body ?? {} }; } },
+    alerts: {
+      groups: async () => { need("alerts:read", "groups"); return []; },
+      createRule: async (rule, o) => { need("alerts:write", "createRule"); calls.push({ createRule: rule, dryRun: !!o?.dryRun }); return { id: "ar_x", ...rule }; },
+      ack: async () => { need("alerts:write", "ack"); throw Object.assign(new Error("not found"), { status: 404 }); },
+      createSilence: async (s, o) => { need("alerts:silence", "createSilence"); calls.push({ silence: s, dryRun: !!o?.dryRun }); return { id: "as_x", ...s }; },
+      expireSilence: async () => { need("alerts:silence", "expireSilence"); throw Object.assign(new Error("not found"), { status: 404 }); },
+    },
+  };
+  return { ctx, calls };
+};
+
+test("the probe tells what the extension may do without changing anything", async () => {
+  assert.deepEqual(await S.createApi(fakeCtx(() => ({})).ctx).can(), { read: true, write: true, silence: true, admin: false });
+  assert.deepEqual(await S.createApi(fakeCtx(() => ({}), ["alerts:read"]).ctx).can(), { read: true, write: false, silence: false, admin: false });
+  assert.deepEqual(await S.createApi(fakeCtx(() => ({}), ["alerts:silence"]).ctx).can(), { read: false, write: false, silence: true, admin: false }); // the server's rule: silence does not read
+  assert.deepEqual(await S.createApi(fakeCtx(() => ({}), ["alerts:write"]).ctx).can(), { read: true, write: true, silence: false, admin: false });
+  const none = fakeCtx(() => ({})); none.ctx.alerts = undefined;
+  assert.deepEqual(await S.createApi(none.ctx).can(), { read: false, write: false, silence: false, admin: false });
+});
+
+test("paths: reads, history limit, dry run before create, pause body, approve carries the hash", async () => {
+  const { ctx, calls } = fakeCtx((p) => ({ body: p.includes("/rules/") ? { items: [{ fingerprint: "f", state: "firing", since: "2026-01-01T00:00:00Z" }] } : { items: [] } }));
+  const api = S.createApi(ctx);
+  await api.groups(); await api.rules(); await api.silences();
+  assert.deepEqual(calls.map((c) => c.path), ["/v1/alerting/groups", "/v1/alerting/rules", "/v1/alerting/silences"]);
+  const inst = await api.instances([{ id: "ar_a" }, { id: "ar_b" }]);
+  assert.equal(inst.length, 2); assert.equal(inst[0].rule, "ar_a");
+  await api.history("ar_a");
+  assert.ok(calls.some((c) => c.path === "/v1/alerting/rules/ar_a/history?limit=50"));
+  await api.checkRule({ group: "ag_x", name: "n" }); await api.createRule({ group: "ag_x", name: "n" });
+  assert.deepEqual(calls.filter((c) => "createRule" in c).map((c) => c.dryRun), [true, false]);
+  await api.checkSilence({ reason: "r", endsAt: "x", matchers: [] }); await api.createSilence({ reason: "r", endsAt: "x", matchers: [] });
+  assert.deepEqual(calls.filter((c) => "silence" in c).map((c) => c.dryRun), [true, false]);
+  await api.pause("ag_x", "2026-01-02T00:00:00Z", "Planned work"); await api.approve("ag_x", "h1"); await api.checkApprove("ag_x", "h1");
+  const post = (p) => calls.find((c) => c.path === p && c.init?.method === "POST");
+  assert.deepEqual(JSON.parse(post("/v1/alerting/groups/ag_x/pause").init.body), { until: "2026-01-02T00:00:00Z", reason: "Planned work" });
+  assert.deepEqual(JSON.parse(post("/v1/alerting/groups/ag_x/approve").init.body), { hash: "h1" });
+  assert.ok(post("/v1/alerting/groups/ag_x/approve?dryRun=true"));
+  assert.ok(post("/v1/alerting/groups/ag_x/pause").init.headers["Idempotency-Key"]);
+});
+
+test("an error body becomes an Error with status and code", async () => {
+  const { ctx } = fakeCtx(() => ({ status: 409, body: { error: { code: "version_conflict", message: "changed" } } }));
+  await assert.rejects(() => S.createApi(ctx).approve("g", "h"), (e) => e.status === 409 && e.code === "version_conflict");
+});
+
+test("source and manifest rules", () => {
+  const src = join(root, "extensions/alerting/web/src");
+  for (const f of readdirSync(src)) {
+    const t = readFileSync(join(src, f), "utf8");
+    assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function/, f);
+    assert.doesNotMatch(t, /(^|[^.\w])fetch\(/, f + " calls the network only through ctx.api.fetch");
+    assert.doesNotMatch(t, /localStorage|sessionStorage|document\.cookie/, f);
+  }
+  const m = JSON.parse(readFileSync(join(root, "extensions/alerting/nebula.json"), "utf8"));
+  assert.equal(m.id, "nebula.alerting");
+  assert.equal(m.contributes.nav[0].route, "/alerting");
+  assert.deepEqual(m.permissions, ["alerts:read", "alerts:write", "alerts:silence", "help:viewer"]);
+  assert.ok(!m.permissions.includes("access:admin") && !m.permissions.some((p) => p === "alerts:admin"), "no admin permission");
+  assert.notEqual(m.coreExtension, true, "not installed by default");
+  const help = readFileSync(join(root, "extensions/alerting/web/help/alerting.md"), "utf8");
+  for (const s of m.contributes.help[0].sections) assert.ok(help.includes(`{#${s.id}}`), "help has section " + s.id);
+});

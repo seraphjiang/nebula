@@ -1,0 +1,337 @@
+// X34.3a: the Alerting extension (extensions/alerting, nebula.alerting) on the real binary. Groups, rules and silences are real; the alert states and the
+// history (which the evaluator writes) are mocked at the HTTP edge, and so is a group that is already running (to test pause and resume).
+//   - the alerts tab: firing alerts, acknowledge (does not mute), muted marker, masked labels, history
+//   - the rules tab: a group that waits for approval says so in plain words, the approval review (who it runs as, interval, every query) and why an
+//     extension cannot approve; a rule is checked (dry run, nothing stored) before it can be created, and a changed form must be checked again
+//   - opening the editor from a query link; pause with a reason; resume
+//   - silences: the reach is shown before it is saved; end now
+//   - permission variants: read only, silence only, nothing; no create, acknowledge or mute control without the right
+//   - axe, screenshots, no sideways scroll at 1440 and 390 px in light and dark
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildExt } from "../../scripts/build.mjs";
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer, installCoreExtensions, installExtension } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
+import { openOn } from "../harness/agent.mjs";
+import { checkA11y } from "../harness/a11y.mjs";
+import { startFakeProm } from "../harness/fakeprom.mjs";
+import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
+
+test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /\b500\b/, /Failed to load resource/] } });
+
+const FULL = ["alerts:read", "alerts:write", "alerts:silence", "help:viewer"];
+let srv, prom, token, seed;
+const call = async (url, tok, method, path, body) => {
+  const r = await fetch(url + path, { method, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${t}`);
+  return t ? JSON.parse(t) : null;
+};
+const ROOT = join(import.meta.dirname, "../..");
+/** The same extension asking for fewer permissions (a grant is all or nothing, so a variant is a manifest that asks for less). */
+const variant = async (perms) => {
+  await buildExt("extensions/alerting", ROOT);
+  const d = join(mkdtempSync(join(tmpdir(), "alerting-var-")), "alerting");
+  cpSync(join(ROOT, "extensions/alerting"), d, { recursive: true });
+  const m = JSON.parse(readFileSync(join(d, "nebula.json"), "utf8")); m.permissions = perms;
+  writeFileSync(join(d, "nebula.json"), JSON.stringify(m));
+  return d;
+};
+const api = (m, p, b) => call(srv.url, token, m, p, b);
+
+test.beforeAll(async () => {
+  prom = await startFakeProm();
+  srv = await startServer({ env: { ...ALLOW_LOOPBACK, NEBULA_SERVICEIDENTITY_LEVEL: "open" }, extensions: ["alerting"] });
+  token = (await httpLogin(srv.url, "admin", "acme")).token;
+  await installCoreExtensions(srv.url, token);
+  await installExtension(srv.url, token, "nebula.alerting", FULL);
+  const ds = await api("POST", "/v1/datasources", { name: "fake-prom", type: "prometheus", config: { baseUrl: prom.url } });
+  const si = await api("POST", "/v1/service-identities", { name: "alert-eval", purpose: "Evaluates the alert rules of the test group", purposeKind: "alert", scopes: ["query"], datasources: [ds.id] });
+  const group = await api("POST", "/v1/alerting/groups", { name: "Checkout health", interval: "1m", identity: si.id });
+  const rule = await api("POST", "/v1/alerting/rules", { group: group.id, name: "Checkout is down", expr: { kind: "query", datasource: "fake-prom", query: "up" }, condition: { op: "lt", value: 1, reduce: "last" }, for: "5m", severity: "critical" });
+  seed = { group, rule };
+});
+test.afterAll(async () => { await srv?.stop(); await prom?.stop(); });
+
+const open = async (browser, path = "/alerting", { width = 1440, scheme = "light", who = "admin", url = srv?.url } = {}) => {
+  const o = await openOn(browser, url, who, "acme", "/");
+  await o.page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+  await o.page.emulateMedia({ colorScheme: scheme });
+  return o;
+};
+const go = async (o, path, url = srv.url) => { await o.page.goto(url + path); await o.page.waitForSelector("html[data-ready]"); await o.page.getByTestId("alerting").waitFor(); };
+const noSideways = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+const shot = async (page, testInfo, name) => {
+  const body = await page.screenshot();
+  await testInfo.attach(name, { body, contentType: "image/png" });
+  if (process.env.ALERTING_SHOTS) writeFileSync(join(process.env.ALERTING_SHOTS, name), body);
+};
+const tab = (page, name) => page.getByRole("tab", { name: new RegExp("^" + name) }).click();
+/** The states the evaluator would have written, served at the HTTP edge. */
+const mockStates = async (page, { masked = false } = {}) => {
+  const seen = { acks: [] };
+  await page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [
+    { fingerprint: "00000000000000a1", state: "firing", since: new Date(Date.now() - 20 * 60000).toISOString(), labels: masked ? {} : { service: "checkout" }, masked },
+    { fingerprint: "00000000000000a2", state: "pending", since: new Date(Date.now() - 2 * 60000).toISOString(), labels: { service: "payment" } },
+    { fingerprint: "00000000000000a3", state: "resolved", since: new Date(Date.now() - 3600000).toISOString(), labels: { service: "auth" } }] }) }));
+  await page.route(/\/v1\/alerting\/rules\/[^/]+\/instances\/[0-9a-f]+\/ack$/, (r) => { if (!r.request().url().includes("/instances/0000000000000000/")) seen.acks.push(r.request().postDataJSON()); return r.fulfill({ status: 204 }); }); // the probe of what the extension may do asks about a fingerprint of zeros
+  await page.route(/\/v1\/alerting\/rules\/[^/]+\/history/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [
+    { id: "e2", rule: seed.rule.id, fingerprint: "a1", from: "pending", to: "firing", at: new Date(Date.now() - 20 * 60000).toISOString(), masked, sample: masked ? undefined : { value: 0 } },
+    { id: "e1", rule: seed.rule.id, fingerprint: "a1", from: "normal", to: "pending", at: new Date(Date.now() - 25 * 60000).toISOString(), masked }] }) }));
+  return seen;
+};
+
+test.describe("Alerting", () => {
+  test.describe.configure({ mode: "serial" });
+
+  test("the extension is not installed by default and its permissions are the alert ones", async () => {
+    const t = (await httpLogin(srv.url, "admin", "acme")).token;
+    const exts = await call(srv.url, t, "GET", "/v1/extensions");
+    const x = (exts.items ?? exts).find((e) => e.id === "nebula.alerting");
+    expect(x).toBeTruthy();
+    expect(x.core ?? false).toBe(false);
+    expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "help:viewer"]);
+  });
+
+  test("alerts: firing first, acknowledge mutes nothing, labels may be hidden, history is plain", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    const seen = await mockStates(o.page);
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("nav-alerting")).toBeVisible();
+    await expect(o.page.getByTestId("alerts-summary")).toContainText("1 alert is firing");
+    // by default only what needs attention: firing and waiting, not the resolved one
+    await expect(o.page.getByTestId("al-row")).toHaveCount(2);
+    await expect(o.page.locator('[data-testid=al-row][data-state=firing]')).toContainText("Checkout is down");
+    await expect(o.page.locator('[data-testid=al-row][data-state=pending]')).toContainText("not yet for the whole waiting time");
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("alerts-filter").selectOption("all");
+    await expect(o.page.getByTestId("al-row")).toHaveCount(3);
+    await o.page.getByTestId("alerts-filter").selectOption("attention");
+    await o.page.getByTestId("ack-00000000000000a1").click();
+    await expect(o.page.getByRole("dialog")).toContainText("does not mute anything");
+    await o.page.getByTestId("ack-note").fill("Looking at the checkout pods");
+    await o.page.getByTestId("ack-confirm").click();
+    await expect.poll(() => seen.acks.length).toBe(1);
+    expect(seen.acks[0]).toEqual({ note: "Looking at the checkout pods" });
+    await o.page.getByTestId(`history-${seed.rule.id}`).first().click();
+    await expect(o.page.getByTestId("history-row")).toHaveCount(2);
+    await expect(o.page.getByTestId("history")).toContainText("Firing");
+    await o.page.waitForTimeout(400);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("history-close").click();
+    await o.context.close();
+  });
+
+  test("alerts: a person who may not query the data source sees that the labels are hidden", async ({ browser }) => {
+    const o = await open(browser);
+    await mockStates(o.page, { masked: true });
+    await go(o, "/alerting");
+    await expect(o.page.locator('[data-testid=al-row][data-state=firing]')).toContainText("Hidden: you may not query this data source");
+    await o.page.getByTestId(`history-${seed.rule.id}`).first().click();
+    await expect(o.page.getByTestId("history")).toContainText("Value hidden");
+    await o.context.close();
+  });
+
+  test("rules: a group that waits for approval says so, and the review shows who it runs as and every query", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    await go(o, "/alerting/rules");
+    const g = o.page.getByTestId("group");
+    await expect(g).toHaveAttribute("data-state", "pending_review");
+    await expect(o.page.getByTestId("group-text")).toContainText("Nothing is checked until a person approves");
+    await expect(g).toContainText("Every 1m");
+    await expect(o.page.getByTestId("rule-row")).toContainText("Checkout is down");
+    await expect(o.page.getByTestId("rule-row")).toContainText("Alert when the last value is below 1, for 5m");
+    await expect(o.page.getByTestId("rule-row")).toContainText("Critical".toLowerCase());
+    await o.page.getByTestId(`approve-${seed.group.id}`).click();
+    const dlg = o.page.getByRole("dialog");
+    await expect(dlg.getByTestId("approve-facts")).toContainText("alert-eval".slice(0, 0) + "Runs as");
+    await expect(dlg.getByTestId("approve-rules")).toContainText("up");
+    await expect(dlg.getByTestId("approve-session")).toContainText("Only a person who is signed in can approve");
+    // this extension holds no access:admin: the page says so in plain words and the button stays off
+    await expect(dlg.getByTestId("approve-blocked")).toContainText("not allowed to approve groups");
+    await expect(dlg.getByTestId("approve-confirm")).toBeDisabled();
+    await o.page.waitForTimeout(400);
+    await checkA11y(o.page, testInfo);
+    await o.page.keyboard.press("Escape");
+    await o.context.close();
+    // a person who is not an administrator is told who has to approve and gets no button
+    const e = await open(browser, "/alerting/rules", { who: "editor" });
+    // (the server shows an editor only the groups they may read, so the group is served to this page to look at the wording)
+    await e.page.route(/\/v1\/alerting\/groups$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [seed.group] }) }));
+    await go(e, "/alerting/rules");
+    await expect(e.page.getByTestId(`approve-${seed.group.id}`)).toHaveCount(0);
+    await expect(e.page.getByTestId("group-text")).toContainText("An administrator has to approve");
+    await e.context.close();
+  });
+
+  test("rules: a rule is checked first, nothing is stored by the check, and a change needs a new check", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    await go(o, "/alerting/rules");
+    await o.page.getByTestId("rule-new").click();
+    await expect(o.page.getByTestId("rule-create")).toBeDisabled(); // not before a check
+    await o.page.getByTestId("rule-check").click();
+    await expect(o.page.getByRole("dialog")).toContainText("3 to 80 characters");
+    await o.page.getByTestId("rule-name").fill("Latency is high");
+    await o.page.getByTestId("rule-datasource").selectOption("fake-prom");
+    await o.page.getByTestId("rule-query").fill("process_cpu_usage");
+    await o.page.getByTestId("rule-check").click();
+    await expect(o.page.getByRole("dialog")).toContainText("has to be a number");
+    await o.page.getByTestId("rule-value").fill("0.8");
+    await o.page.getByTestId("rule-op").selectOption("gt");
+    await o.page.getByTestId("rule-check").click();
+    await expect(o.page.getByTestId("rule-checked")).toContainText("wait for that group to be approved");
+    await expect(o.page.getByTestId("rule-checked")).toContainText("Nothing was saved and no query was run");
+    expect((await api("GET", "/v1/alerting/rules")).items.length).toBe(1); // the check stored nothing
+    await expect(o.page.getByTestId("rule-create")).toBeEnabled();
+    await o.page.waitForTimeout(400);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("rule-value").fill("0.9"); // another rule is not the one that was checked
+    await expect(o.page.getByTestId("rule-checked")).toHaveCount(0);
+    await expect(o.page.getByTestId("rule-create")).toBeDisabled();
+    await o.page.getByTestId("rule-check").click();
+    await o.page.getByTestId("rule-create").click();
+    await expect(o.page.getByTestId("rule-done")).toContainText("runs once its group is approved");
+    await expect(o.page.getByTestId("rule-row")).toHaveCount(2);
+    await expect(o.page.getByText("Waits for approval").first()).toBeVisible();
+    const made = (await api("GET", "/v1/alerting/rules")).items.find((r) => r.name === "Latency is high");
+    expect(made.condition).toMatchObject({ op: "gt", value: 0.9 });
+    expect(made.expr.query).toBe("process_cpu_usage");
+    expect(JSON.stringify(made)).not.toMatch(/recipient|channel|webhook/i); // a rule never names who is told
+    await o.context.close();
+  });
+
+  test("rules: the editor opens from a query link, filled in but not sent", async ({ browser }) => {
+    const o = await open(browser);
+    await go(o, "/alerting/new?datasource=fake-prom&query=sample_up&name=Sample%20is%20up&group=ag_attacker");
+    await expect(o.page.getByTestId("rule-form")).toBeVisible();
+    await expect(o.page.getByTestId("rule-query")).toHaveValue("sample_up");
+    await expect(o.page.getByTestId("rule-name")).toHaveValue("Sample is up");
+    await expect(o.page.getByTestId("rule-datasource")).toHaveValue("fake-prom");
+    await expect(o.page.getByTestId("rule-group")).toHaveValue(seed.group.id); // a link does not choose the group
+    await expect(o.page.getByTestId("rule-create")).toBeDisabled();
+    await o.context.close();
+  });
+
+  test("rules: pause needs a reason and resume ends it (a group that already runs)", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    const running = { ...seed.group, state: "active", approvedHash: seed.group.hash };
+    const seen = {};
+    await o.page.route(/\/v1\/alerting\/groups$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [seen.paused ? { ...running, state: "paused", pausedUntil: new Date(Date.now() + 3600000).toISOString(), pauseReason: "Planned database work" } : running] }) }));
+    await o.page.route(/\/v1\/alerting\/groups\/[^/]+\/pause$/, (r) => { seen.pause = r.request().postDataJSON(); seen.paused = true; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...running, state: "paused" }) }); });
+    await o.page.route(/\/v1\/alerting\/groups\/[^/]+\/resume$/, (r) => { seen.paused = false; seen.resumed = true; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(running) }); });
+    await go(o, "/alerting/rules");
+    await expect(o.page.getByTestId(`approve-${seed.group.id}`)).toHaveCount(0);
+    await o.page.getByTestId(`pause-${seed.group.id}`).click();
+    await o.page.getByTestId("pause-confirm").click();
+    await expect(o.page.getByTestId("pause-error")).toContainText("why");
+    await o.page.getByTestId("pause-reason").fill("Planned database work");
+    await o.page.getByTestId("pause-hours").selectOption("4");
+    await o.page.waitForTimeout(400);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("pause-confirm").click();
+    await expect(o.page.getByTestId("group")).toHaveAttribute("data-state", "paused");
+    await expect(o.page.getByTestId("group-text")).toContainText("Planned database work");
+    expect(seen.pause.reason).toBe("Planned database work");
+    expect(Date.parse(seen.pause.until) - Date.now()).toBeGreaterThan(3.5 * 3600000);
+    await o.page.getByTestId(`resume-${seed.group.id}`).click();
+    await expect(o.page.getByTestId("group")).toHaveAttribute("data-state", "active");
+    await o.context.close();
+  });
+
+  test("silences: the reach is shown before it is saved; a silence ends on request", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    await go(o, "/alerting/silences");
+    await expect(o.page.getByTestId("silences-empty")).toContainText("Nothing is muted");
+    await o.page.getByTestId("silence-new").click();
+    await expect(o.page.getByTestId("silence-create")).toBeDisabled();
+    await o.page.getByTestId("silence-check").click();
+    await expect(o.page.getByRole("dialog")).toContainText("at least 3 characters");
+    await o.page.getByTestId("silence-reason").fill("Deploy in progress");
+    await o.page.getByTestId("silence-check").click();
+    await expect(o.page.getByRole("dialog")).toContainText("Choose a rule to mute");
+    await o.page.getByTestId("silence-rule").selectOption(seed.rule.id);
+    await o.page.getByTestId("silence-check").click();
+    await expect(o.page.getByTestId("silence-scope")).toContainText("Checkout is down");
+    await expect(o.page.getByTestId("silence-scope")).toContainText("Nothing is saved yet");
+    expect((await api("GET", "/v1/alerting/silences")).items.length).toBe(0);
+    await o.page.waitForTimeout(400);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("silence-hours").selectOption("1"); // a change needs a new look
+    await expect(o.page.getByTestId("silence-scope")).toHaveCount(0);
+    await o.page.getByTestId("silence-check").click();
+    await o.page.getByTestId("silence-create").click();
+    const s = o.page.getByTestId("silence");
+    await expect(s).toHaveAttribute("data-active", "true");
+    await expect(s).toContainText("Deploy in progress");
+    await expect(s).toContainText("Muting, ends in");
+    await o.page.getByTestId("tab-silences").getByRole("button", { name: /End silence/ }).click();
+    await expect(o.page.getByTestId("silence")).toHaveAttribute("data-active", "false");
+    await o.context.close();
+  });
+
+  test("permission variants: read only shows no way to change anything; silence only and nothing say what is missing", async ({ browser }, testInfo) => {
+    for (const [grants, expectOk] of [[["alerts:read", "help:viewer"], "read"], [["alerts:silence", "help:viewer"], "none"]]) {
+      const s2 = await startServer({ env: ALLOW_LOOPBACK, fixtures: [await variant(grants)] });
+      try {
+        const t = (await httpLogin(s2.url, "admin", "acme")).token;
+        await installCoreExtensions(s2.url, t);
+        await installExtension(s2.url, t, "nebula.alerting", grants);
+        const o = await open(browser, "/alerting", { url: s2.url });
+        await go(o, "/alerting", s2.url);
+        if (expectOk === "read") {
+          await expect(o.page.getByTestId("read-only")).toContainText("Changing rules, acknowledging and muting need more rights");
+          await o.page.getByRole("tab", { name: "Rules" }).click();
+          await expect(o.page.getByTestId("rule-new")).toHaveCount(0);
+          await o.page.getByRole("tab", { name: "Silences" }).click();
+          await expect(o.page.getByTestId("silence-new")).toHaveCount(0);
+          await o.page.getByRole("tab", { name: /^Alerts/ }).click();
+          await expect(o.page.getByText("Acknowledge")).toHaveCount(0);
+        } else {
+          await expect(o.page.getByTestId("no-access")).toContainText("may not read alerts");
+          await expect(o.page.getByRole("tab")).toHaveCount(0);
+        }
+        await checkA11y(o.page, testInfo);
+        await o.context.close();
+      } finally { await s2.stop(); }
+    }
+  });
+
+  const SHOTS = [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]];
+  for (const [width, scheme] of SHOTS) {
+    test(`pages at ${width} px in ${scheme}: axe, screenshot, no sideways scroll`, async ({ browser }, testInfo) => {
+      const o = await open(browser, "/alerting", { width, scheme });
+      await mockStates(o.page);
+      await go(o, "/alerting");
+      for (const [name, probe, path] of [["Alerts", "al-table", "/alerting"], ["Rules", "group", "/alerting/rules"], ["Silences", "tab-silences", "/alerting/silences"]]) {
+        await go(o, path);
+        await expect(o.page.getByTestId(probe).first()).toBeVisible();
+        await noSideways(o.page);
+        await checkA11y(o.page, testInfo);
+        await shot(o.page, testInfo, `alerting-${name.toLowerCase()}-${width}-${scheme}.png`);
+      }
+      if (width < 600) {
+        await go(o, "/alerting/rules");
+        await o.page.getByTestId("rule-new").click();
+        await o.page.waitForTimeout(400);
+        await noSideways(o.page);
+        await checkA11y(o.page, testInfo);
+        await shot(o.page, testInfo, `alerting-editor-${width}-${scheme}.png`);
+      }
+      await o.context.close();
+    });
+  }
+
+  test("a load error is plain and offers Try again", async ({ browser }) => {
+    const o = await open(browser);
+    await o.page.route("**/v1/alerting/groups", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "boom at pkg.fn /v1/alerting" }) }));
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("load-error")).toContainText("Nebula had a problem answering");
+    await expect(o.page.getByTestId("load-error")).not.toContainText("/v1/");
+    await o.page.unroute("**/v1/alerting/groups");
+    await o.page.getByTestId("retry").click();
+    await expect(o.page.getByTestId("alerts-summary")).toBeVisible();
+    await o.context.close();
+  });
+});

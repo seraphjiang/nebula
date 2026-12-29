@@ -1,0 +1,13 @@
+{
+  "id": "nebula.alerting",
+  "name": "Alerting",
+  "version": "0.1.0",
+  "description": "See which alerts are firing and acknowledge them, read the rule groups with their approval state, create a rule from a query with a check that stores nothing, and mute notifications for a limited time with the reach shown first. Every action is checked by the server for the signed-in person; a rule never runs before a person approves its group.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "alerting", "title": "Alerting", "route": "/alerting", "icon": "alert-triangle", "order": 17, "pageDensity": "dense" }],
+    "help": [{ "id": "alerting", "title": "Alerting: alerts, rules and silences", "summary": "See what is firing, acknowledge an alert, create a rule with a check first, understand why a group needs approval, and mute notifications for a while.", "order": 23, "routes": ["/alerting"], "keywords": ["alert", "rule", "firing", "acknowledge", "silence", "mute", "group", "approve", "history", "pause"], "content": "web/help/alerting.md", "sections": [{ "id": "alerts", "title": "Alerts" }, { "id": "rules", "title": "Rules and groups" }, { "id": "new", "title": "Create a rule" }, { "id": "approve", "title": "Why a group needs approval" }, { "id": "silences", "title": "Silences" }, { "id": "rights", "title": "What this extension may do" }] }]
+  },
+  "permissions": ["alerts:read", "alerts:write", "alerts:silence", "help:viewer"]
+}

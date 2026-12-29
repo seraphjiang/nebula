@@ -255,6 +255,8 @@ Alerting exposes `alerting.rounds_total`, `alerting.rounds_failed_total`, `alert
 
 ## 14. User interface (X34.3, summary)
 
+Built (X34.3a): `extensions/alerting` with the tabs Alerts, Rules and Silences (not Policy, Channels or History as a tab: history is a dialog per rule; policy and channels are X34.3b). It holds only `alerts:read`, `alerts:write` and `alerts:silence`, so approving a group is refused by the SDK guard and the page says so; see BACKLOG X34.3a for how to turn that on.
+
 Tabs in the alerting extension: **Alerts** (current instances, filter, state, silenced marker, ack, history link), **Rules** (groups, editor from a panel or query with a preview that shows the series and the would be state, never sends), **Silences** (create from an alert, with the computed scope shown before saving), **Policy** (routing tree with dry run, admin only), **Channels** (admin, with test notification), **History**. Plain language states, destructive actions confirmed, no raw JSON as the main path, keyboard and screen reader tested. The write flows use dry run then real (ADR 0004 pattern) so the person sees the effect first (scope of a silence, instances a policy change reroutes, rules a hash change pauses).
 
 ## 15. Tests
