@@ -10,6 +10,16 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- R92: `server.no_effects` (flag `--no-effects`, `NEBULA_NO_EFFECTS`) starts the server with the scheduler clock and notification delivery off; `scripts/predeploy-smoke.sh` sets it. New manifest permission `center:admin` guards every `/v1/center` call through `ctx.api` (the center extension holds it instead of `access:admin`). Center migrations 1 to 30 are frozen and upgrade-tested; the signer also checks namespaces, key texts and attestations; publishing re-checks required dependencies.
+- Conformance kits for alerting (X34.2f): `conformNotify` and `conformDetector` in `@nebula/testkit`, the mock channel `mockChannel()` and a reference detector; chaos cases CH-A1 to CH-A6 for `alert.evaluate` under the build tag `schedulerfault`.
+
+### Fixed
+
+- Alert rules on a data source type with several query languages can name the language (`expr.language`, X34.2e-3).
+- Two overlapping evaluation rounds of one alert rule could both make, record and send the same state change; rounds of a rule are now applied in order (found by chaos case CH-A4).
+
+### Added
+
 - `ctx.alerts` for extensions (X34.2d-3): read alert rules, groups, instances and silences, create rules (dry run supported), acknowledge, and create or end silences, with the new manifest permissions `alerts:read`, `alerts:write` and `alerts:silence`. The same permissions now guard the alerting routes reached through `ctx.api.fetch`. The install dialog describes them (and `notify:send`, which had no text).
 
 - Alert evaluator (X34.2e): the job kind `alert.evaluate` runs a rule group with the live rights of each rule's author, merges identical queries, keeps a group time budget and a per workspace evaluation budget, pauses a rule after repeated errors, and sends state changes through the routing policy (receivers only, silenced changes send nothing). Three system notices: `system.alert_rule_paused`, `system.alert_review`, `system.alert_lagging`. A group shows `lagging` when evaluations were skipped. Rules on saved queries are accepted when a resolver is wired (R90-01); an error followed by a successful empty round resolves (R91-03).
@@ -19,6 +29,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Security
 
+- Extension center (R92-01, R92-03, R92-04, R92-05, R92-07): a late swap can no longer put an older signed tree (without a revocation) back in place; a center extension gets its dependencies only from that center unless an administrator names another source; `access:admin` no longer opens the center API (use `center:admin`); a signer key confirmed at install or staging is trusted only when that install or approval commits; rotate, unyank and retire enforce their conditions inside the statement.
 - Extension store (X45.0, R43-02): an unsigned registry withdrawal can no longer lift a revocation signed by the operator advisory key or a publisher. Every extension id is pinned to the key that first signed it: an update signed by another key, even a trusted one, is refused (`signer_changed`) unless the old key signed a rotation statement for that id or an admin accepts the new key for that update. Network and S3 registries need an index signature key per source (`indexKey`) or the operator key; platform sources without one stop the server at start.
 - Access (R86-01, R86-02): the admin scope never meant every data source on the server, and now the Access screens say the same: saving a limited administrator role keeps its list, the matrix shows what the server enforces, and a restricted administrator is not offered grants the server refuses. A restricted administrator can no longer overwrite or delete a role, remove a binding, remove a group member or delete a group when that would take away access he does not hold himself.
 

@@ -247,6 +247,22 @@ test("api.fetch refuses /v1/access writes without access:admin, reads and other 
   assert.equal((await adm.hc.ctx.api.fetch("/v1/access/groups", { method: "POST", body: "{}" })).url, "/base/v1/access/groups");
 });
 
+// R92-04: the extension center is its own authority: access:admin (roles) does not open /v1/center, center:admin does, and center:admin does not open /v1/access.
+test("api.fetch guards every /v1/center call, reads included, under center:admin and not under access:admin", async () => {
+  const paths = ["/v1/center", "/v1/center/publishers", "/v1/center/submissions/s1/approve", "/v1/center/keys", "/v1//center/publishers"];
+  const adm = mk({ grantedPermissions: ["access:admin", "access:share", "agent:admin"] });
+  for (const p of paths) for (const method of ["GET", "POST", "PUT", "DELETE"]) assert.throws(() => adm.hc.ctx.api.fetch(p, { method }), /center:admin/, method + " " + p);
+  for (const p of paths) assert.equal(H.isAccessAdminWrite(p, "POST"), false, "the center is not part of access:admin: " + p);
+  assert.equal(H.isCenterCall("/v1/center/publishers"), true);
+  assert.equal(H.isCenterCall("/v1/x/../center/publishers"), true);
+  assert.equal(H.isCenterCall("/v1/centerx"), false);
+  assert.equal(H.isCenterCall("/v1/access/groups"), false);
+  const c = mk({ grantedPermissions: ["center:admin"] });
+  for (const p of paths.slice(0, 3)) assert.equal((await c.hc.ctx.api.fetch(p, { method: "POST", body: "{}" })).url, "/base" + p);
+  assert.equal((await c.hc.ctx.api.fetch("/v1/center/publishers")).url, "/base/v1/center/publishers");
+  assert.throws(() => c.hc.ctx.api.fetch("/v1/access/groups", { method: "POST" }), /access:admin/);
+});
+
 // ---- X43.2: correlation id and trace context on every API call ----
 test("api.fetch adds a correlation id and traceparent the extension cannot forge, one id per action", async () => {
   const seen = [];
@@ -301,10 +317,10 @@ test("every session-only write of the API is guarded by access:share or access:a
     if (!op || typeof op !== "object" || !op["x-nebula-session-only"] || exempt.some((r) => r.test(path))) continue;
     const concrete = path.replace(/\{[^}]+\}/g, "x1");
     seen.push(method + " " + path);
-    assert.ok(H.isSharingWrite(concrete, method) || H.isAccessAdminWrite(concrete, method), `${method.toUpperCase()} ${path} (${op.operationId}) is session-only but no ctx.api guard covers it`);
+    assert.ok(H.isSharingWrite(concrete, method) || H.isAccessAdminWrite(concrete, method) || H.isCenterCall(concrete), `${method.toUpperCase()} ${path} (${op.operationId}) is session-only but no ctx.api guard covers it`);
     // and it is refused through the host without the permission
     const { hc } = mk();
-    assert.throws(() => hc.ctx.api.fetch(concrete, { method: method.toUpperCase() }), /access:(admin|share)/, `${method} ${path}`);
+    assert.throws(() => hc.ctx.api.fetch(concrete, { method: method.toUpperCase() }), /(access:(admin|share)|center:admin)/, `${method} ${path}`);
   }
   assert.ok(seen.length >= 15, "the derivation found the operations: " + seen.length);
   assert.ok(seen.some((x) => x.includes("/v1/service-identities")), "service identity operations are in the derived set");

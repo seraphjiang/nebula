@@ -200,7 +200,7 @@
     {
       "rule": "MAN-PERM-ACCESS",
       "path": "extensions/center/nebula.json",
-      "justification": "First-party Extension center page (X45.2e): the SDK guard refuses every /v1/center call (reads too, they hold contact addresses and drafts) without access:admin; the server still decides each call by the signed-in person (a publisher reaches only own objects, review and publish need an administrator session)."
+      "justification": "First-party Extension center page (X45.2e): the SDK guard refuses every /v1/center call (reads too, they hold contact addresses and drafts) without center:admin; the server still decides each call by the signed-in person (a publisher reaches only own objects, review and publish need an administrator session)."
     },
     {
       "rule": "MAN-CORE-CLAIM",

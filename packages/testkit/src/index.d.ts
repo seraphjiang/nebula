@@ -71,3 +71,20 @@ export function conformScheduler(provider: SchedulerProvider, o: { advance: (to:
 export interface JobContext { runKey: string; signal: AbortSignal; env: Record<string, string>; call(need: string, ...args: unknown[]): Promise<unknown>; effect<T>(name: string, fn?: () => Promise<T> | T, key?: string): Promise<T | undefined>; log(...args: unknown[]): void }
 export interface JobKind { id: string; paramsSchema: Record<string, any>; idempotent: boolean; needs: string[]; timeoutMs: number; samples?: unknown[]; run(ctx: JobContext, params: any): Promise<unknown> | unknown }
 export function conformJob(kind: JobKind, o?: { skip?: string[] }): Promise<CheckResult[]>;
+
+export interface NotifyDriver {
+  send(r: { channel: Record<string, any>; config: Record<string, unknown>; secrets: Record<string, string>; message: Record<string, unknown>; idempotencyKey: string; forceError?: boolean }): Promise<{ status: string; reason?: string }>;
+  observe(): Promise<{ requests?: { host?: string; body?: string }[]; logs?: unknown[]; records?: unknown[]; errors?: unknown[]; audit?: unknown[] }>;
+  server?: { host: string; redirectTo(url: string | null): void; hits(): { host: string; path?: string }[] };
+}
+export function conformNotify(channelType: Record<string, any>, o?: { driver?: NotifyDriver; skip?: string[] }): Promise<CheckResult[]>;
+export function mockChannel(): NotifyDriver & { id: string };
+export function checkChannelDeclaration(channelType: Record<string, any>): string[];
+export function hostProblem(host: string): string;
+export function mustNotContain(format: string, out: string): string[];
+export const INJECTION_FIXTURES: string[];
+export interface DetectorLike { fit(history: Float64Array, times: Float64Array, params: Record<string, unknown>): { model: Uint8Array; points: number }; score(model: Uint8Array, recent: Float64Array, times: Float64Array, params: Record<string, unknown>): Record<string, any> }
+export function conformDetector(detector: DetectorLike, o?: { contribution?: Record<string, any>; skip?: string[]; params?: Record<string, unknown>; history?: { v: Float64Array; t: Float64Array } }): Promise<CheckResult[]>;
+export const referenceDetector: DetectorLike;
+export function checkScore(result: unknown, n: number): string[];
+export const MAX_MODEL_BYTES: number;

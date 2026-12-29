@@ -314,6 +314,9 @@ func (s *Service) Run(ctx context.Context) {
 
 // Tick delivers one batch of due messages and returns how many it handled.
 func (s *Service) Tick(ctx context.Context) int {
+	if s.o.NoEffects {
+		return 0
+	}
 	s.StormSweep(ctx)
 	now := s.o.Now().UTC()
 	batch, err := s.db.claim(ctx, now, time.Minute, 16)

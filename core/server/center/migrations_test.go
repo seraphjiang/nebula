@@ -1,16 +1,13 @@
 package center
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"testing"
 
 	"nebula.dev/nebula/core/server/store"
 )
 
-// shippedMigrationHashes freezes migrations 1 to 8 as deployed with X45.2a.
-// A shipped migration must never change: databases that ran it would not run
-// the edited text again (or the next one fails, as it did on the test site).
+// shippedMigrationHashes marks the first shipped schema (migrations 1 to 8, X45.2a) for the upgrade test below; all 30 are frozen in
+// migrations_frozen_test.go.
 var shippedMigrationHashes = []string{
 	"928190fb81fc5ad6b017e2a1010c5289e60ce56c68b104b5b5beb0ce377d21ae",
 	"01972dbf8122902028ba6dc7ad4ef9bb08c72e434ae304597eb68fb03221e5f5",
@@ -20,18 +17,6 @@ var shippedMigrationHashes = []string{
 	"80a0291e861b20ead005b62c435e852635673cc2605403c711f857a1840e40d3",
 	"2aebb1aeaca0dfe0a2fb9edc46a837045f86d28c6242a367a75eacfa45a0574a",
 	"ec662b5f18f44a3a1c4c4ef3864f1a24be45b5a726b002ea214e342522b0452b",
-}
-
-func TestShippedMigrationsAreNeverEdited(t *testing.T) {
-	if len(migrations) < len(shippedMigrationHashes) {
-		t.Fatalf("migrations shrank: %d < %d", len(migrations), len(shippedMigrationHashes))
-	}
-	for i, want := range shippedMigrationHashes {
-		sum := sha256.Sum256([]byte(migrations[i]))
-		if got := hex.EncodeToString(sum[:]); got != want {
-			t.Fatalf("migration %d was edited after it shipped; append a new migration instead", i+1)
-		}
-	}
 }
 
 func TestADatabaseFromTheFirstShippedSchemaUpgrades(t *testing.T) {

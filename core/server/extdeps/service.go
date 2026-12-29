@@ -28,6 +28,8 @@ type Source struct {
 	Name   string
 	Trust  Trust
 	Offers OfferFunc
+	// Center marks a center subscription (R92-03): what it offers is flagged so its dependencies stay in that source.
+	Center bool
 }
 
 // Service computes plans against one tenant's installed set, records audit events and answers dependency and
@@ -169,7 +171,7 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest, offers OfferFunc) (
 			p.empty()
 			return p, nil
 		}
-		return PlanUpdate(u, req.ID, next.Manifest), nil
+		return PlanUpdateOffer(u, req.ID, next), nil
 	case "enable":
 		pol := req.Policy
 		if pol == "" {

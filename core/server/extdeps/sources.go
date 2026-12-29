@@ -36,7 +36,7 @@ func (s *Service) Offers(ctx context.Context, id string) []Offer {
 			break
 		}
 		for _, o := range x.Offers(ctx, id) {
-			o.Source, o.Trust = x.Name, x.Trust // a source cannot claim a higher trust than it was registered with
+			o.Source, o.Trust, o.Center = x.Name, x.Trust, x.Center // a source cannot claim a higher trust than it was registered with
 			out = append(out, o)
 		}
 	}

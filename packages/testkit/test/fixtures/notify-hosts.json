@@ -1,0 +1,5 @@
+{
+  "_comment": "Hosts a channel type may and may not name as egress. Read by packages/testkit/test/alerting-kits.test.mjs (hostProblem) and core/server/notify (TestSharedHostFixtures) so the kit and the core rule cannot drift apart.",
+  "valid": ["hooks.slack.com", "smtp.example.com", "a-b.example.org", "xn--bcher-kva.example", "api.pagerduty.com"],
+  "invalid": ["", "localhost", "HOOKS.example.com", "*.example.com", "example.com:443", "example.com/path", "user@example.com", "[::1]", "127.0.0.1", "10.0.0.1", "2130706433", "0x7f.1", "0177.0.0.1", "db.internal", "printer.local", "nas.lan", "example", "-bad.example.com", "bad-.example.com", "a b.example.com", "example.com?x=1", "a.b.c.localhost"]
+}

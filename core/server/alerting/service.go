@@ -88,6 +88,7 @@ type Service struct {
 	testBeforeApprove func()
 	ev                evalState
 	outboxMu          sync.Mutex
+	ruleLocks         sync.Map // tenant|rule -> *sync.Mutex
 }
 
 // Open opens the module database in dir (empty: memory).
@@ -753,4 +754,10 @@ func (s *Service) resumeEndedPauses(ctx context.Context, tn string, now time.Tim
 			s.auditSystem(tn, "alerting.group.resume", "group/"+g.ID, "ok", map[string]any{"reason": "the pause ended"})
 		}
 	}
+}
+
+// ruleLock is the mutex that orders the observations of one rule (one process serves a database).
+func (s *Service) ruleLock(tn, rule string) *sync.Mutex {
+	m, _ := s.ruleLocks.LoadOrStore(tn+"|"+rule, &sync.Mutex{})
+	return m.(*sync.Mutex)
 }

@@ -383,8 +383,16 @@ func (s *Service) RetireKey(ctx context.Context, keyID string) (*Publisher, erro
 		if state == "active" && active <= 1 {
 			return apierr.Conflict("last_key", "this is your only active key", "Register another key first.")
 		}
-		_, err := s.db.ExecContext(ctx, `UPDATE publisher_keys SET state='retired' WHERE tenant=? AND publisher_id=? AND key_id=?`, p.TenantID, pub.ID, keyID)
-		return err
+		// R92-07: the "not the last active key" rule is part of the statement, so two concurrent calls cannot retire the last two keys
+		res, err := s.db.ExecContext(ctx, `UPDATE publisher_keys SET state='retired' WHERE tenant=? AND publisher_id=? AND key_id=?
+			AND (state<>'active' OR (SELECT COUNT(*) FROM publisher_keys WHERE tenant=? AND publisher_id=? AND state='active')>1)`, p.TenantID, pub.ID, keyID, p.TenantID, pub.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return apierr.Conflict("last_key", "this is your only active key", "Register another key first.")
+		}
+		return nil
 	}()
 	if aerr := s.record(ctx, "center.publisher.key.retire", pub.ID, err, map[string]any{"keyId": keyID}); aerr != nil {
 		return nil, aerr

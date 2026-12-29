@@ -224,8 +224,16 @@ func (s *Service) Unyank(ctx context.Context, id, version string) (*ExtensionInf
 				return apierr.Forbidden("publisher_not_verified", "this publisher is not verified", "")
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE published SET yanked_at=0, yank_reason='', yanked_by='' WHERE tenant=? AND ext_id=? AND version=?`, p.TenantID, id, version)
-		return err
+		// R92-07: the state read above may be stale; the conditions are enforced in the statement itself
+		res, err := tx.ExecContext(ctx, `UPDATE published SET yanked_at=0, yank_reason='', yanked_by='' WHERE tenant=? AND ext_id=? AND version=? AND yanked_at<>0 AND revoked_at=0 AND (? OR yanked_by='publisher')`,
+			p.TenantID, id, version, admin)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return apierr.Conflict("changed_meanwhile", "the version changed while you were lifting the yank", "Look at its state again.")
+		}
+		return nil
 	})
 }
 

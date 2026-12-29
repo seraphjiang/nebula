@@ -170,6 +170,15 @@ export function isSharingWrite(path: string, method: string | undefined): boolea
   return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(q) || /^\/v1\/workflows\/[^/]+\/delegations(\/|$)/i.test(q);
 }
 
+/** R92-04: every call to the extension center (`/v1/center/*`: invites, publisher standing, approvals, publishing, keys), reads included (the answers
+ *  hold contact addresses and drafts), is refused through ctx.api unless the extension holds `center:admin`. It is its own permission: `access:admin`
+ *  (roles) must not let an extension approve and publish packages signed with the index key. The server still decides each call by the signed-in person. */
+export function isCenterCall(path: string): boolean {
+  let p: string;
+  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return true; }
+  return /^\/v1\/center(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
+}
+
 /** X34.2d-3: the permission `ctx.api.fetch` needs for a path under `/v1/alerting`: reads `alerts:read`, silences `alerts:silence`, every other
  *  write `alerts:write` (approving a group, the policy and the system silence also need `access:admin`, see isAccessAdminWrite). null: not an
  *  alerting path. The typed `ctx.alerts` and this guard use the same rule, so the permission means the same on both. */
@@ -209,8 +218,6 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   if (/^\/v1\/notify\/channels(\/|$)/i.test(q)) return !read;
   // X35.6b: approving an external recipient of a report lets data links leave the workspace: an authority change of the same kind
   if (/^\/v1\/reports\/[^/]+\/recipients(\/|$)/i.test(q)) return !read;
-  // X45.2a: the extension center (invites, publisher standing, approvals, publishing) is run by signed-in people: every call, reads included, is guarded
-  if (/^\/v1\/center(\/|$)/i.test(q)) return true; // reads too: the answers hold contact addresses and drafts
   // X34.2d: approving an alert group binds an identity and a data source to unattended evaluation, the routing policy decides where alerts go and
   // the system silence mutes the notices an operator relies on: authority changes, not rule edits (the server still needs an administrator session)
   if (/^\/v1\/alerting\/(groups\/[^/]+\/approve|system-silence|policy)(\/|$)/i.test(q)) return !read;
@@ -327,6 +334,9 @@ export function createHostContext(d: HostDeps): HostContext {
       }
       if (isAccessAdminWrite(path, init?.method) && !d.grantedPermissions.includes("access:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "access:admin" permission to change groups, roles or role assignments`);
+      }
+      if (isCenterCall(path) && !d.grantedPermissions.includes("center:admin")) {
+        throw new Error(`ctx.api.fetch: ${id} needs the "center:admin" permission to use the extension center`);
       }
       const ap = alertingPermission(path, init?.method);
       if (ap && !holdsAlerts(d.grantedPermissions, ap)) {

@@ -1,4 +1,4 @@
-// Calls of the Extension center page. Every call goes through ctx.api.fetch (the SDK host guard needs access:admin for /v1/center, and the server
+// Calls of the Extension center page. Every call goes through ctx.api.fetch (the SDK host guard needs center:admin for /v1/center, and the server
 // then decides by the signed-in person: a publisher reaches only own objects). Nothing here keeps a credential; errors become words in model.said().
 import type { ExtensionContext } from "@nebula/sdk";
 import type { CenterExt, Info, Publisher, Submission } from "./model";

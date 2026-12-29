@@ -37,6 +37,8 @@ test("states have plain labels and say what happens next", () => {
 test("permissions are shown in words; powerful and unknown ones are flagged, never hidden", () => {
   assert.match(M.permissionWord("access:admin").text, /which role/);
   assert.equal(M.permissionWord("access:admin").risky, true);
+  assert.match(M.permissionWord("center:admin").text, /extension center/i);
+  assert.equal(M.permissionWord("center:admin").risky, true);
   assert.equal(M.permissionWord("help:viewer").risky, false);
   assert.equal(M.permissionWord("http:evil.example").text, "Call evil.example over the network");
   assert.equal(M.permissionWord("datasource:*").text, "Query all data sources");
@@ -212,8 +214,9 @@ test("source and manifest rules", () => {
   const m = JSON.parse(readFileSync(join(root, "extensions/center/nebula.json"), "utf8"));
   assert.equal(m.id, "nebula.center");
   assert.equal(m.contributes.nav[0].route, "/center");
-  // the SDK guard refuses every /v1/center call (reads too) without access:admin; the server then decides by the signed-in person
-  assert.ok(m.permissions.includes("access:admin"));
+  // the SDK guard refuses every /v1/center call (reads too) without center:admin (R92-04); the server then decides by the signed-in person
+  assert.ok(m.permissions.includes("center:admin"));
+  assert.ok(!m.permissions.includes("access:admin"), "R92-04: the center no longer holds the role permission");
   assert.equal(m.contributes.nav[0].adminOnly, undefined, "publishers who are not administrators need the page too");
   const help = readFileSync(join(root, "extensions/center/web/help/center.md"), "utf8");
   for (const s of m.contributes.help[0].sections) assert.ok(help.includes(`{#${s.id}}`), "help has section " + s.id);

@@ -9,3 +9,5 @@ export {
   checkUninstallCleanup, runConformance, assertConformance, formatResults, readManifest,
 } from "./conformance.mjs";
 export { conformScheduler, conformJob } from "./scheduler.mjs";
+export { conformNotify, mockChannel, checkDeclaration as checkChannelDeclaration, hostProblem, mustNotContain, INJECTION_FIXTURES } from "./notify.mjs";
+export { conformDetector, referenceDetector, checkScore, MAX_MODEL_BYTES } from "./detector.mjs";
