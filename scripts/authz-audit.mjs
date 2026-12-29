@@ -24,7 +24,7 @@ export const RESOURCE = {
   getDatasourceType: ["scope", ""], queryDatasource: ["allowlist", "plus rate, cost and row guards"], runQuery: ["allowlist", "datasource id in body"],
   analyzeQuery: ["scope", "no data access"], listQueryLanguages: ["scope", ""],
   createAgentSession: ["self", "session row owned by (tenant, user)"], sendAgentMessage: ["owner", "session owner"], resolveApproval: ["owner", "approval owner"],
-  getAgentSession: ["owner", ""], cancelAgentRun: ["owner", ""],
+  getAgentSession: ["owner", ""], cancelAgentRun: ["owner", ""], resumeAgentRun: ["owner", "session owner; replays only the events of the running turn"],
   listTokens: ["owner-or-admin", "own tokens"], createToken: ["self", "scopes and datasources capped by the caller's own"], rotateToken: ["owner-or-admin", ""], revokeToken: ["owner-or-admin", ""],
   planExtensionChange: ["admin", "read only plan"], getExtensionDependencies: ["scope", ""], listExtensionPoints: ["scope", ""],
   listVisualizations: ["scope", ""], getVisualization: ["scope", ""], setVisualizationState: ["admin", ""], setVisualizationPackState: ["admin", ""],

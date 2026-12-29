@@ -108,6 +108,8 @@ export interface ChatPanelProps {
   suggestions?: (string | { text: string; note?: string })[];
   /** Headline and sentence of the empty state. */
   emptyTitle?: string; emptyText?: string;
+  /** M2b.6: text placed in the composer as an editable draft. A new `seq` replaces what is typed; it is shown as plain text and is never sent until the person sends it. */
+  draft?: { text: string; seq: number };
 }
 export function ChatPanel(p: ChatPanelProps) {
   const [text, setText] = useState("");
@@ -115,6 +117,13 @@ export function ChatPanel(p: ChatPanelProps) {
   const items = foldEvents(p.events);
   useEffect(() => { const l = log.current; if (l) l.scrollTop = l.scrollHeight; }, [items.length, p.events.length]);
   const box = useRef<HTMLTextAreaElement>(null);
+  const seen = useRef(0);
+  useEffect(() => { // a draft is put in the field and focused (cursor at the end); it is never submitted from here
+    const d = p.draft;
+    if (!d || d.seq === seen.current) return;
+    seen.current = d.seq; setText(d.text);
+    requestAnimationFrame(() => { const b = box.current; if (b) { b.focus(); b.setSelectionRange(d.text.length, d.text.length); } });
+  }, [p.draft?.seq]);
   const send = (e: Event) => {
     e.preventDefault();
     const t = text.trim();

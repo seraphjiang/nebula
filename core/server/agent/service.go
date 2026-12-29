@@ -39,6 +39,7 @@ type Config struct {
 	MaxMessageBytes    int           // user message size (default 16384)
 	ApprovalTTL        time.Duration // how long a human has to answer (default 5m)
 	KeepAlive          time.Duration // SSE comment interval while waiting (default 15s)
+	ResumeGrace        time.Duration // how long a run goes on after its stream is lost, for a resume stream to attach (0: cancel at once)
 	MCPAllowHosts      []string      // operator allowlist for external MCP servers
 	// Limits, when set, supplies the step, token and session budget limits per call so they can follow a hot
 	// reloaded configuration and a tenant's tightened overrides. Non positive fields fall back to the static values.
@@ -93,8 +94,6 @@ type Service struct {
 	waiters map[string]chan struct{}
 }
 
-type runState struct{ cancel context.CancelFunc }
-
 // New opens the module database in dir (empty: in-memory) and returns the service.
 func New(dir string, cfg Config) (*Service, error) {
 	cfg.defaults()
@@ -132,6 +131,7 @@ func (s *Service) Module() httpapi.Module {
 			"getAgentSession":        s.getSession,
 			"sendAgentMessage":       s.sendMessage,
 			"cancelAgentRun":         s.cancelRun,
+			"resumeAgentRun":         s.resumeRun,
 			"resolveApproval":        s.resolveApproval,
 			"listAgentMcpServers":    s.listServers,
 			"putAgentMcpServer":      s.putServer,

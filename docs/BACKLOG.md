@@ -85,7 +85,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M2b.3 Generative UI catalog, approvals with diff
 - [~] M2b.4 Provider adapters (Anthropic, OpenAI-compatible), keys from the vault Done: adapters; Todo: keys from the vault (now env or key file)
 - [x] M2b.5 Frontend actions, view context, generative UI catalog (render_ui tool; allowlisted actions always confirmed unless declared safe)
-- [ ] M2b.6 Agent panel follow-ups: draft prefill for ctx.agent.ask, shell sets the selected datasource, real panel slot layout, SSE Last-Event-ID resume on the server
+- [~] M2b.6 Agent panel follow-ups. Done: draft prefill for ctx.agent.ask (the question lands in the panel input as an editable draft, never sent until the person sends it; autoSend:true still sends), the shell sets the selected datasource for the agent (already in place: core.datasource.selected feeds the view context; unit-tested), SSE Last-Event-ID resume on the server (`GET /v1/agent/sessions/{id}/events`, a lost stream keeps the run for a 20 s grace). Todo: (a) the panel slots `bottom`, `inspector` and `dashboard-panel` have no layout yet, only `sidebar` is hosted (needs a design for where each docks and how they share the page); (b) the shell controller still rebuilds a dropped run by polling the session, switch it to the resume stream with Last-Event-ID and keep the snapshot as the fallback on 409 resume_gap / no_active_run.
 
 ## M3 Identity
 - [x] M3.1 Local login, sessions, password hashing

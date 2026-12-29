@@ -80,6 +80,8 @@ type Request struct {
 	Body           json.RawMessage
 	DryRun         bool
 	IdempotencyKey string
+	// LastEventID is the Last-Event-ID header of an event stream that can be resumed (M2b.6).
+	LastEventID string
 	// Stream and ContentType are set for operations whose body is not JSON (spec Operation.RawBody). The handler
 	// must bound what it reads: the server only enforces a generous ceiling (maxStream).
 	Stream      io.Reader
@@ -118,7 +120,7 @@ type Server struct {
 var Planned = map[string]string{
 	"createToken": "M3",
 	// Provided by the agent module (core/server/agent) when it is loaded; listed so a server without it still starts.
-	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b", "getAgentSession": "M2b", "cancelAgentRun": "M2b",
+	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b", "getAgentSession": "M2b", "cancelAgentRun": "M2b", "resumeAgentRun": "M2b",
 	"listAgentMcpServers": "M6", "putAgentMcpServer": "M6", "deleteAgentMcpServer": "M6",
 	"callExtensionGet": "M5", "callExtensionPost": "M5", "callExtensionPut": "M5", "callExtensionDelete": "M5", // served by wasmhost when enabled
 }
@@ -456,7 +458,7 @@ func (s *Server) renderResult(w http.ResponseWriter, r *http.Request, op *spec.O
 }
 
 func (s *Server) requestFrom(op *spec.Operation, r *http.Request) (*Request, error) {
-	req := &Request{Path: map[string]string{}, Query: r.URL.Query(), IdempotencyKey: r.Header.Get("Idempotency-Key")}
+	req := &Request{Path: map[string]string{}, Query: r.URL.Query(), IdempotencyKey: r.Header.Get("Idempotency-Key"), LastEventID: r.Header.Get("Last-Event-ID")}
 	for _, p := range op.Params {
 		if p.In == "path" {
 			req.Path[p.Name] = r.PathValue(p.Name)

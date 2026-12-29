@@ -77,6 +77,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/query-languages` | listQueryLanguages | read | explicit | tool | scope |  |
 | POST `/v1/agent/sessions` | createAgentSession | agent | explicit | no | self | session row owned by (tenant, user) |
 | POST `/v1/agent/sessions/{id}/messages` | sendAgentMessage | agent | explicit | no | owner | session owner |
+| GET `/v1/agent/sessions/{id}/events` | resumeAgentRun | agent | explicit | no | owner | session owner; replays only the events of the running turn |
 | POST `/v1/agent/sessions/{id}/approvals/{approvalId}` | resolveApproval | agent | explicit | no | owner | approval owner |
 | GET `/v1/tokens` | listTokens | read | explicit | tool | owner-or-admin | own tokens |
 | POST `/v1/tokens` | createToken | read | explicit | no | self | scopes and datasources capped by the caller's own |
