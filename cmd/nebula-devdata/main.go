@@ -58,7 +58,7 @@ func endpointsFromEnv() endpoints {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: nebula-devdata seed [--if-empty] [--traces N] | seed-incident [--key-out FILE] [--prom URL] | status")
+		fmt.Fprintln(os.Stderr, "usage: nebula-devdata seed [--if-empty] [--traces N] | seed-incident [--key-out FILE] [--prom URL] [--noise] | status")
 		os.Exit(2)
 	}
 	e := endpointsFromEnv()
