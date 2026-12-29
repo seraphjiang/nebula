@@ -189,6 +189,8 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   if (/^\/v1\/notify\/channels(\/|$)/i.test(q)) return !read;
   // X35.6b: approving an external recipient of a report lets data links leave the workspace: an authority change of the same kind
   if (/^\/v1\/reports\/[^/]+\/recipients(\/|$)/i.test(q)) return !read;
+  // X45.2a: the extension center (invites, publisher standing, approvals, publishing) is run by signed-in people: every call, reads included, is guarded
+  if (/^\/v1\/center(\/|$)/i.test(q)) return true; // reads too: the answers hold contact addresses and drafts
   // X34.2d: approving an alert group binds an identity and a data source to unattended evaluation, the routing policy decides where alerts go and
   // the system silence mutes the notices an operator relies on: authority changes, not rule edits (the server still needs an administrator session)
   if (/^\/v1\/alerting\/(groups\/[^/]+\/approve|system-silence|policy)(\/|$)/i.test(q)) return !read;

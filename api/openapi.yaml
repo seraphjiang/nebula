@@ -21,6 +21,7 @@ tags:
   - { name: config }
   - { name: flags }
   - { name: sampledata }
+  - { name: center }
   - { name: visualizations }
   - { name: feedback }
   - { name: journeys }
@@ -695,6 +696,215 @@ paths:
                 signature: { type: string, description: "Optional minisign signature text (the .minisig file contents)" }
       responses:
         "201": { description: Validated (and stored unless dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/UploadReview" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center:
+    get:
+      operationId: getCenterInfo
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [center]
+      summary: "The extension center in numbers, with the index key subscribers pin (admin; the center must be switched on, config center.enabled)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterInfo" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/invites:
+    post:
+      operationId: createCenterInvite
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Issue a single use publisher invite; the code is shown once and stored only as a hash (admin, session only)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterInviteRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CenterInvite" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers:
+    get:
+      operationId: listCenterPublishers
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [center]
+      summary: "Publishers with their keys and namespaces, contact addresses included (admin)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/CenterPublisher" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createCenterPublisher
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Join the center with an invite: becomes a pending publisher with one key (a signed-in person; the answer is the caller's own account)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterSignupRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/me:
+    get:
+      operationId: getMyCenterPublisher
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "The caller's own publisher account, keys and namespaces (session only)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/{id}/status:
+    post:
+      operationId: setCenterPublisherStatus
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Verify, suspend or reset a publisher; a reason is required and audited (admin, session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterStatusRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/me/keys:
+    post:
+      operationId: addCenterPublisherKey
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Register another public key for the caller's publisher (session only)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterKeyRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/me/keys/{keyId}:
+    delete:
+      operationId: retireCenterPublisherKey
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Retire one of the caller's keys: it keeps verifying what it signed and signs nothing new; the last active key cannot be retired (session only)"
+      parameters: [ { name: keyId, in: path, required: true, schema: { type: string, pattern: "^[0-9A-Fa-f]{16}$" } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/me/namespaces:
+    post:
+      operationId: claimCenterNamespace
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Claim an id prefix that starts with the caller's publisher id; pending until an administrator verifies it; `nebula.` and overlaps with other publishers are refused (session only)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterClaimRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/namespaces/verify:
+    post:
+      operationId: verifyCenterNamespace
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Mark a namespace claim verified; the note says how it was checked (admin, session only)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterVerifyRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/submissions:
+    get:
+      operationId: listCenterSubmissions
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "The caller's own submissions; an administrator sees all (session only)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/CenterSubmission" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: submitCenterVersion
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Submit a signed package. The automated gate runs at once (limits, namespace, publisher, signature, version order); nothing is published (verified publishers only, session only)"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [package, signature]
+              properties:
+                package: { type: string, format: binary, description: "The .nebulaext archive (limit: center.limits.max_package_bytes)" }
+                signature: { type: string, description: "The minisig text of a registered, active key of the publisher; trusted comment `nebula id=<id> version=<version>`" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/submissions/{id}:
+    get:
+      operationId: getCenterSubmission
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "One submission; anybody but its publisher and administrators gets 404 (session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/submissions/{id}/approve:
+    post:
+      operationId: approveCenterSubmission
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Approve exactly this digest; a reviewer cannot approve a submission of his own publisher account (admin, session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/submissions/{id}/reject:
+    post:
+      operationId: rejectCenterSubmission
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Reject a submission for good, with a reason (admin, session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterDecisionRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/submissions/{id}/publish:
+    post:
+      operationId: publishCenterSubmission
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Publish an approved submission: the center signs an attestation and a new index (serial plus one) and swaps the served tree. The core signs only digests that have an approval record. Repeating the call is safe (admin, session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/store/registry-types:
     get:
@@ -3194,6 +3404,127 @@ components:
   responses:
     Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   schemas:
+    CenterInfo:
+      type: object
+      required: [configured, serial, extensions, publishers, openSubmissions]
+      additionalProperties: false
+      properties:
+        configured: { type: boolean, description: True when the operator gave the center an index key }
+        indexKeyId: { type: string }
+        indexKey: { type: string, description: The public key subscribers pin as the indexKey of their source }
+        serial: { type: integer }
+        extensions: { type: integer }
+        publishers: { type: integer }
+        openSubmissions: { type: integer }
+    CenterInviteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        boundUser: { type: string, maxLength: 128, description: Only this instance user may redeem the invite }
+        note: { type: string, maxLength: 200 }
+        validitySeconds: { type: integer, minimum: 0, maximum: 2592000, description: Default 7 days }
+    CenterInvite:
+      type: object
+      required: [code, expiresAt]
+      additionalProperties: false
+      properties:
+        code: { type: string, description: Shown once }
+        expiresAt: { type: string, format: date-time }
+        boundUser: { type: string }
+    CenterSignupRequest:
+      type: object
+      required: [invite, id, displayName, contact, publicKey]
+      additionalProperties: false
+      properties:
+        invite: { type: string, maxLength: 128 }
+        id: { type: string, pattern: "^[a-z][a-z0-9]{2,31}$", description: The publisher id; the manifest publisher of every extension of it }
+        displayName: { type: string, maxLength: 80 }
+        contact: { type: string, maxLength: 200, description: Private; never in the public tree }
+        publicKey: { type: string, maxLength: 512, description: The .pub file text of `nebula ext keygen` }
+    CenterPublisherKey:
+      type: object
+      required: [keyId, state, createdAt]
+      additionalProperties: false
+      properties:
+        keyId: { type: string }
+        state: { type: string, enum: [active, retired] }
+        createdAt: { type: string, format: date-time }
+    CenterNamespace:
+      type: object
+      required: [prefix, state, claimedAt]
+      additionalProperties: false
+      properties:
+        prefix: { type: string }
+        state: { type: string, enum: [pending, verified] }
+        method: { type: string }
+        claimedAt: { type: string, format: date-time }
+        verifiedAt: { type: string, format: date-time }
+    CenterPublisher:
+      type: object
+      required: [id, userId, displayName, status, createdAt, keys, namespaces]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        displayName: { type: string }
+        contact: { type: string }
+        status: { type: string, enum: [pending, verified, suspended] }
+        statusReason: { type: string }
+        createdAt: { type: string, format: date-time }
+        keys: { type: array, items: { $ref: "#/components/schemas/CenterPublisherKey" } }
+        namespaces: { type: array, items: { $ref: "#/components/schemas/CenterNamespace" } }
+    CenterStatusRequest:
+      type: object
+      required: [status, reason]
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [verified, suspended, pending] }
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    CenterKeyRequest:
+      type: object
+      required: [publicKey]
+      additionalProperties: false
+      properties:
+        publicKey: { type: string, maxLength: 512 }
+    CenterClaimRequest:
+      type: object
+      required: [prefix]
+      additionalProperties: false
+      properties:
+        prefix: { type: string, maxLength: 64, pattern: "^[a-z0-9][a-z0-9.-]*\\.$", description: "An id prefix such as acme. (starts with the publisher id, ends in a dot)" }
+    CenterVerifyRequest:
+      type: object
+      required: [prefix, note]
+      additionalProperties: false
+      properties:
+        prefix: { type: string, maxLength: 64 }
+        note: { type: string, minLength: 3, maxLength: 500, description: How the claim was checked }
+    CenterDecisionRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    CenterSubmission:
+      type: object
+      required: [id, publisherId, extensionId, version, digest, keyId, size, permissions, state, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        publisherId: { type: string }
+        extensionId: { type: string }
+        version: { type: string }
+        digest: { type: string, description: sha256 of the archive }
+        keyId: { type: string, description: The publisher key that signed it }
+        size: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        permissions: { type: array, items: { type: string } }
+        state: { type: string, enum: [submitted, approved, rejected, published] }
+        reason: { type: string }
+        approvalId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ServiceIdentityBinding:
       type: object
       required: [id, subjectKind, subjectId, identity, binder, scopes, datasources, hash, state, level, approvedAt, expiresAt, lastReviewedAt, reviewDueAt, version]

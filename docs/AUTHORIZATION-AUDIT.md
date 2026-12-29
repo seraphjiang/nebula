@@ -100,6 +100,22 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/store/trust` | addTrustedKey | admin | explicit | tool, approval | admin |  |
 | DELETE `/v1/store/trust/{keyId}` | removeTrustedKey | admin | explicit | tool, approval | admin |  |
 | POST `/v1/extensions/upload` | uploadExtension | admin | explicit | no | admin |  |
+| GET `/v1/center` | getCenterInfo | admin | explicit | no | admin | administrators only; the public index key and counts, never a secret |
+| POST `/v1/center/invites` | createCenterInvite | admin | explicit | no | admin | single use code shown once, only its hash is stored; bound to a user and an end date; audited |
+| GET `/v1/center/publishers` | listCenterPublishers | admin | explicit | no | admin | keys, namespaces and contact addresses (private); audited reads are not needed |
+| POST `/v1/center/publishers` | createCenterPublisher | read | explicit | no | self | needs a valid invite for this person (unknown, used, expired and foreign invites read the same); one account per person; a key is registered for one publisher only; audited |
+| GET `/v1/center/publishers/me` | getMyCenterPublisher | read | explicit | no | self | the caller's own account only |
+| POST `/v1/center/publishers/{id}/status` | setCenterPublisherStatus | admin | explicit | no | admin | reason required; suspended stops submissions and publishing; audited |
+| POST `/v1/center/publishers/me/keys` | addCenterPublisherKey | read | explicit | no | self | own account only; at most 8 keys; a suspended publisher cannot; audited |
+| DELETE `/v1/center/publishers/me/keys/{keyId}` | retireCenterPublisherKey | read | explicit | no | self | own keys only; the last active key stays; the key keeps verifying what it signed; audited |
+| POST `/v1/center/publishers/me/namespaces` | claimCenterNamespace | read | explicit | no | self | must start with the publisher id; nebula. and overlaps with another publisher are refused; pending until an administrator verifies; audited |
+| POST `/v1/center/namespaces/verify` | verifyCenterNamespace | admin | explicit | no | admin | a note saying how it was checked is required; audited |
+| GET `/v1/center/submissions` | listCenterSubmissions | read | explicit | no | owner-or-admin | a publisher sees only his own; an administrator sees all |
+| POST `/v1/center/submissions` | submitCenterVersion | read | explicit | no | self | verified publisher only; size read before parsing; gate: limits, namespace, manifest publisher, signature by an active key bound to id and version, version order, quotas; nothing is published |
+| GET `/v1/center/submissions/{id}` | getCenterSubmission | read | explicit | no | owner-or-admin | anybody else gets 404 (drafts and rejected packages are private) |
+| POST `/v1/center/submissions/{id}/approve` | approveCenterSubmission | admin | explicit | no | admin | not for a submission of the reviewer's own publisher account; the digest is recomputed from the stored bytes; audited |
+| POST `/v1/center/submissions/{id}/reject` | rejectCenterSubmission | admin | explicit | no | admin | a reason is required; final for this digest; audited |
+| POST `/v1/center/submissions/{id}/publish` | publishCenterSubmission | admin | explicit | no | admin | the core signer signs only an attestation and an index whose every version has an approval record for exactly that digest, with a serial above every earlier one; the audit row is written before the swap; idempotent |
 | GET `/v1/store/registry-types` | listRegistryTypes | admin | explicit | tool | admin |  |
 | GET `/v1/store/registries` | listRegistries | admin | explicit | tool | admin |  |
 | POST `/v1/store/registries` | addRegistry | admin | explicit | tool, approval | admin |  |

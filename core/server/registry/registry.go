@@ -53,16 +53,58 @@ type Version struct {
 	SHA256      string   `json:"sha256"`
 	Size        int64    `json:"size"`
 	PublishedAt string   `json:"publishedAt,omitempty"`
+	// Attestations are statements of a center that it approved exactly this digest (X45.2a). A client that requires them for a source
+	// refuses a version without a valid one (VerifyAttestation).
+	Attestations []Attestation `json:"attestations,omitempty"`
+}
+
+// Attestation is a center's signature over AttestationMessage, made with its attestation key (trusted comment AttestationComment).
+type Attestation struct {
+	Type     string `json:"type"` // "center-approval"
+	KeyID    string `json:"keyId"`
+	Approval string `json:"approval"` // id of the approval record
+	Sig      string `json:"sig"`
+}
+
+// AttestationType and AttestationComment name the one attestation kind of the first release.
+const (
+	AttestationType    = "center-approval"
+	AttestationComment = "center-approval"
+)
+
+// AttestationMessage is what an attestation covers: the digest of the archive, the id, the version and the approval record, so it cannot
+// be moved to another package, version or approval.
+func AttestationMessage(id, version, digest, approval string) []byte {
+	return []byte("nebula-center-approval\n" + digest + "\n" + id + "\n" + version + "\n" + approval)
+}
+
+// VerifyAttestation checks one attestation of v of id against the keys a subscriber pinned for the center.
+func VerifyAttestation(keys *sign.Keyring, id string, v Version, a Attestation) error {
+	if a.Type != AttestationType {
+		return fmt.Errorf("unknown attestation type %q", a.Type)
+	}
+	sg, pk, err := keys.Verify(AttestationMessage(id, v.Version, v.SHA256, a.Approval), a.Sig)
+	if err != nil {
+		return fmt.Errorf("attestation of %s@%s: %w", id, v.Version, err)
+	}
+	if sg.TrustedComment != AttestationComment || pk.ID.String() != a.KeyID {
+		return fmt.Errorf("attestation of %s@%s does not match its key or comment", id, v.Version)
+	}
+	return nil
 }
 
 type Extension struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name,omitempty"`
-	Description string    `json:"description,omitempty"`
-	Publisher   string    `json:"publisher,omitempty"`
-	Categories  []string  `json:"categories,omitempty"`
-	Keywords    []string  `json:"keywords,omitempty"`
-	Versions    []Version `json:"versions"`
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	Publisher   string `json:"publisher,omitempty"`
+	// PublisherName, Verified and Namespace are center additions (EXTENSION-CENTER 6); old clients ignore them.
+	PublisherName string    `json:"publisherName,omitempty"`
+	Verified      bool      `json:"verified,omitempty"`
+	Namespace     string    `json:"namespace,omitempty"`
+	Categories    []string  `json:"categories,omitempty"`
+	Keywords      []string  `json:"keywords,omitempty"`
+	Versions      []Version `json:"versions"`
 	// Rotations are key rotation statements (S-004): the key that signed this id so far (From) names the key that signs from now on (To).
 	// A statement carries the old key's minisign signature over KeyRotationMessage and an end of validity, so an old one cannot be replayed
 	// later. The index is signed as a whole, but a client checks the statement against the key it pinned for the id, not against the index.
@@ -115,6 +157,8 @@ type Index struct {
 	GeneratedAt string       `json:"generatedAt,omitempty"`
 	Extensions  []Extension  `json:"extensions"`
 	Revoked     []Revocation `json:"revoked,omitempty"`
+	// Namespaces maps an id prefix (acme.) to the ids of the publisher keys that may sign it at this center.
+	Namespaces map[string][]string `json:"namespaces,omitempty"`
 }
 
 // Latest returns the highest non-prerelease version (or the highest overall if all are prereleases).
