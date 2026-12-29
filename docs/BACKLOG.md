@@ -1025,3 +1025,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] R90-01 (minor) a `savedQuery` rule is accepted with no data source, read check or hash; refuse (422) until X34.2e resolves it.
 - [ ] R90-03 (minor) `ApproveGroup` reads the rules twice and never recomputes the hash; recompute in one transaction.
 - [ ] R90-04 (nit) alerting `Open` must refuse to start without Authz.
+
+## X45 Extension Center (user request 2026-12-29, docs/REQUIREMENTS.md)
+- [ ] X45.1 Gap analysis and design: what exists (registry client, S3 registry, upload, signing, scanner, store UI, versions, X16.5/X16.6/X17.1/X17.2 open) versus the request (publisher signup, review, approve, publish, versions, discovery, distribution, subscribe and trust another center with pinned keys, admin chooses what to enable, simpler install, run-only-this-extension mode). Output `docs/adr/0011-extension-center.md` and `docs/EXTENSION-CENTER.md`; security first (publisher identity, signing keys, trust pinning, revocation scoping R43-02, SSRF-safe fetch, permission approval, yanked and vulnerable versions)
+- [ ] X45.2 `extensions/center` extension (server and UI) per the design; slices decided in X45.1
+- [ ] X45.3 Subscribe and trust flow in the Store (add center, pin key, per-extension enable), simplified install (one click with permission review)
+- [ ] X45.4 Tests: permission matrix, malicious publishers and packages, trust pin changes, two-instance e2e (center plus subscriber)
