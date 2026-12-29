@@ -88,22 +88,25 @@ const SAY_MAX_CHARS = 500, SAY_MAX_COUNT = 200;
  * Trust: outDir is the evidence folder, so the player can read and write it (and it is committed). The control token and the pointer file
  * therefore live in a private 0700 temp directory outside outDir, removed by stop(). steps.jsonl and answer.json are the recorder's
  * view, not an authority: the coordinator's transcript audit is.
- * @param {{ baseUrl: string, cookie: { name: string, value: string }, outDir: string, capActions?: number, capMs?: number }} o
+ * @param {{ baseUrl: string, cookie: { name: string, value: string }, csrf?: string, outDir: string, capActions?: number, capMs?: number }} o
  * @returns {Promise<{ port: number, stop: () => Promise<void>, pageCount: () => number }>}
  */
-export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, capMs = 1_800_000 }) {
+export async function startDriver({ baseUrl, cookie, csrf = "", outDir, capActions = 60, capMs = 1_800_000 }) {
   mkdirSync(outDir, { recursive: true });
   const origin = new URL(baseUrl).origin;
   const token = randomBytes(24).toString("hex");
   const ctlDir = mkdtempSync(join(tmpdir(), "nebula-drill-ctl-")); // mkdtemp creates the directory with mode 0700
   writeFileSync(join(ctlDir, TOKEN_FILE), token, { mode: 0o600, flag: "wx" });
-  const secrets = cookie?.value ? [...new Set([cookie.value, encodeURIComponent(cookie.value)])] : [];
+  const secrets = [...new Set([cookie?.value, csrf].filter(Boolean).flatMap((v) => [v, encodeURIComponent(v)]))];
   const redact = (s) => secrets.reduce((acc, v) => acc.split(v).join("[redacted]"), String(s));
 
   const browser = await chromium.launch({ executablePath: chromiumPath() });
   const ctx = await browser.newContext({ viewport: { width: 1024, height: 640 }, deviceScaleFactor: 1, timezoneId: "UTC", locale: "en-GB", serviceWorkers: "block", acceptDownloads: false, recordVideo: { dir: outDir, size: { width: 640, height: 400 } } });
   await captureRoots(ctx, { forceOpen: true });
   await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: origin, httpOnly: true }]);
+  // The shell sends every non-GET request with X-CSRF-Token copied from the readable `nebula_csrf` cookie (double submit). Without it every query, preference save
+  // and other POST/PUT is answered 401 "missing or invalid credentials" and the data pages show nothing. It is the editor's own, like the session cookie.
+  if (csrf) await ctx.addCookies([{ name: "nebula_csrf", value: csrf, url: origin }]);
   await ctx.route("**/*", (route) => {
     const u = route.request().url();
     if (/^(data|blob|about):/.test(u)) return route.continue();

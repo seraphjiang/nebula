@@ -55,6 +55,23 @@ test("bootDrill signs in an editor, shows the alert, and stops cleanly", async (
   assert.ok(hist.some((h) => h.to === "firing"));
   assert.ok(hist.every((h) => h.to !== "error"), "no evaluation error in the history the player sees");
 
+  // The query path the browser takes: only the editor's cookies and the double-submit header, never a bearer token. The shell copies nebula_csrf into
+  // X-CSRF-Token on every POST; a session without that cookie is refused as unauthenticated (the failure of the first baseline play: every data page empty).
+  const promId = (await (await call("GET", "/v1/datasources")).json()).items.find((d) => d.type === "prometheus").id;
+  const q = { query: { type: "instant", expr: "up" }, timeRange: { from: new Date(Date.now() - 900e3).toISOString(), to: new Date().toISOString() } };
+  const asBrowser = (cookies, csrf) => fetch(`${drill.url}/v1/datasources/${promId}/query`, { method: "POST", headers: { Cookie: cookies, ...(csrf ? { "X-CSRF-Token": csrf } : {}), Origin: drill.url, "Content-Type": "application/json", "Idempotency-Key": "t" + Date.now() }, body: JSON.stringify(q) });
+  const sess = `${drill.cookie.name}=${drill.cookie.value}`;
+  assert.equal((await asBrowser(sess)).status, 401, "a session cookie alone cannot post a query: the driver must inject nebula_csrf too");
+  const okq = await asBrowser(`${sess}; nebula_csrf=${drill.csrf}`, drill.csrf);
+  assert.equal(okq.status, 200, JSON.stringify(await okq.clone().json().catch(() => ({}))));
+  assert.ok((await okq.json()).frames, "frames came back from the drill data source");
+
+  // the editor's own saved sources point at the drill data, not the demo defaults of Traces and Explorer
+  const tsrc = await (await call("GET", "/v1/ext-storage/nebula.trace/user/trace.sources")).json();
+  assert.deepEqual(tsrc.value, { opensearch: { traces: "otel-traces-drill", logs: "otel-logs-drill" }, clickhouse: { traces: "drill.otel_traces", logs: "drill.otel_logs" } });
+  const epref = await (await call("GET", "/v1/ext-storage/nebula.explorer/user/explorer.prefs")).json();
+  assert.deepEqual(Object.values(epref.value.sources).sort(), ["drill.otel_logs", "otel-logs-drill"]);
+
   const ex = await call("GET", "/v1/extensions");
   assert.equal(ex.status, 200);
   const body = await ex.json();
