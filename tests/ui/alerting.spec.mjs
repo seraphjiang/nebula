@@ -199,10 +199,19 @@ test.describe("Alerting", () => {
     await mockStates(o.page);
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
-    await expect(o.page.getByTestId("home-firing")).toHaveText("1 alert is firing");
-    await expect(o.page.getByTestId("home-firing")).toHaveAttribute("href", /\/alerting$/);
+    await expect(o.page.getByTestId("home-firing")).toHaveText("1 alert is firing; 1 group waits for approval");
+    await expect(o.page.getByTestId("home-firing")).toHaveAttribute("href", /\/access\/approvals$/);
     await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("1");
-    await expect(o.page.getByTestId("nav-alerting")).toHaveAttribute("aria-label", "Alerting 1 firing");
+    await expect(o.page.getByTestId("nav-alerting")).toHaveAttribute("aria-label", /^Alerting 1, 1 alert is firing/);
+    await checkA11y(o.page, testInfo);
+    // X25.p14-1: nothing firing and the group waits for approval: no all-clear, a warning with the way to the approval
+    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await o.page.goto(srv.url + "/");
+    await o.page.waitForSelector("html[data-ready]");
+    await expect(o.page.getByTestId("home-firing")).toHaveText("Nothing is being checked yet: 1 group waits for approval");
+    await expect(o.page.getByTestId("home-firing")).not.toContainText("No alerts are firing");
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("!");
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveAttribute("title", /wait.* for approval/);
     await checkA11y(o.page, testInfo);
     await o.page.route(/\/v1\/alerting\/rules(\?.*)?$/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "forbidden", message: "no" }) }));
     await o.page.goto(srv.url + "/");

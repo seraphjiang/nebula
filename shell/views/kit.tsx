@@ -162,7 +162,8 @@ export const VIEWS_CSS = `
 .nbh-head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:24px}
 .nbh-head .nb-page-desc{margin-top:4px}
 .nbh-firing{font-weight:600;color:var(--nb-danger)}
-.nbh-firing[data-firing="0"]{color:var(--nb-muted-fg);font-weight:500}
+.nbh-firing[data-tone="ok"]{color:var(--nb-muted-fg);font-weight:500}
+.nbh-firing[data-tone="warning"]{color:var(--nb-warning-fg,var(--nb-fg))}
 .nbh-actions{display:flex;gap:8px;flex-wrap:wrap}
 .nbh-actions .nb-kbd{margin-left:4px}
 .nbh-signals{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:12px;margin:0 0 var(--nb-space-4,16px)}
