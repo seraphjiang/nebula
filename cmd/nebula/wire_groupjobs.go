@@ -98,8 +98,11 @@ func (groupJobs) Info(ctx context.Context, id string) (alerting.JobInfo, error) 
 	}
 	j, err := sc.GetJob(ctx, id)
 	if err != nil {
-		if apierr.From(err).Status == 404 || apierr.From(err).Status == 403 {
+		switch apierr.From(err).Status {
+		case 404:
 			return alerting.JobInfo{}, alerting.ErrJobGone
+		case 403: // no right to read it: not the same as no job (R117-01)
+			return alerting.JobInfo{}, alerting.ErrJobHidden
 		}
 		return alerting.JobInfo{}, err
 	}

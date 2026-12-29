@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -110,4 +111,52 @@ func TestADataSourceIsLookedUpOncePerRound(t *testing.T) {
 		t.Fatalf("one lookup for three rules on one data source, got %d", got)
 	}
 	_ = tenant.Principal{}
+}
+
+// stubJobs is a GroupJobs whose Info answers what the test says; Ensure always makes an active job.
+type stubJobs struct{ info error }
+
+func (f stubJobs) Ensure(_ context.Context, g GroupJobSpec) (JobInfo, error) {
+	return JobInfo{ID: "j_1", State: "active"}, nil
+}
+func (f stubJobs) Info(_ context.Context, id string) (JobInfo, error) {
+	if f.info != nil {
+		return JobInfo{}, f.info
+	}
+	return JobInfo{ID: id, State: "active"}, nil
+}
+
+// R117-01: a person who cannot read the job is told it is unknown whether it runs; a job that is really gone is not_scheduled; both through the group
+// read, and the approve answer (which reads the job the approver just made) stays "scheduled".
+func TestScheduleTellsAHiddenJobFromAMissingOne(t *testing.T) {
+	ee := newEvalEnv(t)
+	ee.svc.o.Jobs = stubJobs{}
+	g := ee.group(ee.ed, "api")
+	ee.ruleQ(g, "Latency", "q1")
+	v, _ := ee.svc.GetGroup(as(ee.ed), g.ID)
+	ap, err := ee.svc.ApproveGroup(as(ee.ed), g.ID, v.Hash, false)
+	if err != nil || ap.Schedule == nil || ap.Schedule.State != "scheduled" {
+		t.Fatalf("the approve answer: %+v %v", ap.Schedule, err)
+	}
+	for _, c := range []struct {
+		name  string
+		err   error
+		state string
+		want  string
+	}{
+		{"readable", nil, "scheduled", ""},
+		{"hidden (403)", ErrJobHidden, "unknown", "cannot read the job"},
+		{"really gone (404)", ErrJobGone, "not_scheduled", "is gone"},
+		{"server failure", errors.New("boom"), "unknown", "could not be read"},
+	} {
+		ee.svc.o.Jobs = stubJobs{info: c.err}
+		got, err := ee.svc.GetGroup(as(ee.ed), g.ID)
+		if err != nil || got.Schedule == nil || got.Schedule.State != c.state || !strings.Contains(got.Schedule.Reason, c.want) {
+			t.Errorf("%s: %+v %v", c.name, got.Schedule, err)
+		}
+	}
+	ee.svc.o.Jobs = stubJobs{info: ErrJobHidden}
+	if got, _ := ee.svc.GetGroup(as(ee.ed), g.ID); strings.Contains(got.Schedule.Reason, "Approve the group again") {
+		t.Errorf("a hidden job must not tell the person to approve again: %q", got.Schedule.Reason)
+	}
 }
