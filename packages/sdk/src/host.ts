@@ -200,12 +200,40 @@ export function alertingPermission(path: string, method: string | undefined): "a
   return /^\/v1\/alerting\/silences(\/|$)/i.test(q) ? "alerts:silence" : "alerts:write";
 }
 
+/** R96-04: the segments of a request path as the server will route them: dot segments resolved, `;params` dropped, each segment decoded on its own (so `%2F` stays inside its
+ *  segment and cannot be read as a separator), empty segments dropped. Null when a segment cannot be decoded: guards then treat the path as the guarded kind. */
+export function pathSegments(path: string): string[] | null {
+  let raw: string;
+  try { raw = new URL(path, "http://h").pathname; } catch { return null; }
+  const out: string[] = [];
+  for (const part of raw.split("/")) {
+    const bare = part.split(";")[0] ?? "";
+    if (!bare) continue;
+    try { out.push(decodeURIComponent(bare)); } catch { return null; }
+  }
+  return out;
+}
+
 /** R95-01: a query through ctx.api.fetch (`/v1/query`, `/v1/datasources/<id>/query`) is the same act as ctx.data.query, which needs `datasource:<type>`.
  *  The type is not known from the path, so any datasource grant (`datasource:*` or `datasource:<type>`) opens it; the server still checks the data source. */
 export function isDatasourceQuery(path: string): boolean {
-  let p: string;
-  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return /query/i.test(path); }
-  return /^\/v1\/(?:query|datasources\/[^/]+\/query)\/?$/i.test(p.replace(/\/{2,}/g, "/"));
+  const s = pathSegments(path);
+  if (!s) return /query/i.test(path);
+  const l = s.map((x) => x.toLowerCase());
+  return (l.length === 2 && l[0] === "v1" && l[1] === "query") || (l.length === 4 && l[0] === "v1" && l[1] === "datasources" && l[3] === "query");
+}
+
+/** R94-02: sending (`/v1/notify/send`) and reading a delivery (`/v1/notify/deliveries/<id>`) through ctx.api.fetch is the same act as ctx.notify, which needs `notify:send`.
+ *  The Access extension reads the delivery of its own channel test with `access:admin` instead: that is the one other holder, and only for reads. */
+export function notifyPermission(path: string, method: string | undefined): "notify:send" | "notify:send|access:admin" | null {
+  const s = pathSegments(path);
+  const m = (method ?? "GET").toUpperCase();
+  if (!s) return /\/v1\/notify\/(?:send|deliveries)/i.test(path) ? "notify:send" : null;
+  const l = s.map((x) => x.toLowerCase());
+  if (l[0] !== "v1" || l[1] !== "notify") return null;
+  if (l[2] === "send") return "notify:send";
+  if (l[2] === "deliveries") return m === "GET" || m === "HEAD" ? "notify:send|access:admin" : "notify:send";
+  return null;
 }
 
 /** X36.4, R60-01: changing groups, roles, bindings and people is refused through ctx.api unless the extension holds `access:admin` (the Access
@@ -347,6 +375,10 @@ export function createHostContext(d: HostDeps): HostContext {
       }
       if (isDatasourceQuery(path) && !d.grantedPermissions.some((g) => g === "datasource:*" || g.startsWith("datasource:"))) {
         throw new Error(`ctx.api.fetch: ${id} needs a "datasource:<type>" permission to query a data source`);
+      }
+      const np = notifyPermission(path, init?.method);
+      if (np && !np.split("|").some((g) => d.grantedPermissions.includes(g))) {
+        throw new Error(`ctx.api.fetch: ${id} needs the "notify:send" permission to send or read deliveries`);
       }
       if (isCenterCall(path) && !d.grantedPermissions.includes("center:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "center:admin" permission to use the extension center`);

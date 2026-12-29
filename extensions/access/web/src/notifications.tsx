@@ -6,7 +6,7 @@ import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
 import {
-  CHANNEL_TYPES, channelState, checkChannel, createBody, deliveryText, describeRoute, emptyChannel, refusalText, said, splitList, typeLabel, typeOf, withDefaultChannel,
+  CHANNEL_TYPES, channelState, checkChannel, createBody, deliveryText, describeEscalation, describeRoute, emptyChannel, refusalText, said, splitList, typeLabel, typeOf, withDefaultChannel,
   type Channel, type ChannelForm, type Delivery, type NotifyApi, type Policy,
 } from "./notifications-model";
 
@@ -82,6 +82,7 @@ function RouteDialog({ api, channels, policy, onClose, onDone }: { api: NotifyAp
   const [channel, setChannel] = useState(cur?.channel ?? ""); const [rec, setRec] = useState((cur?.recipients ?? []).join(", ")); const [resolved, setResolved] = useState(cur ? !!cur.sendResolved : true);
   const [report, setReport] = useState<{ changed: number } | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState<"" | "check" | "save">("");
   const ch = channels.find((c) => c.id === channel); const mail = ch?.type === "nebula.notify.email";
+  const esc = describeEscalation(policy, (id) => channels.find((c) => c.id === policy?.receivers.find((r) => r.id === id)?.channel)?.name ?? (policy?.receivers.find((r) => r.id === id)?.channel ? "a channel" : "show on the page only"));
   const next = () => withDefaultChannel(policy, channel, mail ? splitList(rec) : [], resolved);
   const run = async (k: "check" | "save") => {
     if (channel && mail && !splitList(rec).length) { setErr("Name who gets the mail: at least one address."); return; }
@@ -96,6 +97,7 @@ function RouteDialog({ api, channels, policy, onClose, onDone }: { api: NotifyAp
         <Select label="Send alerts to" value={channel} onChange={(e: Event) => change(() => setChannel((e.target as HTMLSelectElement).value))} options={[{ value: "", label: "Nowhere: show on the page only" }, ...channels.filter((c) => c.state === "active").map((c) => ({ value: c.id, label: `${c.name} (${typeLabel(c.type)})` }))]} data-testid="route-channel" />
         {mail && <Input label="Mail to" hint="Addresses, separated by commas. They must be at the channel's allowed domains." value={rec} onInput={(e: Event) => change(() => setRec((e.target as HTMLInputElement).value))} data-testid="route-recipients" />}
         <label class="ac-n-check"><input type="checkbox" checked={resolved} onChange={(e) => change(() => setResolved((e.target as HTMLInputElement).checked))} data-testid="route-resolved" /><span>Also tell when an alert is back to normal</span></label>
+        {esc.length > 0 && <div data-testid="route-escalation"><p class="ac-note">This policy also escalates. These steps are kept as they are; this page does not change them:</p><ul class="ac-plain">{esc.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
         {report && <div data-testid="route-report"><Alert tone="info" title={report.changed ? `${report.changed} current alert${report.changed === 1 ? "" : "s"} would be sent somewhere else` : "No current alert would be sent somewhere else"}><span>Nothing is saved yet. Other routes of the policy stay as they are.</span></Alert></div>}
         <Err e={err} id="route-error" />
       </div>
