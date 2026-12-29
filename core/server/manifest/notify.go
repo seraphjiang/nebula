@@ -212,9 +212,8 @@ func (n Notification) checkProtocol(at string) error {
 		if n.Adapter.Request != nil {
 			return fmt.Errorf("%s.adapter.request is for http-post; an smtp channel has a fixed message layout", at)
 		}
-		if len(n.Egress.Hosts) == 0 {
-			return fmt.Errorf("%s.egress.hosts: an smtp channel names its relay host", at)
-		}
+		// egress.hosts may be empty: the instance admin then names the relay in the channel config (like a webhook host). The relay still has to
+		// pass the operator allowlist and the third party switch at create and at every send (X34.4b), so naming it grants nothing.
 		if n.Recipients.Kind != "address" {
 			return fmt.Errorf("%s.recipients.kind: an smtp channel addresses people (kind address)", at)
 		}

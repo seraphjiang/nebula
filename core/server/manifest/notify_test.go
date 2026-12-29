@@ -81,7 +81,6 @@ func TestNotificationChannelRefusals(t *testing.T) {
 		"bad engines":              rep(`"notify":"^1.0.0"`, `"notify":"^^"`),
 		"duplicate id":             goodChannel + "," + goodChannel,
 		"smtp with request":        repMail(`"credential":{"slot":"login"`, `"request":{"method":"POST","contentType":"text/plain","bodyMap":{}},"credential":{"slot":"login"`),
-		"smtp without hosts":       repMail(`"hosts":["smtp.example.com"]`, `"hosts":[]`),
 		"smtp not address":         repMail(`"kind":"address"`, `"kind":"none"`),
 		"smtp json":                repMail(`"html-email"`, `"json"`),
 	} {
@@ -158,4 +157,12 @@ func manyFields() string {
 		f = append(f, `"k`+strconv.Itoa(i)+`":"{{link}}"`)
 	}
 	return strings.Join(f, ",")
+}
+
+// An smtp channel may leave the relay to the instance admin (egress.hosts empty); the core still applies the operator allowlist (X34.4b).
+func TestSMTPRelayMayBeNamedByTheInstance(t *testing.T) {
+	ch := strings.Replace(goodMail, `"hosts":["smtp.example.com"]`, `"hosts":[]`, 1)
+	if _, err := Parse(mkNotify(ch, "notify:provide")); err != nil {
+		t.Fatal(err)
+	}
 }

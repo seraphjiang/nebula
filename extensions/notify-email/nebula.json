@@ -1,0 +1,38 @@
+{
+  "id": "nebula.notify.email",
+  "name": "Email notifications",
+  "version": "0.1.0",
+  "description": "Send alerts and reports by email through one SMTP relay an administrator names. The core performs the delivery: it checks the relay against the operator allowlist, resolves and pins its address, requires TLS (port 465, or 587 with STARTTLS; port 25 and plain text are refused), keeps the login in the vault and mails only addresses on the channel's recipient allowlist. This extension holds no code and sees no message or secret.",
+  "categories": ["notifications"],
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "permissions": ["notify:provide"],
+  "contributes": {
+    "notifications": [
+      {
+        "id": "nebula.notify.email",
+        "title": "Email (SMTP)",
+        "engines": { "notify": "^1.0.0" },
+        "adapter": {
+          "kind": "declarative",
+          "protocol": "smtp",
+          "credential": { "slot": "login", "inject": "smtp-auth" }
+        },
+        "egress": { "hosts": [] },
+        "configSchema": {
+          "type": "object",
+          "properties": {
+            "host": { "type": "string", "maxLength": 253 },
+            "port": { "type": "string", "maxLength": 5 },
+            "from": { "type": "string", "maxLength": 254 }
+          },
+          "required": ["host", "from"],
+          "additionalProperties": false
+        },
+        "credentialSlots": [{ "slot": "login", "label": "SMTP login (user:password)", "kind": "basic" }],
+        "format": "html-email",
+        "limits": { "maxBodyBytes": 16384, "maxPerMinute": 30, "timeoutMs": 5000 },
+        "recipients": { "kind": "address" }
+      }
+    ]
+  }
+}

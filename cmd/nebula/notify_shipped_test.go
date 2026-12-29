@@ -32,3 +32,26 @@ func TestShippedWebhookManifestBecomesTheTestedChannelType(t *testing.T) {
 		t.Fatalf("toChannelType no longer produces the type the notify security tests run against:\n%s", got)
 	}
 }
+
+// X34.4b: the same for the email channel extension (golden core/server/notify/testdata/email-type.json).
+func TestShippedEmailManifestBecomesTheTestedChannelType(t *testing.T) {
+	b, err := os.ReadFile("../../extensions/notify-email/nebula.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := manifest.Parse(b)
+	if err != nil {
+		t.Fatalf("the shipped manifest is refused by the core: %v", err)
+	}
+	if len(m.Contributes.Notifications) != 1 {
+		t.Fatal("one channel type")
+	}
+	got, _ := json.MarshalIndent(toChannelType(m.ID, m.Contributes.Notifications[0]), "", "  ")
+	want, err := os.ReadFile("../../core/server/notify/testdata/email-type.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(got)) != strings.TrimSpace(string(want)) {
+		t.Fatalf("toChannelType no longer produces the type the notify security tests run against:\n%s", got)
+	}
+}

@@ -100,3 +100,15 @@ test("the shipped webhook channel type passes conformNotify", async () => {
   assert.deepEqual(rs.filter((r) => !r.ok).map((r) => r.check + ": " + r.errors.join("; ")), []);
   assert.ok(rs.length >= 7);
 });
+
+// X34.4b: the email channel type (smtp, relay named by the instance) passes the kit too.
+test("the shipped email channel type passes conformNotify", async () => {
+  const m = JSON.parse(readFileSync(fileURLToPath(new URL("../../../extensions/notify-email/nebula.json", import.meta.url)), "utf8"));
+  assert.deepEqual(m.permissions, ["notify:provide"]);
+  assert.equal(m.web, undefined);
+  const ch = m.contributes.notifications[0];
+  assert.equal(ch.adapter.protocol, "smtp");
+  assert.deepEqual(ch.egress.hosts, []);
+  const rs = await conformNotify(ch, { driver: mockChannel() });
+  assert.deepEqual(rs.filter((r) => !r.ok).map((r) => r.check + ": " + r.errors.join("; ")), []);
+});

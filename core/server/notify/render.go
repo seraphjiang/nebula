@@ -210,8 +210,11 @@ var (
 // buildBody fills the body map of the type with message fields. Values are escaped for the format, then the body is built by a serializer
 // (JSON) or by form encoding, never by concatenating into markup.
 func (c ChannelType) buildBody(m Message) ([]byte, error) {
-	if c.Protocol != "http-post" {
-		return nil, fmt.Errorf("the protocol %s is not available yet", c.Protocol)
+	if c.Protocol != "http-post" && c.Protocol != "smtp" {
+		return nil, fmt.Errorf("the protocol %s is not available", c.Protocol)
+	}
+	if c.Protocol == "smtp" {
+		return c.mailBody(m)
 	}
 	field := func(name string) string {
 		switch name {
@@ -279,4 +282,31 @@ func sortStrings(s []string) {
 			s[j], s[j-1] = s[j-1], s[j]
 		}
 	}
+}
+
+// mailBody is the body of an smtp channel type: a fixed layout, never a template of the type. The subject is one line of plain text; the body
+// is plain text or HTML where every value is escaped (the link is built by core from an own path and is escaped as an attribute). The result is
+// the JSON the sender reads back; enqueue adds the recipients to it.
+func (c ChannelType) mailBody(m Message) ([]byte, error) {
+	out := map[string]string{"subject": Escape("text", m.Title)}
+	if c.Format == "html-email" {
+		h := "<p><strong>" + Escape("html-email", m.Title) + "</strong></p>"
+		if m.Summary != "" {
+			h += "<p>" + Escape("html-email", m.Summary) + "</p>"
+		}
+		if m.Link != "" {
+			h += "<p><a href=\"" + html.EscapeString(m.Link) + "\">" + html.EscapeString(m.Link) + "</a></p>"
+		}
+		out["html"] = h
+	} else {
+		t := Escape("text", m.Title)
+		if m.Summary != "" {
+			t += "\r\n\r\n" + Escape("text", m.Summary)
+		}
+		if m.Link != "" {
+			t += "\r\n\r\n" + m.Link
+		}
+		out["text"] = t
+	}
+	return json.Marshal(out)
 }
