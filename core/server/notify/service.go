@@ -61,8 +61,13 @@ type Options struct {
 	InUse func(ctx context.Context, tenantID, channelID string) []string
 	// SystemReceivers lists the channel ids that get system class notices (config `notify.system.receivers`). Nil or empty: nothing leaves.
 	SystemReceivers func(ctx context.Context, tenantID string) []string
-	Now             func() time.Time
-	Log             *slog.Logger
+	// Receivers resolves a receiver of the routing policy (alerting, X34.2d-2) to a channel id (empty: banner only, nothing leaves) and the
+	// recipients it names. Nil: no receiver resolves (refused with `policy`).
+	Receivers func(ctx context.Context, tenantID, receiver string) (channel string, recipients []string, ok bool)
+	// SystemSilenced says that system class notices are muted by an administrator for the tenant now (alerting.system.silence, at most 4 hours).
+	SystemSilenced func(ctx context.Context, tenantID string) bool
+	Now            func() time.Time
+	Log            *slog.Logger
 	// DialPort replaces the port of every request. For unit tests with a local TLS server only; never set from configuration.
 	DialPort int
 }
@@ -890,4 +895,32 @@ func (s *Service) request(ctx context.Context, c *Channel, ct ChannelType, body 
 func sha256Sum(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+// CheckRecipients says whether a routing policy may send to a channel with these recipients: the channel exists, its type addresses people only
+// if it says so, and every recipient is on the channel's allowlist now (the same rule enqueue applies at each send).
+func (s *Service) CheckRecipients(ctx context.Context, tn, channelID string, recipients []string) error {
+	c, err := s.db.channel(ctx, tn, channelID)
+	if err != nil {
+		return errors.New("no such channel")
+	}
+	ct, ok := s.channelType(ctx, c.Type)
+	if !ok {
+		return errors.New("the channel type is not installed")
+	}
+	if ct.Recipients == "none" || ct.Recipients == "" {
+		if len(recipients) > 0 {
+			return errors.New("this channel has no recipients; its destination is fixed")
+		}
+		return nil
+	}
+	if len(recipients) == 0 {
+		return errors.New("this channel needs at least one recipient")
+	}
+	for _, r := range recipients {
+		if !c.RecipientAllowed(r, s.o.Now()) {
+			return errors.New("a recipient is not on the channel's allowlist")
+		}
+	}
+	return nil
 }

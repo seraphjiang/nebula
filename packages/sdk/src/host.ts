@@ -187,8 +187,9 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   if (/^\/v1\/scheduler\/trigger-keys(\/|$)/i.test(q)) return !read;
   // X34.2b: channels are egress sinks with their own allowlists and secrets: every channel write is an authority change
   if (/^\/v1\/notify\/channels(\/|$)/i.test(q)) return !read;
-  // X34.2d: approving an alert group binds an identity and datasource to unattended evaluation: an authority change
-  if (/^\/v1\/alerting\/groups\/[^/]+\/approve\/?$/i.test(q)) return !read;
+  // X34.2d: approving an alert group binds an identity and a data source to unattended evaluation, the routing policy decides where alerts go and
+  // the system silence mutes the notices an operator relies on: authority changes, not rule edits (the server still needs an administrator session)
+  if (/^\/v1\/alerting\/(groups\/[^/]+\/approve|system-silence|policy)(\/|$)/i.test(q)) return !read;
   if (read) return false;
   return /^\/v1\/(access|auth\/(users|roles|group-mappings))(\/|$)/i.test(q);
 }

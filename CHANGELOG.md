@@ -14,6 +14,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Changed
 
+- Alerting (X34.2d-2): silences with a reason, an end and the level maximum, system silence, group pause, the routing policy with a dry run, and receivers that notifications resolve through the policy; modules that need the authorization engine refuse to start without it.
+- Alerting (R90-01 to R90-04): a failing or over-limit round no longer turns firing alerts into no data or resolved, saved query rules are refused for now, the approval hash is recomputed in the transaction that approves.
 - Alerting (X34.2d-1): rule groups and rules with a state machine, insert only history, label registry, approval and the `/v1/alerting` API; notification options now read the tenant's own configuration on background work (R89-01) and the local use NAT64 prefix is blocked (R89-02).
 - Notifications (R88-01 to R88-04): a channel sends only while its hash equals the approved hash, the hash now covers the channel type's adapter, an edit of a failing or disabled channel still needs review, senders no longer share an idempotency key, and the egress policy blocks more reserved ranges (198.18.0.0/15, 192.0.0.0/24, 240.0.0.0/4, broadcast, 192.88.99.0/24, Teredo).
 - Access (R87-01): an administrator who holds fewer scopes or data sources than a token or service identity of someone else can no longer revoke, disable or unbind it; the screens show the buttons off and say why.

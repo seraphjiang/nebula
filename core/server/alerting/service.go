@@ -544,7 +544,7 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 		return nil, err
 	}
 	b := g.Body
-	g.Approved, g.State = &b, "active"
+	g.Approved, g.State, g.PausedUntil, g.PauseReason = &b, "active", time.Time{}, ""
 	g.UpdatedAt = s.o.Now().UTC()
 	prev := g.Version
 	g.Version++
@@ -613,4 +613,87 @@ func bindingHashOf(g *GroupRow, rs []*RuleRow) string {
 		cur.Rules = append(cur.Rules, r.Body)
 	}
 	return cur.BindingHash()
+}
+
+// ---- pause ----
+
+// PauseGroup stops the evaluation of an active group until `until`, with a reason (C22, ALERTING 6 rule 7). It needs the same right as editing the
+// group and the same maximum as a silence (C23). A paused group shows as paused and resumes by itself when the time ends.
+func (s *Service) PauseGroup(ctx context.Context, id, reason string, until time.Time) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.need(ctx, p, authz.Write, authz.AlertGroupType, id); err != nil {
+		return nil, err
+	}
+	now := s.o.Now().UTC()
+	if err := notify.PlainText(reason, 3, 200); err != nil {
+		return nil, apierr.Validation("the reason: "+err.Error(), "")
+	}
+	max := time.Duration(LevelLimitsFor(s.level(ctx, p.TenantID)).SilenceMaxHours) * time.Hour
+	if until.IsZero() || !until.After(now) || until.Sub(now) > max {
+		return nil, apierr.Validation(fmt.Sprintf("a pause has an end in the future, at most %d hours from now at this level", int(max/time.Hour)), "")
+	}
+	g, err := s.db.group(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	if g.State != "active" {
+		return nil, apierr.Conflict("not_active", "only an active group can be paused", "")
+	}
+	prev := g.Version
+	g.State, g.PausedUntil, g.PauseReason, g.UpdatedAt = "paused", until.UTC(), reason, now
+	g.Version++
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.pause", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID,
+		Detail: map[string]any{"until": until.UTC().Format(time.RFC3339), "reason": reason}}, func() error { return s.db.putGroup(ctx, g, prev, false) })
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
+
+// ResumeGroup ends a pause now.
+func (s *Service) ResumeGroup(ctx context.Context, id string) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.need(ctx, p, authz.Write, authz.AlertGroupType, id); err != nil {
+		return nil, err
+	}
+	g, err := s.db.group(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	if g.State != "paused" {
+		return nil, apierr.Conflict("not_paused", "the group is not paused", "")
+	}
+	prev := g.Version
+	g.State, g.PausedUntil, g.PauseReason, g.UpdatedAt = "active", time.Time{}, "", s.o.Now().UTC()
+	g.Version++
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.resume", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID}, func() error { return s.db.putGroup(ctx, g, prev, false) })
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
+
+// resumeEndedPauses makes the groups whose pause ended active again (audited as the system).
+func (s *Service) resumeEndedPauses(ctx context.Context, tn string, now time.Time) {
+	gs, err := s.db.groups(ctx, tn)
+	if err != nil {
+		return
+	}
+	for _, g := range gs {
+		if g.State != "paused" || now.Before(g.PausedUntil) {
+			continue
+		}
+		prev := g.Version
+		g.State, g.PausedUntil, g.PauseReason, g.UpdatedAt = "active", time.Time{}, "", now
+		g.Version++
+		if err := s.db.putGroup(ctx, g, prev, false); err == nil {
+			s.auditSystem(tn, "alerting.group.resume", "group/"+g.ID, "ok", map[string]any{"reason": "the pause ended"})
+		}
+	}
 }

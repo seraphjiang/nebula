@@ -442,6 +442,8 @@ type Change struct {
 	Instance   Instance
 	Transition Transition
 	Value      float64
+	// Silenced lists the silences that muted the notification of this change (the change itself and the history are not affected).
+	Silenced []string
 }
 
 // ErrNotRunning says the rule has no approved version to run (never approved, a draft, or its group is gone).
@@ -455,6 +457,10 @@ func (s *Service) Approved(ctx context.Context, tn, ruleID string) (Rule, bool, 
 		return Rule{}, false, err
 	}
 	if row.Approved == nil || row.State == "draft" || row.State == "paused" || row.State == "denied" {
+		return Rule{}, false, nil
+	}
+	// a paused group does not evaluate until its pause ends (the sweep then makes it active again; until then the end time decides)
+	if g, err := s.db.group(ctx, tn, row.Body.Group); err == nil && g.State == "paused" && s.o.Now().Before(g.PausedUntil) {
 		return Rule{}, false, nil
 	}
 	a := *row.Approved
@@ -521,6 +527,21 @@ func (s *Service) Observe(ctx context.Context, tn, ruleID, evalID string, obs []
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].fp < items[j].fp })
+	// silences are looked up before the transaction opens (the database has one connection): a dry pass finds which changes would notify
+	silencedBy := map[string][]string{}
+	for _, it := range items {
+		in, ok := byFP[it.fp]
+		if !ok {
+			in = Instance{Rule: ruleID, Fingerprint: it.fp, Labels: it.obs.Labels, State: StateNormal, Since: now}
+		}
+		if out, tr := Step(in, rule, it.obs.Kind, now, lim.NoDataRounds); tr != nil && tr.Notify {
+			merged := map[string]string{}
+			for k, v := range out.Labels {
+				merged[k] = v
+			}
+			silencedBy[it.fp+"|"+string(tr.To)] = s.Suppression(ctx, tn, ruleID, merged)
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -544,11 +565,12 @@ func (s *Service) Observe(ctx context.Context, tn, ruleID, evalID string, obs []
 			continue
 		}
 		class := map[ObsKind]string{ObsOK: "ok", ObsBreach: "breach", ObsNoData: "nodata", ObsError: "error"}[it.obs.Kind]
-		ev := Event{ID: newID("ae_"), Rule: ruleID, RuleVersion: rule.Version, Fingerprint: it.fp, From: tr.From, To: tr.To, At: now, ValueClass: class, EvalID: evalID}
+		silenced := silencedBy[it.fp+"|"+string(tr.To)]
+		ev := Event{ID: newID("ae_"), Rule: ruleID, RuleVersion: rule.Version, Fingerprint: it.fp, From: tr.From, To: tr.To, At: now, ValueClass: class, EvalID: evalID, SilenceIDs: silenced}
 		if _, err := appendEvent(ctx, tx, tn, ev, it.obs.Value, out.Labels); err != nil {
 			return nil, err
 		}
-		changes = append(changes, Change{EventID: ev.ID, Rule: rule, Instance: out, Transition: *tr, Value: it.obs.Value})
+		changes = append(changes, Change{EventID: ev.ID, Rule: rule, Instance: out, Transition: *tr, Value: it.obs.Value, Silenced: silenced})
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -590,7 +612,10 @@ func (s *Service) Sweep(ctx context.Context, tn string) error {
 			days = d
 		}
 	}
-	return s.db.sweep(ctx, tn, s.o.Now().UTC(), days)
+	now := s.o.Now().UTC()
+	s.sweepSilences(ctx, tn, now)
+	s.resumeEndedPauses(ctx, tn, now)
+	return s.db.sweep(ctx, tn, now, days)
 }
 
 // VerifyHistory recomputes the hash chain of the tenant's history and returns the sequence number of the first row that does not match

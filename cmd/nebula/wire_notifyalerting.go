@@ -48,6 +48,15 @@ func init() {
 					return int(notifyView(cf, ctx, tn).Int(alerting.KeyHistoryDays))
 				}
 			}
+			if env.Services.Identity != nil {
+				o.Principals = schedulerPrincipals{env.Services.Identity} // a silence is checked against its author's rights each time it applies
+			}
+			o.ChannelCheck = func(ctx context.Context, tn, channel string, recipients []string) error {
+				if currentNotify == nil {
+					return apierr.New(503, "unavailable", "notifications are not available on this server", "Ask an operator.")
+				}
+				return currentNotify.CheckRecipients(ctx, tn, channel, recipients)
+			}
 			o.IdentityOK = func(ctx context.Context, p tenant.Principal, id string) error {
 				if currentSvcid == nil {
 					return apierr.New(503, "unavailable", "service identities are not available on this server", "Ask an operator.")

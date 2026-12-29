@@ -34,6 +34,23 @@ func init() {
 			if cf := env.Config; cf != nil {
 				wireNotifyConfig(cf, &o)
 			}
+			// the routing policy (X34.2d-2): the alerting module is built after this one (file name order), so it is looked up when used
+			o.Receivers = func(ctx context.Context, tn, id string) (string, []string, bool) {
+				if currentAlerting == nil {
+					return "", nil, false
+				}
+				rt, ok := currentAlerting.ResolveReceiver(ctx, tn, id)
+				return rt.Channel, rt.Recipients, ok
+			}
+			o.InUse = func(ctx context.Context, tn, channel string) []string {
+				if currentAlerting == nil {
+					return nil
+				}
+				return currentAlerting.ChannelsInUse(ctx, tn, channel)
+			}
+			o.SystemSilenced = func(ctx context.Context, tn string) bool {
+				return currentAlerting != nil && currentAlerting.SystemSilenced(ctx, tn)
+			}
 			if env.Cat != nil {
 				o.Types = func(ctx context.Context, id string) (notify.ChannelType, bool) { return channelTypeFor(ctx, env, id) }
 			}
