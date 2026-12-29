@@ -28,6 +28,7 @@ extensions/feedback/web/index.css
 extensions/access/web/index.css
 extensions/workflows/web/index.css
 extensions/jobs/web/index.css
+extensions/center/web/index.css
 extensions/metrics/web/index.css
 # Playwright default output (the harness writes to reports/)
 test-results/

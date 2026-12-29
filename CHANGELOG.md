@@ -8,6 +8,10 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+### Added
+
+- Extension center UI (X45.2e): the first-party extension `nebula.center` (route `/center`) for publishers and administrators: status bar, invites, publisher verification, namespaces, package submission with the gate result, review queue with the permission diff, approve and publish, and yank, unyank, deprecate and revoke of published versions.
+
 ### Security
 
 - Extension store (X45.0, R43-02): an unsigned registry withdrawal can no longer lift a revocation signed by the operator advisory key or a publisher. Every extension id is pinned to the key that first signed it: an update signed by another key, even a trusted one, is refused (`signer_changed`) unless the old key signed a rotation statement for that id or an admin accepts the new key for that update. Network and S3 registries need an index signature key per source (`indexKey`) or the operator key; platform sources without one stop the server at start.

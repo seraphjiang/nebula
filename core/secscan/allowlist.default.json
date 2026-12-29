@@ -25,6 +25,12 @@
       "path": "nebula.json",
       "extension": "nebula.workflows",
       "justification": "First-party Workflows page: access:share is for granting Can run it and approving a creator delegation, both session only (X41.3)."
+    },
+    {
+      "rule": "MAN-PERM-ACCESS",
+      "path": "nebula.json",
+      "extension": "nebula.center",
+      "justification": "First-party Extension center page (X45.2e): the SDK guard refuses every /v1/center call without access:admin; the server still decides each call by the signed-in person (a publisher reaches only own objects, review and publish need an administrator session)."
     }
   ]
 }
