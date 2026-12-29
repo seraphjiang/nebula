@@ -484,6 +484,7 @@
 .nb-chat-input { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--nb-fg); font: inherit; line-height: 1.5; padding: 5px 0; max-height: 168px; }
 .nb-chat-input::placeholder { color: var(--nb-muted-fg); }
 .nb-chat-hint { font-size: var(--nb-text-2xs); color: var(--nb-muted-fg); padding-left: 2px; }
+.nb-chat-draftnote { font-size: var(--nb-text-2xs); color: var(--nb-muted-fg); padding-left: 2px; overflow-wrap: anywhere; }
 .nb-chat-hint .nb-kbd { font-size: inherit; }
 @media (pointer: coarse) { .nb-chat-hint { display: none; } }
 .nb-chat-usage { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); align-self: center; font-variant-numeric: tabular-nums; }

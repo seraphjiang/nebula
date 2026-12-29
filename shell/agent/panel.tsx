@@ -32,7 +32,7 @@ export function contextSummary(entries: readonly ContextEntry[]): string {
 }
 /** What went with the most recent message: labels of what was sent and of what stayed in the browser. */
 export interface LastSent { sent: string[]; withheld: string[]; bytes: number; pageData: boolean }
-export interface UiState { open: boolean; palette: boolean; extPanel: string | null; suggestion: string | null; /** bumps with every new draft so the same text can be prefilled again */ draftSeq?: number; maximized: boolean; width: number }
+export interface UiState { open: boolean; palette: boolean; extPanel: string | null; suggestion: string | null; /** who suggested it (an extension's title); null for core */ suggestionFrom?: string | null; /** bumps with every new draft so the same text can be prefilled again */ draftSeq?: number; maximized: boolean; width: number }
 
 function useStore(sub: (fn: () => void) => () => void) {
   const [, set] = useState(0);
@@ -136,7 +136,7 @@ export function Dock(p: {
           {s.error && <div class="nb-agent-note nb-bad" role="alert" data-testid="agent-error"><Icon name="alert-circle" size={14} />{s.error}{c.canRetry && <button type="button" class="nb-link" data-testid="agent-retry" onClick={() => void c.retry()}>Retry</button>}</div>}
           <ContextBar lastSent={p.lastSent} entries={p.entries} sendPageData={p.sendPageData} onSendPageData={p.onSendPageData} />
           <div class="nb-agent-chat">
-            <ChatPanel events={s.entries} streaming={streaming} onSend={p.onSend} draft={ui.suggestion ? { text: ui.suggestion, seq: ui.draftSeq ?? 0 } : undefined} blocks={blocks} suggestions={p.suggestions} emptyText="It can look things up, explain what is on screen and propose changes. You approve anything that changes something."
+            <ChatPanel events={s.entries} streaming={streaming} onSend={p.onSend} draft={ui.suggestion ? { text: ui.suggestion, seq: ui.draftSeq ?? 0, ...(ui.suggestionFrom ? { from: ui.suggestionFrom } : {}) } : undefined} blocks={blocks} suggestions={p.suggestions} emptyText="It can look things up, explain what is on screen and propose changes. You approve anything that changes something."
               decisions={s.decisions}
               renderApproval={(it) => <ApprovalCard approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
                 decision={s.decisions[it.approvalId]} busy={!!s.answering[it.approvalId]} onDecide={(id, d, sc) => void c.decide(id, d, sc)} />} />

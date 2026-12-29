@@ -473,7 +473,11 @@ export function createHostContext(d: HostDeps): HostContext {
   const canOn = (topic: string) =>
     topic.startsWith(id + ".") || topic.startsWith("core.") || d.grantedPermissions.includes("events:" + topic);
   const events: EventsApi = {
-    emit: (topic, payload) => d.bus.emit(topic, payload),
+    emit: (topic, payload) => {
+      // R106-01: core.* topics belong to the shell: an extension that could emit core.agent.ask itself would skip ctx.agent.ask and could forge who asked
+      if (/^core\./i.test(topic)) throw new Error(`events: ${id} cannot emit ${topic}: core.* topics are the shell's`);
+      d.bus.emit(topic, payload);
+    },
     on(topic, fn) {
       if (!canOn(topic)) throw new Error(`events: ${id} needs the "events:${topic}" permission to listen to ${topic}`);
       return track(d.bus.on(topic, fn));
@@ -509,7 +513,8 @@ export function createHostContext(d: HostDeps): HostContext {
       const key = id + "." + def.name;
       return put(reg.components, key, { ...(def as AgentComponentDef), extensionId: id, key });
     },
-    ask: (prompt, opts) => d.bus.emit("core.agent.ask", { from: id, prompt, ...opts }),
+    // R106-01: an extension only ever prefills a draft. Nothing from `opts` but the context keys is passed on, so `autoSend` (or a forged `from`) cannot get through.
+    ask: (prompt, opts) => d.bus.emit("core.agent.ask", { from: id, prompt, ...(Array.isArray(opts?.contextKeys) ? { contextKeys: opts.contextKeys } : {}) }),
     apiVersion: AGENT_API_VERSION,
   };
   // ---- agent extension points: each needs the permission agent:contribute AND a declaration in the manifest ----
