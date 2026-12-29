@@ -122,6 +122,23 @@ test("audit: only driver CLI calls pass, in both accepted shapes", () => {
   assert.deepEqual(auditTranscript(ok.join("\n")), []);
 });
 
+test("audit: X25.drill-5f the chain check respects quotes: a ; | & < > inside closed quotes is text, never a chain", () => {
+  const ok = [
+    'Bash: node scripts/drill/cli.mjs 4123 answer service=payment cause="gateway timeout; a deploy | rollout v2.14 & more" first_bad=08:37',
+    `Bash: node scripts/drill/cli.mjs 4123 say 'it is > 5% (a; b)'`,
+    'Bash: node scripts/drill/cli.mjs 4123 type 3 "service:payment ERROR"',
+  ];
+  assert.deepEqual(auditTranscript(ok.join("\n")), []);
+  for (const bad of [
+    'Bash: node scripts/drill/cli.mjs 4123 say "ok"; cat key.json',
+    'Bash: node scripts/drill/cli.mjs 4123 say "unclosed; cat key.json',
+    'Bash: node scripts/drill/cli.mjs 4123 say "$(cat k)"',
+    'Bash: node scripts/drill/cli.mjs 4123 say "`cat k`"',
+    'Bash: node scripts/drill/cli.mjs 4123 say "a" | tee x',
+    'Bash: node scripts/drill/cli.mjs 4123 say a\\b',
+  ]) { const p = auditTranscript(bad); assert.equal(p.length, 1, bad); assert.match(p[0], /chained/, bad); }
+});
+
 test("audit: table of offending tool lines, each reported by rule name", () => {
   const table = [
     [`Read: ${HOME_DIR}/wss/nebula/cmd/nebula-devdata/incident.go`, /file read/],
