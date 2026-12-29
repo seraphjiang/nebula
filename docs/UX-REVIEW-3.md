@@ -1126,3 +1126,18 @@ None in the product against pass 12. The effort script regressed (P13-12).
 4. No raw id or internal key in any sentence a person reads (P13-06, P13-07, P13-13); a failed submit keeps what the person typed.
 5. Zero serious axe findings on every page in four modes; the effort script passes at 390 and 1440 with no failed run; first-run screens at least 12% content at 1440 (alerting 2%, jobs 4%, center 7% still miss it).
 6. Console and Audit log clean on a plain visit (P13-09, carried from pass 12).
+
+## On-call drill: before and after (2026-12-29)
+The same incident (checkout error alert; payment deployed v2.14.0 25 minutes earlier), the same ticket, a fresh no-hints agent each time. Evidence: `docs/ux/drill/2026-12-29-r1/`, `-r2/`, `-r3/`.
+
+| | run 1 (baseline) | run 2 (after X25.dr-1..4) | run 3 (after X25.dr-5..8, p13) |
+|---|---|---|---|
+| service (payment) | yes | yes | yes |
+| first bad minute (within 3 min) | no (off by 14 min: the Explorer showed only the newest 500 rows and did not say so) | yes | yes |
+| cause (deploy/release) | no | no (the strip failed silently: a 502 from `lower()` on a text field, and a service filter that hid the payment deploy under a checkout alert) | **yes** (the strip named "deployed payment v2.14.0" 25 minutes before the page load) |
+| actions | 24 | 31 (5 click timeouts on stale control numbers) | 8 |
+| wrong turns / backtracks | 0 / 0 | 0 / 0 | 0 / 0 |
+| verdict | FAIL | FAIL | PASS |
+
+What moved it: the Explorer says when it shows only the newest rows and gives the first and last match over the whole range; the alert row names its service; the "Changes around this time" strip finds deploys across services, says when it finds none, and does not fail silently; the driver reports a stale control number at once.
+Honest limits: one agent per run (not a person), one seeded incident, and the cause came from the deploy note on the Alerting page, not from the payment logs (the player said so). The spec still asks for a human calibration run; red-herring noise and a setup-person drill are the next two drills.
