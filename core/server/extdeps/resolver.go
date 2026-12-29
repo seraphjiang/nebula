@@ -124,6 +124,8 @@ type Offer struct {
 	Digest   string // content digest of what would be installed
 	Signed   bool
 	Signer   string
+	// Center says the offer comes from an Extension center subscription (R92-03, EC10): its dependencies are looked up in that source only.
+	Center bool
 }
 
 // Limits bound the graph a registry can make a plan walk. Zero values mean the defaults.
@@ -172,7 +174,35 @@ func (u Universe) offers(id string) []Offer {
 // choose picks the offer for id. It returns a problem instead of guessing: ids offered by several sources with
 // different content need the caller's choice, and a pick must name a source that really offers the id.
 func (u Universe) choose(id, requiredBy string) (Offer, *Problem) {
+	return u.chooseIn(id, requiredBy, nil)
+}
+
+// chooseDep picks the offer for a dependency of parent. A parent that came from a center gets its dependencies from that center or the
+// first-party local registry only (EC10, R92-03), however the trust levels compare, unless the caller named a source for the id.
+func (u Universe) chooseDep(id string, parent Offer, requiredBy string) (Offer, *Problem) {
+	if _, picked := u.Pick[id]; !parent.Center || picked {
+		return u.choose(id, requiredBy)
+	}
+	return u.chooseIn(id, requiredBy, func(o Offer) bool { return o.Source == parent.Source || o.Trust == TrustBuiltin })
+}
+
+func (u Universe) chooseIn(id, requiredBy string, allow func(Offer) bool) (Offer, *Problem) {
 	all := u.offers(id)
+	if allow != nil && len(all) > 0 {
+		var kept []Offer
+		for _, o := range all {
+			if allow(o) {
+				kept = append(kept, o)
+			}
+		}
+		if len(kept) == 0 {
+			return Offer{}, &Problem{Code: CodeUntrustedSource, ID: requiredBy,
+				Message: fmt.Sprintf("%s came from a center, which does not offer its dependency %s; other sources do: %s", requiredBy, id, strings.Join(sourcesOf(all), ", ")),
+				Hint:    "A center's extension gets its dependencies from that center. If you trust another source, name it explicitly with sources: {\"" + id + "\": \"<source>\"}.",
+				Detail:  map[string]any{"dependency": id, "sources": sourcesOf(all)}}
+		}
+		all = kept
+	}
 	if u.Expired != nil && u.Expired() {
 		return Offer{}, &Problem{Code: CodeLookupTimeout, ID: requiredBy, Message: "looking up " + id + " in the registries timed out",
 			Hint: "Retry; if a registry is slow or hostile, remove it.", Detail: map[string]any{"dependency": id}}
@@ -717,7 +747,7 @@ func PlanInstall(u Universe, id string, includeOptional bool) Plan {
 					Detail:  map[string]any{"maxSteps": u.Limits.steps(), "maxDepth": u.Limits.depth()}})
 				return
 			}
-			dep, p := u.choose(d.ID, m.ID)
+			dep, p := u.chooseDep(d.ID, o, m.ID)
 			if p != nil {
 				extra = append(extra, *p)
 				continue
@@ -797,6 +827,12 @@ func dedupe(ps []Problem) []Problem {
 // re-checked: dependents whose range the new version leaves, the new version's own dependencies (planned as
 // installs when missing and available), points that disappeared, cycles and contributions.
 func PlanUpdate(u Universe, id string, next *manifest.Manifest) Plan {
+	return PlanUpdateOffer(u, id, Offer{Manifest: next})
+}
+
+// PlanUpdateOffer is PlanUpdate for a candidate with a known origin: a candidate from a center gets new dependencies from that center only.
+func PlanUpdateOffer(u Universe, id string, nextOffer Offer) Plan {
+	next := nextOffer.Manifest
 	plan := Plan{Action: "update", ID: id}
 	before := u.state()
 	cur, ok := before[id]
@@ -812,8 +848,8 @@ func PlanUpdate(u Universe, id string, next *manifest.Manifest) Plan {
 	visiting := map[string]bool{id: true}
 	tooLarge := false
 	planned := 1
-	var add func(m *manifest.Manifest, depth int)
-	add = func(m *manifest.Manifest, depth int) {
+	var add func(m *manifest.Manifest, from Offer, depth int)
+	add = func(m *manifest.Manifest, from Offer, depth int) {
 		for _, d := range m.Dependencies {
 			if _, have := after[d.ID]; have || d.Optional {
 				if d.Optional {
@@ -832,7 +868,7 @@ func PlanUpdate(u Universe, id string, next *manifest.Manifest) Plan {
 					Hint: "A registry offered an unusually large graph.", Detail: map[string]any{"maxSteps": u.Limits.steps(), "maxDepth": u.Limits.depth()}})
 				return
 			}
-			dep, p := u.choose(d.ID, m.ID)
+			dep, p := u.chooseDep(d.ID, from, m.ID)
 			if p != nil {
 				extra = append(extra, *p)
 				continue
@@ -851,14 +887,14 @@ func PlanUpdate(u Universe, id string, next *manifest.Manifest) Plan {
 			// A new dependency of an approved extension is installed and raised to the dependent's policy in one go.
 			pol := after[m.ID].policy
 			after[dm.ID] = &node{id: dm.ID, version: dm.Version, policy: pol, m: dm}
-			add(dm, depth+1)
+			add(dm, dep, depth+1)
 			steps = append(steps, stepOf(dep, m.ID))
 			if pol != "blocked" {
 				steps = append(steps, Step{Action: "raise-policy", ID: dm.ID, Policy: pol, RequiredBy: []string{m.ID}, Reason: "required by " + m.ID + " (" + pol + ")"})
 			}
 		}
 	}
-	add(next, 0)
+	add(next, nextOffer, 0)
 	steps = append(steps, Step{Action: "update", ID: id, Version: next.Version, FromVersion: cur.version})
 	plan.Steps = steps
 	plan.Dependents = before.dependentsOf(id, true)

@@ -1364,7 +1364,8 @@ func (s *Service) depSources(ctx context.Context) []extdeps.Source {
 		if in.Scope == extsrc.ScopePlatform {
 			trust = extdeps.TrustOperator
 		}
-		out = append(out, extdeps.Source{Name: in.Name, Trust: trust, Offers: s.registryOffers(src)})
+		_, isCenter := src.(*extsrc.CenterSource)
+		out = append(out, extdeps.Source{Name: in.Name, Trust: trust, Center: isCenter, Offers: s.registryOffers(src)})
 	}
 	return out
 }
@@ -1430,7 +1431,8 @@ func (s *Service) checkInstall(ctx context.Context, v *verified, r extsrc.Source
 	m := v.pkg.Manifest
 	root := func(ctx context.Context, id string) []extdeps.Offer {
 		if id == m.ID { // exactly what was verified, not a second lookup that could answer differently
-			return []extdeps.Offer{{Manifest: m, Source: r.Name(), Trust: s.sourceTrust(ctx, r.Name()), Digest: v.pkg.Digest, Signed: v.signer != "", Signer: v.signer}}
+			_, isCenter := r.(*extsrc.CenterSource)
+			return []extdeps.Offer{{Manifest: m, Source: r.Name(), Trust: s.sourceTrust(ctx, r.Name()), Center: isCenter, Digest: v.pkg.Digest, Signed: v.signer != "", Signer: v.signer}}
 		}
 		return s.cfg.Deps.Offers(ctx, id)
 	}
