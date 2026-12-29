@@ -41,6 +41,7 @@
   .jb-cards tr { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); padding: 6px 4px; margin-bottom: 10px; }
   .jb-cards tbody tr + tr > * { border-top: 0; }
   .jb-cards td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; color: var(--nb-muted-fg); }
+  .jb-cards th.jb-name { display: flex; } /* X25.p14-3: the kind stays on its own line under the name */
   .jb-cards .jb-acts { display: flex; gap: 8px; text-align: left !important; }
   .jb-cards .jb-acts .nb-btn, .jb-queue .nb-btn, .jb-presets .nb-btn { min-height: 40px; }
 }

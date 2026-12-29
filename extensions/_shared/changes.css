@@ -27,3 +27,8 @@
   .ch-pick select { min-height: 40px; }
 }
 @media (min-width: 641px) { .ch-bar .ch-k { margin-right: 4px; } .ch-cov::before { content: "- "; font-weight: 400; } }
+/* X25.p14-9: the title is the scope ("Changes for payment"), said once; the picker is the kit select */
+.ch-bar .ch-k { display: none; }
+.ch-cov::before { content: none !important; }
+.ch-pick .nb-field { display: inline-block; }
+.ch-pick .nb-select { min-height: 24px; font-size: 13px; }

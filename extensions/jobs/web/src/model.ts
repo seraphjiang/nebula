@@ -22,8 +22,15 @@ export const JOB_STATE: Record<string, { label: string; tone: Tone }> = {
   paused: { label: "Paused", tone: "warning" },
   pending_review: { label: "Needs approval", tone: "warning" },
   expired: { label: "Expired", tone: "danger" },
-  disabled: { label: "Disabled", tone: "neutral" },
+  disabled: { label: "Ended", tone: "neutral" },
 };
+/** X25.p14-3: an ended job says why. One that was replaced names the live job of the same name, which the page links to. */
+export function endedNote(j: Job, all: Job[]): { text: string; live?: Job } | null {
+  if (j.state !== "disabled") return null;
+  if (!/^replaced/i.test(j.stateReason ?? "")) return { text: reasonText(j.stateReason) || "This job was ended and never runs again." };
+  const live = all.find((x) => x.id !== j.id && x.state !== "disabled" && x.name === j.name);
+  return { text: live ? "Ended: replaced by the job below." : "Ended: replaced by a newer job.", live };
+}
 export const jobState = (s?: string) => JOB_STATE[s ?? ""] ?? { label: s ? s.replace(/_/g, " ") : "Unknown", tone: "neutral" as Tone };
 
 export const RUN_STATE: Record<string, { label: string; tone: Tone }> = {
@@ -150,8 +157,8 @@ export const stamp = (iso?: string): string => isSet(iso) ? new Date(Date.parse(
 /** When a run happened, for the history: the time it started, else when it was due, else when it was made; the zero time never. */
 export const runWhen = (r: RunRec): string => stamp([r.startedAt, r.scheduledFor, r.createdAt].find(isSet));
 /** Who a job runs as, in words (P11-07, P11-08): a heartbeat has no identity and nobody approved anything for it. */
-export function runsAs(j: Job, notYet = false): string {
-  if (j.identity?.id) return `${j.identity.type ?? "identity"} ${j.identity.id}`;
+export function runsAs(j: Job, notYet = false, name?: string): string {
+  if (j.identity?.id) return name ? `${j.identity.type === "service_identity" || !j.identity.type ? "Service identity" : j.identity.type} ${name}` : /^si_/.test(j.identity.id) ? "A service identity" : `${j.identity.type ?? "identity"} ${j.identity.id}`; // a raw si_ id is never shown (X25.p14-3)
   return j.kind === "heartbeat" ? "Nothing (it only checks the clock)" : notYet ? "The person who approves it" : "The person who approved it";
 }
 export function took(r: RunRec): string {

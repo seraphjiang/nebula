@@ -6,7 +6,7 @@ import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } 
 import { newTimeService } from "../packages/sdk/src/time";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
-import { firingCount } from "./firing";
+import { alertLine, alertState, type AlertState } from "./firing";
 import { createLayout } from "./layout";
 import { snapshotTokens } from "./tokens";
 import { bindThemeSource } from "../packages/ui/src/themesource";
@@ -406,9 +406,9 @@ const navLink = (title: string, route: string, icon: string, ext?: string, owner
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";
   if (ext) a.dataset.ext = ext;
-  if (route === "/alerting" && firingNow) { // X25.p13-2: the number of alerts firing, on the entry that leads to them
-    const b = el("span", "nb-nav-badge", String(firingNow)); b.dataset.testid = "nav-alerting-firing";
-    a.append(" ", b); a.setAttribute("aria-label", `${title} ${firingNow} firing`); // the name holds the visible text "Alerting 1" (WCAG 2.5.3)
+  if (route === "/alerting" && alertNow) { // X25.p13-2, X25.p14-1: the number of alerts firing, or "!" when nothing is being checked, on the entry that leads to them
+    const l = alertLine(alertNow), t = alertNow.firing > 0 ? String(alertNow.firing) : l.tone === "ok" ? "" : "!";
+    if (t) { const b = el("span", "nb-nav-badge", t); b.dataset.testid = "nav-alerting-firing"; b.title = l.text; if (t === "!") b.dataset.tone = "warning"; a.append(" ", b); a.setAttribute("aria-label", `${title} ${t}, ${l.text}`); } // the name holds the visible text "Alerting 1" (WCAG 2.5.3)
   }
   if (route === owner) a.setAttribute("aria-current", "page");
   a.addEventListener("click", (ev) => {
@@ -420,10 +420,10 @@ const navLink = (title: string, route: string, icon: string, ext?: string, owner
   return a;
 };
 
-let firingNow = 0;
+let alertNow: AlertState | null = null;
 function watchFiring() { // asks as the signed-in person; no answer (no right to read alerts, no alerting) shows nothing
   if (!allNav().some((n) => n.route === "/alerting")) return;
-  const ask = () => { if (document.hidden) return; void firingCount((u) => fetch(base + u, { headers: G.headers(), credentials: "same-origin" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))).then((n) => { if ((n ?? 0) !== firingNow) { firingNow = n ?? 0; renderNav(); } }); };
+  const ask = () => { if (document.hidden) return; void alertState((u) => fetch(base + u, { headers: G.headers(), credentials: "same-origin" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))).then((n) => { if (JSON.stringify(n) !== JSON.stringify(alertNow)) { alertNow = n; renderNav(); } }); };
   ask(); setInterval(ask, 60_000);
 }
 

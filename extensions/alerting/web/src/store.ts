@@ -57,6 +57,8 @@ export function createApi(ctx: ExtensionContext) {
     groups: () => items<Group>(`${P}/groups`),
     /** The service identities a group may run as (read only; Access manages them). */
     identities: () => items<Identity>("/v1/service-identities"),
+    /** X25.p14-7: when the job that checks a group last ran (its last finished run); null when the person may not read jobs or none has run. */
+    lastChecked: async (jobId: string): Promise<string | null> => { try { const j = await call<{ lastRun?: { finishedAt?: string; startedAt?: string; scheduledFor?: string } }>("GET", "/v1/jobs/" + encodeURIComponent(jobId)); return j.lastRun?.finishedAt ?? j.lastRun?.startedAt ?? j.lastRun?.scheduledFor ?? null; } catch { return null; } },
     /** Dry run first: the server checks the name, interval and identity and nothing is stored. */
     checkGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups?dryRun=true`, g),
     createGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups`, g),

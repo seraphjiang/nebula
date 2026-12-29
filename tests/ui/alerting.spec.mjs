@@ -199,10 +199,19 @@ test.describe("Alerting", () => {
     await mockStates(o.page);
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
-    await expect(o.page.getByTestId("home-firing")).toHaveText("1 alert is firing");
-    await expect(o.page.getByTestId("home-firing")).toHaveAttribute("href", /\/alerting$/);
+    await expect(o.page.getByTestId("home-firing")).toHaveText("1 alert is firing; 1 group waits for approval");
+    await expect(o.page.getByTestId("home-firing")).toHaveAttribute("href", /\/access\/approvals$/);
     await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("1");
-    await expect(o.page.getByTestId("nav-alerting")).toHaveAttribute("aria-label", "Alerting 1 firing");
+    await expect(o.page.getByTestId("nav-alerting")).toHaveAttribute("aria-label", /^Alerting 1, 1 alert is firing/);
+    await checkA11y(o.page, testInfo);
+    // X25.p14-1: nothing firing and the group waits for approval: no all-clear, a warning with the way to the approval
+    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await o.page.goto(srv.url + "/");
+    await o.page.waitForSelector("html[data-ready]");
+    await expect(o.page.getByTestId("home-firing")).toHaveText("Nothing is being checked yet: 1 group waits for approval");
+    await expect(o.page.getByTestId("home-firing")).not.toContainText("No alerts are firing");
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("!");
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveAttribute("title", /wait.* for approval/);
     await checkA11y(o.page, testInfo);
     await o.page.route(/\/v1\/alerting\/rules(\?.*)?$/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "forbidden", message: "no" }) }));
     await o.page.goto(srv.url + "/");
@@ -364,6 +373,35 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("rule-datasource")).toHaveValue("fake-prom");
     await expect(o.page.getByTestId("rule-group")).toHaveValue(seed.group.id); // a link does not choose the group
     await expect(o.page.getByTestId("rule-create")).toBeDisabled();
+    await o.context.close();
+  });
+
+  test("X25.p14-2, p14-5, p14-7: a changed group says the approved version keeps running, a paused job says the checks are paused with Resume, a group says when it was last checked", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    const grp = (extra) => ({ ...seed.group, state: "active", approvedHash: "old-hash", hash: "new-hash", schedule: { state: "scheduled", jobId: "job_x" }, ...extra });
+    let groups = [grp({})];
+    await o.page.route(/\/v1\/alerting\/groups$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: groups }) }));
+    await o.page.route(/\/v1\/jobs\/job_x$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "job_x", lastRun: { id: "r1", jobId: "job_x", state: "succeeded", finishedAt: "2026-12-29T09:41:00Z" } }) }));
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "partial");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("the version approved before keeps running");
+    await expect(o.page.getByTestId("coverage-text")).not.toContainText("nothing can fire");
+    await go(o, "/alerting/rules");
+    await expect(o.page.getByTestId("last-checked")).toContainText("Last checked 2026-12-29 09:41");
+    groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "paused", jobId: "job_x" } })];
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "jobpaused");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("Resume it on the Jobs page");
+    await expect(o.page.getByTestId("coverage-text")).not.toContainText("approve it again");
+    await expect(o.page.getByTestId("coverage-resume")).toBeVisible();
+    await checkA11y(o.page, testInfo);
+    // X25.p14-9: two services firing: the strip covers every service and offers both, it does not pick one
+    groups = [grp({ approvedHash: "new-hash", hash: "new-hash" })];
+    const t = new Date(Date.now() - 600000).toISOString();
+    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [{ fingerprint: "a1", state: "firing", since: t, labels: { service: "checkout" } }, { fingerprint: "a2", state: "firing", since: t, labels: { service: "payment" } }] }) }));
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("changes-coverage")).toHaveText("Changes for all services");
+    await expect(o.page.getByTestId("changes-service").locator("option")).toHaveText(["All services", "checkout", "payment"]);
     await o.context.close();
   });
 

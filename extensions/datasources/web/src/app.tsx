@@ -207,7 +207,7 @@ function TypesPanel(p: { rows: Ds[]; types: DsType[]; onAdd(type: string): void 
   return (
     <aside class="ds-side" aria-label="Types" data-testid="ds-types">
       <h2 class="ds-sh">Types</h2>
-      <ul class="ds-tl">{sorted.map((t) => <li key={t.id}><button type="button" class="ds-tb nb-focus" data-testid={`ds-side-type-${t.id}`} aria-label={`Add ${t.label}`} onClick={() => p.onAdd(t.id)}><span class="ds-tn">{t.label}</span><span class="nbv-sub">{(t.queryLanguages ?? []).join(", ") || "no query language"}</span><span class="ds-tc nb-num">{n(t) || <Icon name="plus" size={14} />}</span></button></li>)}</ul>
+      <ul class="ds-tl">{sorted.map((t) => <li key={t.id}><button type="button" class="ds-tb nb-focus" data-testid={`ds-side-type-${t.id}`} title={`Add a ${t.label} data source`} onClick={() => p.onAdd(t.id)}><span class="ds-tn">{t.label}</span><span class="nbv-sub">{(t.queryLanguages ?? []).join(", ") || "no query language"}</span><span class="ds-tc nb-num">{n(t) || <Icon name="plus" size={14} />}</span></button></li>)}</ul>
       <details class="ds-help" data-testid="ds-health-help"><summary>What do the health states mean?</summary>
         <ul class="ds-tl"><li><span class="ds-tn">Healthy</span><span class="nbv-sub">The last check passed.</span></li><li><span class="ds-tn">Failing</span><span class="nbv-sub">Unreachable, refused or blocked. Open Test for the reason.</span></li><li><span class="ds-tn">Not checked</span><span class="nbv-sub">No check yet, or billed per call.</span></li></ul>
       </details>

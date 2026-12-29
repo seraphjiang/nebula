@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Dialog, EmptyState, Icon, PageHeader, Skeleton } 
 import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
-import { PAUSE_PRESETS, attention, checkPause, isLive, jobState, kindLabel, limitText, reasonText, runState, said, schedulesText, stamp, isSet, runWhen, runsAs, took, until, workflowRunOf, workflowRunPath, type Health, reportFileText, type Job, type ReportRun, type RunRec, type Said } from "./model";
+import { PAUSE_PRESETS, attention, checkPause, isLive, jobState, kindLabel, limitText, endedNote, reasonText, runState, said, schedulesText, stamp, isSet, runWhen, runsAs, took, until, workflowRunOf, workflowRunPath, type Health, reportFileText, type Job, type ReportRun, type RunRec, type Said } from "./model";
 import type { Api } from "./store";
 
 export interface Nav { go: (path: string) => void }
@@ -102,7 +102,7 @@ export function JobsList({ api, nav }: { api: Api; nav: Nav }) {
                   <tbody>{jobs.map((j) => (
                     <tr key={j.id} data-testid="jb-row" data-id={j.id}>
                       <th scope="row" class="jb-name"><a href={jobPath(j.id)} onClick={(e) => { e.preventDefault(); nav.go(jobPath(j.id)); }} data-testid={`jb-open-${j.id}`}>{j.name || j.id}</a><span class="jb-kind">{kindLabel(j.kind)}</span></th>
-                      <td data-label="State"><StateBadge state={j.state} /></td>
+                      <td data-label="State"><StateBadge state={j.state} />{endedNote(j, jobs) && <span class="jb-note jb-ended" data-testid={`jb-ended-${j.id}`}> {endedNote(j, jobs)!.text}{endedNote(j, jobs)!.live && <> <a href={jobPath(endedNote(j, jobs)!.live!.id)} onClick={(e) => { e.preventDefault(); nav.go(jobPath(endedNote(j, jobs)!.live!.id)); }}>Open the live job</a></>}</span>}</td>
                       <td data-label="When">{schedulesText(j)}</td>
                       <td data-label="Next run" data-testid={`jb-next-${j.id}`}>{j.state === "active" && j.nextRun ? <span title={stamp(j.nextRun)}>{until(j.nextRun)}</span> : <span class="jb-note">{j.state === "paused" && j.stateUntil ? `Resumes ${until(j.stateUntil)}` : "None"}</span>}</td>
                       <td data-label="Last run" data-testid={`jb-last-${j.id}`}>{j.lastRun ? <><RunBadge state={j.lastRun.state} /> <span class="jb-note">{ago(j.lastRun.finishedAt ?? j.lastRun.startedAt ?? j.lastRun.createdAt)}</span></> : <span class="jb-note">Not run yet</span>}</td>
@@ -175,6 +175,9 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
   const [pause, setPause] = useState(false);
   const [appr, setAppr] = useState(false);
   const [cancel, setCancel] = useState<RunRec | null>(null);
+  const [idName, setIdName] = useState<string | null>(null); const [peers, setPeers] = useState<Job[]>([]);
+  useEffect(() => { setIdName(null); }, [job?.identity?.id]);
+  useEffect(() => { const i = job?.identity?.id; if (i) void api.identityName(i).then(setIdName); if (job?.state === "disabled") void api.list().then((r) => setPeers(r.items), () => undefined); }, [job?.identity?.id, job?.state]);
   const load = async (quiet = false) => {
     try {
       const [j, r] = await Promise.all([api.get(id), api.runs(id)]);
@@ -196,13 +199,14 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
       <PageHeader title={job.name || job.id} description={job.description || kindLabel(job.kind)} actions={<>{back}<HelpLink topic="jobs" section="one" /></>} />
       <section class="jb-pane" aria-label="About this job">
         <div class="jb-row jb-state-row"><StateBadge state={job.state} />
-          {reasonText(job.stateReason) && <span class="jb-note" data-testid="state-reason">{reasonText(job.stateReason)}</span>}
+          {endedNote(job, peers) ? <span class="jb-note" data-testid="state-reason">{endedNote(job, peers)!.text}{endedNote(job, peers)!.live && <> <a href={jobPath(endedNote(job, peers)!.live!.id)} onClick={(e) => { e.preventDefault(); nav.go(jobPath(endedNote(job, peers)!.live!.id)); }} data-testid="open-live-job">Open the live job</a></>}</span>
+            : reasonText(job.stateReason) && <span class="jb-note" data-testid="state-reason">{reasonText(job.stateReason)}</span>}
           {paused && job.stateUntil && <span class="jb-note">Resumes {until(job.stateUntil)} ({stamp(job.stateUntil)})</span>}</div>
         <dl class="jb-facts">
           <div><dt>What it does</dt><dd>{kindLabel(job.kind)}</dd></div>
           <div><dt>When</dt><dd>{schedulesText(job)}</dd></div>
           <div><dt>Next run</dt><dd data-testid="next-run">{active && job.nextRun ? `${until(job.nextRun)} (${stamp(job.nextRun)})` : "None"}</dd></div>
-          <div><dt>Runs as</dt><dd>{runsAs(job)}</dd></div>
+          <div><dt>Runs as</dt><dd>{runsAs(job, false, idName ?? undefined)}</dd></div>
           {job.binding?.approvedAt && <div><dt>Approved</dt><dd>{stamp(job.binding.approvedAt)}</dd></div>}
           <div><dt>Ends</dt><dd>{isSet(job.expiresAt) ? stamp(job.expiresAt) : "No end date"}</dd></div>
           <div><dt>Retries</dt><dd>{job.policy?.retryMax ?? 0}</dd></div>

@@ -12,7 +12,7 @@ import {
 
 const Err = ({ e, id }: { e: string; id: string }) => (e ? <p class="ac-err" role="alert" data-testid={id}>{e}</p> : null);
 
-function AddDialog({ api, onClose, onDone }: { api: NotifyApi; onClose: () => void; onDone: (c: Channel, note: string) => void }) {
+function AddDialog({ api, nav, onClose, onDone }: { api: NotifyApi; nav?: (path: string) => void; onClose: () => void; onDone: (c: Channel, note: string) => void }) {
   const [f, setF] = useState<ChannelForm>(emptyChannel());
   const [err, setErr] = useState<{ field: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false); const [step, setStep] = useState("");
@@ -42,10 +42,13 @@ function AddDialog({ api, onClose, onDone }: { api: NotifyApi; onClose: () => vo
   };
   return (
     <Dialog open onClose={onClose} title="Add a channel" description="A channel is a place alerts and reports can be sent. Adding one does not send anything: you choose where alerts go afterwards."
-      actions={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button loading={busy} disabled={kinds !== null && offered.length === 0} onClick={() => void go()} data-testid="channel-create">Add channel</Button></>}>
+      actions={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button loading={busy} disabled={kinds !== null && offered.length === 0} hidden={kinds !== null && offered.length === 0} onClick={() => void go()} data-testid="channel-create">Add channel</Button></>}>
+      {kinds !== null && offered.length === 0 ? (
+        <div data-testid="channel-no-kinds"><p class="ac-note">No channel extension is installed, so there is nowhere to send to yet. Install Webhook, Slack or Email from the Store, then come back.</p>
+          {nav && <Button onClick={() => nav("/admin/extensions?q=" + encodeURIComponent("notify"))} data-testid="channel-store">Open the Store</Button>}</div>
+      ) : (
       <div class="ac-n-form" data-testid="channel-form">
         <Select label="Kind" value={f.type} onChange={(e: Event) => set("type", (e.target as HTMLSelectElement).value)} options={offered.map((x) => ({ value: x.id, label: x.label }))} data-testid="channel-type" />
-        {kinds !== null && offered.length === 0 && <p class="ac-err" role="status" data-testid="channel-no-kinds">No channel extension is installed. Install Webhook, Slack or Email from the Store first.</p>}
         {kinds !== null && offered.length > 0 && offered.length < CHANNEL_TYPES.length && <p class="ac-note" data-testid="channel-missing">Not installed, so not offered here: {CHANNEL_TYPES.filter((x) => !kinds.has(x.id)).map((x) => x.label).join(", ")}.</p>}
         <p class="ac-note" data-testid="channel-note">{t.note}</p>
         <Input label="Name" value={f.name} maxLength={80} onInput={(e: Event) => set("name", (e.target as HTMLInputElement).value)} error={at("name")} data-testid="channel-name" />
@@ -57,6 +60,7 @@ function AddDialog({ api, onClose, onDone }: { api: NotifyApi; onClose: () => vo
         {step && <p class="ac-note" role="status" data-testid="channel-step">{step}...</p>}
         <Err e={err && !err.field ? err.text : ""} id="channel-error" />
       </div>
+      )}
     </Dialog>
   );
 }
@@ -169,7 +173,7 @@ export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string)
             {!policy.builtin && policy.routes.length > 0 && <><h4 class="ac-h4">Other routes</h4><ul class="ac-plain ac-n-routes" data-testid="routes">{policy.routes.map((r, i) => <li key={i}>{describeRoute(r, recName)}</li>)}</ul></>}
           </div>)}
       </section>
-      {add && <AddDialog api={api} onClose={() => setAdd(false)} onDone={(c, n) => { setAdd(false); setNote(n || `"${c.name}" is added and approved. Choose where alerts go to start using it.`); void load(); }} />}
+      {add && <AddDialog api={api} nav={go} onClose={() => setAdd(false)} onDone={(c, n) => { setAdd(false); setNote(n || `"${c.name}" is added and approved. Choose where alerts go to start using it.`); void load(); }} />}
       {secret && <SecretDialog ch={secret} api={api} onClose={() => setSecret(null)} onDone={() => { setNote(`The secret of "${secret.name}" is stored. ${secret.state === "pending_review" ? "Approve the channel to start sending." : "The channel needs approval again before it sends."}`); setSecret(null); void load(); }} />}
       {route && chs && <RouteDialog api={api} channels={chs} policy={policy} onClose={() => setRoute(false)} onDone={() => { setRoute(false); setNote("Routing is saved."); void load(); }} />}
     </div>

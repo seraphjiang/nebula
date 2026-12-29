@@ -5,7 +5,7 @@ import { Button, Icon, Kbd, Skeleton } from "@nebula/ui";
 import type { Api } from "./api";
 import { getCommands } from "../automation/instance";
 import { readRecents } from "../recent";
-import { firingCount } from "../firing";
+import { alertLine, alertState, type AlertState } from "../firing";
 
 export interface HomeItem { title: string; route: string; icon?: string; section?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
@@ -40,7 +40,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const [exts, setExts] = useState<Ext[] | null>(null);
   const [extsMore, setExtsMore] = useState(false); // R40-03: more pages exist than Home reads, so the counts read "N+"
   const [health, setHealth] = useState<Record<string, Health>>({});
-  const [firing, setFiring] = useState<number | null>(null); // X25.p13-2: alerts firing now (null: unknown, or the person may not read alerts)
+  const [alerts, setAlerts] = useState<AlertState | null>(null); // X25.p13-2: alerts firing now (null: unknown, or the person may not read alerts)
   const [refreshing, setRefreshing] = useState(false); // an admin's explicit refresh (POST /v1/datasources/health/refresh), itself rate limited by the server
   const [refreshNote, setRefreshNote] = useState("");
   const [healthLoaded, setHealthLoaded] = useState(false);
@@ -51,7 +51,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   useEffect(() => {
     const ac = new AbortController();
     if (!p.api) { setDs([]); return; }
-    if (p.items.some((i) => i.route === "/alerting")) void firingCount((u) => p.api!.get(u, undefined, ac.signal)).then((n) => { if (!ac.signal.aborted) setFiring(n); });
+    if (p.items.some((i) => i.route === "/alerting")) void alertState((u) => p.api!.get(u, undefined, ac.signal)).then((n) => { if (!ac.signal.aborted) setAlerts(n); });
     p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 50 }, ac.signal).then((r) => {
       setDs(r.items ?? []);
     }).catch(() => { if (!ac.signal.aborted) setDs([]); });
@@ -142,7 +142,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
       <div class="nbh-head">
         <div>
           <h1 class="nb-page-title">{greeting(p.name)}</h1>
-          <p class="nb-page-desc">{p.tenant ? <>Workspace <strong>{p.tenant}</strong>. </> : null}{fresh ? "Nothing is connected yet. Start with a data source." : "Here is where things stand."}{firing !== null && !fresh && <> <a class="nbh-firing" data-testid="home-firing" data-firing={firing} href="/alerting" onClick={go("/alerting")}>{firing > 0 ? `${firing} ${firing === 1 ? "alert is" : "alerts are"} firing` : "No alerts are firing"}</a>.</>}</p>
+          <p class="nb-page-desc">{p.tenant ? <>Workspace <strong>{p.tenant}</strong>. </> : null}{fresh ? "Nothing is connected yet. Start with a data source." : "Here is where things stand."}{alerts && !fresh && (() => { const l = alertLine(alerts), to = l.link === "approvals" && p.isAdmin ? "/access/approvals" : "/alerting"; return <> <a class="nbh-firing" data-testid="home-firing" data-firing={alerts.firing} data-tone={l.tone} href={to} onClick={go(to)}>{l.text}</a>.</>; })()}</p>
         </div>
         <div class="nbh-actions">
           <Button variant="outline" onClick={() => void run("palette.open")} data-testid="home-palette"><Icon name="search" size={15} />Search or run<Kbd>{mac() ? "⌘ K" : "Ctrl K"}</Kbd></Button>

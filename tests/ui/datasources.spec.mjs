@@ -190,6 +190,8 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await runWithPerson(page, "ext.nebula.datasources.create", { name: "x25-31", type: "opensearch", config: { baseUrl: fake.url } });
     await page.reload(); await ready(page);
     const side = page.getByTestId("ds-types");
+    // X25.p14-6: the name of a type button is what it shows (WCAG 2.5.3): no aria-label that differs from the visible text
+    expect(await side.locator("button.ds-tb").evaluateAll((bs) => bs.filter((b) => b.hasAttribute("aria-label")).length)).toBe(0);
     await expect(side.getByTestId("ds-health-help")).not.toHaveAttribute("open", "");
     await expect(side.getByText("Unreachable, refused or blocked")).toBeHidden();
     await side.getByText("What do the health states mean?").click();

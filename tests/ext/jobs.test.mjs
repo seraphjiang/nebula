@@ -73,7 +73,8 @@ test("P11-08: a heartbeat runs as nothing, not as a person who approved it", () 
   assert.match(M.runsAs({ kind: "heartbeat" }), /Nothing/);
   assert.equal(M.runsAs({ kind: "workflow.run" }), "The person who approved it");
   assert.equal(M.runsAs({ kind: "workflow.run" }, true), "The person who approves it");
-  assert.equal(M.runsAs({ kind: "workflow.run", identity: { type: "service", id: "si_x" } }), "service si_x");
+  assert.equal(M.runsAs({ kind: "workflow.run", identity: { type: "service", id: "si_x" } }), "A service identity", "X25.p14-3: a raw si_ id is never shown");
+  assert.equal(M.runsAs({ kind: "workflow.run", identity: { type: "service", id: "si_x" } }, false, "alert-eval"), "service alert-eval");
 });
 
 test("the needs-a-person queue lists what will not run by itself, and only that", () => {
