@@ -53,6 +53,8 @@ type DialerOptions struct {
 	AllowLoopback bool
 	// Ports are the ports a channel may use; empty means 443. Tests add the port of their server.
 	Ports []int
+	// SMTPPorts are the relay ports and how each is secured ("tls": implicit, "starttls": upgrade, both required). Nil: 465 and 587. Tests add theirs.
+	SMTPPorts map[int]string
 	// RootCAs for tests (a TLS test server). Nil: the system roots.
 	TLS *tls.Config
 	// Connect and Timeout bound one attempt (defaults 2 s and 5 s).

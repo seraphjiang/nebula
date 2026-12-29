@@ -98,7 +98,6 @@ export function checkDeclaration(ch) {
     if (ch.recipients?.kind === "address") e.push("recipients.kind address is for smtp channels");
   } else if (a.protocol === "smtp") {
     if (a.request) e.push("adapter.request is for http-post; an smtp channel has a fixed message layout");
-    if (!hosts.length) e.push("an smtp channel names its relay host");
     if (ch.recipients?.kind !== "address") e.push("an smtp channel addresses people (recipients.kind address)");
     if (ch.format !== "html-email" && ch.format !== "text") e.push("an smtp channel is text or html-email");
   }
@@ -224,7 +223,7 @@ export function mockChannel() {
       const map = channel.adapter?.request?.bodyMap;
       let body = channel.format === "json" || channel.adapter?.request?.contentType === "application/json"
         ? JSON.stringify(map ? Object.fromEntries(Object.entries(map).map(([k, v]) => [k, String(v).replace(/\{\{(\w+)\}\}/g, (_, s) => String(m[s] ?? ""))])) : m)
-        : `${m.title}\n${m.summary}`;
+        : `${m.title} ${m.summary}`; // a mail body is built by core; the mock keeps the escaped text on one line
       const max = channel.limits?.maxBodyBytes ?? 8192;
       let r;
       if (Buffer.byteLength(body) > max) r = { status: "refused", reason: "vars_invalid" };

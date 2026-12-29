@@ -3,8 +3,11 @@ package notify
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"math/big"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -139,6 +142,9 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 	if err := CheckVars(req.Template, req.Vars); err != nil {
 		return refused(RefVarsInvalid)
 	}
+	if ct.Protocol == "smtp" && len(req.Target.Recipients) == 0 && tp.Class == ClassTest {
+		req.Target.Recipients = c.testRecipient(s.o.Now()) // a test mail goes to one address the channel already allows
+	}
 	switch ct.Recipients {
 	case "none", "":
 		if len(req.Target.Recipients) > 0 {
@@ -198,6 +204,16 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 	r, err := (Pipeline{Redact: s.o.Redact, Origin: origin}).Render(ct, req.Template, req.Vars, id, tn, req.IdempotencyKey, now.Format(time.RFC3339))
 	if err != nil {
 		return refused(RefVarsInvalid)
+	}
+	if ct.Protocol == "smtp" {
+		var env map[string]any
+		if json.Unmarshal(r.Body, &env) != nil {
+			return refused(RefVarsInvalid)
+		}
+		env["to"] = req.Target.Recipients
+		r.Body, _ = json.Marshal(env)
+		sum := sha256.Sum256(r.Body)
+		r.BodyHash = hex.EncodeToString(sum[:])
 	}
 	x := &Delivery{ID: id, Tenant: tn, Channel: c.ID, Template: req.Template, Class: string(tp.Class), Purpose: req.Purpose, Sender: sender, Status: "queued", EffectKey: effect,
 		BodyHash: r.BodyHash, BodyLen: len(r.Body), Redactions: r.Redacted, CreatedAt: now, NextAt: now, Payload: r.Body, Group: grp}
@@ -370,6 +386,10 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 	if probe {
 		defer s.endProbe(c)
 	}
+	if ct.Protocol == "smtp" {
+		s.deliverMail(ctx, x, c, ct, fin, now)
+		return
+	}
 	req, err := s.request(ctx, c, ct, x.Payload)
 	if err != nil {
 		fin("failed", "no_secret", 0)
@@ -384,6 +404,11 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 	req.Header["Idempotency-Key"] = shortHash(x.EffectKey)
 	resp := s.o.Dialer.Do(cctx, req)
 	x.Attempts++
+	s.finishAttempt(ctx, x, c, resp, fin, now)
+}
+
+// finishAttempt records the outcome of one attempt (any protocol): success, circuit health, permanent failure, retry or dead letter.
+func (s *Service) finishAttempt(ctx context.Context, x *Delivery, c *Channel, resp Response, fin func(status, reason string, code int), now time.Time) {
 	if resp.Result == ResultOK {
 		_, _ = s.db.health(ctx, x.Tenant, c.ID, true, "", now)
 		if c.State == ChannelFailing {
@@ -430,4 +455,67 @@ func (s *Service) lost(ctx context.Context, x *Delivery, c *Channel, fails int) 
 	case string(ClassAlert):
 		s.Signal(ctx, x.Tenant, "channel_failing:"+c.ID, "system.channel_failing", map[string]any{"channel": c.Name, "failures": max(fails, 1), "link": "/settings/notifications"}, c.ID)
 	}
+}
+
+// testRecipient picks the address a test mail goes to: the first address on the channel's own allowlist that is valid now (an approved external
+// address). A channel with none cannot be tested; the answer is "not sendable", never an address chosen from anywhere else.
+func (c *Channel) testRecipient(now time.Time) []string {
+	for _, e := range c.Recipients.External {
+		if c.RecipientAllowed(e.Address, now) && ValidAddress(e.Address) {
+			return []string{e.Address}
+		}
+	}
+	for _, u := range c.Recipients.Users {
+		if ValidAddress(u) {
+			return []string{u}
+		}
+	}
+	return nil
+}
+
+// deliverMail is the attempt of an smtp channel. The policy, state and breaker gates ran in deliver. The login is read from the vault here and
+// goes to the sender only; nothing built from it (no error, log or record) leaves this function.
+func (s *Service) deliverMail(ctx context.Context, x *Delivery, c *Channel, ct ChannelType, fin func(status, reason string, code int), now time.Time) {
+	var env struct {
+		Subject, Text, HTML string
+		To                  []string `json:"to"`
+	}
+	if json.Unmarshal(x.Payload, &env) != nil {
+		fin("failed", "payload", 0)
+		return
+	}
+	var to []string
+	for _, r := range env.To { // the allowlist is read again at the attempt: an address removed or expired since queueing gets nothing
+		if c.RecipientAllowed(r, now) {
+			to = append(to, r)
+		}
+	}
+	if len(to) == 0 {
+		fin("suppressed", "recipient", 0)
+		return
+	}
+	port, err := mailPort(s.o.Dialer, c.Config)
+	from, _ := c.Config["from"].(string)
+	if err != nil || s.o.Dialer == nil {
+		fin("failed", "config", 0)
+		return
+	}
+	tctx := tenant.WithPrincipal(ctx, tenant.Principal{TenantID: c.Tenant, UserID: "_notify", AuthMethod: tenant.AuthService})
+	vals, err := s.o.Secrets.Get(tctx, vaultName(c.ID))
+	login := vals[ct.CredSlot]
+	i := strings.Index(login, ":")
+	if err != nil || i < 1 {
+		fin("failed", "no_secret", 0)
+		return
+	}
+	cctx := ctx
+	if ct.TimeoutMs > 0 && ct.TimeoutMs <= 5000 {
+		var cancel context.CancelFunc
+		cctx, cancel = context.WithTimeout(ctx, time.Duration(ct.TimeoutMs)*time.Millisecond)
+		defer cancel()
+	}
+	resp := s.o.Dialer.SendMail(cctx, MailRequest{Host: c.EgressHost, Port: port, From: from, To: to, Subject: env.Subject, Text: env.Text, HTML: env.HTML,
+		Username: login[:i], Password: login[i+1:], MessageID: shortHash(x.EffectKey), Date: now, MaxBody: ct.maxBody()})
+	x.Attempts++
+	s.finishAttempt(ctx, x, c, resp, fin, now)
 }

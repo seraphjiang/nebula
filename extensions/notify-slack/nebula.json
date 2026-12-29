@@ -1,0 +1,34 @@
+{
+  "id": "nebula.notify.slack",
+  "name": "Slack notifications",
+  "version": "0.1.0",
+  "description": "Third party statement: with this channel, the title, summary and link of the messages you route to it are sent to Slack (hooks.slack.com), a third party service outside this installation. It is off unless an operator allows third party channels, and it sends only to the one incoming webhook URL an administrator stores as a write only secret. No OAuth, no app, no inbound actions. The core performs the request: pinned public address, no redirects. This extension holds no code and sees no message or secret.",
+  "categories": ["notifications"],
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "permissions": ["notify:provide"],
+  "contributes": {
+    "notifications": [
+      {
+        "id": "nebula.notify.slack",
+        "title": "Slack (incoming webhook)",
+        "engines": { "notify": "^1.0.0" },
+        "adapter": {
+          "kind": "declarative",
+          "protocol": "http-post",
+          "request": {
+            "method": "POST",
+            "contentType": "application/json",
+            "bodyMap": { "text": "*{{title}}*\n{{summary}}\n{{link}}" }
+          },
+          "credential": { "slot": "target", "inject": "url" }
+        },
+        "egress": { "hosts": ["hooks.slack.com"] },
+        "configSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+        "credentialSlots": [{ "slot": "target", "label": "Slack incoming webhook URL", "kind": "url" }],
+        "format": "markdown-lite",
+        "limits": { "maxBodyBytes": 4096, "maxPerMinute": 30, "timeoutMs": 5000 },
+        "recipients": { "kind": "none" }
+      }
+    ]
+  }
+}

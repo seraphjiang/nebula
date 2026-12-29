@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -421,9 +422,6 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Channel, erro
 	if !ok {
 		return nil, apierr.Validation("unknown channel type "+req.Type, "Install the extension that provides it.")
 	}
-	if ct.Protocol != "http-post" {
-		return nil, apierr.New(501, "protocol_unavailable", "the "+ct.Protocol+" protocol is not available yet", "Use a channel type with the http-post protocol.")
-	}
 	if req.Config == nil {
 		req.Config = map[string]any{}
 	}
@@ -432,6 +430,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Channel, erro
 		delete(req.Config, "host")
 	}
 	if err := checkConfig(ct, req.Config); err != nil {
+		return nil, apierr.Validation(err.Error(), "")
+	}
+	if err := s.checkMailConfig(ct, req.Config); err != nil {
 		return nil, apierr.Validation(err.Error(), "")
 	}
 	if d := s.o.Authz.Can(ctx, authz.FromTenant(p), authz.Create, authz.Ref{Tenant: p.TenantID, Type: authz.ChannelType}); !d.Allow {
@@ -613,8 +614,6 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 	return c, nil
 }
 
-var addrRe = regexp.MustCompile(`^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,200}$`)
-
 func checkRecipients(r Recipients, now time.Time) error {
 	if len(r.Users)+len(r.Domains)+len(r.External) > 200 {
 		return errors.New("at most 200 allowed recipients")
@@ -625,7 +624,7 @@ func checkRecipients(r Recipients, now time.Time) error {
 		}
 	}
 	for _, e := range r.External {
-		if !addrRe.MatchString(e.Address) {
+		if !ValidAddress(e.Address) {
 			return errors.New("an external recipient must be an address")
 		}
 		t, err := time.Parse(time.RFC3339, e.Until)
@@ -850,6 +849,13 @@ func checkSecret(ct ChannelType, host, value string) error {
 			return errors.New("the secret must not contain spaces or control characters")
 		}
 	}
+	if ct.Inject == "smtp-auth" {
+		i := strings.Index(value, ":")
+		if i < 1 || i == len(value)-1 {
+			return errors.New("the secret is user:password")
+		}
+		return nil
+	}
 	if ct.Inject == "url" {
 		u, err := url.Parse(value)
 		if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() != host || (u.Port() != "" && u.Port() != "443") || u.Fragment != "" {
@@ -863,6 +869,36 @@ func checkSecret(ct ChannelType, host, value string) error {
 }
 
 // request builds the outbound request of a channel: the secret is put in by core here, at send time, and nowhere else.
+// checkMailConfig checks the settings of an smtp channel: the sender address and the relay port (465 implicit TLS or 587 STARTTLS; 25 and every
+// other port are refused). The relay host is the egress host and went through chooseHost and hostPolicy like any host.
+func (s *Service) checkMailConfig(ct ChannelType, cfg map[string]any) error {
+	if ct.Protocol != "smtp" {
+		return nil
+	}
+	if f, _ := cfg["from"].(string); !ValidAddress(f) {
+		return errors.New("from must be one plain mailbox address")
+	}
+	if _, err := mailPort(s.o.Dialer, cfg); err != nil {
+		return err
+	}
+	return nil
+}
+
+func mailPort(d *Dialer, cfg map[string]any) (int, error) {
+	ps, _ := cfg["port"].(string)
+	if ps == "" {
+		ps = "587"
+	}
+	n, err := strconv.Atoi(ps)
+	if err != nil || d == nil {
+		return 0, errors.New("port must be 465 or 587")
+	}
+	if _, ok := d.smtpMode(n); !ok {
+		return 0, errors.New("port must be 465 (TLS) or 587 (STARTTLS); port 25 and plain text are refused")
+	}
+	return n, nil
+}
+
 func (s *Service) request(ctx context.Context, c *Channel, ct ChannelType, body []byte) (Request, error) {
 	tctx := tenant.WithPrincipal(ctx, tenant.Principal{TenantID: c.Tenant, UserID: "_notify", AuthMethod: tenant.AuthService})
 	vals, err := s.o.Secrets.Get(tctx, vaultName(c.ID))

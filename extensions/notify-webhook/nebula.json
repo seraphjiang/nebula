@@ -1,0 +1,34 @@
+{
+  "id": "nebula.notify.webhook",
+  "name": "Webhook notifications",
+  "version": "0.1.0",
+  "description": "Send alerts and reports to a webhook. The core performs the request: it resolves and pins the address of the one host an administrator names, refuses internal addresses, follows no redirect and keeps the target address in the vault. This extension holds no code and sees no message or secret.",
+  "categories": ["notifications"],
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "permissions": ["notify:provide"],
+  "contributes": {
+    "notifications": [
+      {
+        "id": "nebula.notify.webhook",
+        "title": "Webhook",
+        "engines": { "notify": "^1.0.0" },
+        "adapter": {
+          "kind": "declarative",
+          "protocol": "http-post",
+          "request": {
+            "method": "POST",
+            "contentType": "application/json",
+            "bodyMap": { "title": "{{title}}", "text": "{{summary}}", "state": "{{state}}", "severity": "{{severity}}", "at": "{{at}}", "link": "{{link}}" }
+          },
+          "credential": { "slot": "target", "inject": "url" }
+        },
+        "egress": { "hosts": [] },
+        "configSchema": { "type": "object", "properties": { "host": { "type": "string", "maxLength": 253 } }, "required": ["host"], "additionalProperties": false },
+        "credentialSlots": [{ "slot": "target", "label": "Webhook URL", "kind": "url" }],
+        "format": "json",
+        "limits": { "maxBodyBytes": 16384, "maxPerMinute": 60, "timeoutMs": 5000 },
+        "recipients": { "kind": "none" }
+      }
+    ]
+  }
+}

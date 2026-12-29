@@ -1,0 +1,30 @@
+{
+  "ID": "nebula.notify.email",
+  "Title": "Email (SMTP)",
+  "Extension": "nebula.notify.email",
+  "Protocol": "smtp",
+  "Method": "",
+  "ContentType": "",
+  "BodyMap": null,
+  "CredSlot": "login",
+  "Inject": "smtp-auth",
+  "Hosts": [],
+  "Format": "html-email",
+  "MaxBody": 16384,
+  "PerMinute": 30,
+  "TimeoutMs": 5000,
+  "Recipients": "address",
+  "Slots": null,
+  "Config": [
+    {
+      "Key": "from",
+      "Required": true,
+      "Max": 254
+    },
+    {
+      "Key": "port",
+      "Required": false,
+      "Max": 5
+    }
+  ]
+}
