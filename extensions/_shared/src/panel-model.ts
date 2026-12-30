@@ -18,7 +18,9 @@ export const builtinName = (typeId: string): "timeseries" | "table" | "stat" | u
   return n === "timeseries" || n === "table" || n === "stat" ? n : undefined;
 };
 
-export interface PanelQuery { ref: string; datasourceId: string; query: unknown; maxRows?: number }
+/** `language` (ppl, sql, promql, ...) is what the query is written in; with it the panel runs through POST /v1/query like Explorer and Metrics, and variables are bound by the server.
+ *  Panels saved before it existed have none: it is read from the shape of the stored query (panel-query.ts) and written on the next save. */
+export interface PanelQuery { ref: string; datasourceId: string; language?: string; query: unknown; maxRows?: number }
 export interface PanelViz { type: string; version?: string; options: Record<string, unknown> }
 export interface PanelV2 {
   id: string; title: string; description?: string;
@@ -33,7 +35,9 @@ export interface PanelV2 {
 export interface Variable {
   name: string;
   label?: string;
-  kind: "custom" | "text";
+  kind: "custom" | "text" | "query";
+  /** A `query` variable takes its choices from the first column of this query (run with the viewer's own rights, no variables inside it). */
+  source?: { datasourceId: string; language: string; text: string };
   /** Choices of a custom variable. */
   options?: string[];
   multi?: boolean;
@@ -145,9 +149,12 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
   (Array.isArray(d.variables) ? d.variables : []).forEach((v: unknown, i: number) => {
     if (!isObj(v) || typeof v.name !== "string" || !VAR_NAME.test(v.name)) { errors.push(`variables[${i}].name must be a letter or underscore followed by letters, digits or underscores.`); return; }
     if (vars.some((x) => x.name === v.name)) { errors.push(`variables[${i}].name "${v.name}" is used twice.`); return; }
-    const kind = v.kind === "text" ? "text" : "custom";
+    const kind = v.kind === "text" ? "text" : v.kind === "query" ? "query" : "custom";
+    const src = isObj(v.source) && typeof v.source.datasourceId === "string" && typeof v.source.text === "string" && typeof v.source.language === "string" && /^[a-z][a-z0-9_-]{0,20}$/.test(v.source.language) && v.source.text.length <= 4096
+      ? { datasourceId: v.source.datasourceId, language: v.source.language, text: v.source.text } : undefined;
+    if (kind === "query" && !src) { errors.push(`variables[${i}] is a query variable and needs source {datasourceId, language, text}.`); return; }
     const options = Array.isArray(v.options) ? v.options.filter((o): o is string => typeof o === "string").slice(0, 200) : undefined;
-    vars.push({ name: v.name, ...(typeof v.label === "string" ? { label: v.label } : {}), kind, ...(kind === "custom" ? { options: options ?? [] } : {}), ...(v.multi === true && kind === "custom" ? { multi: true } : {}), default: typeof v.default === "string" ? v.default : (options?.[0] ?? "") });
+    vars.push({ name: v.name, ...(typeof v.label === "string" ? { label: v.label } : {}), kind, ...(kind === "query" ? { source: src } : {}), ...(kind === "custom" ? { options: options ?? [] } : {}), ...(v.multi === true && kind !== "text" ? { multi: true } : {}), default: typeof v.default === "string" ? v.default : (options?.[0] ?? "") });
   });
   if (errors.length) return { ok: false, errors };
   const idOk = typeof d.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(d.id);

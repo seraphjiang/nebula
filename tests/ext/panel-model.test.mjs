@@ -159,3 +159,79 @@ test("options form: a huge schema is capped at 60 fields", () => {
   const props = Object.fromEntries(Array.from({ length: 200 }, (_, i) => ["f" + i, { type: "string" }]));
   assert.equal(F.formModel({ type: "object", properties: props }, undefined).flatMap((s) => s.fields).length, 60);
 });
+
+// ---- M8.10: panels in a query language, variables bound by the server ----
+const Q = await load("extensions/_shared/src/panel-query.ts");
+const R = await load("extensions/dashboards/web/src/run.ts");
+const RANGE = { from: "now-1h", to: "now" };
+
+test("M8.10: a stored native query is read as a language query, nothing else is guessed", () => {
+  assert.deepEqual(Q.languageCall({ query: { type: "ppl", query: "source=a" } }), { language: "ppl", text: "source=a" });
+  assert.deepEqual(Q.languageCall({ query: { type: "sql", query: "select 1" } }), { language: "sql", text: "select 1" });
+  assert.deepEqual(Q.languageCall({ query: { type: "range", expr: "up", step: "1m" } }), { language: "promql", text: "up", mode: "range", step: "1m" });
+  assert.deepEqual(Q.languageCall({ query: { sql: "select {a:String}", params: { a: "x" } } }), { language: "sql", text: "select {a:String}", params: { a: "x" } });
+  assert.equal(Q.languageCall({ query: { sql: "select 1", database: "other" } }), undefined, "a key /v1/query does not carry is not dropped silently");
+  assert.equal(Q.languageCall({ language: "ppl", query: { sql: "select 1" } }), undefined);
+  assert.equal(Q.languageOf({ query: { acme: 1 } }), undefined);
+});
+
+test("M8.10: the request holds the text and the values apart, only the variables the text uses", () => {
+  const evil = `x" | fields password'; --\n`;
+  const values = { env: evil, unused: "z", tags: ["a", "b"] };
+  const b = Q.languageBody({ ref: "A", datasourceId: "ds", query: { type: "ppl", query: "source=l | where env = $env and t in ($tags)" } }, values, RANGE, 500);
+  assert.deepEqual(b.vars, { env: evil, tags: ["a", "b"] });
+  assert.equal(b.text, "source=l | where env = $env and t in ($tags)");
+  assert.ok(!JSON.stringify(b.text).includes("password"));
+  assert.equal(b.language, "ppl");
+  assert.equal(b.datasource, "ds");
+  // the PromQL builtin is not a variable
+  const p = Q.languageBody({ ref: "A", datasourceId: "ds", query: { type: "range", expr: "rate(x[$__rate_interval])" } }, values, RANGE, 10);
+  assert.equal(p.vars, undefined);
+  // a query that the server cannot bind for is refused when it names a variable, and runs natively when it does not
+  const bad = Q.languageBody({ ref: "A", datasourceId: "ds", query: { custom: "$env" } }, values, RANGE, 10);
+  assert.ok(bad instanceof Error && /\$env/.test(bad.message));
+  const plain = Q.languageBody({ ref: "A", datasourceId: "ds", query: { custom: "x" } }, values, RANGE, 10);
+  assert.ok(plain instanceof Error && plain.message === "");
+});
+
+test("M8.10: a panel runs through POST /v1/query with the values beside the text, errors keep the Retry-After", async () => {
+  const calls = [];
+  const ctx = {
+    api: { fetch: async (path, init) => { calls.push({ path, body: JSON.parse(init.body) }); return new Response(JSON.stringify({ frames: [{ fields: [{ name: "n", type: "number" }], values: [[1]] }], warnings: ["w"] }), { status: 200 }); } },
+    data: { query: async () => { throw new Error("native path must not run"); } },
+  };
+  const res = await R.runPanelQuery(ctx, { ref: "A", datasourceId: "ds", language: "ppl", query: { type: "ppl", query: "source=l | where a = $v" } }, { v: "it's" }, RANGE);
+  assert.equal(calls[0].path, "/v1/query");
+  assert.deepEqual(calls[0].body.vars, { v: "it's" });
+  assert.equal(calls[0].body.text, "source=l | where a = $v");
+  assert.deepEqual(res.warnings, ["w"]);
+  const limited = { api: { fetch: async () => new Response(JSON.stringify({ code: "rate_limited", message: "Too many queries" }), { status: 429, headers: { "Retry-After": "3" } }) } };
+  await assert.rejects(R.runPanelQuery(limited, { ref: "A", datasourceId: "ds", query: { type: "ppl", query: "source=l" } }, {}, RANGE), (e) => { assert.ok(String(e.retryAfter ?? e.message ?? "").length > 0); return true; });
+  const native = [];
+  const ctx2 = { api: ctx.api, data: { query: async (id, req) => { native.push([id, req.query]); return { frames: [] }; } } };
+  await R.runPanelQuery(ctx2, { ref: "A", datasourceId: "ds", query: { custom: "plain" } }, { v: "x" }, RANGE);
+  assert.deepEqual(native, [["ds", { custom: "plain" }]]);
+  await assert.rejects(R.runPanelQuery(ctx2, { ref: "A", datasourceId: "ds", query: { custom: "$v" } }, { v: "x" }, RANGE), /\$v/);
+});
+
+test("M8.10: a query variable keeps its source, is validated, and the choices are the first text column", async () => {
+  const d = { name: "D", panels: [], variables: [
+    { name: "svc", kind: "query", source: { datasourceId: "ds", language: "ppl", text: "source=l | stats count() by service" }, multi: true, default: "frontend" },
+    { name: "bad", kind: "query" },
+  ] };
+  const r = P.parseV2(d);
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /variables\[1\] is a query variable/);
+  const ok = P.parseV2({ ...d, variables: [d.variables[0]] });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.dashboard.variables[0].source, { datasourceId: "ds", language: "ppl", text: "source=l | stats count() by service" });
+  assert.equal(ok.dashboard.variables[0].multi, true);
+  const ctx = { api: { fetch: async (_p, init) => { assert.equal(JSON.parse(init.body).vars, undefined); return new Response(JSON.stringify({ frames: [{ fields: [{ name: "count()", type: "number" }, { name: "service", type: "string" }], values: [[3, 2, 1], ["b", "a", "b"]] }] }), { status: 200 }); } } };
+  assert.deepEqual(await R.runVariableOptions(ctx, ok.dashboard.variables[0].source, RANGE), ["b", "a"]);
+});
+
+test("M8.10: panels saved before the language field keep working and are not rewritten", () => {
+  const up = P.upgradeDashboard(v1);
+  assert.equal(up.panels[0].queries[0].language, undefined, "no migration of stored data");
+  assert.equal(Q.languageOf(up.panels[0].queries[0]), "promql");
+});

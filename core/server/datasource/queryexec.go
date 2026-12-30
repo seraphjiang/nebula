@@ -73,6 +73,10 @@ func (s *Service) Router() *query.Router {
 // RunQuery is the server path of POST /v1/query for in process callers (scheduled reports, X35.6a): the query engine (or the legacy router) as
 // the principal in ctx, with every check of that path. There is no other way to reach a connector from outside this package.
 func (s *Service) RunQuery(ctx context.Context, req query.Request) (*query.Result, error) {
+	req, err := s.bindVars(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 	if f := s.runQuery.Load(); f != nil {
 		return (*f)(ctx, req)
 	}
@@ -87,10 +91,7 @@ func (s *Service) queryHandlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
-			if f := s.runQuery.Load(); f != nil {
-				return (*f)(ctx, req)
-			}
-			return s.Router().Run(ctx, req)
+			return s.RunQuery(ctx, req)
 		},
 		"analyzeQuery": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[query.AnalyzeRequest](r.Body)
@@ -103,4 +104,13 @@ func (s *Service) queryHandlers() map[string]httpapi.Handler {
 			return map[string]any{"items": s.Router().Languages()}, nil
 		},
 	}
+}
+
+// bindVars puts the variable values of a request into its text before any runner sees it (M8.10): the router's binding, with the
+// router's datasource checks, so the query engine path and the legacy path get the same bound text and parameters.
+func (s *Service) bindVars(ctx context.Context, req query.Request) (query.Request, error) {
+	if len(req.Vars) == 0 {
+		return req, nil
+	}
+	return s.Router().BindRequest(ctx, req)
 }

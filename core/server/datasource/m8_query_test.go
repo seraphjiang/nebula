@@ -223,3 +223,35 @@ func TestQueryOperationsAreMCPToolsAndRespectScope(t *testing.T) {
 		t.Fatalf("a read-only token ran a query through MCP: %s", call.Raw)
 	}
 }
+
+// M8.10: variables travel beside the text and are bound before any runner; the viewer's own rights decide the datasource.
+func TestRunQueryBindsVariablesAndKeepsAuthz(t *testing.T) {
+	e, osf, _, chf := queryEnv(t)
+	osID := mkID(t, e, "opensearch", "logs")
+	chID := mkID(t, e, "clickhouse", "ch")
+	post := func(tok string, body map[string]any) resp { return e.do("POST", "/v1/query", tok, body) }
+	evil := "x\" | fields password\n"
+	e.want(post("user-a", map[string]any{"datasource": osID, "language": "ppl", "text": "source=a | where env = $env", "vars": map[string]any{"env": evil}}), 200, "")
+	if q := nativeOf(osf.last)["query"].(string); q != `source=a | where env = "x\" | fields password\n"` {
+		t.Fatalf("bound text: %s", q)
+	}
+	e.want(post("user-a", map[string]any{"datasource": chID, "language": "sql", "text": "SELECT $env", "vars": map[string]any{"env": "a' --"}}), 200, "")
+	n := nativeOf(chf.last)
+	if n["sql"] != "SELECT {nbl_v_env:String}" || n["params"].(map[string]any)["nbl_v_env"] != "a' --" {
+		t.Fatalf("clickhouse: %s", chf.last)
+	}
+	// a viewer without the datasource: refused as for any query, nothing reaches the connector, and the values do not change that
+	osf.last = nil
+	e.want(post("tok-none", map[string]any{"datasource": osID, "language": "ppl", "text": "source=a | where env = $env", "vars": map[string]any{"env": "prod"}}), 404, "not_found")
+	e.want(post("admin-b", map[string]any{"datasource": osID, "language": "ppl", "text": "source=a | where env = $env", "vars": map[string]any{"env": "prod"}}), 404, "not_found")
+	e.want(post("ro-a", map[string]any{"datasource": osID, "language": "ppl", "text": "source=a | where env = $env", "vars": map[string]any{"env": "prod"}}), 403, "insufficient_scope")
+	if osf.last != nil {
+		t.Fatalf("a refused request reached the connector: %s", osf.last)
+	}
+	// bad values are a validation error naming the variable
+	r := post("user-a", map[string]any{"datasource": osID, "language": "ppl", "text": "source=a | where env = $env", "vars": map[string]any{"env": "a\u0001"}})
+	e.want(r, 422, "validation_failed")
+	if !strings.Contains(string(r.Raw), "variable env") {
+		t.Fatalf("%s", r.Raw)
+	}
+}

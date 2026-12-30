@@ -216,7 +216,7 @@ test("p21a: a panel refused for query rate (429, Retry-After 3) counts down on i
   try {
     await b.put("rate", { id: "rate", name: "Rate", timeRange: { from: "now-1h", to: "now" }, panels: [{ id: "p", title: "Cpu", viz: { type: "nebula.viz.stat", options: {} }, queries: [{ ref: "A", datasourceId: b.prom, query: { type: "range", expr: "process_cpu_usage" } }], x: 0, y: 0, w: 6, h: 5 }], variables: [], requires: [], schemaVersion: 2, updatedAt: T });
     const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/rate");
-    const refuse = (headers) => page.route(/\/v1\/datasources\/[^/]+\/query$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
+    const refuse = (headers) => page.route(/\/v1\/(query|datasources\/[^/]+\/query)$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
     // R126-01: watch the panel's Retry button from the first frame it exists in: it must never be enabled at that moment (no one-render flash)
     await page.addInitScript(() => {
       window.__retrySeen = [];
@@ -249,7 +249,7 @@ test("p21a: a panel refused for query rate (429, Retry-After 3) counts down on i
     expect(idle.text).toBe("Retry");
     expect(idle.name.startsWith(idle.text)).toBe(true); // label in name: "Retry, Cpu"
     expect(idle.name).toMatch(/, Cpu$/);
-    await page.unroute(/\/v1\/datasources\/[^/]+\/query$/);
+    await page.unroute(/\/v1\/(query|datasources\/[^/]+\/query)$/);
     await refuse({});
     await retry.click();
     await expect(retry).toBeEnabled({ timeout: 10000 });

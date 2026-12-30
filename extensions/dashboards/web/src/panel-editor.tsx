@@ -8,7 +8,9 @@ import { QueryEditor } from "../../../_shared/src/qeditor";
 import { rangeError, type Range } from "../../../_shared/src/timerange";
 import { useType } from "../../../_shared/src/hooks";
 import { formModel as queryForm, startingQuery, validate, type Schema } from "../../../_shared/src/schema";
-import { interpolateDeep, type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
+import { runPanelQuery } from "./run";
+import { languageOf } from "../../../_shared/src/panel-query";
+import { type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
 import { humanError } from "../../../_shared/src/plain";
 import { ErrDetails } from "../../../_shared/src/errdetails";
 import { PanelViz, resolveType } from "./viz-adapter";
@@ -169,14 +171,14 @@ export function PanelDialog(p: PanelDialogProps) {
     if (!dsId || !valid || seededFor !== dsId || !armed) return;
     const ac = new AbortController();
     const t = setTimeout(() => {
-      p.ctx.data.query(dsId, { query: interpolateDeep(query, p.values), timeRange: own ?? p.range, maxRows: 200, signal: ac.signal })
+      runPanelQuery(p.ctx, { ref: "A", datasourceId: dsId, language: languageOf({ query }), query }, p.values, own ?? p.range, ac.signal)
         .then((r) => { if (!ac.signal.aborted) { setRes(r); setPerr(null); } }, (e) => { if (!ac.signal.aborted) { setRes(null); setPerr(humanError(e)); } });
     }, 400);
     return () => { clearTimeout(t); ac.abort(); };
   }, [qkey, valid, seededFor, armed, runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ok = valid && title.trim() && dsId && optErrs.length === 0;
-  const draft: PanelV2 = { ...p.panel, title: title.trim() || "Panel", viz: { type: typeId, version: typeInfo?.version ?? p.panel.viz.version, options }, queries: [{ ref: q0?.ref ?? "A", datasourceId: dsId, query, ...(q0?.maxRows !== undefined ? { maxRows: q0.maxRows } : {}) }], timeRange: own ?? undefined };
+  const draft: PanelV2 = { ...p.panel, title: title.trim() || "Panel", viz: { type: typeId, version: typeInfo?.version ?? p.panel.viz.version, options }, queries: [{ ref: q0?.ref ?? "A", datasourceId: dsId, ...(languageOf({ query }) ? { language: languageOf({ query }) } : {}), query, ...(q0?.maxRows !== undefined ? { maxRows: q0.maxRows } : {}) }], timeRange: own ?? undefined };
   return (
     <Dialog open onClose={p.onClose} title={p.isNew ? "Add panel" : "Edit panel"}
       actions={<><Button variant="ghost" onClick={p.onClose}>Cancel</Button><Button disabled={!ok} data-testid="pd-apply" onClick={() => p.onSave(draft)}>Apply</Button></>}>
@@ -210,29 +212,49 @@ export function PanelDialog(p: PanelDialogProps) {
 // ---------------------------------------------------------------- variables
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,30}$/;
 
-export function VariablesDialog(p: { variables: Variable[]; onClose: () => void; onSave: (v: Variable[]) => void }) {
+export function VariablesDialog(p: { variables: Variable[]; dss: { id: string; name: string; type: string; queryLanguages?: string[] }[]; onClose: () => void; onSave: (v: Variable[]) => void }) {
   const [rows, setRows] = useState<Variable[]>(p.variables.map((v) => ({ ...v })));
   const names = rows.map((r) => r.name);
   const errs = rows.map((r) => (!NAME.test(r.name) ? "Use letters, digits and underscore; start with a letter." : names.filter((n) => n === r.name).length > 1 ? "Names must be unique." : ""));
   const upd = (i: number, patch: Partial<Variable>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
     <Dialog open onClose={p.onClose} title="Variables" description="Use $name in a query to insert the value. Anyone viewing the dashboard can change the value."
-      actions={<><Button variant="ghost" onClick={p.onClose}>Cancel</Button><Button data-testid="vars-apply" disabled={errs.some(Boolean)} onClick={() => p.onSave(rows.map((r) => ({ ...r, options: r.kind === "custom" ? (r.options ?? []) : undefined })))}>Apply</Button></>}>
+      actions={<><Button variant="ghost" onClick={p.onClose}>Cancel</Button><Button data-testid="vars-apply" disabled={errs.some(Boolean) || rows.some((r) => r.kind === "query" && !(r.source?.datasourceId && r.source.text.trim()))} onClick={() => p.onSave(rows.map((r) => ({ ...r, options: r.kind === "custom" ? (r.options ?? []) : undefined, source: r.kind === "query" ? r.source : undefined })))}>Apply</Button></>}>
       <div class="vars" data-testid="vars-dialog">
         {rows.length === 0 && <p class="nb-hint">No variables yet.</p>}
         {rows.map((r, i) => (
           <div key={i} class="vars-row" role="group" aria-label={`Variable ${r.name || i + 1}`}>
             <Input label="Name" value={r.name} aria-invalid={errs[i] ? "true" : undefined} hint={errs[i] || undefined} onInput={(e) => upd(i, { name: (e.currentTarget as HTMLInputElement).value })} />
-            <Select label="Kind" value={r.kind} onChange={(e) => upd(i, { kind: (e.currentTarget as HTMLSelectElement).value as Variable["kind"] })} options={[{ value: "custom", label: "Choices" }, { value: "text", label: "Free text" }]} />
+            <Select label="Kind" value={r.kind} onChange={(e) => upd(i, { kind: (e.currentTarget as HTMLSelectElement).value as Variable["kind"] })} options={[{ value: "custom", label: "Choices" }, { value: "query", label: "From a query" }, { value: "text", label: "Free text" }]} />
             {r.kind === "custom" && <Input label="Choices (comma separated)" value={(r.options ?? []).join(", ")} onInput={(e) => { const o = (e.currentTarget as HTMLInputElement).value.split(",").map((x) => x.trim()).filter(Boolean); upd(i, { options: o, default: o.includes(r.default) ? r.default : (o[0] ?? "") }); }} />}
+            {r.kind === "query" && <SourceFields src={r.source} dss={p.dss} onChange={(source) => upd(i, { source })} />}
             <Input label="Default" value={r.default} onInput={(e) => upd(i, { default: (e.currentTarget as HTMLInputElement).value })} />
-            {r.kind === "custom" && <Checkbox label="Allow several values" checked={!!r.multi} onChange={(e) => upd(i, { multi: (e.currentTarget as HTMLInputElement).checked })} />}
+            {r.kind !== "text" && <Checkbox label="Allow several values" checked={!!r.multi} onChange={(e) => upd(i, { multi: (e.currentTarget as HTMLInputElement).checked })} />}
             <Button variant="ghost" size="sm" aria-label={`Remove variable ${r.name}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><Icon name="trash" size={14} />Remove</Button>
           </div>
         ))}
         <Button variant="outline" data-testid="vars-add" onClick={() => setRows((r) => [...r, { name: "", kind: "custom", options: [], default: "" }])}><Icon name="plus" size={14} />Add variable</Button>
       </div>
     </Dialog>
+  );
+}
+
+/** The query behind a query variable: a data source, the language it takes and the text. The first text column of the result is the list of choices. */
+function SourceFields(p: { src?: Variable["source"]; dss: { id: string; name: string; type: string; queryLanguages?: string[] }[]; onChange: (s: NonNullable<Variable["source"]>) => void }) {
+  const src = p.src ?? { datasourceId: "", language: "", text: "" };
+  const ds = p.dss.find((d) => d.id === src.datasourceId);
+  const langs = ds?.queryLanguages ?? [];
+  return (
+    <div class="vars-src" data-testid="var-source">
+      <Select label="Data source" value={src.datasourceId} onChange={(e) => { const id = (e.currentTarget as HTMLSelectElement).value; const l = p.dss.find((d) => d.id === id)?.queryLanguages ?? []; p.onChange({ ...src, datasourceId: id, language: l.includes(src.language) ? src.language : (l[0] ?? "") }); }}
+        options={[{ value: "", label: "Select..." }, ...p.dss.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))]} />
+      <Select label="Language" value={src.language} onChange={(e) => p.onChange({ ...src, language: (e.currentTarget as HTMLSelectElement).value })} options={langs.map((l) => ({ value: l, label: l.toUpperCase() }))} />
+      <div class="nb-field">
+        <label class="nb-label" for="var-src-text">Query for the choices</label>
+        <textarea id="var-src-text" class="qf-input" rows={2} spellcheck={false} data-testid="var-src-text" value={src.text} onInput={(e) => p.onChange({ ...src, text: (e.currentTarget as HTMLTextAreaElement).value })} />
+        <span class="nb-hint">The first text column is the list. It runs with your own access, and cannot use other variables.</span>
+      </div>
+    </div>
   );
 }
 

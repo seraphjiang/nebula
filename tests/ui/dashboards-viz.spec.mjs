@@ -6,11 +6,12 @@ import { startServer, installExtension, installCoreExtensions } from "../harness
 import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
 import { checkA11y } from "../harness/a11y.mjs";
+import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b50[1234]\b/] } });
 
 async function boot() {
-  const srv = await startServer({ extensions: ["dashboards"] });
+  const srv = await startServer({ env: ALLOW_LOOPBACK, extensions: ["dashboards"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   await installCoreExtensions(srv.url, token);
@@ -23,7 +24,7 @@ async function boot() {
   const ds = await call("POST", "/v1/datasources", { name: "static-demo", type: "static", config: {} });
   const put = (id, value) => call("PUT", `/v1/ext-storage/nebula.dashboards/user/dashboards:${id}`, { value });
   const get = async (id) => (await call("GET", `/v1/ext-storage/nebula.dashboards/user/dashboards:${id}`)).value;
-  return { srv, ds: ds.id, put, get };
+  return { srv, ds: ds.id, put, get, call };
 }
 const echo = (text) => ({ mode: "echo", text });
 const T = "2026-01-01T00:00:00Z";
@@ -85,15 +86,21 @@ test("panel editor: query field and live preview, type picker, apply adds a v2 p
 });
 
 test("variables: $name in a query follows the toolbar, the URL keeps the choice, the dialog edits them", async ({ browser }) => {
-  const { srv, ds, put, get } = await boot();
+  const { srv, put, get, call } = await boot();
   try {
+    // M8.10: a panel in PPL runs through POST /v1/query and the value travels beside the text. The page is answered here, echoing what it sent.
+    const os = await call("POST", "/v1/datasources", { name: "logs", type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } });
     await put("vars", { id: "vars", name: "Vars", timeRange: { from: "now-1h", to: "now" }, updatedAt: T, schemaVersion: 2, requires: [],
       variables: [{ name: "env", kind: "custom", options: ["prod", "dev"], default: "prod" }],
-      panels: [{ id: "p", title: "Env echo", viz: { type: "nebula.viz.table", options: {} }, queries: [{ ref: "A", datasourceId: ds, query: echo("env=$env") }], x: 0, y: 0, w: 12, h: 4 }] });
+      panels: [{ id: "p", title: "Env echo", viz: { type: "nebula.viz.table", options: {} }, queries: [{ ref: "A", datasourceId: os.id, query: { type: "ppl", query: "source=l | where env = $env" } }], x: 0, y: 0, w: 12, h: 4 }] });
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/dashboards/vars");
+    const sent = [];
+    await context.route(/\/v1\/query$/, (r) => { const b = JSON.parse(r.request().postData() ?? "{}"); sent.push(b); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ frames: [{ fields: [{ name: "echo", type: "string" }], values: [[`env=${b.vars?.env}`]] }], language: "ppl", datasource: os.id, datasourceType: "opensearch", text: b.text }) }); });
+    await page.reload();
     await expect(page.locator('[data-panel="p"]')).toContainText("env=prod");
     await page.getByTestId("var-env").selectOption("dev");
     await expect(page.locator('[data-panel="p"]')).toContainText("env=dev");
+    expect(sent.at(-1)).toMatchObject({ language: "ppl", text: "source=l | where env = $env", vars: { env: "dev" } });
     expect(page.url()).toContain("var-env=dev");
     await page.reload();
     await expect(page.locator('[data-panel="p"]')).toContainText("env=dev");
