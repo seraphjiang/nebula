@@ -255,11 +255,22 @@ test("R119-03: 'Reason given' follows the fixed sentence for a paused job on Rul
   const typed = "Maintenance <b>window</b> until Friday";
   const group = { ...base, name: "Service health", state: "active", approvedHash: "h", rules: ["r1"], schedule: { state: "paused", reason: "The job is paused until 2026-12-30 12:00 UTC.", reasonGiven: typed } };
   const line = G.groupLine(group, "Service health").text;
-  assert.match(line, /is paused\. Resume it on the Jobs page\. The job is paused until 2026-12-30 12:00 UTC\. Reason given: Maintenance <b>window<\/b> until Friday$/);
+  assert.match(line, /is paused\. Resume it on the Jobs page\. Reason given: Maintenance <b>window<\/b> until Friday$/);
   assert.equal(M.groupState(group.state, group.schedule, group, "Service health").text, line, "Rules");
   assert.ok(F.alertLine(await F.alertState(mk([group]))).text.includes("Reason given: " + typed), "Home");
   assert.ok(A.approvedText({ ...group, id: "ag_1", hash: "h", interval: "1m", identity: "si", approvedHash: "h" }).includes("Reason given: " + typed), "the approval answer");
   assert.equal(G.groupLine({ ...group, schedule: { ...group.schedule, reasonGiven: "x".repeat(300) } }).text.split("Reason given: ")[1].length, 200, "capped");
+  // R120-03: cut by code points (an emoji at the boundary stays whole), the server drops bidi and zero width marks
+  const emoji = G.groupLine({ ...group, schedule: { ...group.schedule, reasonGiven: "x".repeat(199) + "\u{1F600}tail" } }).text.split("Reason given: ")[1];
+  assert.equal(emoji, "x".repeat(199) + "\u{1F600}", "no split surrogate pair");
+  // R120-02: the paused line reads once, on every screen, with the reason after it
+  const fixed = { state: "paused", reason: "The evaluation job is paused.", reasonGiven: typed };
+  const once = G.groupLine({ ...group, schedule: fixed }, "Service health").text;
+  assert.equal(once, "Not checked: the job that checks Service health is paused. Resume it on the Jobs page. Reason given: " + typed);
+  assert.equal((once.match(/paused/g) ?? []).length, 1, "paused is said once");
+  assert.equal(M.groupState(group.state, fixed, group, "Service health").text, once, "Rules and Alerts");
+  assert.ok(F.alertLine(await F.alertState(mk([{ ...group, name: "Service health", schedule: fixed }]))).text.includes(once), "Home");
+  assert.equal(A.approvedText({ ...group, name: "Service health", id: "ag_1", hash: "h", interval: "1m", identity: "si", approvedHash: "h", schedule: fixed }), `"Service health" is approved. ` + once, "Approvals");
   assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "paused" } }).text, /Reason given/, "absent when the server sent none");
   assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "waiting", reasonGiven: typed } }).text, /Reason given/, "only a paused job shows it");
 });
