@@ -80,4 +80,4 @@ Compatibility: `VIZ_API_VERSION` is semver; declare `engines.viz` as the major y
 
 ## 5. Status
 
-Done: `conformViz`, fixtures loader, `nebula ext new --kind viz`, the template, this guide. Not done: `nebula ext build` as a subcommand (the budget is enforced by the template's `scripts/build.mjs` and CI today); the keyboard and theme checks against a real browser; the Playwright visual snapshots a pack may add. Wave 2 packs are separate work (backlog X28.5).
+Done: `conformViz`, fixtures loader, `nebula ext new --kind viz`, the template, this guide. `nebula ext build` and `nebula ext validate` now exist for any extension, but a pack still enforces its size budget in the template's `scripts/build.mjs` and CI. Not done: the keyboard and theme checks against a real browser; the Playwright visual snapshots a pack may add. Wave 2 packs are separate work (backlog X28.5).

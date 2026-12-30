@@ -28,7 +28,9 @@ var (
 
 func extNew(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("ext new", flag.ContinueOnError)
-	kind := fs.String("kind", "", "kind of extension to scaffold: viz")
+	kind := fs.String("kind", "", "kind of extension to scaffold: viz (default: the worked example of docs/EXTENSION-GUIDE.md)")
+	publisher := fs.String("publisher", "acme", "publisher namespace of a new extension: its id is <publisher>.<name> (change it to yours)")
+	outDir := fs.String("out", "", "directory to write a new extension to (default ./<name>)")
 	id := fs.String("id", "", "pack id, dotted lower case (for example acme.viz-flow)")
 	types := fs.String("types", "bars", "comma separated short names of the visualization types")
 	name := fs.String("name", "", "human name of the pack (default from the id)")
@@ -43,7 +45,10 @@ func extNew(args []string, out io.Writer) error {
 		}
 	}
 	if len(pos) != 1 {
-		return fmt.Errorf("usage: nebula ext new <dir> --kind viz --id <pack-id> [--types a,b] [--name title]")
+		return usageErr("usage: nebula ext new <name> [--publisher acme] [--out dir]   |   nebula ext new <dir> --kind viz --id <pack-id> [--types a,b] [--name title]")
+	}
+	if *kind == "" || *kind == "ui" {
+		return extNewUI(pos[0], *publisher, *outDir, out)
 	}
 	if *kind != "viz" {
 		return fmt.Errorf("--kind must be viz (the only kind with a scaffold so far), got %q", *kind)

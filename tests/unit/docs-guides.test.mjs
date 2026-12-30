@@ -87,7 +87,7 @@ function goSubcommands() {
 test("every nebula subcommand and flag in the command blocks is one the code defines for that command", () => {
   const { top, ext } = goSubcommands();
   for (const c of ["serve", "dev", "ext", "config", "healthcheck", "version"]) assert.ok(top.has(c), `the parser found the ${c} command in cmd/nebula/main.go`);
-  for (const c of ["keygen", "pack", "verify", "scan", "install"]) assert.ok(ext.has(c), `the parser found nebula ext ${c} in cmd/nebula/ext.go`);
+  for (const c of ["new", "validate", "build", "dev", "keygen", "pack", "sign", "verify", "publish", "scan", "install"]) assert.ok(ext.has(c), `the parser found nebula ext ${c} in cmd/nebula/ext.go`);
   const flags = goFlags();
   const config = read("docs/CONFIG.md");
   const lines = blocks(all).filter((b) => /^(bash|sh|)$/.test(b.lang)).flatMap((b) => b.body.split("\n")).map((l) => l.trim());
@@ -107,6 +107,8 @@ test("every nebula subcommand and flag in the command blocks is one the code def
       assert.ok(ok, `--${f[1]} is not a flag of "nebula ${key}" (it defines: ${[...own].join(", ") || "none"})`);
     }
   }
+  // X5: the author commands the guide teaches are real subcommands and each is shown in it
+  for (const c of ["new", "validate", "build", "dev", "pack", "sign", "publish"]) assert.ok(text["EXTENSION-GUIDE"].includes("nebula ext " + c), `the extension guide shows nebula ext ${c}`);
   assert.ok(seen >= 6 && flagged >= 8, `found the command lines (${seen}) and flags (${flagged})`);
   // the parser itself: a flag of another command is not accepted (mutation guard)
   assert.ok(!(flags.get("ext pack") ?? new Set()).has("server"), "--server belongs to ext install and upload, not to ext pack");
