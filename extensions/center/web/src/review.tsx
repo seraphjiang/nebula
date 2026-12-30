@@ -20,7 +20,7 @@ function Detail({ api, id, onBack, onChanged }: { api: Api; id: string; onBack: 
   const [busy, setBusy] = useState("");
   const load = async () => { try { setS(await api.submission(id)); setErr(null); } catch (e) { setErr(said(e)); } };
   useEffect(() => { setS(null); void load(); }, [id]);
-  if (err) return <div class="ce-pane"><ErrorState title="Could not load this submission" message={err.text} onRetry={() => void load()} testId="load-error" /><Button variant="ghost" onClick={onBack}>Back to the list</Button></div>;
+  if (err) return <div class="ce-pane"><ErrorState title="Could not load this submission" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} testId="load-error" /><Button variant="ghost" onClick={onBack}>Back to the list</Button></div>;
   if (!s) return <Skeleton lines={5} />;
   const st = submissionState(s.state);
   const careful = diffRows(s.diff).some((r) => r.tone === "danger") || !!s.diff?.first;
@@ -78,7 +78,7 @@ export function ReviewView({ api }: { api: Api }) {
     <section class="ce-pane" aria-labelledby="ce-q" data-testid="review-queue">
       <div class="ce-head"><h2 class="ce-h3" id="ce-q">Review queue</h2>
         <Select label="Show" value={state} onChange={(e: Event) => setState((e.target as HTMLSelectElement).value)} options={FILTERS} data-testid="queue-filter" /></div>
-      {err ? <ErrorState title="Could not load the queue" message={err.text} onRetry={() => void load()} retrying={loading} testId="load-error" />
+      {err ? <ErrorState title="Could not load the queue" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} retrying={loading} testId="load-error" />
         : !list ? <Skeleton lines={3} />
         : !list.length ? <div data-testid="queue-empty"><EmptyState icon="inbox" title={state === "submitted" ? "Nothing waits for review" : "Nothing here"} description={state === "submitted" ? "New submissions that pass the automated checks appear here." : "No submission is in this state."} /></div>
         : (

@@ -2,6 +2,7 @@
 // keeps a credential, and errors are turned into plain words by model.said().
 import type { ExtensionContext } from "@nebula/sdk";
 import type { Access, Def, Json, Problem } from "./model";
+import { failedRequest } from "../../../_shared/src/plain";
 
 export interface WorkflowRow { id: string; title: string; version: number; hash: string; owner?: string; updatedAt?: string; runAs?: string; definition?: Def }
 export interface StepRec { key: string; stepId: string; state: string; attempts?: number; startedAt?: string; finishedAt?: string; error?: { class: string; message: string }; rowsWritten?: number; output?: unknown; outputTruncated?: boolean }
@@ -30,7 +31,7 @@ export function createApi(ctx: ExtensionContext) {
     try { j = (await r.json()) as Json; } catch { /* no body */ }
     if (!r.ok) {
       const e = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-      throw Object.assign(new Error(String(e.message ?? `Request failed (${r.status}).`)), { code: e.code as string | undefined, hint: e.hint as string | undefined, status: r.status });
+      throw failedRequest(r, e, { rawCode: true });
     }
     return j as T;
   };

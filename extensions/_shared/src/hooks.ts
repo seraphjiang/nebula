@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Datasource, DatasourceType, ExtensionContext } from "@nebula/sdk";
+import { rateLimited } from "./plain";
 
 export interface DsState { list: Datasource[]; loading: boolean; error: string }
 
@@ -26,4 +27,4 @@ export function useType(ctx: ExtensionContext, type: string | undefined): Dataso
   return t;
 }
 
-export const errText = (e: unknown): string => (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e));
+export const errText = (e: unknown): string => rateLimited(e)?.text ?? (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e));

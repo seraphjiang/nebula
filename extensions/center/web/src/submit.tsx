@@ -74,7 +74,7 @@ export function SubmitView({ api, me, loaded, nav }: { api: Api; me: Publisher |
       </section>
       <section class="ce-pane" aria-labelledby="ce-mine" data-testid="my-submissions">
         <h2 class="ce-h3" id="ce-mine">Your submissions</h2>
-        {loadErr ? <ErrorState title="Could not load your submissions" message={loadErr.text} onRetry={() => void loadMine()} testId="load-error" />
+        {loadErr ? <ErrorState title="Could not load your submissions" message={loadErr.text} retryAfter={loadErr.retryAfter} onRetry={() => void loadMine()} testId="load-error" />
           : !mine ? <Skeleton lines={2} />
           : !mine.length ? <p class="ce-note" data-testid="no-submissions">Nothing submitted yet.</p>
           : (

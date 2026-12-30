@@ -70,7 +70,7 @@ export function PublisherTable({ api, onChanged }: { api: Api; onChanged: () => 
   return (
     <section class="ce-pane" aria-labelledby="ce-pubs" data-testid="publisher-table-pane">
       <div class="ce-head"><h2 class="ce-h3" id="ce-pubs">Publishers</h2><Button size="sm" onClick={() => setInvite(true)} data-testid="invite-open">Invite a publisher</Button></div>
-      {err ? <ErrorState title="Could not load publishers" message={err.text} onRetry={() => void load()} retrying={loading} testId="load-error" />
+      {err ? <ErrorState title="Could not load publishers" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} retrying={loading} testId="load-error" />
         : !list ? <Skeleton lines={3} />
         : !list.length ? <div data-testid="no-publishers"><EmptyState icon="users" title="No publishers yet" description="Invite someone. They join with the code, you verify them, then they can claim a namespace and submit." /></div>
         : (

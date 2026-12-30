@@ -2,6 +2,7 @@
 // Credentials typed into the page live only in the form state until the job is created, are sent once to the server (which keeps them in the
 // vault) and are never part of summary(), the page context or any command input.
 import type { ExtensionContext } from "@nebula/sdk";
+import { failedRequest, failureText } from "../../../_shared/src/plain";
 
 export interface Ds { id: string; name: string; type: string }
 export interface Desc { id: string; label: string; owner: string; signals: string[]; queryLanguage?: string; configSchema?: Schema; credentialSchema?: Schema }
@@ -30,7 +31,7 @@ export interface Form {
   range: "24h" | "7d" | "30d" | "all" | "custom"; from: string; to: string; names: string; window: string;
 }
 export interface State {
-  loading: boolean; setupError: string; isAdmin: boolean; types: Types | null; datasources: Ds[]; jobs: Job[];
+  loading: boolean; setupError: string; setupWait: number; isAdmin: boolean; types: Types | null; datasources: Ds[]; jobs: Job[];
   view: "list" | "wizard"; step: number; job: Job | null; form: Form;
   busy: "" | "create" | "plan" | "run" | "pause" | "cancel" | "verify" | "translate" | "import" | "save" | "delete"; error: string; hint: string; notice: string;
   confirm: "" | "run" | "cancel" | "delete";
@@ -42,7 +43,7 @@ export interface State {
 const side = (): Side => ({ type: "", mode: "datasource", datasourceId: "", config: {}, creds: {} });
 const blankForm = (): Form => ({ name: "", scope: { data: true, queries: false, dashboards: false }, source: side(), sink: side(), range: "24h", from: "", to: "", names: "", window: "1h" });
 const initial = (isAdmin: boolean): State => ({
-  loading: true, setupError: "", isAdmin, types: null, datasources: [], jobs: [], view: "list", step: 1, job: null, form: blankForm(), busy: "", error: "", hint: "", notice: "", confirm: "", tool: "",
+  loading: true, setupError: "", setupWait: 0, isAdmin, types: null, datasources: [], jobs: [], view: "list", step: 1, job: null, form: blankForm(), busy: "", error: "", hint: "", notice: "", confirm: "", tool: "",
   tq: { from: "spl", to: "ppl", text: "", result: null }, di: { importer: "", fileName: "", content: "", result: null, bindings: {} },
 });
 
@@ -60,10 +61,10 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     const r = await ctx.api.fetch(path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
     let j: Json | undefined;
     if (r.status !== 204) { try { j = (await r.json()) as Json; } catch { /* not json */ } }
-    if (!r.ok) throw Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { code: String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+    if (!r.ok) throw failedRequest(r, j);
     return j as T;
   };
-  const fail = (e: unknown) => { const x = e as Error & { hint?: string }; set({ busy: "", error: x.message, hint: x.hint ?? "" }); };
+  const fail = (e: unknown) => { const x = e as Error & { hint?: string }; set({ busy: "", error: failureText(e).text, hint: x.hint ?? "" }); };
   const form = (p: Partial<Form>) => set({ form: { ...s.form, ...p }, error: "", hint: "" });
   const sideOf = (w: "source" | "sink") => s.form[w];
   const patchSide = (w: "source" | "sink", p: Partial<Side>) => form({ [w]: { ...s.form[w], ...p } } as Partial<Form>);
@@ -129,13 +130,13 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     dispose() { gone = true; clearTimeout(timer); subs.clear(); },
 
     async init() {
-      set({ loading: true, setupError: "" });
+      set({ loading: true, setupError: "", setupWait: 0 });
       if (!s.isAdmin) { set({ loading: false }); return; }
       try {
         const [types, list, jobs] = await Promise.all([call<Types>("GET", "/v1/migrate/types"), ctx.data.listDatasources(), call<{ items: Job[] }>("GET", "/v1/migrate/jobs")]);
         set({ types, datasources: list as Ds[], jobs: jobs.items, loading: false, setupError: "", di: { ...s.di, importer: s.di.importer || types.importers[0]?.id || "" } });
         api.applyQuery();
-      } catch (e) { set({ loading: false, setupError: (e as Error).message }); }
+      } catch (e) { const f = failureText(e); set({ loading: false, setupError: f.text, setupWait: f.retryAfter }); }
     },
     /** /migrate?tool=dashboards&importer=grafana is how the Dashboards page links in (point dashboards.importer). */
     applyQuery() {

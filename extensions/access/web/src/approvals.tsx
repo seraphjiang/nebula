@@ -53,7 +53,7 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
 
 export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?: Names; focus?: string; go?: (path: string) => void }) {
   const [groups, setGroups] = useState<AlertGroup[] | null>(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""); const [wait, setWait] = useState(0);
   const [open, setOpen] = useState<AlertGroup | null>(null);
   const [done, setDone] = useState("");
   const [loading, setLoading] = useState(false);
@@ -63,7 +63,7 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
   const load = async () => {
     setLoading(true);
     try { const g = await api.groups(); setGroups(g); setErr(""); if (focus && !opened.current) { opened.current = true; const f = g.find((x) => x.id === focus && waiting(x)); if (f) setOpen(f); } }
-    catch (e) { setErr(said(e).text); } finally { setLoading(false); }
+    catch (e) { const s = said(e); setErr(s.text); setWait(s.retryAfter ?? 0); } finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, []);
   const list = (groups ?? []).filter(waiting);
@@ -71,7 +71,7 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
     <div class="ac-stack" data-testid="tab-approvals">
       <div class="ac-leadrow"><p class="ac-lead">Some things run on their own, as a service identity, and a person has to say yes first. Alert rule groups wait here.</p><HelpLink topic="access" section="approvals" /></div>
       {done && <p class="ac-ok" role="status" tabIndex={-1} ref={doneRef} data-testid="approve-done">{done}</p>}
-      {err ? <ErrorState title="Could not load alert groups" message={err} onRetry={() => void load()} retrying={loading} testId="approvals-error" />
+      {err ? <ErrorState title="Could not load alert groups" message={err} retryAfter={wait} onRetry={() => void load()} retrying={loading} testId="approvals-error" />
         : !groups ? <div data-testid="loading"><Skeleton lines={3} /></div>
         : !list.length ? <div data-testid="approvals-empty"><EmptyState icon="check" title="Nothing is waiting for approval" description="New alert groups, and groups whose identity, interval or queries changed, appear here until a person approves them." /></div>
         : (

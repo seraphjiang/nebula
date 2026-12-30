@@ -3,6 +3,7 @@
 // for real. Nothing here keeps a credential; the page runs with the signed-in session.
 import type { ExtensionContext } from "@nebula/sdk";
 import { actorOf, emptyDirectory, plainError, svcPlainError, type SvcBinding, type SvcIdentity, type Actor, type AccType, type Binding, type Datasource, type Directory, type Group, type Person, type Plain, type Role, type Step, type Template } from "./model";
+import { failedRequest } from "../../../_shared/src/plain";
 
 /** What the server says about one identity's sharing: what the caller may do, who else may use it (only a caller who may share sees the list). */
 export interface IdentityUse { ownedByMe: boolean; workspace: boolean; mine: string[]; grants?: { kind: "user" | "group" | "everyone"; id: string; name?: string; level: string }[] }
@@ -25,7 +26,7 @@ export function createStore(ctx: ExtensionContext) {
     try { j = (await r.json()) as Json; } catch { /* no JSON body */ }
     if (!r.ok) {
       const e = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-      throw Object.assign(new Error(String(e.message ?? `Request failed (${r.status}).`)), { code: e.code as string | undefined, hint: e.hint as string | undefined, status: r.status });
+      throw failedRequest(r, e, { rawCode: true });
     }
     return j as T;
   };

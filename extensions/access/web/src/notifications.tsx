@@ -112,7 +112,7 @@ function RouteDialog({ api, channels, policy, onClose, onDone }: { api: NotifyAp
 export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string) => void }) {
   const [chs, setChs] = useState<Channel[] | null>(null);
   const [policy, setPolicy] = useState<Policy | null>(null); const [policyErr, setPolicyErr] = useState("");
-  const [err, setErr] = useState(""); const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState(""); const [wait, setWait] = useState(0); const [loading, setLoading] = useState(false);
   const [add, setAdd] = useState(false); const [secret, setSecret] = useState<Channel | null>(null); const [route, setRoute] = useState(false);
   const [note, setNote] = useState(""); const [rowErr, setRowErr] = useState<{ id: string; text: string } | null>(null); const [busy, setBusy] = useState("");
   const [tests, setTests] = useState<Record<string, { tone: "success" | "danger" | "info"; text: string }>>({});
@@ -120,7 +120,7 @@ export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string)
   useEffect(() => () => { live.current = false; }, []);
   const load = async () => {
     setLoading(true);
-    try { setChs(await api.channels()); setErr(""); } catch (e) { setErr(said(e).text); }
+    try { setChs(await api.channels()); setErr(""); setWait(0); } catch (e) { const s = said(e); setErr(s.text); setWait(s.retryAfter ?? 0); }
     try { setPolicy(await api.policy()); setPolicyErr(""); } catch (e) { setPolicyErr(said(e).text); }
     setLoading(false);
   };
@@ -147,7 +147,7 @@ export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string)
       <div class="ac-leadrow"><p class="ac-lead">Where alerts and reports can be sent, and where alerts go. Nothing leaves Nebula until a channel has a secret, is approved, and the routing sends alerts to it.</p><HelpLink topic="access" section="notifications" /></div>
       {note && <p class="ac-ok" role="status" data-testid="notify-note">{note}</p>}
       <section aria-labelledby="ac-ch" class="ac-n-sec"><div class="ac-n-bar"><h3 class="ac-n-h3" id="ac-ch">Channels</h3><Button size="sm" onClick={() => { setNote(""); setAdd(true); }} data-testid="channel-add">Add a channel</Button></div>
-        {err ? <ErrorState title="Could not load channels" message={err} onRetry={() => void load()} retrying={loading} testId="channels-error" />
+        {err ? <ErrorState title="Could not load channels" message={err} retryAfter={wait} onRetry={() => void load()} retrying={loading} testId="channels-error" />
           : !chs ? <Skeleton lines={3} />
           : !chs.length ? <div data-testid="channels-empty"><EmptyState icon="send" title="No channels yet" description="Add a webhook, a Slack channel or an email relay. Adding one sends nothing by itself." /></div>
           : <ul class="ac-plain" data-testid="channels">{chs.map((c) => { const s = channelState(c.state); const set = (c.secretsSet ?? []).length > 0; const tr = tests[c.id]; return (

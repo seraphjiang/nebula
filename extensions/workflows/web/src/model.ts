@@ -1,3 +1,4 @@
+import { rateLimited } from "../../../_shared/src/plain";
 // The Workflows page model: the 15 built-in step kinds and their fields, editing the definition as plain data (immutable helpers addressed by a
 // path), the plain-words text for the server's rule codes (WF001 to WF026), run and step states, the start form, and the "who can run it" text.
 // Pure: no DOM, no network. The server stays the judge of every rule; this only helps a person write a definition and read what came back.
@@ -518,10 +519,11 @@ export const DELEGATION_STATUS: Record<string, { label: string; tone: Tone; text
 
 // ---------- server refusals in plain words ----------
 
-export interface Said { code: string; text: string; status: number }
+export interface Said { code: string; text: string; status: number; /** seconds the server asked to wait (429 only) */ retryAfter?: number }
 export function said(e: unknown): Said {
   const x = e as { code?: string; message?: string; hint?: string; status?: number };
   const code = x?.code ?? "", status = x?.status ?? 0;
+  const rl = rateLimited(e); if (rl) return { code, text: rl.text, status, retryAfter: rl.retryAfter };
   const map: Record<string, string> = {
     session_required: "Only a signed-in person can do this, not an access token. Use the web app.",
     version_conflict: "Someone saved this workflow after you opened it. Reload to see their changes, then make yours again.",
@@ -541,7 +543,6 @@ export function said(e: unknown): Said {
   if (status === 403) { const m = String(x.message ?? "").trim(); return { code, text: "You do not have permission for this." + (m ? " " + m.replace(/^./, (c) => c.toUpperCase()) + (/[.!?]$/.test(m) ? "" : ".") : ""), status }; }
   if (status === 404) return { code, text: "That workflow or run was not found, or you cannot see it.", status };
   if (status === 401) return { code, text: "Your session has ended. Sign in again.", status };
-  if (status === 429) return { code, text: "Too many requests. Try again in a moment.", status };
   if (status >= 500) return { code, text: "Nebula had a problem answering. Try again in a moment.", status };
   const m = String(x?.message ?? "").trim();
   const dev = /\/v1\/|[{}]|\bat \w+\.\w+/.test(m);

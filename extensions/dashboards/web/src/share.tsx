@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import type { ExtensionContext } from "@nebula/sdk";
 import { Alert, Button, Dialog, Input, Select, Skeleton } from "@nebula/ui";
 import { errText } from "../../../_shared/src/hooks";
-import { humanError } from "../../../_shared/src/plain";
+import { failedRequest, humanError } from "../../../_shared/src/plain";
 import { DASH_PREFIX } from "../../../_shared/src/models";
 
 // The Share dialog (X36.5a, docs/SHARING.md section 3). It only talks to the access API; who may open it, add people and how far is the
@@ -20,14 +20,14 @@ export const accessPath = (id: string) => `/v1/resources/${TYPE}/${encodeURIComp
 
 export async function readAccess(ctx: ExtensionContext, id: string): Promise<Access> {
   const r = await ctx.api.fetch(accessPath(id) + "/access");
-  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { message?: string }).message ?? `status ${r.status}`);
+  if (!r.ok) throw failedRequest(r, (await r.json().catch(() => ({}))) as { message?: string });
   return (await r.json()) as Access;
 }
 
 async function call(ctx: ExtensionContext, method: string, url: string, body?: unknown): Promise<Access> {
   const r = await ctx.api.fetch(url, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = (await r.json().catch(() => ({}))) as Access & { message?: string };
-  if (!r.ok) throw new Error(j.message ?? `status ${r.status}`);
+  if (!r.ok) throw failedRequest(r, j);
   return j;
 }
 

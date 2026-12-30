@@ -3,6 +3,7 @@
 
 export type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
 import { groupKind, groupLine, checks as kindChecks, needsPerson } from "../../../_shared/src/group-state";
+import { rateLimited } from "../../../_shared/src/plain";
 export { groupKind, groupLine };
 export interface Group {
   id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; version?: number;
@@ -19,7 +20,7 @@ export interface Rule {
 export interface Instance { rule: string; fingerprint: string; state: string; since: string; labels?: Record<string, string>; masked?: boolean; ack?: { by: string; at: string; note?: string } }
 export interface AlertEvent { id: string; rule: string; fingerprint: string; from: string; to: string; at: string; masked?: boolean; silenceIds?: string[]; sample?: { value?: number; labels?: Record<string, string> } }
 export interface Silence { id: string; matchers: { key: string; op: string; value: string }[]; ruleIds?: string[]; scope?: string[]; startsAt: string; endsAt: string; reason: string; createdBy: string; active: boolean; broad: boolean; expiredAt?: string }
-export interface Said { code: string; text: string; status: number; permission?: string }
+export interface Said { code: string; text: string; status: number; permission?: string; /** seconds the server asked to wait (429 only) */ retryAfter?: number }
 /** What this extension was granted (alerts:write carries alerts:read), probed once; and whether the person is an administrator (a convenience: the server decides). */
 export interface Can { read: boolean; write: boolean; silence: boolean; admin: boolean; /** X25.p19-4: the extension may change alerts here, the person's own role may not (a viewer) */ roleLimited?: boolean }
 
@@ -145,6 +146,7 @@ export function checkPause(reason: string, hours: number): string {
 export function said(e: unknown): Said {
   const x = e as { code?: string; message?: string; hint?: string; status?: number };
   const code = x?.code ?? "", status = x?.status ?? 0, raw = String(x?.message ?? "");
+  const rl = rateLimited(e); if (rl) return { code, text: rl.text, status, retryAfter: rl.retryAfter };
   const perm = /needs the "([a-z:]+)" permission/.exec(raw)?.[1];
   if (perm) return { code: "permission", status, permission: perm, text: perm === "alerts:silence" ? "This extension was not given the right to mute alerts." : perm === "alerts:write" ? "This extension was not given the right to change alert rules or acknowledge alerts." : "This extension was not given the right to read alerts." };
   const map: Record<string, string> = {

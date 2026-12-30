@@ -7,6 +7,7 @@ export interface RunRec {
   createdAt?: string; startedAt?: string; finishedAt?: string; nextAttemptAt?: string; errorCode?: string; errorMessage?: string; resultSummary?: string;
 }
 import { groupLine } from "../../../_shared/src/group-state";
+import { rateLimited } from "../../../_shared/src/plain";
 export interface Job {
   id: string; name: string; description?: string; kind: string; state: string; stateReason?: string; stateUntil?: string; hash: string; version?: number;
   schedules?: Schedule[]; identity?: { type?: string; id?: string }; binding?: { approvedBy?: string; approvedAt?: string; expiresAt?: string; level?: string };
@@ -14,7 +15,7 @@ export interface Job {
   nextRun?: string; notScheduled?: boolean; workflowChanged?: boolean; lastRun?: RunRec;
 }
 export interface Health { state: string; detail?: string; refused?: string[] }
-export interface Said { code: string; text: string; status: number }
+export interface Said { code: string; text: string; status: number; /** seconds the server asked to wait (429 only) */ retryAfter?: number }
 
 type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
 
@@ -214,6 +215,7 @@ export const workflowRunPath = (w: { id: string; workflow: string }) => `/workfl
 export function said(e: unknown): Said {
   const x = e as { code?: string; message?: string; hint?: string; status?: number };
   const code = x?.code ?? "", status = x?.status ?? 0;
+  const rl = rateLimited(e); if (rl) return { code, text: rl.text, status, retryAfter: rl.retryAfter };
   const map: Record<string, string> = {
     session_required: "Only a signed-in person can do this, not an access token. Use the web app.",
     step_up_required: "You must confirm your identity again before this can be approved, and this server cannot ask for that yet.",
@@ -231,7 +233,6 @@ export function said(e: unknown): Said {
   if (status === 403) { const m = String(x.message ?? "").trim(); return { code, text: "You do not have permission for this." + (m ? " " + m.replace(/^./, (c) => c.toUpperCase()) + (/[.!?]$/.test(m) ? "" : ".") : ""), status }; }
   if (status === 404) return { code, text: "That job or run was not found, or you cannot see it.", status };
   if (status === 401) return { code, text: "Your session has ended. Sign in again.", status };
-  if (status === 429) return { code, text: "Too many requests. Try again in a moment.", status };
   if (status >= 500) return { code, text: "Nebula had a problem answering. Try again in a moment.", status };
   const m = String(x?.message ?? "").trim();
   const dev = /\/v1\/|[{}]|\bat \w+\.\w+/.test(m);

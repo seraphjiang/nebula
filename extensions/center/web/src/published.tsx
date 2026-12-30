@@ -36,7 +36,7 @@ export function PublishedView({ api, admin }: { api: Api; admin: boolean }) {
     <div class="ce-stack" data-testid="published">
       <YankVsRevoke />
       {note && <p class="ce-err" role="alert" data-testid="version-error">{note.text}</p>}
-      {err ? <ErrorState title="Could not load published versions" message={err.text} onRetry={() => void load()} retrying={loading} testId="load-error" />
+      {err ? <ErrorState title="Could not load published versions" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} retrying={loading} testId="load-error" />
         : !list ? <Skeleton lines={4} />
         : !list.length ? <div data-testid="no-published"><EmptyState icon="store" title="Nothing is published yet" description={admin ? "Approved submissions appear here once you publish them." : "Your versions appear here once a reviewer approves and publishes them."} /></div>
         : list.map((x) => (

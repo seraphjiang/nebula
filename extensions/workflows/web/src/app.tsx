@@ -40,7 +40,7 @@ export function WorkflowList({ api, nav }: { api: Api; nav: Nav }) {
   return (
     <div class="wf-page" data-testid="workflows">
       <PageHeader title="Workflows" description="Chain queries, reshaping, writes and refreshes into steps that run on their own, and follow how each run went." actions={<><HelpLink topic="workflows" section="list" />{rows && rows.length > 0 && create}</>} />
-      {err ? <ErrorState title="Could not load workflows" message={err.text} onRetry={() => void load()} retrying={loading} testId="load-error" />
+      {err ? <ErrorState title="Could not load workflows" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} retrying={loading} testId="load-error" />
         : !rows ? <div data-testid="loading"><Skeleton lines={5} /></div>
         : !rows.length ? <div data-testid="empty"><EmptyState icon="bolt" title="No workflows yet" description="A workflow is a list of steps: ask a data source a question, reshape the rows, save them, then refresh a dashboard. Start with one step and add more." actions={create} /></div>
         : (
@@ -166,7 +166,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
 
   // someone who may run it but not open it (the Run permission does not include reading the definition): a plain start box
   if (loadErr && loadErr.status === 404 && !isNew && canRun) return <RunOnly api={api} id={id} runId={runId} nav={nav} />;
-  if (loadErr) return <div class="wf-page"><PageHeader title="Workflow" /><ErrorState title="Could not open this workflow" message={loadErr.text} onRetry={() => void load()} testId="load-error" /><Button variant="outline" onClick={() => nav.go("/workflows")}>Back to the list</Button></div>;
+  if (loadErr) return <div class="wf-page"><PageHeader title="Workflow" /><ErrorState title="Could not open this workflow" message={loadErr.text} retryAfter={loadErr.retryAfter} onRetry={() => void load()} testId="load-error" /><Button variant="outline" onClick={() => nav.go("/workflows")}>Back to the list</Button></div>;
   if (!def) return <div class="wf-page" data-testid="loading"><Skeleton lines={6} /></div>;
 
   const blocking = problems.length > 0;

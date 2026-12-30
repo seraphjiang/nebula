@@ -399,7 +399,7 @@ export function AlertingApp({ api, tab: first, query, go }: { api: Api; tab: str
       <PageHeader title="Alerting" description="See what is firing, who is looking at it, and which rules watch your data." actions={<HelpLink topic="alerting" section="alerts" />} />
       {!can ? <div data-testid="loading"><Skeleton lines={4} /></div>
         : !can.read ? <div data-testid="no-access"><Alert tone="warning" title="This extension may not read alerts"><span>It was installed without the right to see alert rules and states. An administrator can change that under Extensions.</span></Alert></div>
-        : err ? <ErrorState title="Could not load alerts" message={err.text} onRetry={() => void reload()} retrying={loading} testId="load-error" />
+        : err ? <ErrorState title="Could not load alerts" message={err.text} retryAfter={err.retryAfter} onRetry={() => void reload()} retrying={loading} testId="load-error" />
         : !d ? <div data-testid="loading"><Skeleton lines={5} /></div>
         : (
           <>

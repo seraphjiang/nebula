@@ -102,7 +102,7 @@ export function JobsList({ api, nav }: { api: Api; nav: Nav }) {
   return (
     <div class="jb-page" data-testid="jobs">
       <PageHeader title="Jobs" description="What Nebula does on a schedule, when it runs next and how the last runs went." actions={<HelpLink topic="jobs" section="list" />} />
-      {err ? <ErrorState title="Could not load jobs" message={err.text} onRetry={() => void load()} retrying={loading} testId="load-error" />
+      {err ? <ErrorState title="Could not load jobs" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} retrying={loading} testId="load-error" />
         : !jobs ? <div data-testid="loading"><Skeleton lines={5} /></div>
         : (
           <>
@@ -214,7 +214,7 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
   };
   const older = async () => { setBusy("older"); try { const r = await api.runs(id, more); setRuns((o) => [...o, ...r.items]); setMore(r.nextCursor); } catch (e) { setActErr(said(e)); } finally { setBusy(""); } };
   const back = <Button variant="ghost" size="sm" onClick={() => nav.go("/jobs")}><Icon name="chevron-left" size={14} />All jobs</Button>;
-  if (err) return <div class="jb-page"><PageHeader title="Job" actions={back} /><ErrorState title="Could not load this job" message={err.text} onRetry={() => void load()} testId="load-error" /></div>;
+  if (err) return <div class="jb-page"><PageHeader title="Job" actions={back} /><ErrorState title="Could not load this job" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} testId="load-error" /></div>;
   if (!job) return <div class="jb-page" data-testid="loading"><Skeleton lines={5} /></div>;
   const active = job.state === "active", paused = job.state === "paused", waiting = job.state === "pending_review";
   return (
@@ -270,7 +270,7 @@ export function ReportRunPage({ api, runId }: { api: Api; runId: string }) {
   const load = async () => { try { setRun(await api.reportRun(runId)); setErr(null); } catch (e) { setErr(said(e)); } };
   useEffect(() => { void load(); }, [runId]);
   const get = async () => { setBusy(true); setDlErr(null); try { await api.downloadReport(runId); } catch (e) { setDlErr(said(e)); } finally { setBusy(false); } };
-  if (err) return <div class="jb-page"><PageHeader title="Report" /><ErrorState title="This report file is not available" message={err.text} onRetry={() => void load()} testId="load-error" /></div>;
+  if (err) return <div class="jb-page"><PageHeader title="Report" /><ErrorState title="This report file is not available" message={err.text} retryAfter={err.retryAfter} onRetry={() => void load()} testId="load-error" /></div>;
   if (!run) return <div class="jb-page" data-testid="loading"><Skeleton lines={3} /></div>;
   return (
     <div class="jb-page" data-testid="report-run">

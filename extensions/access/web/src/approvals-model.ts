@@ -9,6 +9,7 @@ type Json = Record<string, unknown>;
 
 /** A group waits for a person when it is new, or when its identity, interval or a query changed after the last approval (the approved version keeps running meanwhile). */
 import { groupLine } from "../../../_shared/src/group-state";
+import { failedRequest, rateLimited } from "../../../_shared/src/plain";
 /** X25.p16-2: what the person is told after approving, from what the server says about the job (`scheduled` only when the job really is active), in the one shared sentence. */
 export const approvedText = (g: AlertGroup): string => {
   // R117-02: built from what the server answered (state, hashes, schedule), nothing is assumed
@@ -49,9 +50,10 @@ const SAYS: Record<string, string> = {
   audit_unavailable: "The audit log is not available, so nothing was approved. Try again later.",
 };
 /** A refusal as a sentence; the codes a click cannot fix are flagged so the button stays off. */
-export const said = (e: unknown, identity = "a service identity"): { code: string; text: string; final: boolean } => {
+export const said = (e: unknown, identity = "a service identity"): { code: string; text: string; final: boolean; retryAfter?: number } => {
   const x = (e ?? {}) as { code?: string; status?: number; hint?: string; details?: unknown };
   const code = x.code ?? "";
+  const rl = rateLimited(e); if (rl) return { code, text: rl.text, final: false, retryAfter: rl.retryAfter }; // R126-02
   if (/needs the "alerts:read" permission/.test(String((e as Error)?.message ?? ""))) return { code: "permission", text: "Access was not given the right to read alerts, so the groups waiting for approval cannot be listed here. An administrator can allow it under Extensions.", final: true };
   // X25.p18-1: a 403 forbidden_resource that is about the service identity (the server's hint names it, p24a also sends the code) is not "you cannot change this group"
   if (code === "identity_use_missing" || (code === "forbidden_resource" && /identity/i.test(String(x.hint ?? "") + JSON.stringify(x.details ?? "")))) return { code: "identity_use_missing", text: identityUseText(identity), final: true };
@@ -72,7 +74,7 @@ export function createApprovals(ctx: ExtensionContext) {
     try { j = (await r.json()) as Json; } catch { /* no body */ }
     if (!r.ok) {
       const x = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-      throw Object.assign(new Error(String(x.message ?? `Request failed (${r.status}).`)), { code: x.code as string | undefined, hint: x.hint as string | undefined, details: x.details, status: r.status });
+      throw Object.assign(failedRequest(r, x, { rawCode: true }), { details: x.details });
     }
     return j as T;
   };

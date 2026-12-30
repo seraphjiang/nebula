@@ -2,6 +2,7 @@
 // a credential, and errors are turned into plain words by model.said().
 import type { ExtensionContext } from "@nebula/sdk";
 import type { Health, Job, ReportRun, RunRec } from "./model";
+import { failedRequest } from "../../../_shared/src/plain";
 
 type Json = Record<string, unknown>;
 
@@ -16,7 +17,7 @@ export function createApi(ctx: ExtensionContext) {
     try { j = (await r.json()) as Json; } catch { /* no body */ }
     if (!r.ok) {
       const e = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-      throw Object.assign(new Error(String(e.message ?? `Request failed (${r.status}).`)), { code: e.code as string | undefined, hint: e.hint as string | undefined, status: r.status });
+      throw failedRequest(r, e, { rawCode: true });
     }
     return j as T;
   };
@@ -44,7 +45,7 @@ export function createApi(ctx: ExtensionContext) {
         let j: Json = {};
         try { j = (await r.json()) as Json; } catch { /* no body */ }
         const e = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-        throw Object.assign(new Error(String(e.message ?? `Request failed (${r.status}).`)), { code: e.code as string | undefined, hint: e.hint as string | undefined, status: r.status });
+        throw failedRequest(r, e, { rawCode: true });
       }
       const name = /filename="([A-Za-z0-9._-]{1,100})"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "report";
       const url = URL.createObjectURL(await r.blob());

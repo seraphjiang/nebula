@@ -397,7 +397,7 @@ export function Migrate({ x }: { x: Store }) {
   const st = useStore(x);
   if (st.loading) return <div class="mg-page" data-testid="migrate" data-loading="true">{HEAD}<Skeleton lines={5} /></div>;
   if (!st.isAdmin) return <div class="mg-page" data-testid="migrate">{HEAD}<Alert tone="warning" title="Administrators only">Migration reads from one system and writes into another, so only an administrator can use this page.</Alert></div>;
-  if (st.setupError) return <div class="mg-page" data-testid="migrate">{HEAD}<ErrorState title="Could not load migrations" message={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.setupError) return <div class="mg-page" data-testid="migrate">{HEAD}<ErrorState title="Could not load migrations" message={st.setupError} retryAfter={st.setupWait} onRetry={() => void x.init()} /></div>;
   if (st.tool && st.view === "list") return <div class="mg-page" data-testid="migrate" data-view="tool">{HEAD}<Tools x={x} st={st} /><div><Button variant="ghost" data-testid="close-tool" onClick={() => x.closeTool()}>Back</Button></div></div>;
   return st.view === "wizard" ? <Wizard x={x} st={st} /> : <List x={x} st={st} />;
 }

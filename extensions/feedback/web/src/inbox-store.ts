@@ -1,5 +1,6 @@
 // State of the feedback inbox (admins: everything of the workspace; others: what they sent), apart from its view.
 import type { ExtensionContext } from "@nebula/sdk";
+import { failedRequest, failureText } from "../../../_shared/src/plain";
 
 export type Status = "new" | "triaged" | "done" | "wont-fix";
 export const STATUSES: { value: Status; label: string; tone: "primary" | "warning" | "success" | "neutral"; plain: string }[] = [
@@ -17,15 +18,15 @@ export interface Item {
 }
 export interface Counts { new: number; triaged: number; done: number; "wont-fix": number; total: number }
 export interface Inbox {
-  loading: boolean; error: string; hint: string; admin: boolean; items: Item[]; counts: Counts; next: string; more: boolean;
+  loading: boolean; error: string; wait: number; hint: string; admin: boolean; items: Item[]; counts: Counts; next: string; more: boolean;
   status: "" | Status; category: "" | "bug" | "idea" | "question"; q: string;
-  detail: Item | null; detailLoading: boolean; detailError: string; busy: "" | "status" | "comment" | "delete" | "export"; notice: string; undo: { id: string; status: Status } | null;
+  detail: Item | null; detailLoading: boolean; detailError: string; detailWait: number; busy: "" | "status" | "comment" | "delete" | "export"; notice: string; undo: { id: string; status: Status } | null;
 }
 const zero: Counts = { new: 0, triaged: 0, done: 0, "wont-fix": 0, total: 0 };
 
 export function createInbox(ctx: ExtensionContext) {
   const admin = (ctx.user.scopes ?? []).includes("admin") || ctx.user.roles.includes("admin");
-  let s: Inbox = { loading: true, error: "", hint: "", admin, items: [], counts: zero, next: "", more: false, status: "", category: "", q: "", detail: null, detailLoading: false, detailError: "", busy: "", notice: "", undo: null };
+  let s: Inbox = { loading: true, error: "", wait: 0, hint: "", admin, items: [], counts: zero, next: "", more: false, status: "", category: "", q: "", detail: null, detailLoading: false, detailError: "", detailWait: 0, busy: "", notice: "", undo: null };
   const subs = new Set<() => void>();
   const set = (p: Partial<Inbox>) => { s = { ...s, ...p }; for (const f of [...subs]) { try { f(); } catch (e) { ctx.log.warn("feedback inbox subscriber failed", { error: String((e as Error)?.message ?? e) }); } } };
   let seq = 0;
@@ -35,7 +36,7 @@ export function createInbox(ctx: ExtensionContext) {
     if (r.status === 204) return undefined as T;
     let j: Record<string, unknown> = {};
     try { j = (await r.json()) as Record<string, unknown>; } catch { /* not JSON */ }
-    if (!r.ok) throw Object.assign(new Error(String(j.message ?? `Request failed (${r.status}).`)), { hint: j.hint as string | undefined, status: r.status });
+    if (!r.ok) throw failedRequest(r, j, { rawCode: true });
     return j as T;
   };
   const query = (extra: Record<string, string> = {}) => {
@@ -52,17 +53,17 @@ export function createInbox(ctx: ExtensionContext) {
     subscribe(f: () => void) { subs.add(f); return () => void subs.delete(f); },
     async load() {
       const my = ++seq;
-      set({ loading: true, error: "", hint: "" });
+      set({ loading: true, error: "", wait: 0, hint: "" });
       try {
         const r = await call<{ items: Item[]; counts: Counts; nextCursor?: string }>("GET", query());
         if (my !== seq) return;
         set({ loading: false, items: r.items, counts: { ...zero, ...r.counts }, next: r.nextCursor ?? "", more: !!r.nextCursor });
-      } catch (e) { if (my === seq) set({ loading: false, error: (e as Error).message, hint: (e as { hint?: string }).hint ?? "" }); }
+      } catch (e) { if (my === seq) set({ loading: false, error: failureText(e).text, wait: failureText(e).retryAfter, hint: (e as { hint?: string }).hint ?? "" }); }
     },
     async loadMore() {
       if (!s.next) return;
       try { const r = await call<{ items: Item[]; counts: Counts; nextCursor?: string }>("GET", query({ cursor: s.next })); set({ items: [...s.items, ...r.items], next: r.nextCursor ?? "", more: !!r.nextCursor, counts: { ...zero, ...r.counts } }); }
-      catch (e) { set({ error: (e as Error).message }); }
+      catch (e) { set({ error: failureText(e).text }); }
     },
     filter(p: Partial<Pick<Inbox, "status" | "category" | "q">>) { set(p); return api.load(); },
     /** Only the counts (for the unread badge): one small request. */
@@ -72,9 +73,9 @@ export function createInbox(ctx: ExtensionContext) {
       return r.counts?.new ?? 0;
     },
     async open(id: string) {
-      set({ detailLoading: true, detailError: "", detail: s.items.find((i) => i.id === id) ?? null, notice: "" });
+      set({ detailLoading: true, detailError: "", detailWait: 0, detail: s.items.find((i) => i.id === id) ?? null, notice: "" });
       try { const d = await call<Item>("GET", `/v1/feedback/${encodeURIComponent(id)}?image=true`); set({ detail: d, detailLoading: false }); return d; }
-      catch (e) { set({ detailLoading: false, detailError: (e as Error).message, detail: null }); throw e; }
+      catch (e) { set({ detailLoading: false, detailError: failureText(e).text, detailWait: failureText(e).retryAfter, detail: null }); throw e; }
     },
     close() { set({ detail: null, detailError: "", notice: "", undo: null }); },
     // R40-02: remembers the earlier status so the notice can offer Undo (not offered after an undo itself).
@@ -86,7 +87,7 @@ export function createInbox(ctx: ExtensionContext) {
         const d = await call<Item>("PATCH", `/v1/feedback/${encodeURIComponent(id)}`, { status });
         set({ busy: "", detail: s.detail?.id === id ? { ...s.detail, ...d, image: s.detail.image, context: s.detail.context } : s.detail, items: s.items.map((i) => (i.id === id ? { ...i, status: d.status } : i)), notice: `Marked as ${statusOf(status).label.toLowerCase()}.`, undo: prev && opts.undo !== false ? { id, status: prev } : null });
         void api.unread().catch(() => undefined);
-      } catch (e) { set({ busy: "", error: (e as Error).message }); throw e; }
+      } catch (e) { set({ busy: "", error: failureText(e).text }); throw e; }
     },
     async undoStatus() {
       const u = s.undo;

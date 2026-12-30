@@ -1,3 +1,4 @@
+import { rateLimited } from "../../../_shared/src/plain";
 // The access model of the admin UI (X36.4): who holds what, derived only from what the list endpoints return (people, groups with members,
 // roles, bindings, data sources). Pure functions, no DOM, no network, so the rules are unit tested (tests/ext/access.test.mjs).
 // The rules mirror the server (core/server/auth/service.go effectiveQ, tenant.Principal): effective roles are the roles on the account, the
@@ -227,11 +228,12 @@ export function checklist(dir: Directory): Check[] {
 }
 
 // ---- refusals from the server, in plain words ----
-export interface Plain { code: string; field: "scopes" | "datasources" | "name" | "person" | "role" | "form"; text: string }
+export interface Plain { code: string; field: "scopes" | "datasources" | "name" | "person" | "role" | "form"; text: string; /** seconds the server asked to wait (429 only) */ retryAfter?: number }
 export function plainError(e: unknown): Plain {
   const x = (e ?? {}) as { code?: string; message?: string; hint?: string; status?: number };
   const code = x.code ?? "";
   const hint = x.hint ? " " + x.hint : "";
+  const rl = rateLimited(e); if (rl) return { code, field: "form", text: rl.text, retryAfter: rl.retryAfter }; // R126-02
   if (x.status === 501 || code === "not_implemented") return { code: "not_implemented", field: "form", text: "This is not available on this server yet. Ask your administrator." };
   switch (code) {
     case "escalation_refused": return { code, field: "role", text: "You cannot give access you do not have yourself. Choose something you hold, or ask an administrator who holds it." };

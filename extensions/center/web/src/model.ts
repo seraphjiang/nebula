@@ -1,3 +1,4 @@
+import { rateLimited } from "../../../_shared/src/plain";
 // Pure logic of the Extension center page: roles, plain words for states and permissions, the permission diff, the scan summary, form checks and
 // plain refusals. No DOM, no calls (store.ts makes those), so tests/ext/center.test.mjs can run it as it is.
 
@@ -13,7 +14,7 @@ export interface Submission { id: string; publisherId: string; extensionId: stri
 export interface VersionInfo { version: string; digest: string; publishedAt: string; yanked: boolean; yankReason?: string; yankedBy?: "publisher" | "reviewer"; deprecated?: string; revoked: boolean; revokeReason?: string; revokedBy?: "publisher" | "reviewer" }
 export interface CenterExt { id: string; publisherId: string; versions: VersionInfo[] }
 export interface Info { /** false: the center is not switched on (the server answers 200, not 404) */ enabled?: boolean; configured: boolean; indexKeyId?: string; indexKey?: string; serial: number; extensions: number; publishers: number; openSubmissions: number }
-export interface Said { code: string; text: string; status: number }
+export interface Said { code: string; text: string; status: number; /** seconds the server asked to wait (429 only) */ retryAfter?: number }
 
 type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
 
@@ -183,9 +184,9 @@ const CODES: Record<string, string> = {
 export function said(e: unknown): Said {
   const x = e as { code?: string; message?: string; hint?: string; status?: number };
   const code = x?.code ?? "", status = x?.status ?? 0;
+  const rl = rateLimited(e); if (rl) return { code, text: rl.text, status, retryAfter: rl.retryAfter };
   if (CODES[code]) return { code, text: CODES[code], status };
   if (status === 401) return { code, text: "Your session has ended. Sign in again.", status };
-  if (status === 429) return { code, text: "Too many requests. Try again in a moment.", status };
   if (status >= 500) return { code, text: "Nebula had a problem answering. Try again in a moment.", status };
   const m = String(x?.message ?? "").trim();
   const dev = /\/v1\/|[{}]|\bat \w+\.\w+/.test(m);

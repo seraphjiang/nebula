@@ -64,7 +64,7 @@ export function AccessApp({ x, tab, onTab, go, approvals, notify, focus }: { x: 
         <div data-testid="access-unavailable"><EmptyState icon="lock" title="Sign-in is not enabled on this server" description="Access is managed through people who sign in, and this server runs without sign-in. Ask your administrator to turn it on, then come back here." /></div>
       ) : st.error && (st.error.code === "forbidden" || st.error.code === "insufficient_scope") && st.loaded ? (
         <div data-testid="access-no-longer"><EmptyState icon="lock" title="You are no longer an administrator" description="Another administrator can give it back. Until then you can use the rest of the workspace as before." actions={<Button data-testid="access-home" onClick={() => (go ? go("/") : window.location.assign("/"))}>Go Home</Button>} /></div>
-      ) : st.error ? <ErrorState title="Could not load access" message={st.error.text} onRetry={() => void x.load()} retrying={st.loading} testId="load-error" />
+      ) : st.error ? <ErrorState title="Could not load access" message={st.error.text} retryAfter={st.error.retryAfter} onRetry={() => void x.load()} retrying={st.loading} testId="load-error" />
         : !st.loaded ? <div data-testid="loading"><Skeleton lines={6} /></div> : (
           <>
             {!hidden && tab === "matrix" && !subject && <Checklist items={items} onGo={onTab} onHide={() => { setHidden(true); setDismissed(true); }} />}

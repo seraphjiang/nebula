@@ -2,6 +2,7 @@
 // The draft lives only in this closure (memory): it is not stored, not published to the agent, and no other extension can reach it.
 import type { ExtensionContext, PageContextReport } from "@nebula/sdk";
 import { applyBoxes, cleanText, clampBox, dataUrlToBlob, encodeUnder, MAX_BYTES, thumbnail, toShot, ALLOWED, type Box, type Shot } from "./image";
+import { failedRequest, failureText } from "../../../_shared/src/plain";
 
 export type Category = "bug" | "idea" | "question";
 export const CATEGORIES: { value: Category; label: string; hint: string }[] = [
@@ -23,7 +24,7 @@ export function createDraft(ctx: ExtensionContext) {
   let s: Draft = fresh();
   const subs = new Set<() => void>();
   const set = (p: Partial<Draft>) => { s = { ...s, ...p }; for (const f of [...subs]) { try { f(); } catch (e) { ctx.log.warn("feedback subscriber failed", { error: String((e as Error)?.message ?? e) }); } } };
-  const fail = (e: unknown) => { const x = e as Error & { hint?: string }; set({ busy: "", error: x?.message ?? "Something went wrong.", hint: x.hint ?? "" }); };
+  const fail = (e: unknown) => { const x = e as Error & { hint?: string }; set({ busy: "", error: failureText(e).text, hint: x.hint ?? "" }); };
 
   // R36-01: ctx.page.context needs a click or key press, shows the person a notice, and asks them before includeSensitive; it is read when the person
   // ticks the box or sends, never in the background. A sequence number drops an answer that a later tick has already replaced.
@@ -111,7 +112,7 @@ export function createDraft(ctx: ExtensionContext) {
         const r = await ctx.api.fetch("/v1/feedback", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) });
         let j: Record<string, unknown> = {};
         try { j = (await r.json()) as Record<string, unknown>; } catch { /* not JSON */ }
-        if (!r.ok) throw Object.assign(new Error(String(j.message ?? `Could not send (${r.status}).`)), { hint: j.hint as string | undefined });
+        if (!r.ok) throw failedRequest(r, j, { rawCode: true });
         set({ busy: "", sent: { id: String(j.id) }, text: "", shot: null, boxes: [], includeContext: false, includeSensitive: false, report: null, rev: s.rev + 1 });
         return j;
       } catch (e) { fail(e); throw e; }

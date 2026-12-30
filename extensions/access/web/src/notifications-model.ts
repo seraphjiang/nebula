@@ -3,6 +3,8 @@
 // A secret goes from the field to the server once and is never kept, shown or returned.
 import type { ExtensionContext } from "@nebula/sdk";
 import { said as approvalSaid } from "./approvals-model";
+import { failedRequest } from "../../../_shared/src/plain";
+import { rateLimited } from "../../../_shared/src/plain";
 
 export interface Channel {
   id: string; name: string; type: string; egressHost?: string; external?: boolean; state: string; version: number; hash: string; approvedHash?: string;
@@ -97,9 +99,10 @@ const EXTRA: Record<string, string> = {
   hash_mismatch: "The channel changed after you opened it. Reload and look again before you approve.", in_use: "The routing policy still sends alerts to this channel. Change the routing first.",
   host_refused: "That host is not allowed: internal addresses and hosts the operator has not allowed are refused.", channel_unknown: "That channel no longer exists.",
 };
-export const said = (e: unknown): { code: string; text: string; final: boolean } => {
+export const said = (e: unknown): { code: string; text: string; final: boolean; retryAfter?: number } => {
   const x = (e ?? {}) as { code?: string; status?: number; message?: string; hint?: string };
   const c = x.code ?? "";
+  const rl = rateLimited(e); if (rl) return { code: c, text: rl.text, final: false, retryAfter: rl.retryAfter }; // R126-02
   if (EXTRA[c]) return { code: c, text: EXTRA[c], final: false };
   // the server's own sentence for a refusal about hosts, levels and rights is more useful here than "only an administrator" (it may be a policy of the operator)
   if (x.status === 403 && x.message && !/\/v1\/|[{}]/.test(x.message) && !["session_required", "step_up_required", "four_eyes_unavailable"].includes(c)) {
@@ -119,7 +122,7 @@ export function createNotifyApi(ctx: ExtensionContext) {
     if (r.status === 204) return undefined as T;
     let j: Json = {};
     try { j = (await r.json()) as Json; } catch { /* no body */ }
-    if (!r.ok) { const x = (j.error && typeof j.error === "object" ? j.error : j) as Json; throw Object.assign(new Error(String(x.message ?? `Request failed (${r.status}).`)), { code: x.code as string | undefined, hint: x.hint as string | undefined, status: r.status }); }
+    if (!r.ok) { const x = (j.error && typeof j.error === "object" ? j.error : j) as Json; throw failedRequest(r, x, { rawCode: true }); }
     return j as T;
   };
   const C = "/v1/notify/channels", e = encodeURIComponent;

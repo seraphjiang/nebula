@@ -1,6 +1,7 @@
+import { rateLimited, retryAfterSeconds } from "../../../_shared/src/plain";
 // A small JSON client over ctx.api.fetch (the SDK's authenticated, same-origin fetch). One error type carries the server's apierr shape.
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public hint?: string) { super(message); this.name = "ApiError"; }
+  constructor(public status: number, public code: string, message: string, public hint?: string, public retryAfter = 0) { super(message); this.name = "ApiError"; }
 }
 export interface ReqOpts { body?: unknown; query?: Record<string, string | number | undefined>; signal?: AbortSignal }
 export interface Api {
@@ -30,7 +31,7 @@ export function createApi(fetchApi: (path: string, init?: RequestInit) => Promis
     if (text) { try { data = JSON.parse(text); } catch { /* not JSON */ } }
     if (!res.ok) {
       const e = (data ?? {}) as { code?: string; message?: string; hint?: string };
-      throw new ApiError(res.status, e.code ?? "http_" + res.status, e.message ?? "Request failed (HTTP " + res.status + ").", e.hint);
+      throw new ApiError(res.status, e.code ?? "http_" + res.status, e.message ?? "Request failed (HTTP " + res.status + ").", e.hint, retryAfterSeconds(res.headers?.get("Retry-After")));
     }
     return data as T;
   }
@@ -41,6 +42,7 @@ const ROLE_CODES = new Set(["permission_denied", "forbidden", "insufficient_scop
 /** A message a person can act on. 403s are an expected outcome for non-admins, not a crash. */
 export function describeError(e: unknown): string {
   if (e instanceof ApiError) {
+    const rl = rateLimited(e); if (rl) return rl.text; // R126-02: the shared sentence for a rate refusal
     if (e.status === 403 && ROLE_CODES.has(e.code)) return "Your role does not allow this." + (e.hint ? " " + e.hint : "");
     if (e.status === 401 && e.code === "unauthenticated") return "Your session has ended. Sign in again.";
     return e.message + (e.hint ? " " + e.hint : "");

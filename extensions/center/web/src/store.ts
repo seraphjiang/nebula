@@ -2,6 +2,7 @@
 // then decides by the signed-in person: a publisher reaches only own objects). Nothing here keeps a credential; errors become words in model.said().
 import type { ExtensionContext } from "@nebula/sdk";
 import type { CenterExt, Info, Publisher, Submission } from "./model";
+import { failedRequest } from "../../../_shared/src/plain";
 
 type Json = Record<string, unknown>;
 const e = encodeURIComponent;
@@ -18,7 +19,7 @@ export function createApi(ctx: ExtensionContext) {
     try { j = (await r.json()) as Json; } catch { /* no body */ }
     if (!r.ok) {
       const x = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-      throw Object.assign(new Error(String(x.message ?? `Request failed (${r.status}).`)), { code: x.code as string | undefined, hint: x.hint as string | undefined, status: r.status });
+      throw failedRequest(r, x, { rawCode: true });
     }
     return j as T;
   };

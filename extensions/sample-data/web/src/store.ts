@@ -1,5 +1,6 @@
 // State and behaviour of the Sample data page, separate from its view: the page, the commands (agent actions) and the tests all drive this.
 import type { ExtensionContext } from "@nebula/sdk";
+import { failedRequest, failureText } from "../../../_shared/src/plain";
 
 export interface Ds { id: string; name: string; type: string }
 export interface OptionDef { name: string; label: string; default: string; description: string }
@@ -41,10 +42,10 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     const r = await ctx.api.fetch(path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
     let j: Json | undefined;
     try { j = (await r.json()) as Json; } catch { /* not json */ }
-    if (!r.ok) throw Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { code: String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+    if (!r.ok) throw failedRequest(r, j);
     return j as T;
   };
-  const fail = (e: unknown) => { const x = e as Error & { hint?: string }; set({ busy: "", error: x.message, hint: x.hint ?? "" }); };
+  const fail = (e: unknown) => { const x = e as Error & { hint?: string }; set({ busy: "", error: failureText(e).text, hint: x.hint ?? "" }); };
   const ds = () => s.datasources.find((d) => d.id === s.dsId);
   const sink = () => s.catalog?.sinks.find((k) => k.type === ds()?.type);
   const existing = () => s.installs.find((i) => i.datasourceId === s.dsId);

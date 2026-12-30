@@ -88,7 +88,7 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
           onInput={(e) => { const v = (e.target as HTMLInputElement).value; setQ(v); clearTimeout(timer.current); timer.current = setTimeout(() => void x.filter({ q: v }), 250); }} />
       </div>
       <UndoNotice x={x} st={st} />
-      {st.error && !st.items.length ? <ErrorState title="Could not load feedback" message={st.error} hint={st.hint} onRetry={() => void x.load()} /> :
+      {st.error && !st.items.length ? <ErrorState title="Could not load feedback" message={st.error} hint={st.hint} retryAfter={st.wait} onRetry={() => void x.load()} /> :
         st.loading && !st.items.length ? <div data-testid="loading"><Skeleton lines={5} /></div> :
         !st.items.length ? (
           <EmptyState icon="inbox" title={filtered ? "Nothing matches" : st.admin ? "No feedback yet" : "You have not sent any feedback"}
@@ -147,7 +147,7 @@ export function InboxDetail({ x, id, onBack }: { x: InboxStore; id: string; onBa
   return (
     <div class="fb-page fb-detail" data-testid="feedback-detail">
       <p class="fb-back"><Button variant="ghost" size="sm" onClick={onBack} data-testid="back"><Icon name="chevron-left" size={14} />{st.admin ? "Feedback inbox" : "Your feedback"}</Button></p>
-      {st.detailError ? <ErrorState title="Could not open this feedback" message={st.detailError} onRetry={() => void x.open(id).catch(() => undefined)} /> :
+      {st.detailError ? <ErrorState title="Could not open this feedback" message={st.detailError} retryAfter={st.detailWait} onRetry={() => void x.open(id).catch(() => undefined)} /> :
         !d ? <Skeleton lines={6} /> : (<>
           <header class="fb-d-head">
             <div>

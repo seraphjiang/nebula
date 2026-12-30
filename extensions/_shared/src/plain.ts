@@ -12,8 +12,14 @@ export const retryAfterOf = (e: unknown): number => ((e as { status?: number } |
 /** Retry-After as whole seconds, at most 60; anything else (absent, a date, negative, decimal) is 0. Same rule as parseRetryAfter in the SDK host. */
 export const retryAfterSeconds = (v: string | null | undefined): number => (v != null && /^\s*\d+\s*$/.test(v) ? Math.min(60, parseInt(v, 10)) : 0);
 /** The error a failed ctx.api.fetch call throws: the server's message, code and hint, plus the status and the Retry-After wait, so humanError and retryAfterOf can read them. */
-export const failedRequest = (r: { status: number; headers?: { get(n: string): string | null } }, j?: { message?: unknown; code?: unknown; hint?: unknown }): Error =>
-  Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { status: r.status, retryAfter: retryAfterSeconds(r.headers?.get("Retry-After")), code: String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+export const failedRequest = (r: { status: number; headers?: { get(n: string): string | null } }, j?: { message?: unknown; code?: unknown; hint?: unknown }, o?: { /** keep a missing code missing (a mapper that tests `!code`) instead of "http_<status>" */ rawCode?: boolean }): Error =>
+  Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { status: r.status, retryAfter: retryAfterSeconds(r.headers?.get("Retry-After")), code: o?.rawCode ? (j?.code === undefined ? undefined : String(j.code)) : String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+/** R126-02: a rate refusal (429) as the shared plain sentence and the wait the server asked for; null for every other error. Every extension's sentence mapper starts with this, so the same refusal reads the same everywhere and a Retry button can count down. */
+/** The same words as the generic rate rule of humanError (the query-rate variants belong to the query paths of Explorer, Metrics and Trace, which use humanError). */
+const RATE_SENTENCE = "Too many requests. Wait a few seconds and try again.";
+export const rateLimited = (e: unknown): { text: string; retryAfter: number } | null => (e as { status?: number } | null)?.status === 429 ? { text: RATE_SENTENCE, retryAfter: retryAfterOf(e) } : null;
+/** The text a store shows for a failed request: the shared sentence for a rate refusal, otherwise the server's own message. */
+export const failureText = (e: unknown): { text: string; retryAfter: number } => { const rl = rateLimited(e); return rl ?? { text: String((e as Error)?.message ?? "Something went wrong."), retryAfter: 0 }; };
 export interface Human { /** seconds to wait before asking again, from the server's Retry-After (at most 60); only for a 429 */ retryAfter?: number; /** One sentence a person can act on. */ summary: string; /** The original text, only when it differs from the summary (API paths, ids, JSON); shown behind a "Details" disclosure. */ detail: string }
 
 const RULES: [RegExp, string][] = [
