@@ -212,6 +212,7 @@ type auditWatch struct {
 
 // verify runs a check (tail rows, 0 for all), keeps the state, writes the audit event and raises the alarm on a break.
 func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) audit.Result {
+	was := w.al.State().State
 	r, broke, err := w.al.CheckAndRecord(ctx, w.al.Options(tail))
 	if err != nil {
 		w.log.Error("audit chain check could not run", "trigger", trigger, "err", err)
@@ -223,6 +224,11 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 	}
 	_ = w.al.Record(ctx, audit.Entry{Action: "audit.verify", Target: "audit", Outcome: out, Tenant: audit.SystemTenant, Actor: "system",
 		Detail: map[string]any{"trigger": trigger, "state": r.State, "rows": r.Rows, "full": r.Full, "headSeq": r.HeadSeq, "firstBadSeq": r.BadSeq, "kind": r.Kind, "checkpoints": r.Marks, "anchor": r.Anchor}})
+	if was == audit.StateBroken && r.State == audit.StateOK && currentNotify != nil { // the condition ended: the notices in the inbox say so (p22-5)
+		for _, tn := range w.al.Tenants(ctx) {
+			currentNotify.ResolveNotices(ctx, tn, "audit.chain_broken")
+		}
+	}
 	if r.State == audit.StateBroken {
 		w.log.Error("AUDIT LOG INTEGRITY CHECK FAILED: the audit log was changed outside the server or its end was removed. Run `nebula audit verify` on the server and treat this as a security incident.",
 			"trigger", trigger, "kind", r.Kind, "firstBadSeq", r.BadSeq, "reason", r.Reason)

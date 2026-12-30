@@ -575,3 +575,46 @@ func (c *chainSite) cutTo(f func(db *sql.DB)) {
 	}
 	f(db)
 }
+
+// p22-5: the broken chain reaches the administrator inside the product, on a site that has no notification channel at all. The inbox is
+// administrators only and the notice can be marked read.
+func TestAuditChainBrokenNoticeIsInTheAdminInbox(t *testing.T) {
+	c := newChainSite(t)
+	ann := c.s.SignIn("ann", chainPass)
+	if r := c.s.Do("GET", "/v1/notices", "", nil, c.root...); r.Status != 200 || len(items(r)) != 0 || r.JSON["unread"] != float64(0) {
+		t.Fatalf("a sound site has notices: %d %s", r.Status, r.Raw)
+	}
+	c.restartAfter(func(db *sql.DB) {
+		if _, err := db.Exec(`UPDATE audit_events SET target='forged' WHERE seq=(SELECT MAX(seq)-1 FROM audit_events)`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	c.start()
+	root := c.s.SignIn("root", chainPass)
+	r := c.s.Do("GET", "/v1/notices", "", nil, root...)
+	c.s.mustStatus(t, "notices", r, 200)
+	its := items(r)
+	if len(its) != 1 || its[0]["kind"] != "audit.chain_broken" || r.JSON["unread"] != float64(1) || its[0]["read"] != false {
+		t.Fatalf("%s", r.Raw)
+	}
+	for _, k := range []string{"forged", "mallory", "@"} {
+		if strings.Contains(string(r.Raw), k) {
+			t.Errorf("the notice says %q: %s", k, r.Raw)
+		}
+	}
+	if x := c.s.Do("GET", "/v1/notices", "", nil, ann...); x.Status != 403 {
+		t.Fatalf("a viewer reads the inbox: %d", x.Status)
+	}
+	id, _ := its[0]["id"].(string)
+	if x := c.s.Do("POST", "/v1/notices/"+id+"/read", "", nil, ann...); x.Status != 403 {
+		t.Fatalf("a viewer marks a notice: %d", x.Status)
+	}
+	c.s.mustStatus(t, "read", c.s.Do("POST", "/v1/notices/"+id+"/read", "", nil, root...), 204)
+	r = c.s.Do("GET", "/v1/notices", "", nil, root...)
+	if r.JSON["unread"] != float64(0) || items(r)[0]["read"] != true {
+		t.Fatalf("%s", r.Raw)
+	}
+	if x := c.s.Do("POST", "/v1/notices/ni_"+strings.Repeat("a", 26)+"/read", "", nil, root...); x.Status != 404 {
+		t.Fatalf("unknown notice: %d", x.Status)
+	}
+}

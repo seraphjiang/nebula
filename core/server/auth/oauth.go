@@ -216,8 +216,8 @@ func (s *Service) oauthClientByID(ctx context.Context, id string) (*oauthClient,
 }
 
 func (s *Service) hOAuthRegister(w http.ResponseWriter, r *http.Request) {
-	if !s.allowIP(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
+	if ok, wait := s.allowIPWait(clientIP(r)); !ok {
+		w.Header().Set("Retry-After", retrySeconds(wait))
 		oauthErr(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many requests")
 		return
 	}
@@ -585,8 +585,8 @@ func (s *Service) hOAuthLogin(w http.ResponseWriter, r *http.Request) {
 		d := pageData{Title: "Sign in to continue", Kind: "login", Action: s.cfg.BasePath + "/oauth/login", Return: query, Error: msg}
 		s.renderPage(w, status, d)
 	}
-	if !s.allowIP(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
+	if ok, wait := s.allowIPWait(clientIP(r)); !ok {
+		w.Header().Set("Retry-After", retrySeconds(wait))
 		again("Too many attempts. Wait a minute.", http.StatusTooManyRequests)
 		return
 	}
@@ -595,6 +595,7 @@ func (s *Service) hOAuthLogin(w http.ResponseWriter, r *http.Request) {
 	var le lockedError
 	switch {
 	case errors.As(err, &le):
+		w.Header().Set("Retry-After", retrySeconds(le.until.Sub(s.now())))
 		again("Too many failed attempts. Try again later.", http.StatusTooManyRequests)
 		return
 	case errors.Is(err, errBadLogin):
@@ -616,8 +617,8 @@ func (s *Service) hOAuthLogin(w http.ResponseWriter, r *http.Request) {
 // ---- token endpoint ----
 
 func (s *Service) hOAuthToken(w http.ResponseWriter, r *http.Request) {
-	if !s.allowIP(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
+	if ok, wait := s.allowIPWait(clientIP(r)); !ok {
+		w.Header().Set("Retry-After", retrySeconds(wait))
 		oauthErr(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many requests")
 		return
 	}

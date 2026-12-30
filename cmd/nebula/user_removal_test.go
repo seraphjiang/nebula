@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +174,58 @@ func TestRemovingAPersonErasesWhatIsStoredAboutThem(t *testing.T) {
 	}
 	if ar := s.Do("GET", "/v1/audit?limit=200&action=access.user.delete", "", nil, root...); ar.Status != 200 || strings.Contains(string(ar.Raw), removalPass) {
 		t.Errorf("audit read: %d", ar.Status)
+	}
+}
+
+// p22-1: the confirmation of removing a person has its own failure counter and lock. Five wrong confirmation passwords (all that someone holding
+// only a stolen session can try) lock the confirmation, not the administrator's sign-in; the 403 says how many tries are left; the 429 carries
+// Retry-After; attempts while locked do not extend it; five wrong sign-ins still lock sign-in as before and leave the confirmation alone.
+func TestStepUpLockDoesNotLockSignIn(t *testing.T) {
+	s := startRealServer(t, "NEBULA_DB="+filepath.Join(t.TempDir(), "nebula.db"))
+	root := s.Setup("root", removalPass)
+	s.AddUser(root, "quinn", removalPass, "editor")
+	id := ""
+	for _, u := range items(s.Do("GET", "/v1/auth/users", "", nil, root...)) {
+		if u["username"] == "quinn" {
+			id, _ = u["id"].(string)
+		}
+	}
+	del := func(pw string) authzResp {
+		return s.Do("DELETE", "/v1/auth/users/"+id+"?dryRun=true", "", map[string]any{"password": pw}, root...)
+	}
+	for i := 0; i < 5; i++ {
+		r := del("wrong-" + strings.Repeat("x", i+1))
+		left, ok := r.JSON["triesLeft"].(float64)
+		if r.Status != 403 || r.Code() != "step_up_required" || !ok || int(left) != 4-i {
+			t.Fatalf("wrong %d: %d %s", i, r.Status, r.Raw)
+		}
+	}
+	r := del(removalPass)
+	ra := r.Header.Get("Retry-After")
+	if r.Status != 429 || r.Code() != "locked" || ra == "" {
+		t.Fatalf("locked: %d %s retry-after %q", r.Status, r.Raw, ra)
+	}
+	if n, _ := strconv.Atoi(ra); n < 1 || n > 301 {
+		t.Errorf("the step-up lock is the short one (5 minutes), Retry-After %q", ra)
+	}
+	for i := 0; i < 3; i++ { // attempts while locked do not extend it
+		del("wrong-while-locked")
+	}
+	r2 := del(removalPass)
+	n1, _ := strconv.Atoi(ra)
+	n2, _ := strconv.Atoi(r2.Header.Get("Retry-After"))
+	if r2.Status != 429 || n2 > n1 {
+		t.Errorf("the lock grew while locked: %q -> %q", ra, r2.Header.Get("Retry-After"))
+	}
+	if again := s.SignIn("root", removalPass); len(again) == 0 { // signing in works while the confirmation is locked
+		t.Fatal("no session")
+	}
+	// five wrong sign-ins lock sign-in as before; the confirmation of another user is its own
+	for i := 0; i < 5; i++ {
+		s.Do("POST", "/auth/login", "", map[string]string{"username": "quinn", "password": "nope"})
+	}
+	lr := s.Do("POST", "/auth/login", "", map[string]string{"username": "quinn", "password": removalPass})
+	if n, err := strconv.Atoi(lr.Header.Get("Retry-After")); lr.Status != 429 || lr.Code() != "locked" || err != nil || n < 14*60 || n > 15*60+1 {
+		t.Fatalf("five wrong sign-ins: %d %s retry-after %q (the sign-in lock is 15 minutes)", lr.Status, lr.Raw, lr.Header.Get("Retry-After"))
 	}
 }

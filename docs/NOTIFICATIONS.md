@@ -175,6 +175,10 @@ For messages whose absence would hide an incident: scheduler lag (dead man's swi
 - Rate limited by signal (one per signal per 15 minutes, repeated daily while the condition persists), bounded template set (core constants), no data values.
 - If the system channel itself fails, the failure is a banner on Home, read from the `degraded` flag of the authenticated channel list (per workspace; `/healthz` stays instance wide and never shows one workspace's state, R89-03), not a loop of attempts.
 
+### 12.1 The admin notice inbox (p22-5)
+
+The four system notices (`audit.chain_broken`, `store.source_unreachable`, `store.version_blocked`, `notify.channel_no_recipients`) used to leave the product only through channels, and a new workspace has none. The `Notice` hook now also writes each one (for administrators, `admins` true) into the inbox table `nt_inbox` of `notify.db`, always, in addition to the channels. The text is the template's with its checked variables: no address, reason or person name; a variable that fails its check writes nothing. A repeat of the same event (same key) is one row. Kept 90 days and at most 500 per workspace. `GET /v1/notices?limit=` (administrators, own workspace) answers `{items: [{id, kind, title, text, link, createdAt, read, resolved}], unread}` newest first, `unread` counting the whole workspace; `POST /v1/notices/{id}/read` marks one (204; another workspace's id is 404). `resolved` is set when the condition ends (the audit log checks sound again). Center notices (`center.*`) stay channel only.
+
 ## 13. Delivery pipeline
 
 ```

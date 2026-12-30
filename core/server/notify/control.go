@@ -231,6 +231,9 @@ func (s *Service) Notice(ctx context.Context, tn, key, template string, vars map
 	if !ok || tp.Class != ClassWorkflow || key == "" {
 		return 0
 	}
+	if admins {
+		s.writeInbox(ctx, tn, key, template, vars) // always, whether the workspace has a channel or not (p22-5)
+	}
 	var channels []string
 	if s.o.SystemReceivers != nil {
 		channels = s.o.SystemReceivers(ctx, tn)

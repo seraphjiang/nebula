@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -213,8 +212,8 @@ func (s *Service) hStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) hSetup(w http.ResponseWriter, r *http.Request) {
-	if !s.allowIP(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
+	if ok, wait := s.allowIPWait(clientIP(r)); !ok {
+		w.Header().Set("Retry-After", retrySeconds(wait))
 		writeErr(w, apierr.New(http.StatusTooManyRequests, "rate_limited", "too many attempts", "Wait a minute."))
 		return
 	}
@@ -237,8 +236,8 @@ func (s *Service) hLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, apierr.Forbidden("csrf", "cross-site login refused", ""))
 		return
 	}
-	if !s.allowIP(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
+	if ok, wait := s.allowIPWait(clientIP(r)); !ok {
+		w.Header().Set("Retry-After", retrySeconds(wait))
 		writeErr(w, apierr.New(http.StatusTooManyRequests, "rate_limited", "too many login attempts", "Wait a minute."))
 		return
 	}
@@ -252,7 +251,7 @@ func (s *Service) hLogin(w http.ResponseWriter, r *http.Request) {
 	var le lockedError
 	switch {
 	case errors.As(err, &le):
-		w.Header().Set("Retry-After", strconv.Itoa(int(le.until.Sub(s.now()).Seconds())+1))
+		w.Header().Set("Retry-After", retrySeconds(le.until.Sub(s.now())))
 		s.log.Warn("auth: login blocked by lockout", "tenant", tid, "ip", clientIP(r))
 		writeErr(w, apierr.New(http.StatusTooManyRequests, "locked", "too many failed logins; try again later", "Wait or ask an admin to unlock the account."))
 		return
@@ -300,8 +299,9 @@ func safeReturnTo(v, base string) string {
 }
 
 func (s *Service) hOIDCLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.allowIP(clientIP(r)) {
-		writeErr(w, apierr.New(http.StatusTooManyRequests, "rate_limited", "too many attempts", ""))
+	if ok, wait := s.allowIPWait(clientIP(r)); !ok {
+		w.Header().Set("Retry-After", retrySeconds(wait))
+		writeErr(w, apierr.New(http.StatusTooManyRequests, "rate_limited", "too many attempts", "Wait a minute."))
 		return
 	}
 	authURL, flow, err := s.oidcBegin(r.Context(), safeReturnTo(r.URL.Query().Get("return_to"), s.cfg.BasePath))

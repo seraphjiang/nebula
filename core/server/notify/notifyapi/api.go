@@ -5,6 +5,7 @@ package notifyapi
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -91,6 +92,13 @@ func Module(s *notify.Service) httpapi.Module {
 				return nil, err
 			}
 			return s.Send(ctx, b)
+		},
+		"listNotices": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			n, _ := strconv.Atoi(r.Query.Get("limit"))
+			return s.Inbox(ctx, n)
+		},
+		"markNoticeRead": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return nil, s.MarkNoticeRead(ctx, r.Path["id"])
 		},
 		"getNotifyDelivery": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.Delivery(ctx, r.Path["id"]) },
 	}}
