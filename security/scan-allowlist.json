@@ -19,7 +19,20 @@
     {
       "rule": "GO-CMD-INJECTION",
       "path": "cmd/nebula/ext_cli.go",
-      "justification": "Developer command line (nebula ext build and dev): runs the developer's own node from PATH on the build scripts of the checkout they point at, and this very binary as a loopback dev server child. Every argument is a path they typed or a constant; no request or tenant data reaches it."
+      "contains": "exec.Command(node, \"--input-type=module\"",
+      "justification": "nebula ext build: the developer's own node from PATH runs a fixed inline script that checks the esbuild of the checkout; the checkout root is verified (module nebula.dev/nebula, outside the extension) and the only argument is that path."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "cmd/nebula/ext_cli.go",
+      "contains": "exec.Command(node, argv...)",
+      "justification": "nebula ext build: the developer's own node from PATH runs the build script of a verified checkout (never of the extension); argv is the script path and flags the command line built from constants and the extension directory the developer named."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "cmd/nebula/ext_cli.go",
+      "contains": "exec.Command(exe, \"serve\"",
+      "justification": "nebula ext dev: this very binary (a package variable, not read from the environment) started with fixed flags, a loopback address, its own temp home, db and config, and an allowlisted environment. No request or tenant data reaches it."
     },
     {
       "rule": "GO-CMD-INJECTION",
@@ -59,7 +72,8 @@
     {
       "rule": "GO-SSRF-UNGUARDED",
       "path": "cmd/nebula/ext_cli.go",
-      "justification": "Command line client: nebula ext dev talks to its own loopback child (the address is checked to be loopback), and nebula ext publish connects to the URL the operator typed (plain http only to a loopback host); it is not a server code path and has no tenant input."
+      "contains": "http.Client{",
+      "justification": "Command line client: nebula ext dev and publish build one client; dev talks to its own loopback child (the address is checked to be loopback), publish to the URL the operator typed (plain http only to a loopback host). Not a server code path, no tenant input."
     },
     {
       "rule": "GO-SSRF-UNGUARDED",

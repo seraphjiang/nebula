@@ -48,7 +48,7 @@ func runExt(args []string, out io.Writer) error {
 	case "build":
 		return extBuild(args[1:], out)
 	case "dev":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()
 		return extDev(ctx, args[1:], out)
 	case "sign":

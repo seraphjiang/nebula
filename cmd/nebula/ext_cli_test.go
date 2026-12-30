@@ -55,13 +55,18 @@ func TestExtValidateTable(t *testing.T) {
 		{"no manifest", t.TempDir(), 1, []string{"nebula.json is missing"}},
 		{"not json", mk(func(d string) { write(t, d, "nebula.json", "{") }), 1, []string{"not valid JSON"}},
 		{"schema violation", mk(func(d string) { write(t, d, "nebula.json", `{"id":"acme.hello"}`) }), 1, []string{"manifest invalid"}},
-		{"reserved id", mk(func(d string) { write(t, d, "nebula.json", strings.Replace(goodManifest, "acme.hello", "core.hello", 1)) }), 1, []string{"core."}},
+		{"reserved id", mk(func(d string) {
+			write(t, d, "nebula.json", strings.Replace(goodManifest, "acme.hello", "core.hello", 1))
+		}), 1, []string{"core."}},
 		{"permission that does not exist", mk(func(d string) {
 			write(t, d, "nebula.json", strings.Replace(goodManifest, `"kv"`, `"kv","root:everything","datasource:*"`, 1))
 		}), 1, []string{`permission "root:everything" does not exist`}},
-		{"entry missing", mk(func(d string) { os.Remove(filepath.Join(d, "web/index.js")) }), 1, []string{"web.entry names web/index.js, which does not exist"}},
-		{"entry missing, source present", mk(func(d string) { os.Remove(filepath.Join(d, "web/index.js")); write(t, d, "web/src/index.ts", "export default {}") }), 1, []string{"run nebula ext build first"}},
-		{"style missing", mk(func(d string) { os.Remove(filepath.Join(d, "web/index.css")) }), 1, []string{"web.styles names web/index.css"}},
+		{"entry missing", mk(func(d string) { os.Remove(filepath.Join(d, "web/index.js")) }), 1, []string{"web.entry names \"web/index.js\", which does not exist"}},
+		{"entry missing, source present", mk(func(d string) {
+			os.Remove(filepath.Join(d, "web/index.js"))
+			write(t, d, "web/src/index.ts", "export default {}")
+		}), 1, []string{"run nebula ext build first"}},
+		{"style missing", mk(func(d string) { os.Remove(filepath.Join(d, "web/index.css")) }), 1, []string{"web.styles names \"web/index.css\""}},
 		{"entry escapes the directory", mk(func(d string) {
 			write(t, d, "nebula.json", strings.Replace(goodManifest, "web/index.js", "../outside.js", 1))
 		}), 1, []string{`web.entry "../outside.js" must not contain ..`}},
@@ -70,13 +75,15 @@ func TestExtValidateTable(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(d, "real.js"), []byte("x"), 0o644)
 			_ = os.Symlink("../real.js", filepath.Join(d, "web/index.js"))
 		}), 1, []string{"not a regular file"}},
-		{"environment file", mk(func(d string) { write(t, d, ".env", "A=1") }), 1, []string{".env is an environment file"}},
-		{"key file", mk(func(d string) { write(t, d, "keys/publisher.key", "x") }), 1, []string{"keys/publisher.key is a key file"}},
-		{"private key block", mk(func(d string) { write(t, d, "web/note.txt", "-----BEGIN PRIVATE KEY-----\nabc") }), 1, []string{"web/note.txt contains a private key block"}},
+		{"environment file", mk(func(d string) { write(t, d, ".env", "A=1") }), 1, []string{"\".env\" is an environment file"}},
+		{"key file", mk(func(d string) { write(t, d, "keys/publisher.key", "x") }), 1, []string{"\"keys/publisher.key\" is a key file"}},
+		{"private key block", mk(func(d string) { write(t, d, "web/note.txt", "-----BEGIN PRIVATE KEY-----\nabc") }), 1, []string{"\"web/note.txt\" contains a private key block"}},
 		{"nebula secret key", mk(func(d string) { write(t, d, "web/note.txt", "key: "+nebulaKey) }), 1, []string{"contains a Nebula secret key"}},
-		{"dev token", mk(func(d string) { write(t, d, "web/index.js", `fetch("/v1/x",{headers:{Authorization:"Bearer dev-admin"}})`) }), 1, []string{"development token"}},
+		{"dev token", mk(func(d string) {
+			write(t, d, "web/index.js", `fetch("/v1/x",{headers:{Authorization:"Bearer dev-admin"}})`)
+		}), 1, []string{"development token"}},
 		{"file type a server refuses", mk(func(d string) { write(t, d, "web/page.html", "<p>x") }), 1, []string{"cannot be packaged", ".html"}},
-		{"two problems are both listed", mk(func(d string) { os.Remove(filepath.Join(d, "web/index.js")); write(t, d, ".env", "A=1") }), 1, []string{"web.entry names", ".env is"}},
+		{"two problems are both listed", mk(func(d string) { os.Remove(filepath.Join(d, "web/index.js")); write(t, d, ".env", "A=1") }), 1, []string{"web.entry names", "\".env\" is"}},
 		{"directory missing", filepath.Join(t.TempDir(), "nope"), 2, []string{"no such file"}},
 	}
 	for _, c := range cases {

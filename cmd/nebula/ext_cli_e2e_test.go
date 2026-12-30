@@ -26,7 +26,9 @@ func buildTestBinary(t *testing.T) string {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	t.Setenv("NEBULA_BIN", bin)
+	t.Setenv("NEBULA_BIN", bin) // the harness
+	extDevBinary = bin          // `ext dev` never reads NEBULA_BIN (R130-01)
+	t.Cleanup(func() { extDevBinary = "" })
 	return bin
 }
 
@@ -35,7 +37,7 @@ func needBuildTools(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("needs Node.js for `nebula ext build`")
 	}
-	if repoRoot(".") == "" {
+	if repoRoot("", ".") == "" {
 		t.Skip("needs the Nebula checkout for `nebula ext build`")
 	}
 }
