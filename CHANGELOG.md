@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Font and test hardening (R124-01..03): the font script really drops STAT and installs fonttools and brotli with pip hashes; the weight guard knows attributes, JSX props, setAttribute and canvas font strings; the Help and Traces axe tests emulate reduced motion instead of waiting for transitions.
+
 - R123-01, R123-02 (p19a): a test pins the rule dry-run create check (an editor with write on a workspace group is refused `shared: true` as a dry run and for real, and nothing is stored); the shared group-state sentence says "A reason was given but it has no readable text." when `schedule.reasonDropped` is true (a paused job whose typed reason had nothing readable left).
 - Shell font (R123-03, R123-04): the subset keeps the font's copyright, version and licence name entries (+296 B), the script records the upstream Inter 4.001 release hash, and the unit test decodes the woff2 (axis, features, names, cmap) and fails on any font-weight outside 400-700.
 

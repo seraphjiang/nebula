@@ -215,8 +215,11 @@ test.describe("Help extension", () => {
       for (const width of [1440, 390]) {
         const { page, context } = await open(browser, "/help/migrate?s=preview", width, theme);
         await page.getByTestId("help-article").waitFor();
-        // axe reads the colour a button has right now; a kit button still fading into the dark theme under load reads wrong (X25.flake-15). Let running transitions finish first.
-        await page.evaluate(() => Promise.race([Promise.all(document.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))]));
+        // axe reads the colour a button has right now; a kit button still fading into the dark theme under load reads wrong (X25.flake-15, R124-03).
+        // Under reduced motion the kit sets --nb-dur-1..3 to 0, so nothing fades: emulate it and load the page again, so no transition ever starts.
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+        await page.reload();
+        await page.getByTestId("help-article").waitFor();
         await checkA11y(page, testInfo);
         if (width === 390) {
           const bad = await page.evaluate(() => {

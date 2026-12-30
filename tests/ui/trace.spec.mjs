@@ -146,9 +146,10 @@ test.describe("Traces (fake OpenSearch)", () => {
     await page.getByRole("button", { name: "Expand all" }).click();
     expect(await rowIds(page)).toHaveLength(5);
     await a11y(page);
-    // dark theme too
+    // dark theme too. Reduced motion: the kit sets --nb-dur-1..3 to 0, so the colours never fade (X25.flake-15, R124-03).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await runCommand(page, "theme.mode", { mode: "dark" });
-    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark" && document.getAnimations().every((a) => a.playState === "finished")); // colours are mid-transition until then
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
     await a11y(page);
     await context.close();
   });

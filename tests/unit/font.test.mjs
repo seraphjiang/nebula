@@ -71,6 +71,7 @@ test("the shell font has a weight axis of 400 to 700, the features the product u
   assert.deepEqual(axes.map((a) => [a.tag, a.min, a.max]), [["wght", 400, 700]], "the weight axis is limited to 400..700");
   assert.ok(font.length < 30_000, `the font is ${font.length} B, over the 30 KB the script's output stays under`);
   assert.ok(!t.prep, "no hinting program");
+  assert.ok(!t.STAT, "no STAT table (the script drops it)");
   const all = new Set([...features(t.GSUB), ...features(t.GPOS)]);
   for (const k of ["calt", "ccmp", "locl", "tnum", "kern", "mark", "mkmk"]) assert.ok(all.has(k), "feature kept: " + k);
   for (const k of ["frac", "pnum", "dnom", "numr"]) assert.ok(!all.has(k), "feature dropped: " + k);
@@ -91,27 +92,47 @@ test("the font maps the unicode-range of shell.css, and nothing outside it", () 
   for (const c of mapped) assert.ok(has(c), "mapped but outside the css unicode-range: U+" + c.toString(16));
 });
 
-test("shell.css declares the weight range the font has, and no CSS or TSX asks for a weight outside 400 to 700 (a 800 would clamp silently)", () => {
+// Every spelling of a font weight in source text: the CSS property, an object key or JSX prop, an SVG or HTML attribute, setAttribute and setProperty,
+// style.fontWeight, and the font shorthand (CSS `font:` and a canvas `ctx.font = "900 12px Inter"`). Returns the weights found as strings.
+export function weightsIn(text) {
+  const out = [];
+  const add = (v) => { v = String(v).trim().replace(/^["'`{]+|["'`}]+$/g, "").trim().toLowerCase(); if (v) out.push(v); };
+  for (const m of text.matchAll(/font-weight\s*(?::|=)\s*({\s*)?(["'`]?)([^;}"'`>\s]+(?: \d+)?)/gi)) add(m[3]);
+  for (const m of text.matchAll(/\bfontWeight\s*(?::|=)\s*({\s*)?(["'`]?)([^,;}"'`>\s)]+)/g)) add(m[3]);
+  for (const m of text.matchAll(/(?:setAttribute|setProperty|setAttributeNS)\([^)]*?["'`]font-?[wW]eight["'`]\s*,\s*["'`]?([^"'`)\s]+)/g)) add(m[1]);
+  for (const m of text.matchAll(/(?:^|[^\w-])font\s*(?::|=)\s*["'`]?([^;"'`}]*)/g)) {
+    const toks = m[1].trim().split(/\s+/);
+    for (const t of toks) { if (/^\d{3}$/.test(t) || /^(bolder|lighter)$/i.test(t)) add(t); if (/\d(px|rem|em|pt|%)/.test(t)) break; }
+  }
+  return out;
+}
+const badWeight = (v) => { if (/^(inherit|normal|bold|initial|unset|revert|var\(.*|\$\{.*)$/.test(v) || /^400 700$/.test(v)) return false; const n = Number(v); return !(n >= 400 && n <= 700); };
+
+test("the weight guard knows every spelling (R124-02): each of these is caught, the allowed ones are not", () => {
+  const caught = ['.a { font-weight: 800 }', '<text font-weight="800">', 'const s = { fontWeight: 900 }', '<b fontWeight={800}/>', '<b fontWeight="300"/>', 'el.setAttribute("font-weight", "900")', "el.style.setProperty('font-weight', '100')",
+    'el.style.fontWeight = "800"', 'ctx.font = "900 12px Inter"', "ctx.font = `800 ${n}px Inter`", '.a { font: 800 13px/1.4 Inter }', 'a { font-weight: bolder }', 'a { font-weight: lighter }', 'fontWeight: 300'];
+  for (const c of caught) assert.ok(weightsIn(c).some(badWeight), "not caught: " + c);
+  const fine = ['.a { font-weight: 600 }', '<b fontWeight={500}/>', 'ctx.font = "600 12px Inter"', 'ctx.font = "bold 12px Inter"', '.a { font: 13px/1.4 Inter }', 'a { font-weight: inherit }', 'font: 400 var(--s) Inter', 'font-weight: 400 700;', 'fontWeight: "650"'];
+  for (const c of fine) assert.ok(!weightsIn(c).some(badWeight), "wrongly caught: " + c);
+});
+
+test("shell.css declares the weight range the font has, and no source file asks for a weight outside 400 to 700 (a 800 would clamp silently)", () => {
   const { face } = cssRange();
   assert.match(face, /font-weight:\s*400 700;/);
   const sh = readFileSync(resolve(root, "scripts/subset-font.sh"), "utf8");
   assert.match(sh, /"wght": \(400, 700\)/);
   assert.match(sh, /layout_features = \["calt", "ccmp", "locl", "tnum", "kern", "mark", "mkmk"\]/);
+  assert.match(sh, /^o\.drop_tables \+= \["STAT"\]$/m, "the STAT drop is a statement of its own, not part of a comment");
   assert.match(sh, /9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e/, "the upstream release hash is recorded");
+  assert.match(sh, /--require-hashes/);
+  assert.match(readFileSync(resolve(root, "scripts/subset-font.requirements.txt"), "utf8"), /fonttools==4\.69\.1 \\\n\s+--hash=sha256:[0-9a-f]{64}/);
   const bad = [];
   const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) {
     if (e.name === "node_modules" || e.name === "dist" || e.name === "fonts" || e.name === ".git") continue;
     const p = join(d, e.name);
-    if (e.isDirectory()) { if (d.endsWith("extensions") || !/^(web)$/.test(e.name) || true) walk(p); continue; }
-    if (!/\.(css|tsx?|mjs)$/.test(e.name) || /(^|\/)web\/index\.(js|css)$/.test(p)) continue;
-    const text = readFileSync(p, "utf8");
-    for (const m of text.matchAll(/font-weight\s*:\s*([^;}"'`]+)|fontWeight\s*:\s*["']?([\w]+)/g)) {
-      const v = (m[1] ?? m[2]).trim().toLowerCase();
-      if (/^(inherit|normal|bold|initial|unset|revert|var\(.*\)|\$\{.*)$/.test(v)) { if (v === "bolder" || v === "lighter") bad.push(p + ": " + v); continue; }
-      if (/^400 700$/.test(v)) continue; // the @font-face range itself
-      const n = Number(v);
-      if (!(n >= 400 && n <= 700)) bad.push(`${p.slice(root.length + 1)}: ${v}`);
-    }
+    if (e.isDirectory()) { walk(p); continue; }
+    if (!/\.(css|tsx?|mjs|js|html|svg)$/.test(e.name) || /(^|\/)web\/index\.(js|css)$/.test(p) || p.endsWith(".min.js")) continue;
+    for (const v of weightsIn(readFileSync(p, "utf8"))) if (badWeight(v)) bad.push(`${p.slice(root.length + 1)}: ${v}`);
   } };
   for (const d of ["shell", "packages/ui/src", "extensions"]) walk(resolve(root, d));
   assert.deepEqual(bad, [], "font-weight outside the font's axis (400..700)");

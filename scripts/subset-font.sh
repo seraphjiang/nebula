@@ -10,17 +10,15 @@
 #   2. glyphs limited to the @font-face unicode-range in shell/shell.css (U+0000-00FF, U+0131, U+0152-0153, ...),
 #   3. layout features kept: calt ccmp locl tnum kern mark mkmk (frac, pnum, dnom, numr dropped), no hinting, glyph names dropped.
 # Result: about 28 KB (tests/unit/font.test.mjs checks the weight axis, the features, the name entries, the cmap and the size). With --check the script rebuilds into a temp dir and fails if the bytes differ from the committed file.
-# Needs network (npm pack, pip) and python3 with venv. Pinned below: fonttools 4.69.1, brotli 1.2.1 (the versions the committed file was built with).
+# Needs network (npm pack, pip) and python3 with venv. Pinned with hashes in scripts/subset-font.requirements.txt: fonttools 4.69.1, brotli 1.2.1.
 set -euo pipefail
 SRC_PKG="@fontsource-variable/inter@5.2.5"
 SRC_SHA256="f052ee44c3728dfd23aba8a4567150bc314d23903026fbb6ad089422c2df56af"
-FONTTOOLS="4.69.1"
-BROTLI="1.2.1"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 python3 -m venv "$tmp/venv"
-"$tmp/venv/bin/pip" -q install "fonttools==$FONTTOOLS" "brotli==$BROTLI"
+"$tmp/venv/bin/pip" -q --disable-pip-version-check install --require-hashes -r "$root/scripts/subset-font.requirements.txt"
 (cd "$tmp" && npm pack "$SRC_PKG" >/dev/null 2>&1 && tar xzf ./*.tgz)
 src="$tmp/package/files/inter-latin-wght-normal.woff2"
 echo "$SRC_SHA256  $src" | sha256sum -c - >/dev/null || { echo "the source font is not the pinned one" >&2; exit 1; }
@@ -37,7 +35,11 @@ cps = {0x131, 0x152, 0x153, 0x2BB, 0x2BC, 0x2C6, 0x2DA, 0x2DC, 0x304, 0x308, 0x3
 cps |= set(range(0x0, 0x100)) | set(range(0x2000, 0x2070))
 o = subset.Options()
 o.flavor = "woff2"; o.layout_features = ["calt", "ccmp", "locl", "tnum", "kern", "mark", "mkmk"]; o.hinting = False
-o.recalc_timestamp = False; o.notdef_outline = True; o.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]  # copyright (0), version (5), licence text and URL (13, 14) stay in the file (R123-04); o.glyph_names = False; o.drop_tables += ["STAT"]
+o.recalc_timestamp = False
+o.notdef_outline = True
+o.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]  # copyright (0), version (5), licence text and URL (13, 14) stay in the file (R123-04)
+o.glyph_names = False
+o.drop_tables += ["STAT"]
 s = subset.Subsetter(o); ft = TTFont(dst + ".ttf", recalcTimestamp=False); s.populate(unicodes=cps); s.subset(ft)
 # a fixed head.modified (2026-12-30), so the same inputs give the same bytes and --check can compare them
 ft["head"].modified = 3881441921
