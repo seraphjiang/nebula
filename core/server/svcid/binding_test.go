@@ -607,3 +607,32 @@ func TestBindRequiresTheHashTheOwnerShowed(t *testing.T) {
 		t.Fatalf("bind with the previewed hash: %v", err)
 	}
 }
+
+// X25.p18-1: Standing says whether a person may use an identity and gives its name only to someone who may see it; asking it grants nothing.
+func TestStandingGivesTheNameOnlyToWhoCanSeeIt(t *testing.T) {
+	e, a, x := openEnv(t)
+	bella := admin("A", "bella") // governs, no use
+	if use, name := e.svc.Standing(as(bella), bella, x.ID); use || name != x.Name {
+		t.Errorf("an administrator sees the name but may not use: %v %q", use, name)
+	}
+	if use, name := e.svc.Standing(as(a), a, x.ID); !use || name != x.Name {
+		t.Errorf("the owner: %v %q", use, name)
+	}
+	stranger := tenant.Principal{AuthMethod: tenant.AuthSession, TenantID: "A", UserID: "carl", Roles: []string{"viewer"}, Scopes: []string{"read"}}
+	e.people.set(stranger)
+	e.w.Person("A", "carl", nil, "read")
+	if use, name := e.svc.Standing(as(stranger), stranger, x.ID); use || name != "" {
+		t.Errorf("someone who cannot see the identity learns nothing: %v %q", use, name)
+	}
+	if use, _ := e.svc.Standing(as(bella), bella, "si_nope"); use {
+		t.Error("an unknown identity")
+	}
+	e.w.Person("A", "bella", nil, "read", "write", "admin")
+	// the owner grants use to bella with the documented call (PUT /v1/resources/core.serviceidentity/{id}/grants kind user, level use)
+	if err := e.w.Share(authz.FromTenant(a), authz.Ref{Tenant: "A", Type: authz.ServiceIdentityType, ID: x.ID}, authz.KindUser, "bella", authz.Use); err != nil {
+		t.Fatal(err)
+	}
+	if use, _ := e.svc.Standing(as(bella), bella, x.ID); !use {
+		t.Error("use was granted")
+	}
+}

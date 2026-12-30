@@ -10,7 +10,7 @@ export interface Group {
   /** X25.p13-1: whether an evaluation job really runs the group (absent on a server older than that, or for a group nobody approved). */
   schedule?: { state: "scheduled" | "paused" | "waiting" | "not_scheduled" | "unknown"; jobId?: string; reason?: string; reasonGiven?: string; reasonDropped?: boolean; nextRun?: string; canReadJob?: boolean; canWriteJob?: boolean };
   /** X25.p17: what the caller may do with the group (offer only that), and how many of its rules they cannot read (an approval needs all of them). */
-  access?: { mine: string[]; ownedByMe: boolean; workspace: boolean }; hiddenRules?: number;
+  access?: { mine: string[]; ownedByMe: boolean; workspace: boolean }; hiddenRules?: number; approve?: { can: boolean; reason?: "read_only" | "identity_use_missing" | "rules_not_readable" | "identity_unusable"; identityName?: string };
 }
 export interface Rule {
   id: string; group: string; name: string; expr: { kind?: string; datasource?: string; query?: string; id?: string }; condition: { op?: string; value?: number; reduce?: string; window?: string };

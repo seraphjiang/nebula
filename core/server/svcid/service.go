@@ -230,6 +230,33 @@ func (s *Service) RequireUse(ctx context.Context, p tenant.Principal, id string)
 	return s.need(ctx, p, authz.Use, id)
 }
 
+// Standing is what a caller holds on one identity, asked without recording a denial (a page asks it for every group it draws): whether they may `use` it, and its
+// display name only when they may see it at all (X25.p18-1). It grants nothing.
+func (s *Service) Standing(ctx context.Context, p tenant.Principal, id string) (canUse bool, name string) {
+	if s.o.Authz == nil {
+		return false, ""
+	}
+	ap, ref := authz.FromTenant(p), s.ref(p.TenantID, id)
+	canUse = s.o.Authz.Can(ctx, ap, authz.Use, ref).Allow
+	if canUse || s.o.Authz.Can(ctx, ap, authz.Visible, ref).Allow {
+		if x, err := s.db.get(ctx, p.TenantID, id); err == nil && x != nil {
+			name = x.Name
+		}
+	}
+	return canUse, name
+}
+
+// Lookup reads an identity for a module that has just passed RequireUse for the same person (it does not check `read` again, so a person who holds `use` but not `read`
+// is not told 404 about an identity they may use). Never call it without that check.
+func (s *Service) Lookup(ctx context.Context, p tenant.Principal, id string) (*Identity, error) {
+	x, err := s.db.get(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	x.State = s.effectiveState(ctx, x, s.o.Now())
+	return x, nil
+}
+
 func (s *Service) need(ctx context.Context, p tenant.Principal, action, id string) error {
 	if s.o.Authz == nil {
 		return apierr.Internal() // fail closed: no engine, no access
