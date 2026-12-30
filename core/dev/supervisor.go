@@ -23,7 +23,7 @@ type Config struct {
 	Launcher      Launcher
 	Hub           *Hub
 	Log           func(format string, args ...any)
-	HealthTimeout time.Duration // how long a new server may take to become healthy (default 15s)
+	HealthTimeout time.Duration // how long a new server may take to become healthy (default 30s: a loaded machine needs more than 15s)
 	// OnReady runs after a new server is healthy and serving (once per start or restart); errors are its own to log.
 	OnReady func(ctx context.Context, port int)
 }
@@ -49,7 +49,7 @@ func New(cfg Config) *Supervisor {
 		cfg.Hub = NewHub()
 	}
 	if cfg.HealthTimeout == 0 {
-		cfg.HealthTimeout = 15 * time.Second
+		cfg.HealthTimeout = 30 * time.Second
 	}
 	return &Supervisor{cfg: cfg, state: graph.NewState(), sw: NewSwitch(cfg.Hub),
 		artifacts: map[string]string{}, skipped: map[string]bool{}, outputs: map[string]Output{}}
