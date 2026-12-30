@@ -1448,3 +1448,8 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] X25.p16-6 / p17-9: the phone top bar shows the page title.
 - [ ] X25.p17-4: not done on purpose. The job record cannot say a group is paused and Jobs has no alerts:read (adding it would be a grant); nothing is guessed.
 - [x] X25.p17-7: first-run card with the three steps, primary button on step 1 (8% to 13% at 1440, 30% to 36% at 390).
+
+## Reviewer pass 125 (all accepted; fold into lane p21a)
+- [ ] R125-01 (minor, a11y): ErrorState (packages/ui/src/data/layout.tsx) has role="alert" and a Try again label that changes every second, so a screen reader can re-announce up to 60 times. Keep the alert text static; make the ticking label not live (aria-live off, or the countdown only in visible text outside the alert region, announce once at start and once when it enables).
+- [ ] R125-02 (nit): explorer and metrics stores read error.retryAfter directly, so a 503 with Retry-After also disables Try again for up to 60 s; gate on 429 (use humanError().retryAfter) or fix docs and tests.
+- [ ] R125-03 (nit): weightsIn() in tests/unit/font.test.mjs fails a non-literal font weight with a confusing NaN message; say what was found.
