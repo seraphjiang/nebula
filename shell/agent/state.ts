@@ -75,6 +75,9 @@ function applySnapshot(s: ChatState, d: SessionDetail): ChatState {
   if (lastUserLocal < 0 || lastUserSrv < 0) return { ...s, status: d.running ? "reconnecting" : "idle" };
   const turn = d.messages.filter((m) => m.role === "user").length;
   const tail: StreamEntry[] = [];
+  // R119-04: while the turn runs, a block this tab never showed (it came during the drop) is from this turn and may start a safe action once; only when the scope is the live one (else a record could be missed) and never one already shown
+  const fresh = d.running === true && s.sessionId === d.id && s.entries.filter((e) => e.type === "user").length === turn;
+  const shown = new Set(s.entries.slice(lastUserLocal + 1).filter((e) => e.type === "ui_block").map((e) => (e as { id?: string }).id));
   const names = new Map<string, string>();
   for (const m of d.messages.slice(lastUserSrv + 1)) {
     if (m.role === "assistant") {
@@ -83,7 +86,7 @@ function applySnapshot(s: ChatState, d: SessionDetail): ChatState {
         names.set(c.id, c.name); tail.push({ type: "tool_call", id: c.id, name: c.name, input: c.input });
         // The live stream showed the block of a render_ui call; the history shows it again with the same id, so a safe action in it is not run twice (R116-06).
         const ri = c.name === "render_ui" && c.input && typeof c.input === "object" ? c.input as { component?: unknown; props?: unknown } : undefined;
-        if (ri && typeof ri.component === "string" && ri.component) tail.push({ type: "ui_block", id: c.id, scope: `${d.id}:${turn}`, live: false, component: ri.component, props: ri.props });
+        if (ri && typeof ri.component === "string" && ri.component) tail.push({ type: "ui_block", id: c.id, scope: `${d.id}:${turn}`, live: fresh && !shown.has(c.id), component: ri.component, props: ri.props });
       }
     } else if (m.role === "tool" && m.toolCallId) {
       tail.push(m.isError ? { type: "tool_result", id: m.toolCallId, error: { message: m.text ?? "error" } } : { type: "tool_result", id: m.toolCallId, output: m.text });

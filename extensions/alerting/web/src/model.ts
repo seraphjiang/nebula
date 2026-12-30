@@ -187,8 +187,8 @@ export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instanc
   if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked, failing, failingGroups };
   if (groups.some((g) => groupKind(g) === "jobwaits")) return { kind: "jobwaits", waiting, checked, failing, failingGroups }; // X25.p16-2: approved, the job waits for a person
   if (groups.some((g) => g.state === "active" && g.schedule?.state === "paused")) return { kind: "jobpaused", waiting, checked, failing, failingGroups }; // X25.p14-5: the job is paused: Resume is the action, not another approval
-  if (groups.some((g) => groupKind(g) === "unknown")) return { kind: "unknown", waiting, checked, failing, failingGroups }; // R118-01: the job cannot be seen, so nothing is said about it: no "nothing is checked", no Open Jobs
-  if (groups.some((g) => g.state === "active" && g.schedule && g.schedule.state !== "scheduled")) return { kind: "unscheduled", waiting, checked, failing, failingGroups }; // approved, but no job checks it
+  if (groups.some((g) => groupKind(g) === "unscheduled")) return { kind: "unscheduled", waiting, checked, failing, failingGroups }; // approved, but no job checks it
+  if (groups.some((g) => groupKind(g) === "unknown")) return { kind: "unknown", waiting, checked, failing, failingGroups }; // R118-01, R119-01: after `unscheduled`, which is known and has an action; the job cannot be seen, so nothing is said about it: no "nothing is checked", no Open Jobs
   return { kind: "empty", waiting, checked, failing, failingGroups };
 }
 
