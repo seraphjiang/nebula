@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 286111,
+  "gzipBytes": 286129,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -80,6 +80,7 @@
   "_raised73": "285310: merge of X25.p37 (kit button colour fade) with R126-02 (p36a shared helpers) measured 285,310 B gzip, 10 B over p37a alone measured on its own base; no code added in the merge, only the two lanes together.",
   "_raised72": "285300: X25.p37 (a kit button fades its colours only on hover and focus, so a colour scheme change cannot pass through a failing contrast pair; packages/ui/src/styles.css), measured 285,297 B, 20 B over 285277; still under the 300 KB budget.",
   "_raised77": "285814: p40a measured on the merged tree is 285,814 B gzip, 7 B above the 285,807 the lane measured on its own base (the gzip of the combined bundle moves a few bytes with its neighbours, as in _raised75); no code added in the merge.",
+  "_raised84": "286129: p50a (R147-01: the Trusted publisher keys table gets a Trusted for column in shell/views/admin.tsx, plus the key scope type in types.ts) grew the embedded shell by 18 B gzip over 286111; still far under the 307200 budget (X38.9).",
   "_raised83": "286111: p44a measured in the main working tree is 286,111 B gzip, 25 B above the 286,086 the lane measured in its own worktree (same drift as _raised81); no code added in the merge.",
   "_raised82": "286086: R142-03 (ErrorState observes its text with a ResizeObserver, window listener as fallback; packages/ui/src/data/layout.tsx), measured 286,086 B in the lane worktree (286,063 on main), 23 B over; the main tree may read a few bytes higher, re-set on merge if so; still under the 300 KB budget.",
   "_raised81": "286063: p42a measured in the main working tree is 286,063 B gzip, 26 B above the 286,037 the lane measured in its own worktree (lane worktrees build the shell a few bytes differently from the main tree; same drift as _raised75, _raised77 and _raised79); no code added in the merge.",
