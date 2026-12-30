@@ -100,6 +100,13 @@ func (s *Service) queryHandlers() map[string]httpapi.Handler {
 			}
 			return s.Router().Analyze(req)
 		},
+		"explainQuery": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[query.ExplainRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.Router().Explain(ctx, req)
+		},
 		"listQueryLanguages": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			return map[string]any{"items": s.Router().Languages()}, nil
 		},

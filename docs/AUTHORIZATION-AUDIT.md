@@ -1,6 +1,6 @@
 # Authorization audit: coverage matrix (X36.1 and the read-only part of X36.2, 2026-12-27)
 
-Method: every operation of `api/openapi.yaml` (125, generated below by `scripts/authz-audit.mjs`, kept current by `tests/unit/authz-audit.test.mjs`), the routes the Go server mounts outside the spec, the MCP tool surface, and every path an extension has to data (storage, WASM host functions, datasource access, the agent). Code read: `core/server/httpapi/server.go` (`execute`, `opHandler`), `core/server/spec`, `core/server/tenant`, `core/server/auth`, `core/server/extkv`, `datasource`, `agent`, `feedback`, `wasmhost`. No code was run against a server; where a conclusion is reasoned and not exercised it says so. Design that answers the findings: `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`. Findings are S-031 to S-035 and S-036 in `docs/SECURITY-DESIGN-REVIEW.md` section 7b.
+Method: every operation of `api/openapi.yaml` (274, generated below by `scripts/authz-audit.mjs`, kept current by `tests/unit/authz-audit.test.mjs`), the routes the Go server mounts outside the spec, the MCP tool surface, and every path an extension has to data (storage, WASM host functions, datasource access, the agent). Code read: `core/server/httpapi/server.go` (`execute`, `opHandler`), `core/server/spec`, `core/server/tenant`, `core/server/auth`, `core/server/extkv`, `datasource`, `agent`, `feedback`, `wasmhost`. No code was run against a server; where a conclusion is reasoned and not exercised it says so. Design that answers the findings: `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`. Findings are S-031 to S-035 and S-036 in `docs/SECURITY-DESIGN-REVIEW.md` section 7b.
 
 ## 1. How authorization works today
 
@@ -71,9 +71,11 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/datasources/{id}/test` | testDatasource | query | explicit | tool | allowlist |  |
 | GET `/v1/datasource-types` | listDatasourceTypes | read | explicit | tool | scope | type gate per tenant |
 | GET `/v1/datasource-types/{type}` | getDatasourceType | read | explicit | tool | scope |  |
+| GET `/v1/datasources/{id}/schema` | getDatasourceSchema | query | explicit | tool | allowlist | the connector's discovery query runs through the datasource query path: query scope, token list, rate, cost and row guards, audit; a hidden datasource is 404; names are untrusted data, capped and paged (M8.11) |
 | POST `/v1/datasources/{id}/query` | queryDatasource | query | explicit | tool | allowlist | plus rate, cost and row guards |
 | POST `/v1/query` | runQuery | query | explicit | tool | allowlist | datasource id in body |
 | POST `/v1/query/analyze` | analyzeQuery | read | explicit | tool | scope | no data access |
+| POST `/v1/query/explain` | explainQuery | query | explicit | tool | allowlist | no datasource contact; a named datasource must be visible (404 as a run); variables bound by the language layer (M8.11) |
 | GET `/v1/query-languages` | listQueryLanguages | read | explicit | tool | scope |  |
 | POST `/v1/agent/sessions` | createAgentSession | agent | explicit | no | self | session row owned by (tenant, user) |
 | POST `/v1/agent/sessions/{id}/messages` | sendAgentMessage | agent | explicit | no | owner | session owner |

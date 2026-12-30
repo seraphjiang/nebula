@@ -170,7 +170,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] M8.8 Trace extension (trace search, waterfall/span detail, service map/latency, linked logs)
 - [x] M8.9 Visualization components in @nebula/ui (time series, bar, table, stat, heatmap, trace waterfall) driven by frames, usable by dashboards
 - [x] M8.10 Dashboards integration: panels save query+language+datasource+viz, variables; e2e on the dev data stack
-- [ ] M8.11 Agent/MCP: query tools per language, schema discovery, explain results
+- [x] M8.11 Agent/MCP: query tools per language, schema discovery, explain results (getDatasourceSchema, explainQuery, caps and untrusted marks on the query tools; docs/AGENT-EXPERIENCE.md; the ClickHouse String parameter backslash bug of pass 132 fixed with it)
 - [ ] M8.12 CI: integration tests against the dev stack (service containers), publish results
 
 ## M2f Layout: collapsible nav and split panes (user request 2026-12-26)

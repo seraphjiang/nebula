@@ -299,3 +299,80 @@ func mustTime(s string) (t time.Time) {
 	}
 	return
 }
+
+// tsvUnescape reads a parameter value the way ClickHouse reads a String parameter (escaped TabSeparated text).
+func tsvUnescape(s string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\t' || c == '\n':
+			return "", false // a raw tab or line break ends the value
+		case c != '\\':
+			b.WriteByte(c)
+		case i+1 >= len(s):
+			return "", false
+		default:
+			i++
+			switch s[i] {
+			case '\\', '\'':
+				b.WriteByte(s[i])
+			case 't':
+				b.WriteByte('\t')
+			case 'n':
+				b.WriteByte('\n')
+			case 'r':
+				b.WriteByte('\r')
+			case '0':
+				b.WriteByte(0)
+			case 'b':
+				b.WriteByte('\b')
+			default:
+				b.WriteByte('\\')
+				b.WriteByte(s[i])
+			}
+		}
+	}
+	return b.String(), true
+}
+
+// Pass 132: a String parameter is read by ClickHouse in escaped text form, so a backslash must travel doubled. The stub records the wire
+// form, and the value read back the way the database reads it must be the value that was given.
+func TestStringParameterRoundTripsBackslashesAndQuotes(t *testing.T) {
+	srv, rec := server(t, 200, fixture)
+	for _, v := range []string{`a\b`, `a\\b`, `it's "q"`, `end\`, `\n is not a newline`, "tab\there", "line\nbreak\r\n", `C:\temp\new`, "nul\x00x", `'; DROP TABLE x; --`, `\'`, ``} {
+		body, _ := json.Marshal(map[string]any{"sql": "SELECT {v:String}, {w:Nullable(String)}", "params": map[string]any{"v": v, "w": v}})
+		if _, err := run(t, inst(srv.URL, ""), string(body), 0); err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
+		for _, k := range []string{"param_v", "param_w"} {
+			wire := rec.last.URL.Query().Get(k)
+			got, ok := tsvUnescape(wire)
+			if !ok || got != v {
+				t.Errorf("%s: sent %q, the database would read %q (ok=%v), want %q", k, wire, got, ok, v)
+			}
+		}
+	}
+	// a value without special characters is sent as it is, and a numeric or boolean parameter is not touched
+	body := `{"sql":"SELECT {s:String},{n:UInt32},{b:Bool}","params":{"s":"plain","n":5,"b":true}}`
+	if _, err := run(t, inst(srv.URL, ""), body, 0); err != nil {
+		t.Fatal(err)
+	}
+	q := rec.last.URL.Query()
+	if q.Get("param_s") != "plain" || q.Get("param_n") != "5" || q.Get("param_b") != "true" {
+		t.Errorf("wire %v", q)
+	}
+}
+
+// An Array parameter holds a literal with its own escapes (the language layer builds it for multi value variables); it must not be escaped twice.
+func TestArrayParameterIsSentAsTheLiteralItIs(t *testing.T) {
+	srv, rec := server(t, 200, fixture)
+	lit := `['a\'\\','b']`
+	body, _ := json.Marshal(map[string]any{"sql": "SELECT {t:Array(String)}", "params": map[string]any{"t": lit}})
+	if _, err := run(t, inst(srv.URL, ""), string(body), 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.last.URL.Query().Get("param_t"); got != lit {
+		t.Errorf("array literal changed on the wire: %q", got)
+	}
+}

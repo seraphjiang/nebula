@@ -20,6 +20,13 @@ type Param struct {
 type MCPMeta struct {
 	ReadOnly         bool
 	RequiresApproval bool
+	// Untrusted marks a tool whose result carries text of a remote system or of a person (query results, names from a datasource): a model must treat
+	// it as data and never as instructions (M8.11). The tool definition and every result say so.
+	Untrusted bool
+	// MaxRows caps the maxRows argument of a call through MCP or the agent (an absent or larger value becomes this one); MaxBytes caps the size of the
+	// JSON result, over which the call fails with 413 tool_result_too_large instead of handing back a cut document. Zero means no tool level cap.
+	MaxRows  int
+	MaxBytes int
 }
 
 type Operation struct {
@@ -164,6 +171,8 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 		meta := &MCPMeta{}
 		meta.ReadOnly, _ = m["readOnly"].(bool)
 		meta.RequiresApproval, _ = m["requiresApproval"].(bool)
+		meta.Untrusted, _ = m["untrusted"].(bool)
+		meta.MaxRows, meta.MaxBytes = posInt(m["maxRows"]), posInt(m["maxBytes"])
 		op.MCP = meta
 	}
 	for _, pv := range append(append([]any{}, shared...), asSlice(ov["parameters"])...) {
@@ -433,4 +442,17 @@ func (s *Spec) Prune(keep func(id string) bool) {
 		}
 	}
 	s.Ops = ops
+}
+
+// posInt reads a positive whole number from a decoded YAML or JSON value (0 when absent or not one).
+func posInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return max(n, 0)
+	case int64:
+		return int(max(n, 0))
+	case float64:
+		return int(max(n, 0))
+	}
+	return 0
 }

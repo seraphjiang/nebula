@@ -152,9 +152,11 @@ Generated from `api/openapi.yaml` for the operations under the `auth`, `datasour
 | POST | `/v1/datasources/{id}/test` | query | allowlist | testDatasource |
 | GET | `/v1/datasource-types` | read | scope | Datasource types available to this tenant, with schemas, capabilities, query languages and the tenant's datasource count and default |
 | GET | `/v1/datasource-types/{type}` | read | scope | One datasource type. Includes JSON Schemas for config, credentials and native query |
+| GET | `/v1/datasources/{id}/schema` | query | allowlist | List what a datasource knows about itself (databases, tables or indices, fields, metric names, labels, label values), one bounded page at a time |
 | POST | `/v1/datasources/{id}/query` | query | allowlist | Run a query. Always read-only and cost-limited |
 | POST | `/v1/query` | query | allowlist | Run a PPL, PromQL or SQL query on a datasource. Always read-only and cost-limited; frames come back with a declared shape (table, timeseries, trace) |
 | POST | `/v1/query/analyze` | read | scope | Validate, normalize, explain and complete query text without running it |
+| POST | `/v1/query/explain` | query | allowlist | Explain a query and what came of it in plain words, with the query text as it would be sent |
 | GET | `/v1/query-languages` | read | scope | Query languages the server understands (ppl, promql, sql) and which datasource types have a built-in route for each |
 | GET | `/v1/tokens` | read | owner-or-admin | List your tokens (admins can pass all=true for the tenant). Secrets are never returned |
 | POST | `/v1/tokens` | read | self | Create a scoped, short-lived token for an agent or script |

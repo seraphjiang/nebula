@@ -30,6 +30,16 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return s.List(ctx, r.Query.Get("type"), r.Query.Get("cursor"), n)
 		},
+		"getDatasourceSchema": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			n := 0
+			if v := r.Query.Get("limit"); v != "" {
+				if err := json.Unmarshal([]byte(v), &n); err != nil {
+					return nil, badSchemaArg("limit", "limit must be a whole number")
+				}
+			}
+			return s.Schema(ctx, SchemaRequest{ID: r.Path["id"], Kind: r.Query.Get("kind"), Source: r.Query.Get("source"), Database: r.Query.Get("database"),
+				Label: r.Query.Get("label"), Prefix: r.Query.Get("prefix"), Cursor: r.Query.Get("cursor"), Limit: n})
+		},
 		"createDatasource": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[CreateRequest](r.Body)
 			if err != nil {

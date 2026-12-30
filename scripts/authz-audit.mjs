@@ -23,6 +23,8 @@ export const RESOURCE = {
   updateDatasource: ["admin", ""], deleteDatasource: ["admin", ""], testDatasource: ["allowlist", ""], listDatasourceTypes: ["scope", "type gate per tenant"],
   getDatasourceType: ["scope", ""], queryDatasource: ["allowlist", "plus rate, cost and row guards"], runQuery: ["allowlist", "datasource id in body"],
   analyzeQuery: ["scope", "no data access"], listQueryLanguages: ["scope", ""],
+  getDatasourceSchema: ["allowlist", "the connector's discovery query runs through the datasource query path: query scope, token list, rate, cost and row guards, audit; a hidden datasource is 404; names are untrusted data, capped and paged (M8.11)"],
+  explainQuery: ["allowlist", "no datasource contact; a named datasource must be visible (404 as a run); variables bound by the language layer (M8.11)"],
   createAgentSession: ["self", "session row owned by (tenant, user)"], sendAgentMessage: ["owner", "session owner"], resolveApproval: ["owner", "approval owner"],
   getAgentSession: ["owner", ""], cancelAgentRun: ["owner", ""], resumeAgentRun: ["owner", "session owner; replays only the events of the running turn"],
   listTokens: ["owner-or-admin", "own tokens"], createToken: ["self", "scopes and datasources capped by the caller's own"], rotateToken: ["owner-or-admin", ""], revokeToken: ["owner-or-admin", ""],

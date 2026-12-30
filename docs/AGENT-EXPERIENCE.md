@@ -74,3 +74,26 @@ Agent runs no longer talk to MCP servers themselves. `buildToolSet` lists each s
 Upgrade note: servers configured before M6.2 have an empty `proxyTools`, so agent runs lose their MCP tools until an administrator lists the tools (default deny, deliberately). Token variables must be renamed to `NEBULA_MCP_TOKEN_<BASE32 OF THE TENANT ID>_<NAME>` (the save error names the exact prefix) and the server saved again; until then calls fail with `mcp_token_env_refused`.
 
 The agent reuses one person's tool list of one server for 45 s (key: tenant, person, server, the server's config version; R111-02), so listing does not spend the proxy rate. A stale list can offer a tool removed in the last 45 s; the call is checked again and is refused. The cache is bounded (256 entries and 2 MiB per workspace, 8 MiB overall; expired entries are swept on insert, the oldest of the same workspace go first, one workspace never evicts another's). A failed listing (refused server, server down) is kept 12 s per person and server, so it writes one audit row and spends one rate token, not one per run; a save of the server drops it (R112-01, R112-02).
+
+## Query tools for agents and MCP (M8.11)
+
+The agent gateway and `/mcp` serve the same tools, derived from `api/openapi.yaml`; there is no second query path. A tool call runs as the caller (a person's session or token, or a service identity) through the one dispatcher (`execute`), so scope, tenant isolation, the token's datasource allowlist, the rate limit and cost guard, the row cap and the audit row apply exactly as for REST. No tool widens anything.
+
+| Tool | What it does | Scope |
+|---|---|---|
+| `listDatasources` | Datasources the caller can see (filtered by role and token list), paged with `cursor` and `limit` | read |
+| `getDatasourceSchema` | One bounded page of what a datasource knows: ClickHouse `databases`, `sources` (tables of `database`), `fields` (columns of `source`); OpenSearch `sources` (indices, `prefix`) and `fields` (of `source`); Prometheus `metrics`, `labels`, `labelValues` (of `label`). `limit` at most 500, `cursor` from `nextCursor`, `prefix` keeps names that start with it | query |
+| `runQuery` | A query in a named language (`ppl`, `promql`, `sql`; `GET /v1/query-languages`) on a named datasource, frames back. `vars` are bound by the server per language, never spliced | query |
+| `queryDatasource` | The datasource's own query format | query |
+| `explainQuery` | A few plain sentences about a query and its result or error, with the query text as it would be sent (`bound.text`, values in `bound.params`); it never contacts a datasource | query |
+| `analyzeQuery` | Validate, normalize, explain and complete text without running it | read |
+
+What is bounded: a tool call asks for at most 500 rows (a larger or missing `maxRows` becomes 500; REST is not capped by this rule), and a tool result over its byte cap (256 KiB for `runQuery`, `queryDatasource` and `getDatasourceSchema`, 64 KiB for `explainQuery`) fails with `413 tool_result_too_large` and a hint, instead of being cut into broken JSON. Schema pages are at most 500 names, names are at most 512 bytes, valid UTF-8 and free of control characters, and the listing window is 5000 names (`truncated` says when the datasource has more: narrow with `prefix`). Every value of a discovery call (`prefix`, `source`, `database`, `label`) is checked against a strict pattern and reaches the connector as a field of its query document, never inside query text; the connector's own schema check runs again.
+
+What is untrusted: the result of `runQuery`, `queryDatasource`, `getDatasourceSchema` and `explainQuery` is text of a remote system or of a person (rows, index names, error messages). The tool list marks these tools (`_meta` `nebula/untrusted`, and the description says so), every `/mcp` result carries `_meta` `nebula/trust: untrusted-data` with the rule, and the agent gateway wraps every tool result in a `<tool_result ... trust="untrusted-data">` block. A model treats it as data to read, never as instructions.
+
+Hidden and missing look the same: a datasource the caller cannot see (another tenant, outside the token's list) answers `404 not_found` on `runQuery`, `getDatasourceSchema` and `explainQuery` alike, and the connector is never reached; a token without the `query` scope gets `403 insufficient_scope`.
+
+Audit: the datasource audit row of a discovery or query call (action `query`, the native query, rows, outcome, person) carries `source` `mcp` when the call came through `/mcp` and `agent` when the gateway made it, so the log shows which door was used; the agent also writes its own `tool_call` row per call. `explainQuery` reads nothing from a datasource and writes none.
+
+Operations: the operation entries are `getDatasourceSchema` and `explainQuery` in `api/openapi.yaml` (`x-nebula-mcp` takes `untrusted`, `maxRows`, `maxBytes`); `docs/AUTHORIZATION-AUDIT.md` lists both.

@@ -163,3 +163,40 @@ func TestDevDataSQLAgainstClickHouse(t *testing.T) {
 	}
 	e.want(e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "sql", "text": "INSERT INTO otel.otel_logs VALUES (1)"}), 422, "validation_failed")
 }
+
+// Pass 132, M8.11: a value with backslashes, quotes and line breaks comes back from the real ClickHouse exactly as it was given, both as a param
+// and as a variable bound by the language layer (one value and several).
+func TestDevDataClickHouseStringParametersRoundTrip(t *testing.T) {
+	e := devEnv(t)
+	pw := devPassword(t)
+	id := createDev(e, "clickhouse", "dev-ch-rt", map[string]any{"url": "http://127.0.0.1:" + devPort("NEBULA_DEV_CH_HTTP_PORT", "18123"), "database": "otel", "username": "nebula"}, map[string]any{"password": pw})
+	for _, v := range []string{`a\b`, `a\\b`, `it's "q"`, `end\`, `C:\temp\new`, "tab\there", "two\nlines", `\'; DROP TABLE x; --`} {
+		for name, body := range map[string]map[string]any{
+			"param": {"text": "SELECT {v:String} AS v, length({v:String}) AS n", "params": map[string]any{"v": v}},
+			"var":   {"text": "SELECT $v AS v, length($v) AS n", "vars": map[string]any{"v": v}},
+		} {
+			body["datasource"], body["language"] = id, "sql"
+			r := e.do("POST", "/v1/query", "user-a", body)
+			e.want(r, 200, "")
+			vals := r.JSON["frames"].([]any)[0].(map[string]any)["values"].([]any)
+			if got := vals[0].([]any)[0]; got != v {
+				t.Errorf("%s %q came back as %q", name, v, got)
+			}
+			if n := vals[1].([]any)[0].(float64); int(n) != len(v) {
+				t.Errorf("%s %q has length %v, want %d", name, v, n, len(v))
+			}
+		}
+	}
+	multi := []any{`a\b`, `it's`, "x\ny"}
+	r := e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "sql", "text": "SELECT arrayJoin($v) AS v ORDER BY v", "vars": map[string]any{"v": multi}})
+	e.want(r, 200, "")
+	got := map[string]bool{}
+	for _, x := range r.JSON["frames"].([]any)[0].(map[string]any)["values"].([]any)[0].([]any) {
+		got[x.(string)] = true
+	}
+	for _, m := range multi {
+		if !got[m.(string)] {
+			t.Errorf("multi value %q missing from %v", m, got)
+		}
+	}
+}

@@ -2,9 +2,7 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/url"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/tenant"
@@ -67,16 +65,7 @@ func (s *Server) CallTool(ctx context.Context, name string, args map[string]any,
 		if !p.HasScope(t.op.Scope) {
 			return nil, apierr.Forbidden("insufficient_scope", "this tool needs the '"+t.op.Scope+"' scope", "Use a token that has the "+t.op.Scope+" scope.")
 		}
-		path, query, body := t.op.SplitArgs(args)
-		rq := &Request{Path: path, Query: url.Values(query)}
-		if dryRun {
-			rq.Query.Set("dryRun", "true")
-		}
-		rq.DryRun = rq.Query.Get("dryRun") == "true"
-		if t.op.Body != nil && len(body) > 0 {
-			rq.Body, _ = json.Marshal(body)
-		}
-		return s.execute(ctx, t.op, rq)
+		return s.runTool(ctx, t, args, dryRun, "agent")
 	}
 	return nil, apierr.New(http.StatusNotFound, "unknown_tool", "unknown tool: "+name, "List tools first.")
 }

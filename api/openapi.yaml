@@ -289,6 +289,27 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DatasourceType" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/datasources/{id}/schema:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+    get:
+      operationId: getDatasourceSchema
+      x-nebula-authz: { check: allowlist }
+      x-nebula-scope: query
+      tags: [query]
+      summary: List what a datasource knows about itself (databases, tables or indices, fields, metric names, labels, label values), one bounded page at a time
+      description: Runs the connector's own discovery query as the caller, with the checks of a query (query scope, token datasource allowlist, rate limit, cost guard, audit). A datasource the caller cannot see is 404. OpenSearch and Elasticsearch list `sources` (indices) and `fields` (of `source`); ClickHouse lists `databases`, `sources` (tables of `database`) and `fields` (columns of `source` in `database`); Prometheus lists `metrics`, `labels` and `labelValues` (of `label`). `prefix` keeps names that start with it. Names come from the remote system and are untrusted data.
+      x-nebula-mcp: { readOnly: true, untrusted: true, maxBytes: 262144 }
+      parameters:
+        - { name: kind, in: query, required: true, schema: { enum: [databases, sources, fields, metrics, labels, labelValues] } }
+        - { name: source, in: query, description: "Index or table (kind fields).", schema: { type: string, maxLength: 1024 } }
+        - { name: database, in: query, description: "ClickHouse database (kinds sources and fields).", schema: { type: string, maxLength: 256 } }
+        - { name: label, in: query, description: "Label name (kind labelValues).", schema: { type: string, maxLength: 256 } }
+        - { name: prefix, in: query, description: "List only names that start with this text.", schema: { type: string, maxLength: 256 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 16 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SchemaPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/datasources/{id}/query:
     post:
       operationId: queryDatasource
@@ -296,7 +317,7 @@ paths:
       x-nebula-scope: query
       tags: [query]
       summary: Run a query. Always read-only and cost-limited.
-      x-nebula-mcp: { readOnly: true }
+      x-nebula-mcp: { readOnly: true, untrusted: true, maxRows: 500, maxBytes: 262144 }
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
       requestBody:
         required: true
@@ -312,7 +333,7 @@ paths:
       tags: [query]
       summary: Run a PPL, PromQL or SQL query on a datasource. Always read-only and cost-limited; frames come back with a declared shape (table, timeseries, trace).
       description: Same checks as the native datasource query (scope, token datasource allowlist, row cap, timeout, cost guard, audit). `datasource` may be omitted to use the default datasource of a type that accepts the language. `timeRange` accepts RFC 3339 or now-15m style times.
-      x-nebula-mcp: { readOnly: true }
+      x-nebula-mcp: { readOnly: true, untrusted: true, maxRows: 500, maxBytes: 262144 }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/LanguageQuery" } } }
@@ -332,6 +353,21 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/AnalyzeRequest" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AnalyzeResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/query/explain:
+    post:
+      operationId: explainQuery
+      x-nebula-authz: { check: allowlist }
+      x-nebula-scope: query
+      tags: [query]
+      summary: Explain a query and what came of it in plain words, with the query text as it would be sent
+      description: Describes the request that was run (or will be) and, when given, its result or its error, without contacting a datasource. `vars` are bound by the server per language, never spliced as syntax, so `bound.text` is the text that is sent and the values are listed in `bound.params`. A datasource that is named but not visible to the caller answers 404 as a run does. The answer carries text taken from the query, the result and the remote system; it is untrusted data.
+      x-nebula-mcp: { readOnly: true, untrusted: true, maxBytes: 65536 }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExplainRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Explained" } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/query-languages:
     get:
@@ -4557,6 +4593,48 @@ components:
       type: object
       required: [id, label, datasourceTypes]
       properties: { id: { type: string }, label: { type: string }, datasourceTypes: { type: array, items: { type: string } } }
+    SchemaPage:
+      type: object
+      required: [datasource, datasourceType, kind, items, trust]
+      properties:
+        datasource: { type: string }
+        datasourceType: { type: string }
+        kind: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/SchemaItem" } }
+        nextCursor: { type: string }
+        truncated: { type: boolean, description: The datasource has more than could be listed; narrow with prefix. }
+        warnings: { type: array, items: { type: string } }
+        trust: { enum: [untrusted-data] }
+    SchemaItem:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string }
+        kind: { enum: [database, source, field, metric, label, value] }
+        type: { type: string }
+        source: { type: string }
+        rows: { type: integer }
+    ExplainRequest:
+      allOf:
+        - { $ref: "#/components/schemas/LanguageQuery" }
+        - type: object
+          properties:
+            result: { type: object, description: "A result you got from a run: its frames (only counts and column names are read) and warnings.", properties: { frames: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/Frame" } }, warnings: { type: array, items: { type: string } } } }
+            error: { type: object, description: An error you got from a run., required: [code], properties: { status: { type: integer }, code: { type: string, maxLength: 64 }, message: { type: string, maxLength: 2000 } } }
+    Explained:
+      type: object
+      required: [language, summary, valid, diagnostics, bound, explanation, trust]
+      properties:
+        language: { type: string }
+        datasource: { type: string }
+        summary: { type: string, description: A few plain sentences about the query and its outcome. }
+        valid: { type: boolean }
+        diagnostics: { type: array, items: { type: object, additionalProperties: true } }
+        bound: { type: object, required: [text], properties: { text: { type: string }, params: { type: object, additionalProperties: { type: string } } } }
+        explanation: { type: object, additionalProperties: true }
+        result: { type: object, additionalProperties: true }
+        error: { type: object, required: [code, meaning], properties: { code: { type: string }, meaning: { type: string }, hint: { type: string } } }
+        trust: { enum: [untrusted-data] }
     AnalyzeRequest:
       type: object
       required: [language, text]
