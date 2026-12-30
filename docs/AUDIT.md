@@ -13,19 +13,37 @@ The audit log (`audit.db`, `core/server/audit`) is append-only for the server: d
 
 ## What each check can see
 
-| Tampering | Chain alone | Local checkpoint file | External copy (`audit.anchor_file` / `anchor_command`) |
-|---|---|---|---|
-| A row edited | found | found | found |
-| A row removed from the middle | found | found | found |
-| The end of the log cut, checkpoint file left alone | **not found** | found: the log ends before a recorded row | found |
-| The chain rewritten from some row with new hashes | **not found** | found if a checkpoint covers a rewritten row; rows after the last checkpoint are covered only once the next one is written | found likewise |
-| The checkpoint file edited or forged without the key | | found | found |
-| The checkpoint file cut or removed, rows left | | found since R154-02: each new row names the last checkpoint written before it, and the file no longer has it (`checkpoint_missing`). A cut that leaves the newest named line in place is not seen | found |
-| **The last rows and the checkpoint file cut together back to an earlier checkpoint** | **not found** | **not found** | found |
+Four layers, each with what it needs to be defeated:
 
-The last line is the limit. A prefix of the rows plus a prefix of the checkpoint file is itself a consistent earlier state, exactly like a restored backup; no link from rows to checkpoints (and none was possible to add) can tell it from the real thing. Only a copy kept where the writer cannot reach, which holds the later lines, can. Without `audit.anchor_file` or `audit.anchor_command` this attack is not detected. An earlier version of this page said a cut end is found with a checkpoint: that holds only while the checkpoint file is left as it was.
+1. **The chain.** Every row hash chains to the row before. Since R155-01 a new row's hash is an **HMAC with a key held in the vault** (secret `audit/row-key`, separate from the checkpoint key; each row stores its scheme `hv` and the key id `kid`, so rotating the key never invalidates an old row). Rows written before the upgrade keep their unkeyed hash and verify as they were. Without a vault the rows stay unkeyed (`rowsKeyed: false`, a warning at start): the chain then guards against accident only.
+2. **Checkpoints.** The head every `audit.checkpoint_every` rows in `audit.checkpoints`, each line with a MAC chained to the line before; each new row names the last checkpoint (`cp_ref`) inside its hash.
+3. **The sealed head.** At every checkpoint the head (row number and hash) is also written into the vault (secret `audit/sealed-head`, written without an audit row). The check refuses a log, or a checkpoint file, that ends before it.
+4. **An external copy** (`audit.anchor_file`, `audit.anchor_command`).
 
-Rows written before migration 2 (R154-02) carry no link and are checked as before; the link starts with the first row written after the upgrade. The link is part of the row's hash, so it cannot be changed without rewriting the chain.
+Once a keyed row exists, the check refuses an unkeyed row after it and an empty checkpoint reference after the first one (kind `scheme_downgrade`), so rewriting from some row on without the keys is found.
+
+| Tampering | Found by (and what it needs) |
+|---|---|
+| A row edited, or removed from the middle | the chain alone |
+| The end of the log cut | a checkpoint line, the sealed head or an external copy that records a later row |
+| Chain rewritten from some row **with keys** (needs the vault and its master key) | outside the model; the external copy still finds it |
+| Chain rewritten from some row without the keys | `scheme_downgrade` (unkeyed row after keyed ones), or `row_changed` |
+| **Whole chain rewritten unkeyed, empty references, checkpoint file removed** (the R155-01 attack) | the sealed head (`chain_rewritten`: the row at the sealed number has another hash); `scheme_downgrade` for a rewrite from a middle row. On a site that has no vault nothing records the head: not found without an external copy |
+| Checkpoint file edited or forged | its MAC (`checkpoint_altered`) |
+| Checkpoint file cut or removed, rows kept | `checkpoint_missing` (the rows name it) and `head_rolled_back` (the file ends before the sealed head) |
+| **Rows and checkpoint file cut together to an earlier checkpoint** | the sealed head (`head_rolled_back`) with `audit.verify_interval` or any start or `nebula audit verify`; the external copy likewise. **Hidden by** an older copy of `vault.db` restored with them |
+| Rows, checkpoint file **and** vault restored from one older backup | **not found** by anything in the host: this is what a restore is. Say so with `nebula audit reseal --confirm`; an external copy still holds the later lines and finds it |
+| Vault wiped or replaced | every checkpoint line fails its MAC (`checkpoint_altered`), and keyed rows name a key the new vault lacks (`row_key_missing`) |
+| Only the sealed secret removed from the vault | not found (nothing compares); needs the master key, the same step as editing the vault. The next checkpoint seals again |
+| Vault, rows, checkpoint file and every external target all rewritten | outside the model |
+
+Which setting protects what: the rows are keyed whenever the site has a vault. The sealed head needs a vault and `audit.checkpoint_every` (default 1000: a cut of fewer rows than that since the last checkpoint is not seen; lower it where that matters). An external copy needs `audit.anchor_file` or `audit.anchor_command`; **without one the route says `anchorConfigured: false` and the note `no_external_anchor`**, because every in-host record can be rolled back together by someone who restores an older copy of the whole data directory, vault included.
+
+A start-up check of the last rows sees edits near the end; an edit further back is found by the scheduled full check, the route or the command.
+
+### Restoring from a backup
+
+Restoring `audit.db` and its checkpoint file without the vault they were sealed with (or a vault newer than them) reads as `head_rolled_back`. If this is a real restore: stop the server and run `nebula audit reseal --confirm` (CLI only, with the master key: the same `--home`, `--vault-key-file` or `NEBULA_VAULT_MASTER_KEY` the server uses). It first runs every check except the sealed head, and refuses (exit 1, `REFUSED`) if the log is broken for any other reason. Then it writes an audit row `audit.reseal` that names the old sealed head and the head it found, and seals the new one. There is no route for this: a stolen administrator session must not be able to bless a rolled back log. Without `--confirm` it only says what it would do (exit 2).
 
 ### The copy
 
@@ -37,13 +55,13 @@ Rows written before migration 2 (R154-02) carry no link and are checked as befor
 
 - Someone who controls the database **and** the checkpoint file **and** the vault key (or the vault itself) **and** every anchor target can rewrite all of them together. The check then says the chain is sound. The anchor outside the writer's reach is what turns "rewrite one file" into "rewrite files you cannot reach"; without `audit.anchor_file` or `audit.anchor_command` the protection is only as good as the file permissions of the data directory.
 - Checkpoints are written after a row is committed. After a power failure the database may have lost its last rows while a checkpoint line, fsynced, still names them: the check then says the end of the log was removed. The message names that cause too.
-- Without a vault key (a site that has no vault yet) the lines are not keyed: they guard against accident, not against someone who edits the files. The server logs a warning, and the result says `checkpointKeyed: false`.
+- Without a vault key (a site that has no vault yet) the lines and rows are not keyed: they guard against accident, not against someone who edits the files. The server logs a warning, and the result says `checkpointKeyed: false`.
 - The check proves the log was not changed **after** it was written. It does not prove that every action was written: only code that records an audit row appears in it.
 - A remote anchor service that countersigns the head (so even the operator's host cannot rewrite it) is X37.4a in docs/BACKLOG.md and is not built.
 
 ## The route and the tenants
 
-`GET /v1/audit/verify` (administrator, one check at a time, not more often than every 30 seconds) answers for the caller's workspace: `state`, the kind of break, and the first bad row's number and words **only when that row belongs to the caller's workspace**. A break in another workspace's row says `elsewhere: true` and nothing else. Counts of rows and the head of the log are not given (they would show other workspaces' activity); `nebula audit verify` prints them for the operator. The route only reads: it raises no alarm and no notice (the scheduled check does).
+`GET /v1/audit/verify` (administrator, one check at a time, not more often than every 30 seconds) answers for the caller's workspace: `state`, the kind of break, and the first bad row's number and words **only when that row belongs to the caller's workspace**. A break in another workspace's row says `elsewhere: true` and nothing else. The result also carries `rowsKeyed`, `headSealed` (the head sealed in the vault was compared) and `anchorConfigured` (with the note `no_external_anchor: no external anchor is configured ...` in `notes` when false). Counts of rows and the head of the log are not given (they would show other workspaces' activity); `nebula audit verify` prints them for the operator. The route only reads: it raises no alarm and no notice (the scheduled check does).
 
 ## Settings
 

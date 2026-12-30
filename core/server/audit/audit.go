@@ -45,6 +45,11 @@ CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_events BEGIN SELECT RAISE(
 -- R154-02: from the first row that has one, a row names the last checkpoint written before it ("<line number>:<MAC>") inside its own hash. Rows
 -- from before this migration keep ''. The hash of such a row is the same as it always was (hashRow adds the field only when it is not empty).
 ALTER TABLE audit_events ADD COLUMN cp_ref TEXT NOT NULL DEFAULT '';
+`, `
+-- R155-01: hv is the hash scheme of a row (0: the unkeyed SHA-256 every earlier row has, 1: HMAC-SHA-256 with a key held in the vault) and kid names
+-- the key that made it, so a rotated key never invalidates an old row. Existing rows keep hv 0 and their hashes; nothing is rewritten.
+ALTER TABLE audit_events ADD COLUMN hv INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE audit_events ADD COLUMN kid TEXT NOT NULL DEFAULT '';
 `}
 
 // Event is one audit record as returned by the API.
@@ -96,9 +101,11 @@ type Log struct {
 	mu  sync.Mutex
 	now func() time.Time
 
-	anchor *Anchor // checkpoints (chain.go); nil when there is none
-	stMu   sync.Mutex
-	last   Result // the last check, for the state word and the notices
+	anchor  *Anchor // checkpoints (chain.go); nil when there is none
+	rowKeys *RowKeys
+	sealGet func(ctx context.Context) (*Head, error) // the head sealed in the vault (nil when there is no vault)
+	stMu    sync.Mutex
+	last    Result // the last check, for the state word and the notices
 }
 
 func Open(dir string) (*Log, error) {
@@ -190,20 +197,31 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 	}
 	defer tx.Rollback()
 	var prev string
-	var seq int64
-	err = tx.QueryRow(`SELECT seq, hash FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&seq, &prev)
+	var seq, lastHV int64
+	err = tx.QueryRow(`SELECT seq, hash, hv FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&seq, &prev, &lastHV)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	hv, kid := int64(0), ""
+	if k := l.rowKeys; k != nil && k.Current != "" {
+		hv, kid = 1, k.Current
+	} else if lastHV > 0 {
+		// The log is keyed and its key cannot be read now: an unkeyed row after a keyed one would read as a downgrade, and anyone could
+		// forge it. Refuse rather than weaken the log (R155-01).
+		return errors.New("the audit row key is not available: the audit log is keyed and will not take an unkeyed row")
 	}
 	ev := Event{Seq: seq + 1, Time: l.now().UTC(), Tenant: tn, Actor: actor, RequestID: en.RequestID, Action: en.Action, Target: en.Target, Outcome: en.Outcome}
 	ref := ""
 	if l.anchor != nil {
 		ref = l.anchor.Ref() // the last checkpoint written before this row, inside its hash (R154-02)
 	}
-	rowHash := hashRowRef(prev, ev, string(detail), ref)
+	rowHash, err := l.rowHash(hv, kid, prev, ev, string(detail), ref)
+	if err != nil {
+		return err
+	}
 	// AUTOINCREMENT never reuses numbers, but deleting is impossible anyway, so seq+1 is the next rowid.
-	_, err = tx.Exec(`INSERT INTO audit_events (seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		ev.Seq, ev.Time.Format(time.RFC3339Nano), tn, actor, ev.RequestID, ev.Action, ev.Target, ev.Outcome, string(detail), prev, rowHash, ref)
+	_, err = tx.Exec(`INSERT INTO audit_events (seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref, hv, kid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		ev.Seq, ev.Time.Format(time.RFC3339Nano), tn, actor, ev.RequestID, ev.Action, ev.Target, ev.Outcome, string(detail), prev, rowHash, ref, hv, kid)
 	if err != nil {
 		return err
 	}
@@ -282,7 +300,7 @@ func (l *Log) Query(ctx context.Context, f Filter) (Page, error) {
 
 // Verify walks the whole chain and returns the first inconsistency (operators and tests; not exposed over HTTP).
 func (l *Log) Verify(ctx context.Context) error {
-	rows, err := l.db.QueryContext(ctx, `SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash FROM audit_events ORDER BY seq`)
+	rows, err := l.db.QueryContext(ctx, `SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref, hv, kid FROM audit_events ORDER BY seq`)
 	if err != nil {
 		return err
 	}
@@ -290,15 +308,35 @@ func (l *Log) Verify(ctx context.Context) error {
 	prev, expect := "", int64(1)
 	for rows.Next() {
 		var e Event
-		var ts, detail, ph, h string
-		if err := rows.Scan(&e.Seq, &ts, &e.Tenant, &e.Actor, &e.RequestID, &e.Action, &e.Target, &e.Outcome, &detail, &ph, &h); err != nil {
+		var ts, detail, ph, h, ref, kid string
+		var hv int64
+		if err := rows.Scan(&e.Seq, &ts, &e.Tenant, &e.Actor, &e.RequestID, &e.Action, &e.Target, &e.Outcome, &detail, &ph, &h, &ref, &hv, &kid); err != nil {
 			return err
 		}
 		e.Time, _ = time.Parse(time.RFC3339Nano, ts)
-		if e.Seq != expect || ph != prev || hashRow(prev, e, detail) != h {
+		if want, herr := l.rowHash(hv, kid, prev, e, detail, ref); herr != nil || e.Seq != expect || ph != prev || want != h {
 			return fmt.Errorf("audit chain broken at seq %d", e.Seq)
 		}
 		prev, expect = h, expect+1
 	}
 	return rows.Err()
+}
+
+// rowHash is the hash of a row under its scheme: 0 the unkeyed SHA-256 of every row before R155-01, 1 an HMAC with the key named kid.
+func (l *Log) rowHash(hv int64, kid, prev string, e Event, detail, ref string) (string, error) {
+	return rowHashWith(l.rowKeys, hv, kid, prev, e, detail, ref)
+}
+
+func rowHashWith(k *RowKeys, hv int64, kid, prev string, e Event, detail, ref string) (string, error) {
+	switch hv {
+	case 0:
+		return hashRowRef(prev, e, detail, ref), nil
+	case 1:
+		key, ok := k.Key(kid)
+		if !ok {
+			return "", errNoRowKey
+		}
+		return hashRowKeyed(key, kid, prev, e, detail, ref), nil
+	}
+	return "", fmt.Errorf("unknown hash scheme %d", hv)
 }

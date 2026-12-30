@@ -53,8 +53,25 @@ func init() {
 				key, _ = audit.DeriveKey(nil)
 				keyed = false
 			}
+			// R155-01: keyed row hashes (a separate vault secret) and the head sealed in the vault.
+			ring, rerr := auditRowKeys(context.Background(), env.Services.Secrets, true)
+			if rerr != nil {
+				w.log.Error("the audit row key could not be read from the vault; new rows are not keyed (and are refused if the log is already keyed)", "err", rerr)
+				ring = nil
+			}
+			w.al.SetRowKeys(ring)
+			if ring == nil && env.Services.Secrets == nil {
+				w.log.Warn("the audit rows have no vault key to be keyed with: they guard against accident, not against someone who edits the file")
+			}
+			var seal func(int64, string) error
+			if sec := env.Services.Secrets; sec != nil {
+				w.al.SetSealedHead(func(ctx context.Context) (*audit.Head, error) { return readSealedHead(ctx, sec) })
+				seal = func(seq int64, hash string) error {
+					return writeSealedHead(context.Background(), sec, audit.Head{Seq: seq, Hash: hash, At: time.Now().UTC().Format(time.RFC3339)})
+				}
+			}
 			if env.DBDir != "" {
-				a := &audit.Anchor{File: filepath.Join(env.DBDir, "audit.checkpoints"), CopyFile: env.Config.String("audit.anchor_file"), Command: env.Config.String("audit.anchor_command"),
+				a := &audit.Anchor{Seal: seal, File: filepath.Join(env.DBDir, "audit.checkpoints"), CopyFile: env.Config.String("audit.anchor_file"), Command: env.Config.String("audit.anchor_command"),
 					Key: key, Keyed: keyed, Every: env.Config.Int("audit.checkpoint_every"), Log: w.log}
 				if err := w.al.SetAnchor(a); err != nil {
 					return httpapi.Module{}, nil, err
@@ -63,7 +80,13 @@ func init() {
 					w.log.Warn("the audit checkpoints have no server secret to be keyed with (no vault key yet): they guard against accident, not against someone who edits the files")
 				}
 			}
-			if n := env.Config.Int("audit.verify_startup_rows"); n > 0 {
+			n := env.Config.Int("audit.verify_startup_rows")
+			if sec := env.Services.Secrets; sec != nil && n == 0 {
+				if h, err := readSealedHead(context.Background(), sec); err == nil && h == nil {
+					n = 1 // no head is sealed yet (first start after the upgrade): a short check, whose checkpoint seals it
+				}
+			}
+			if n > 0 {
 				w.verify(context.Background(), n, "startup")
 			}
 			ctx, cancel := context.WithCancel(context.Background())
@@ -115,6 +138,64 @@ func auditKey(ctx context.Context, sec datasource.Secrets, create bool) (key []b
 	}
 	k, keyed := audit.DeriveKey([]byte(got["key"]))
 	return k, keyed, nil
+}
+
+// auditRowKeyName and auditSealName are the vault secrets of R155-01: the ring of row keys, and the head sealed at each checkpoint. Both live
+// under the system workspace and are written without an audit row (the vault does not record one), so sealing never recurses into the log.
+const (
+	auditRowKeyName = "audit/row-key"
+	auditSealName   = "audit/sealed-head"
+)
+
+func systemCtx(ctx context.Context) context.Context {
+	return tenant.WithPrincipal(ctx, tenant.Principal{TenantID: audit.SystemTenant, UserID: "system", AuthMethod: tenant.AuthService})
+}
+
+// auditRowKeys reads the ring of row keys, making and storing one when create is set and there is none. Without a vault, or without a stored ring
+// when create is false, the ring is nil (rows are unkeyed).
+func auditRowKeys(ctx context.Context, sec datasource.Secrets, create bool) (*audit.RowKeys, error) {
+	if sec == nil {
+		return nil, nil
+	}
+	ctx = systemCtx(ctx)
+	got, err := sec.Get(ctx, auditRowKeyName)
+	if errors.Is(err, vault.ErrNotFound) {
+		if !create {
+			return nil, nil
+		}
+		r, err := audit.NewRowKeys()
+		if err != nil {
+			return nil, err
+		}
+		if err := sec.Put(ctx, auditRowKeyName, r.Values()); err != nil {
+			return nil, err
+		}
+		return r, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return audit.ParseRowKeys(got)
+}
+
+// readSealedHead returns the sealed head, or nil when there is none yet.
+func readSealedHead(ctx context.Context, sec datasource.Secrets) (*audit.Head, error) {
+	got, err := sec.Get(systemCtx(ctx), auditSealName)
+	if errors.Is(err, vault.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	seq, perr := strconv.ParseInt(got["seq"], 10, 64)
+	if perr != nil || got["hash"] == "" {
+		return nil, errors.New("the sealed audit head in the vault is not valid")
+	}
+	return &audit.Head{Seq: seq, Hash: got["hash"], At: got["at"]}, nil
+}
+
+func writeSealedHead(ctx context.Context, sec datasource.Secrets, h audit.Head) error {
+	return sec.Put(systemCtx(ctx), auditSealName, map[string]string{"seq": strconv.FormatInt(h.Seq, 10), "hash": h.Hash, "at": h.At})
 }
 
 type auditWatch struct {

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,8 +39,15 @@ func newChainSiteWith(t *testing.T, anchor string) *chainSite {
 	c.start()
 	c.root = c.s.Setup("root", chainPass)
 	c.s.AddUser(c.root, "ann", chainPass, "viewer")
-	for i := 0; i < 14; i++ { // a removal writes an audit row: enough of them for several checkpoints (every 5 rows)
-		name := "gone" + strconv.Itoa(i)
+	c.churn(14, "gone") // a removal writes an audit row: enough of them for several checkpoints (every 5 rows)
+	return c
+}
+
+// churn adds and removes n people: each removal is one audit row.
+func (c *chainSite) churn(n int, prefix string) {
+	c.t.Helper()
+	for i := 0; i < n; i++ {
+		name := prefix + strconv.Itoa(i)
 		c.s.AddUser(c.root, name, chainPass, "viewer")
 		id := ""
 		for _, u := range items(c.s.Do("GET", "/v1/auth/users", "", nil, c.root...)) {
@@ -49,9 +55,8 @@ func newChainSiteWith(t *testing.T, anchor string) *chainSite {
 				id, _ = u["id"].(string)
 			}
 		}
-		c.s.mustStatus(t, "remove", c.s.Do("DELETE", "/v1/auth/users/"+id, "", map[string]any{"password": chainPass}, c.root...), 200)
+		c.s.mustStatus(c.t, "remove", c.s.Do("DELETE", "/v1/auth/users/"+id, "", map[string]any{"password": chainPass}, c.root...), 200)
 	}
-	return c
 }
 
 func (c *chainSite) start() {
@@ -222,7 +227,7 @@ func TestAuditChainCutEndIsFoundByTheCheckpoint(t *testing.T) {
 		}
 	})
 	code, out := c.cli()
-	if code != 1 || !strings.Contains(out, "end of the log was removed") {
+	if code != 1 || !strings.Contains(out, "ends before row") {
 		t.Fatalf("cli %d\n%s", code, out)
 	}
 	c.start()
@@ -230,7 +235,7 @@ func TestAuditChainCutEndIsFoundByTheCheckpoint(t *testing.T) {
 		t.Error("start up did not see the cut end")
 	}
 	r := c.route(c.root)
-	if r.JSON["state"] != "broken" || r.JSON["kind"] != "tail_removed" {
+	if r.JSON["state"] != "broken" || r.JSON["kind"] != "head_rolled_back" { // the head sealed in the vault is ahead of the cut log (R155-01)
 		t.Fatalf("%s", r.Raw)
 	}
 }
@@ -263,19 +268,20 @@ func TestAuditChainRewrittenChainIsFoundByTheCheckpoint(t *testing.T) {
 				r.actor = "mallory"
 			}
 			h := chainHash(prev, r.seq, r.ts, r.tn, r.actor, r.req, r.action, r.target, r.outcome, r.detail, r.ref)
-			if _, err := db.Exec(`UPDATE audit_events SET actor=?, prev_hash=?, hash=? WHERE seq=?`, r.actor, prev, h, r.seq); err != nil {
+			// an attacker without the vault's keys can only make unkeyed hashes
+			if _, err := db.Exec(`UPDATE audit_events SET actor=?, prev_hash=?, hash=?, hv=0, kid='' WHERE seq=?`, r.actor, prev, h, r.seq); err != nil {
 				t.Fatal(err)
 			}
 			prev = h
 		}
 	})
 	code, out := c.cli()
-	if code != 1 || !strings.Contains(out, "rewritten") {
+	if code != 1 || !strings.Contains(out, "without the vault's keys") {
 		t.Fatalf("cli %d\n%s", code, out)
 	}
 	c.start()
 	r := c.route(c.root)
-	if r.JSON["state"] != "broken" || r.JSON["kind"] != "chain_rewritten" || c.healthz() != "degraded" {
+	if r.JSON["state"] != "broken" || r.JSON["kind"] != "scheme_downgrade" || c.healthz() != "degraded" {
 		t.Fatalf("%s", r.Raw)
 	}
 }
@@ -319,45 +325,240 @@ func TestAuditChainCutOrRemovedCheckpointFileIsFound(t *testing.T) {
 	}
 }
 
-// R154-02, said honestly: the last rows and the checkpoint file cut together back to an earlier checkpoint are a consistent earlier state, and
-// the local files cannot tell. Only the copy kept where the writer cannot reach has the later lines.
-func TestAuditChainRowsAndCheckpointFileCutTogetherNeedTheAnchorCopy(t *testing.T) {
+// R154-02 said the last rows and the checkpoint file cut together back to an earlier checkpoint are a consistent earlier state. R155-01 seals the
+// head in the vault, so it is found; what still hides it is an older copy of vault.db restored with it, and a copy kept elsewhere finds even that.
+func TestAuditChainRowsAndCheckpointFileCutTogetherAreFoundBySealedHead(t *testing.T) {
 	c := newChainSiteWith(t, filepath.Join(t.TempDir(), "anchor-copy.log"))
 	c.s.Stop()
 	file := filepath.Join(c.dir, "audit.checkpoints")
-	b, _ := os.ReadFile(file)
-	lines := strings.SplitAfter(strings.TrimRight(string(b), "\n")+"\n", "\n")
-	lines = lines[:len(lines)-1]
-	var seq, keepSeq int64
-	var keep int
+	vaultCopy := copyVault(t, c.dir) // the vault as it is now: its sealed head is the head now
+	lines0, head0 := checkpointLines(t, file), c.headSeq()
+	c.start()           // more history: a start checkpoint and a few rows
+	c.churn(12, "late") // enough rows for more checkpoints (every 5)
+	c.s.Stop()
+	if c.headSeq() < head0+10 {
+		t.Fatalf("no new rows: %d -> %d", head0, c.headSeq())
+	}
 	c.cutTo(func(db *sql.DB) {
-		_ = db.QueryRow(`SELECT MAX(seq) FROM audit_events`).Scan(&seq)
-		keep = len(lines) - 1 // drop the last checkpoint line and the rows after the one kept
-		if keep < 1 {
-			t.Fatalf("too few checkpoint lines: %d", len(lines))
-		}
-		var cp struct{ Seq int64 }
-		_ = json.Unmarshal([]byte(lines[keep-1]), &cp)
-		keepSeq = cp.Seq
-		if _, err := db.Exec(`DELETE FROM audit_events WHERE seq>?`, keepSeq); err != nil {
+		if _, err := db.Exec(`DELETE FROM audit_events WHERE seq>?`, head0); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if seq-keepSeq < 5 {
-		t.Fatalf("the cut is too small to mean anything: %d rows", seq-keepSeq)
-	}
-	if err := os.WriteFile(file, []byte(strings.Join(lines[:keep], "")), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(strings.Join(lines0, "")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// with the copy: found
-	code, out := c.cli()
-	if code != 1 || !strings.Contains(out, "end of the log was removed") {
+	local := func() (int, string) {
+		var o, e bytes.Buffer
+		code := runAudit([]string{"verify", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}, &o, &e)
+		return code, o.String() + e.String()
+	}
+	if code, out := local(); code != 1 || !strings.Contains(out, "the vault recorded") {
+		t.Fatalf("sealed head: cli %d\n%s", code, out)
+	}
+	c.start()
+	if c.healthz() != "degraded" {
+		t.Error("start up did not see the cut")
+	}
+	if r := c.route(c.root); r.JSON["kind"] != "head_rolled_back" {
+		t.Fatalf("%s", r.Raw)
+	}
+	c.s.Stop()
+	// the residual: an older copy of the vault restored along with the files hides the cut from the local files
+	restoreVault(t, c.dir, vaultCopy)
+	if code, out := local(); code != 0 {
+		t.Fatalf("with the old vault the earlier state is consistent: cli %d\n%s", code, out)
+	}
+	// the copy outside the server holds the later lines
+	if code, out := c.cli(); code != 1 || !strings.Contains(out, "end of the log was removed") {
 		t.Fatalf("with the anchor copy: cli %d\n%s", code, out)
 	}
-	// without it (the same files, the command not told about the copy): the earlier state is consistent, which is what docs/AUDIT.md says
-	var o, e bytes.Buffer
-	if code := runAudit([]string{"verify", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}, &o, &e); code != 0 {
-		t.Fatalf("local files only: cli %d\n%s%s", code, o.String(), e.String())
+}
+
+func (c *chainSite) headSeq() int64 {
+	var n int64
+	c.cutTo(func(db *sql.DB) { _ = db.QueryRow(`SELECT COALESCE(MAX(seq),0) FROM audit_events`).Scan(&n) })
+	return n
+}
+
+func checkpointLines(t *testing.T, file string) []string {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func copyVault(t *testing.T, dir string) string {
+	t.Helper()
+	to := t.TempDir()
+	for _, n := range []string{"vault.db", "vault.db-wal", "vault.db-shm"} {
+		if b, err := os.ReadFile(filepath.Join(dir, n)); err == nil {
+			if err := os.WriteFile(filepath.Join(to, n), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return to
+}
+
+func restoreVault(t *testing.T, dir, from string) {
+	t.Helper()
+	for _, n := range []string{"vault.db", "vault.db-wal", "vault.db-shm"} {
+		_ = os.Remove(filepath.Join(dir, n))
+		if b, err := os.ReadFile(filepath.Join(from, n)); err == nil {
+			if err := os.WriteFile(filepath.Join(dir, n), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// R155-01: the whole chain rewritten without the vault's keys, empty references, and the checkpoint file removed. The reviewer's run verified.
+func TestAuditChainFullUnkeyedRewriteAndNoCheckpointFileIsFound(t *testing.T) {
+	c := newChainSite(t)
+	c.restartAfter(func(db *sql.DB) {
+		rows, err := db.Query(`SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail FROM audit_events ORDER BY seq`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		type row struct {
+			seq                                                 int64
+			ts, tn, actor, req, action, target, outcome, detail string
+		}
+		var rs []row
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.seq, &r.ts, &r.tn, &r.actor, &r.req, &r.action, &r.target, &r.outcome, &r.detail); err != nil {
+				t.Fatal(err)
+			}
+			rs = append(rs, r)
+		}
+		rows.Close()
+		prev := ""
+		for i, r := range rs {
+			if i == 4 {
+				r.outcome = "ok"
+				r.actor = "mallory"
+			}
+			h := chainHash(prev, r.seq, r.ts, r.tn, r.actor, r.req, r.action, r.target, r.outcome, r.detail, "")
+			if _, err := db.Exec(`UPDATE audit_events SET actor=?, outcome=?, prev_hash=?, hash=?, cp_ref='', hv=0, kid='' WHERE seq=?`, r.actor, r.outcome, prev, h, r.seq); err != nil {
+				t.Fatal(err)
+			}
+			prev = h
+		}
+	})
+	if err := os.Remove(filepath.Join(c.dir, "audit.checkpoints")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.cli(); code != 1 {
+		t.Fatalf("cli %d\n%s", code, out)
+	}
+	c.start()
+	if c.healthz() != "degraded" {
+		t.Error("start up did not see the rewrite")
+	}
+	if r := c.route(c.root); r.JSON["state"] != "broken" {
+		t.Fatalf("%s", r.Raw)
+	}
+}
+
+// R155-01: a wiped vault. Its new keys cannot verify the old rows, and the old checkpoint lines fail their MAC.
+func TestAuditChainWipedVaultIsFound(t *testing.T) {
+	c := newChainSite(t)
+	c.s.Stop()
+	for _, n := range []string{"vault.db", "vault.db-wal", "vault.db-shm"} {
+		_ = os.Remove(filepath.Join(c.dir, n))
+	}
+	if code, out := c.cli(); code != 1 || !strings.Contains(out, "key") {
+		t.Fatalf("cli %d\n%s", code, out)
+	}
+	c.start()
+	if c.healthz() != "degraded" {
+		t.Error("start up did not see the wiped vault")
+	}
+}
+
+// R155-01: restoring the data from a backup is an explicit act: `nebula audit reseal --confirm`, which is audited and says the old head.
+func TestAuditChainResealAfterARestoreIsAuditedAndOnlyForASoundLog(t *testing.T) {
+	c := newChainSite(t)
+	c.s.Stop()
+	file := filepath.Join(c.dir, "audit.checkpoints")
+	lines0, head0 := checkpointLines(t, file), c.headSeq()
+	c.start()
+	c.churn(12, "late") // enough rows for more checkpoints (every 5)
+	c.s.Stop()
+	if c.headSeq() <= head0 {
+		t.Fatal("no new rows")
+	}
+	c.cutTo(func(db *sql.DB) { _, _ = db.Exec(`DELETE FROM audit_events WHERE seq>?`, head0) }) // the database and checkpoint file restored, the vault not
+	if err := os.WriteFile(file, []byte(strings.Join(lines0, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reseal := func(args ...string) (int, string) {
+		var o, e bytes.Buffer
+		code := runAudit(append([]string{"reseal", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}, args...), &o, &e)
+		return code, o.String() + e.String()
+	}
+	if code, out := c.cli(); code != 1 || !strings.Contains(out, "the vault recorded") {
+		t.Fatalf("before: cli %d\n%s", code, out)
+	}
+	if code, out := reseal(); code != 2 || !strings.Contains(out, "Nothing was changed") {
+		t.Fatalf("without --confirm: %d\n%s", code, out)
+	}
+	if code, _ := c.cli(); code != 1 {
+		t.Fatal("a reseal without --confirm changed something")
+	}
+	code, out := reseal("--confirm")
+	if code != 0 || !strings.Contains(out, "RESEALED") {
+		t.Fatalf("reseal %d\n%s", code, out)
+	}
+	if code, out := c.cli(); code != 0 {
+		t.Fatalf("after: cli %d\n%s", code, out)
+	}
+	var detail string
+	var actor string
+	c.cutTo(func(db *sql.DB) {
+		_ = db.QueryRow(`SELECT actor, detail FROM audit_events WHERE action='audit.reseal'`).Scan(&actor, &detail)
+	})
+	if actor != "cli" || !strings.Contains(detail, `"oldSealedSeq":`) || strings.Contains(detail, `"oldSealedSeq":0`) || strings.Contains(detail, `"oldSealedSeq":`+strconv.FormatInt(head0, 10)+",") || !strings.Contains(detail, `"headSeqBefore":`+strconv.FormatInt(head0, 10)) {
+		t.Fatalf("the reseal row does not name the old and new head: %s %s", actor, detail)
+	}
+	c.start()
+	if c.healthz() != "ok" {
+		t.Error("the server does not start sound after a reseal")
+	}
+	c.s.Stop()
+	// a log that is broken for another reason is not resealed
+	c.cutTo(func(db *sql.DB) { _, _ = db.Exec(`UPDATE audit_events SET target='forged' WHERE seq=3`) })
+	if code, out := reseal("--confirm"); code != 1 || !strings.Contains(out, "REFUSED") {
+		t.Fatalf("a broken log was resealed: %d\n%s", code, out)
+	}
+}
+
+// R155-01 (c): the route says whether an external anchor is configured, whether rows are keyed and the head compared.
+func TestAuditChainRouteSaysWhatItRestsOn(t *testing.T) {
+	c := newChainSite(t)
+	r := c.route(c.root)
+	c.s.mustStatus(t, "route", r, 200)
+	notes, _ := r.JSON["notes"].([]any)
+	has := false
+	for _, n := range notes {
+		has = has || strings.HasPrefix(n.(string), "no_external_anchor: no external anchor is configured")
+	}
+	if r.JSON["rowsKeyed"] != true || r.JSON["headSealed"] != true || r.JSON["anchorConfigured"] != false || !has {
+		t.Fatalf("%s", r.Raw)
+	}
+	c2 := newChainSiteWith(t, filepath.Join(t.TempDir(), "copy.log"))
+	r = c2.route(c2.root)
+	if r.JSON["anchorConfigured"] != true || len(r.JSON["notes"].([]any)) != 0 {
+		t.Fatalf("%s", r.Raw)
 	}
 }
 
@@ -370,9 +571,7 @@ func (c *chainSite) cutTo(f func(db *sql.DB)) {
 	}
 	defer db.Close()
 	for _, q := range []string{`DROP TRIGGER audit_no_update`, `DROP TRIGGER audit_no_delete`} {
-		if _, err := db.Exec(q); err != nil {
-			c.t.Fatal(err)
-		}
+		_, _ = db.Exec(q) // gone already when an earlier call dropped them
 	}
 	f(db)
 }
