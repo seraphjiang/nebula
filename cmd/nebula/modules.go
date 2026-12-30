@@ -62,6 +62,9 @@ type ServeEnv struct {
 	// ProxyAuth is the trusted-proxy authenticator when --proxy-secret-file is set (nil otherwise). The identity
 	// module attaches itself to it so proxied users get roles.
 	ProxyAuth *httpapi.ProxyAuth
+	// Late holds what must close after every module has closed: the vault. A module that writes while it shuts down (the audit log seals its
+	// final head in the vault) needs it open. Closers run in registration order after all module closers (main.go).
+	Late *closers
 }
 
 // ServeModule lets a feature area add its own flags and build an httpapi.Module without editing main.go.

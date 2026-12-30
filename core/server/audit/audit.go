@@ -101,11 +101,12 @@ type Log struct {
 	mu  sync.Mutex
 	now func() time.Time
 
-	anchor  *Anchor // checkpoints (chain.go); nil when there is none
-	rowKeys *RowKeys
-	sealGet func(ctx context.Context) (*Head, error) // the head sealed in the vault (nil when there is no vault)
-	stMu    sync.Mutex
-	last    Result // the last check, for the state word and the notices
+	anchor    *Anchor // checkpoints (chain.go); nil when there is none
+	rowKeys   *RowKeys
+	sealGet   func(ctx context.Context) (*Head, error) // the head sealed in the vault (nil when there is no vault)
+	stMu      sync.Mutex
+	last      Result // the last check, for the state word and the notices
+	rowKeyErr error  // why the row key could not be read at start (guarded by stMu)
 }
 
 func Open(dir string) (*Log, error) {

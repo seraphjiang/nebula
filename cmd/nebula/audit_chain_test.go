@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/config"
 
 	_ "modernc.org/sqlite"
 )
@@ -616,5 +622,199 @@ func TestAuditChainBrokenNoticeIsInTheAdminInbox(t *testing.T) {
 	}
 	if x := c.s.Do("POST", "/v1/notices/ni_"+strings.Repeat("a", 26)+"/read", "", nil, root...); x.Status != 404 {
 		t.Fatalf("unknown notice: %d", x.Status)
+	}
+}
+
+// A clean shutdown writes the last checkpoint and seals the head in the vault before the vault closes (it used to log "sql: database is closed"
+// and leave the sealed head behind the log by up to audit.checkpoint_every rows). The vault is the last thing to close.
+func TestAuditChainCleanShutdownSealsTheFinalHead(t *testing.T) {
+	c := newChainSite(t)
+	c.s.StopClean()
+	log := c.s.stderr.String()
+	for _, l := range strings.Split(log, "\n") {
+		if strings.Contains(l, "level=ERROR") || strings.Contains(l, `"level":"ERROR"`) || strings.Contains(l, "ERROR ") {
+			t.Errorf("an error at shutdown: %s", l)
+		}
+	}
+	if strings.Contains(log, "database is closed") {
+		t.Errorf("a write after a close:\n%s", tail(log, 2000))
+	}
+	// the checkpoint file's last line is the shutdown line: it names the head of the log
+	var head int64
+	var hash string
+	c.cutTo(func(db *sql.DB) {
+		_ = db.QueryRow(`SELECT seq, hash FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&head, &hash)
+	})
+	lines := checkpointLines(t, filepath.Join(c.dir, "audit.checkpoints"))
+	var last struct {
+		Seq  int64  `json:"seq"`
+		Hash string `json:"hash"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil || last.Seq != head || last.Hash != hash {
+		t.Fatalf("the last checkpoint line is not the shutdown head: %+v, head %d %s (%v)", last, head, hash, err)
+	}
+	// and the head sealed in the vault is the same head: the read-only command compares it and says so
+	code, out := c.cli()
+	if code != 0 || !strings.Contains(out, "head sealed in the vault: compared") {
+		t.Fatalf("cli %d\n%s", code, out)
+	}
+	sealed := sealedHeadOf(t, c)
+	if sealed.Seq != head || sealed.Hash != hash {
+		t.Fatalf("the sealed head %+v is not the head %d %s", sealed, head, hash)
+	}
+}
+
+// sealedHeadOf reads the head sealed in the vault of the stopped site, the way the command line does.
+func sealedHeadOf(t *testing.T, c *chainSite) audit.Head {
+	t.Helper()
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	config.Default.BindFlags(fs)
+	if err := fs.Parse([]string{"--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(config.Options{Flags: config.FlagValues(fs)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := cliAuditSecrets(cfg, c.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sec.close()
+	h, err := readSealedHead(context.Background(), sec.vault)
+	if err != nil || h == nil {
+		t.Fatalf("no sealed head: %v", err)
+	}
+	return *h
+}
+
+func (c *chainSite) reseal(args ...string) (int, string) {
+	var o, e bytes.Buffer
+	code := runAudit(append([]string{"reseal", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}, args...), &o, &e)
+	return code, o.String() + e.String()
+}
+
+// R156-01: reseal while the server runs would fork the checkpoint chain the server keeps in memory. It refuses (exit 2) and changes nothing; on
+// a stopped, sound site it says there is nothing to reseal (exit 0) and writes no row.
+func TestAuditResealRefusesWhileTheServerRunsAndWhenThereIsNothingToReseal(t *testing.T) {
+	c := newChainSite(t)
+	before, _ := os.ReadFile(filepath.Join(c.dir, "audit.checkpoints"))
+	rows := c.headSeq()
+	code, out := c.reseal("--confirm")
+	if code != 2 || !strings.Contains(out, "server is running") {
+		t.Fatalf("while running: %d\n%s", code, out)
+	}
+	after, _ := os.ReadFile(filepath.Join(c.dir, "audit.checkpoints"))
+	if !bytes.Equal(before, after) || c.headSeq() != rows {
+		t.Fatal("a refused reseal changed something")
+	}
+	// the server is still sound after the refused attempt, and a later checkpoint still chains
+	c.churn(6, "more")
+	if r := c.route(c.root); r.JSON["state"] != "ok" {
+		t.Fatalf("%s", r.Raw)
+	}
+	c.s.StopClean()
+	if code, out := c.cli(); code != 0 {
+		t.Fatalf("verify after a clean stop: %d\n%s", code, out)
+	}
+	code, out = c.reseal("--confirm")
+	if code != 0 || !strings.Contains(out, "Nothing to reseal") {
+		t.Fatalf("sound site: %d\n%s", code, out)
+	}
+	n := 0
+	c.cutTo(func(db *sql.DB) {
+		_ = db.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE action='audit.reseal'`).Scan(&n)
+	})
+	if n != 0 {
+		t.Fatal("a reseal with nothing to do wrote a row")
+	}
+	// the lock is the server's: it is free again once the server is gone, and a new server takes it
+	c.start()
+	if code, out := c.reseal("--confirm"); code != 2 || !strings.Contains(out, "server is running") {
+		t.Fatalf("second server: %d\n%s", code, out)
+	}
+}
+
+// Remark 1: a site written by an older version and not yet opened by the new server says so plainly, not a raw SQL error.
+func TestAuditVerifyOnAnUnmigratedSiteSaysToStartTheNewServer(t *testing.T) {
+	c := newChainSite(t)
+	c.s.StopClean()
+	c.cutTo(func(db *sql.DB) {
+		for _, col := range []string{"hv", "kid", "cp_ref"} {
+			if _, err := db.Exec(`ALTER TABLE audit_events DROP COLUMN ` + col); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	code, out := c.cli()
+	if code != 2 || !strings.Contains(out, "written by an older version") || strings.Contains(out, "no such column") {
+		t.Fatalf("%d\n%s", code, out)
+	}
+}
+
+// Remark 2: when the row key cannot be read at start the keyed log refuses its rows, and says why: /healthz degraded, the route kind, a notice
+// in the inbox.
+func TestAuditRowKeyUnreadableIsDegradedAndSaysWhy(t *testing.T) {
+	c := newChainSite(t)
+	c.s.StopClean()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "vault.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := db.Exec(`UPDATE secrets SET sealed=zeroblob(64) WHERE tenant='_system' AND name='audit/row-key'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		t.Fatalf("the row key secret was not found: %d", n)
+	}
+	db.Close()
+	c.start()
+	if c.healthz() != "degraded" {
+		t.Error("an unreadable row key does not degrade /healthz")
+	}
+	r := c.route(c.root)
+	if r.JSON["state"] != "broken" || r.JSON["kind"] != "row_key_unreadable" {
+		t.Fatalf("%s", r.Raw)
+	}
+	n := c.s.Do("GET", "/v1/notices", "", nil, c.root...)
+	found := false
+	for _, it := range items(n) {
+		found = found || it["kind"] == "audit.row_key_unreadable"
+		if it["kind"] == "audit.chain_broken" {
+			t.Errorf("an unreadable key is reported as tampering: %s", n.Raw)
+		}
+	}
+	if !found {
+		t.Fatalf("no notice: %s", n.Raw)
+	}
+}
+
+// A sealed head that disagrees with the log at its row number is a different history, not a restore: reseal refuses it (the other checks alone
+// would pass).
+func TestAuditResealRefusesADifferentHistory(t *testing.T) {
+	c := newChainSite(t)
+	c.s.StopClean()
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	config.Default.BindFlags(fs)
+	if err := fs.Parse([]string{"--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(config.Options{Flags: config.FlagValues(fs)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := cliAuditSecrets(cfg, c.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sealedHeadOf(t, c)
+	if err := writeSealedHead(context.Background(), sec.vault, audit.Head{Seq: h.Seq, Hash: strings.Repeat("0", 64), At: h.At}); err != nil {
+		t.Fatal(err)
+	}
+	sec.close()
+	code, out := c.reseal("--confirm")
+	if code != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "chain_rewritten") {
+		t.Fatalf("%d\n%s", code, out)
 	}
 }

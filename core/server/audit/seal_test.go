@@ -437,3 +437,54 @@ func (s *sealEnv) headHash() string {
 	_, h, _ := s.l.Head(context.Background())
 	return h
 }
+
+func TestUnreadableRowKeyIsItsOwnKindAndDegrades(t *testing.T) {
+	s := newSealed(t, 5)
+	s.fill(7)
+	s.l.SetRowKeyError(errors.New("vault read failed"))
+	o := s.opts()
+	o.RowKeys, o.RowKeyErr = nil, s.l.RowKeyError()
+	if r := s.run(o); r.Kind != "row_key_unreadable" {
+		t.Fatalf("keyed rows and an unreadable key: %+v", r)
+	}
+	if r := s.run(s.l.Options(0)); r.Kind != "row_key_unreadable" { // the key is fine in this ring, but the log was told it could not be read at start
+		t.Fatalf("%+v", r)
+	}
+	s.l.SetRowKeyError(nil)
+	if r := s.run(s.l.Options(0)); r.State != StateOK {
+		t.Fatalf("%+v", r)
+	}
+	// a key that is simply not there is the other kind
+	o = s.opts()
+	o.RowKeys = nil
+	if r := s.run(o); r.Kind != "row_key_missing" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestSchemaCheckSaysOldDataNeedsTheNewServer(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.OpenModuleDB(dir, "audit", migrations[:2]) // written by the version before keyed hashes
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	ro, err := OpenReadOnly(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if err := ro.CheckSchema(context.Background()); !errors.Is(err, ErrOldSchema) {
+		t.Fatalf("%v", err)
+	}
+	l, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	ro2, _ := OpenReadOnly(dir)
+	defer ro2.Close()
+	if err := ro2.CheckSchema(context.Background()); err != nil {
+		t.Fatalf("after the upgrade: %v", err)
+	}
+}

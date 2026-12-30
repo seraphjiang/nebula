@@ -152,6 +152,10 @@ func init() {
 				env.Services.Secrets = v
 			}
 			env.Log.Info("vault ready", "provider", kp.CurrentKeyID(), "connectors", connector.Default.Types())
+			if env.Late != nil { // the vault closes after every module: the audit log seals its last head in it at shutdown
+				*env.Late = append(*env.Late, v)
+				return svc.Module(), svc, nil
+			}
 			return svc.Module(), closers{svc, v}, nil
 		}
 	}})

@@ -278,7 +278,16 @@ func serve(args []string) error {
 	if dbPath != "" {
 		dbDir = filepath.Dir(dbPath)
 	}
-	env := ServeEnv{Services: &Services{Events: events.New()}, Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Cat: cat, Ext: svc, Deps: deps, Config: cfg, ProxyAuth: proxyAuth}
+	if dbDir != "" { // R156-01: offline commands that write (`nebula audit reseal`) refuse while this is held
+		lk, err := lockDataDir(dbDir, false)
+		if err != nil {
+			return fmt.Errorf("data directory: %w", err)
+		}
+		defer lk.Close()
+	}
+	late := &closers{}
+	defer late.Close() // declared before any module closer is deferred, so it runs after all of them: the vault outlives the modules that write at shutdown
+	env := ServeEnv{Late: late, Services: &Services{Events: events.New()}, Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Cat: cat, Ext: svc, Deps: deps, Config: cfg, ProxyAuth: proxyAuth}
 	var mods []httpapi.Module
 	cmod, fl, ccloser, err := openConfigModule(env)
 	if err != nil {

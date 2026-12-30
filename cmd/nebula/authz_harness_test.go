@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -27,10 +28,15 @@ type authzServer struct {
 	Home   string // the server's data directory (its SQLite files)
 	stderr *lockedBuf
 	stop   func() // kills the process and waits for it (once)
+	term   func() // SIGTERM and waits for the clean exit (killed after 30 seconds)
 }
 
 // Stop ends the server now; the data directory stays (R153-01: a test tampers with the files and starts another server on them).
 func (s *authzServer) Stop() { s.stop() }
+
+// StopClean asks the server to shut down the way a service manager does (SIGTERM) and waits for it to finish: the shutdown path runs, closers
+// and final checkpoints included. The log it wrote is s.stderr.
+func (s *authzServer) StopClean() { s.term() }
 
 type authzResp struct {
 	Status int
@@ -104,13 +110,21 @@ func startAuthzServerIn(t *testing.T, real bool, home string, extra ...string) *
 	go func() { _ = srv.Wait(); close(done) }()
 	var once sync.Once
 	stop := func() { once.Do(func() { _ = srv.Process.Kill(); <-done }) }
+	term := func() {
+		_ = srv.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+		}
+		stop()
+	}
 	t.Cleanup(func() {
 		stop()
 		if t.Failed() {
 			t.Logf("server log tail:\n%s", tail(stderr.String(), 3000))
 		}
 	})
-	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, Home: home, stop: stop, stderr: &stderr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, Home: home, stop: stop, term: term, stderr: &stderr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if r, err := http.Get(s.Base + "/healthz"); err == nil {
 			r.Body.Close()

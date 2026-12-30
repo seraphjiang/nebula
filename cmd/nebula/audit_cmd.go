@@ -79,6 +79,9 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	defer al.Close()
+	if err := al.CheckSchema(context.Background()); err != nil {
+		return fail(err) // an old site that the new server has not upgraded yet: say so, not a raw SQL error
+	}
 	sec, err := cliAuditSecrets(cfg, dir)
 	if err != nil {
 		return fail(err)
@@ -191,6 +194,11 @@ func runReseal(cfg *config.Config, dir, local string, confirm bool, stdout, stde
 		fmt.Fprintln(stderr, "nebula audit reseal:", err)
 		return 2
 	}
+	lk, err := lockDataDir(dir, true) // the running server keeps the checkpoint chain in memory: a second writer would fork it
+	if err != nil {
+		return fail(err)
+	}
+	defer lk.Close()
 	sec, err := cliAuditSecrets(cfg, dir)
 	if err != nil {
 		return fail(err)
@@ -209,6 +217,21 @@ func runReseal(cfg *config.Config, dir, local string, confirm bool, stdout, stde
 	old, err := readSealedHead(ctx, sec.vault)
 	if err != nil {
 		return fail(err)
+	}
+	// reseal is for one state only: the log or its checkpoint file ends before the head sealed in the vault (a restore). Sound with a matching
+	// head: nothing to do. Broken in any other way: not for reseal, it would hide a real break.
+	full := audit.CheckOptions{Files: []string{local}, RefFile: local, Key: sec.key, Keyed: sec.keyed, RowKeys: sec.ring, External: true, SealedFn: sec.sealed()}
+	r0, err := al.Check(ctx, full)
+	if err != nil {
+		return fail(err)
+	}
+	if r0.State == audit.StateOK {
+		fmt.Fprintln(stdout, "Nothing to reseal: the log is sound and the head sealed in the vault matches it.")
+		return 0
+	}
+	if r0.Kind != "head_rolled_back" {
+		fmt.Fprintf(stdout, "REFUSED: the log is broken in a way a reseal does not fix (%s: %s). Resealing would hide it.\n", r0.Kind, r0.Reason)
+		return 1
 	}
 	// every check but the sealed head itself: the chain, its keys and the checkpoint file must be sound, or resealing would hide a real break
 	r, err := al.Check(ctx, audit.CheckOptions{Files: []string{local}, RefFile: local, Key: sec.key, Keyed: sec.keyed, RowKeys: sec.ring, External: true})
