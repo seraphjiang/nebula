@@ -213,15 +213,15 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 	if err := s.noCycle(ctx, tn, m.ID, depIDs(pk)); err != nil {
 		return nil, err
 	}
-	d := s.reviewDiff(ctx, tn, m, pk)
+	d := s.reviewDiff(ctx, tn, m, pk, "")
 	db, _ := json.Marshal(d)
 	return &gateResult{scan: scan, diff: db, deps: depIDs(pk)}, nil
 }
 
-// reviewDiff compares a package with the highest published version of the same id as it is now. The submit gate stores it; an open submission is compared again when it is shown (X25.p21-4).
-func (s *Service) reviewDiff(ctx context.Context, tn string, m *manifest.Manifest, pk *pkg.Package) ReviewDiff {
+// reviewDiff compares a package with the highest published version of the same id as it is now; with before set (a version that is itself published, X25.p22-3) only older published versions count, and none means it is the first. The submit gate stores it; an open submission is compared again when it is shown (X25.p21-4).
+func (s *Service) reviewDiff(ctx context.Context, tn string, m *manifest.Manifest, pk *pkg.Package, before string) ReviewDiff {
 	d := ReviewDiff{AddedPermissions: []string{}, RemovedPermissions: []string{}, AddedHosts: []string{}, AddedProvides: []string{}, AddedDependencies: []string{}, SafeActions: m.SafeActions(), AddedSafeActions: []string{}, AddedEgressHosts: []string{}, RemovedEgressHosts: []string{}, AddedContributions: []string{}, RaisedLimits: []string{}}
-	prev, perr := s.previousPackage(ctx, tn, m.ID)
+	prev, perr := s.previousPackage(ctx, tn, m.ID, before)
 	if perr != nil || prev == nil {
 		d.First = true
 		d.AddedPermissions = append([]string{}, m.Permissions...)
@@ -312,7 +312,7 @@ func (s *Service) noCycle(ctx context.Context, tn, self string, deps []string) e
 }
 
 // previousPackage reads the highest published, unrevoked version of an id from the stored objects.
-func (s *Service) previousPackage(ctx context.Context, tn, id string) (*pkg.Package, error) {
+func (s *Service) previousPackage(ctx context.Context, tn, id, before string) (*pkg.Package, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT version, digest FROM published WHERE tenant=? AND ext_id=? AND revoked_at=0`, tn, id)
 	if err != nil {
 		return nil, err
@@ -323,6 +323,9 @@ func (s *Service) previousPackage(ctx context.Context, tn, id string) (*pkg.Pack
 		if err := rows.Scan(&v, &d); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if before != "" && registry.CompareVersions(v, before) >= 0 {
+			continue
 		}
 		if best == "" || registry.CompareVersions(v, best) > 0 {
 			best, bestDigest = v, d

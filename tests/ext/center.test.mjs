@@ -244,7 +244,29 @@ test("X25.p21-3: contributions and raised limits read as sentences, not as kind:
   assert.match(M.contributionWord("points:acme.points deadbeef"), /^Adds an entry to the extension point acme\.points \(content deadbeef\)\.$/);
   assert.equal(M.limitWord("memoryMb 32 -> 64"), "Memory for its server part goes from 32 MB to 64 MB.");
   assert.equal(M.limitWord("timeoutMs 1000 -> 5000"), "Time allowed for one call goes from 1000 ms to 5000 ms.");
+  assert.equal(M.limitWord("memoryMb 0 -> 16"), "Memory for its server part was not set, now 16 MB.");
+  assert.equal(M.limitWord("maxConcurrent 0 -> 8"), "Calls at the same time was not set, now 8.");
   const rows = M.diffRows({ previous: "1.0.0", addedContributions: ["datasourceType:acme-db"], raisedLimits: ["maxConcurrent 2 -> 8"] });
   assert.deepEqual(rows.find((r) => r.key === "contrib+").items, ["Adds a data source type: acme-db."]);
   assert.deepEqual(rows.find((r) => r.key === "limits+").items, ["Calls at the same time goes from 2 to 8."]);
+});
+
+// X25.p22-1/2/3/7: shared sentences
+const PL = await load("extensions/_shared/src/plain.ts", "plain22");
+test("a held-back sign-in is two full sentences with a time (X25.p22-1, p22-2)", () => {
+  assert.equal(PL.heldBackText("locked", 960), "Too many wrong passwords in a row. Try again in 16 minutes.");
+  assert.equal(PL.heldBackText("rate", 0), "Too many sign-in attempts. Try again in a minute.");
+  assert.equal(PL.heldBackText("rate", 30), "Too many sign-in attempts. Try again in 30 seconds.");
+  assert.equal(PL.heldBackText("locked", 0), "Too many wrong passwords in a row. Try again in a few minutes.");
+  assert.equal(PL.waitSeconds("abc"), 0);
+});
+test("a secret key is named the same way everywhere (X25.p22-7)", () => {
+  assert.equal(PL.looksSecret("untrusted comment: minisign secret key ABC"), true);
+  assert.equal(M.checkPublicKey("untrusted comment: minisign secret key ABC"), PL.SECRET_KEY_TEXT);
+});
+test("a published first version is not described as new work for review (X25.p22-3)", () => {
+  const d = { first: true, newServer: true };
+  assert.equal(M.diffSummary(d, true), "This is the first published version.");
+  assert.equal(M.diffRows(d, true).find((r) => r.key === "server").label, "Has code that runs on the server");
+  assert.equal(M.diffRows(d).find((r) => r.key === "server").label, "Adds code that runs on the server");
 });

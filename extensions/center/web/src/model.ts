@@ -1,4 +1,4 @@
-import { rateLimited } from "../../../_shared/src/plain";
+import { looksSecret, rateLimited, SECRET_KEY_TEXT } from "../../../_shared/src/plain";
 // Pure logic of the Extension center page: roles, plain words for states and permissions, the permission diff, the scan summary, form checks and
 // plain refusals. No DOM, no calls (store.ts makes those), so tests/ext/center.test.mjs can run it as it is.
 
@@ -87,12 +87,12 @@ export function limitWord(l: string): string {
   if (!m) return l;
   const what: Record<string, [string, string]> = { memoryMb: ["Memory for its server part", " MB"], timeoutMs: ["Time allowed for one call", " ms"], maxConcurrent: ["Calls at the same time", ""], maxResponseKb: ["Size of one answer", " KB"] };
   const w = what[m[1]!];
-  return w ? `${w[0]} goes from ${m[2]}${w[1]} to ${m[3]}${w[1]}.` : l;
+  return w ? (m[2] === "0" ? `${w[0]} was not set, now ${m[3]}${w[1]}.` : `${w[0]} goes from ${m[2]}${w[1]} to ${m[3]}${w[1]}.`) : l;
 }
-export function diffRows(d?: Diff): DiffRow[] {
+export function diffRows(d?: Diff, published = false): DiffRow[] {
   if (!d) return [];
   const r: DiffRow[] = [];
-  if (d.newServer) r.push({ key: "server", label: "Adds code that runs on the server", items: ["This version has a server part the previous one did not have."], tone: "danger" });
+  if (d.newServer) r.push({ key: "server", label: published && d.first ? "Has code that runs on the server" : "Adds code that runs on the server", items: [published && d.first ? "This version has a server part." : "This version has a server part the previous one did not have."], tone: "danger" });
   if (d.addedPermissions?.length) r.push({ key: "perm+", label: "New permissions", items: d.addedPermissions.map((p) => { const w = permissionWord(p); return `${w.text} (${p})`; }), tone: "danger" });
   if (d.addedHosts?.length) r.push({ key: "host+", label: "New hosts it may call", items: d.addedHosts, tone: "danger" });
   if (d.addedEgressHosts?.length) r.push({ key: "egress+", label: "Notifications now go to", items: d.addedEgressHosts.map((h) => (d.removedEgressHosts?.length ? `${h} (instead of ${d.removedEgressHosts.join(", ")})` : h)), tone: "danger" });
@@ -106,10 +106,11 @@ export function diffRows(d?: Diff): DiffRow[] {
   return r;
 }
 /** One sentence on the diff for a list row or a result line. */
-export function diffSummary(d?: Diff): string {
+export function diffSummary(d?: Diff, published = false): string {
   if (!d) return "";
+  if (d.first && published) return "This is the first published version.";
   if (d.first) return "First version of this extension: it needs a full read.";
-  const n = diffRows(d).filter((x) => x.tone !== "success").length;
+  const n = diffRows(d, published).filter((x) => x.tone !== "success").length;
   return n ? `Changed since ${d.previous ?? "the last version"}: ${n} kind${n === 1 ? "" : "s"} of change that need${n === 1 ? "s" : ""} care.` : `Nothing new in permissions, hosts or server code since ${d.previous ?? "the last version"}.`;
 }
 
@@ -149,7 +150,7 @@ export function checkSignup(f: { invite: string; id: string; displayName: string
 export function checkPublicKey(t: string): string {
   const s = t.trim();
   if (!s) return "Paste the public key (the .pub file that `nebula ext keygen` wrote).";
-  if (/secret/i.test(s)) return "That looks like a secret key. Paste only the .pub file; the secret key never leaves your machine.";
+  if (looksSecret(s)) return SECRET_KEY_TEXT;
   if (s.length > 512) return "That is too long for a public key.";
   const line = s.split(/\r?\n/).filter((l) => l && !/^untrusted comment:/i.test(l)).pop() ?? "";
   return /^[A-Za-z0-9+/=]{40,}$/.test(line) ? "" : "That is not a public key. It is the .pub file: one comment line and one line of letters and digits.";

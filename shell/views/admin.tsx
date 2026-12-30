@@ -1,4 +1,5 @@
 // Admin > Extensions: installed list, store, revocations, audit log, settings (unsigned policy, trusted keys).
+import { looksSecret, SECRET_KEY_TEXT } from "../../extensions/_shared/src/plain";
 import { hasOwnKit } from "../kitmode";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { RowMenu } from "@nebula/ui/data";
@@ -424,10 +425,10 @@ function SettingsTab(p: { o: Ops }) {
               <td><Button size="sm" variant="outline" aria-label={`Remove the trusted key ${k.keyId}`} disabled={act.busy} onClick={() => act.run(async () => { await p.o.removeKey(k.keyId); pol.reload(); })}>Remove</Button></td></tr>
           ))}</tbody></Table></div>
       )}
-      <form class="nbv-row" onSubmit={(e) => { e.preventDefault(); act.run(async () => { await p.o.addKey(key, lbl); setKey(""); setLbl(""); pol.reload(); }); }}>
-        <div class="nbv-grow nb-field"><label class="nb-label" for="trust-key">Public key (the whole .pub file)</label><textarea id="trust-key" class="nb-input nbv-key" rows={3} style="min-height:76px" value={key} required spellcheck={false} data-testid="trust-key" aria-describedby="trust-key-hint" onInput={(e) => setKey((e.target as HTMLTextAreaElement).value)} /><span id="trust-key-hint" class="nb-hint">Paste both lines of the file, or only its second line of letters and digits.</span></div>
+      <form class="nbv-row" onSubmit={(e) => { e.preventDefault(); if (looksSecret(key)) return; act.run(async () => { await p.o.addKey(key, lbl); setKey(""); setLbl(""); pol.reload(); }); }}>
+        <div class="nbv-grow nb-field"><label class="nb-label" for="trust-key">Public key (the whole .pub file)</label><textarea id="trust-key" class="nb-input nbv-key" rows={3} style="min-height:76px" value={key} required spellcheck={false} data-testid="trust-key" aria-describedby="trust-key-hint" onInput={(e) => setKey((e.target as HTMLTextAreaElement).value)} /><span id="trust-key-hint" class="nb-hint">Paste both lines of the file, or only its second line of letters and digits.</span>{looksSecret(key) && <span role="alert" class="nb-hint" style="color:var(--nb-danger)" data-testid="trust-key-secret">{SECRET_KEY_TEXT}</span>}</div>
         <Input label="Label" value={lbl} onInput={(e) => setLbl((e.target as HTMLInputElement).value)} />
-        <Button type="submit" disabled={act.busy || !key.trim()}>Trust key</Button>
+        <Button type="submit" disabled={act.busy || !key.trim() || looksSecret(key)}>Trust key</Button>
       </form>
       {act.error && <Alert>{act.error}</Alert>}
     </div>
