@@ -47,7 +47,7 @@ export function createApi(ctx: ExtensionContext) {
       if (!a) return { read: false, write: false, silence: false, ...base };
       const has = (p: string) => ctx.permissions?.includes(p) === true;
       // X25.p17-2: the extension holds alerts:write, but a person whose own scopes lack write (a viewer) is not offered what the server refuses
-      if (ctx.permissions) { const w = has("alerts:write") && (!ctx.user.scopes || ctx.user.scopes.some((s) => s === "write" || s === "admin")); return { read: has("alerts:read") || w, write: w, silence: has("alerts:silence"), ...base }; }
+      if (ctx.permissions) { const w = has("alerts:write") && (!ctx.user.scopes || ctx.user.scopes.some((s) => s === "write" || s === "admin")); return { read: has("alerts:read") || w, write: w, silence: has("alerts:silence"), ...base, ...(has("alerts:write") && !w ? { roleLimited: true } : {}) }; }
       const [r, w, s] = await Promise.all([
         a.groups().then(() => true, (x) => !refused(x)),
         a.ack("ar_aaaaaaaaaaaaaaaaaaaaaaaaaa", "0000000000000000").then(() => true, (x) => !refused(x)),

@@ -11,7 +11,7 @@ import { formModel as queryForm, startingQuery, validate, type Schema } from "..
 import { runPanelQuery } from "./run";
 import { languageOf } from "../../../_shared/src/panel-query";
 import { type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
-import { humanError } from "../../../_shared/src/plain";
+import { canRetry, humanError } from "../../../_shared/src/plain";
 import { ErrDetails } from "../../../_shared/src/errdetails";
 import { PanelViz, resolveType } from "./viz-adapter";
 import { formModel, getAt, parseControl, setAt, valueOf, whenHolds, type FormFieldDef, type FormSection } from "./viz-form";
@@ -91,28 +91,38 @@ const without = (schema: Schema, key: string): Schema => {
 export const STARTER: Record<string, unknown> = { prometheus: { type: "range", expr: "up" } };
 export const LANGUAGE: Record<string, string> = { prometheus: "PromQL", clickhouse: "SQL", opensearch: "OpenSearch query" };
 
-export function QueryField(p: { language?: string; schema?: Schema; value: unknown; onChange: (v: unknown | undefined, errors: string[]) => void; variables: string[] }) {
+/** Display names of the query languages (PromQL, PPL, SQL), never a shouted id. */
+export const languageLabel = (l: string): string => ({ promql: "PromQL", ppl: "PPL", sql: "SQL", logql: "LogQL", traceql: "TraceQL" } as Record<string, string>)[l.toLowerCase()] ?? l;
+
+export function QueryField(p: { languages?: string[]; language?: string; schema?: Schema; value: unknown; onChange: (v: unknown | undefined, errors: string[]) => void; variables: string[] }) {
   const key = useMemo(() => primaryField(p.schema), [p.schema]);
   const obj = (p.value && typeof p.value === "object" && !Array.isArray(p.value) ? p.value : {}) as Record<string, unknown>;
   if (!key || !p.schema) return <QueryEditor schema={p.schema} value={p.value} onChange={p.onChange} idPrefix="pd" />;
-  const rest = without(p.schema, key);
+  const hasLang = ((p.schema.properties?.type as { enum?: string[] } | undefined)?.enum ?? []).some((e) => (p.languages ?? []).includes(e));
+  const rest = hasLang ? without(without(p.schema, key), "type") : without(p.schema, key); // the Language choice below is the `type`
   const hasMore = Object.keys(rest.properties ?? {}).length > 0;
   // X25.52 (P5-10): the settings besides the query (for PromQL the raw {"type":"range"} JSON) sit behind "Advanced"; they open by themselves when one is required and still empty, and always for a source without a query language (a mode or a row count is its main setting, not an extra)
   const needsMore = (rest.required ?? []).some((k: string) => (obj[k] === undefined || obj[k] === "") && (rest.properties?.[k] as { default?: unknown } | undefined)?.default === undefined); // a setting that has a default is already filled in (P8-09): the box and the JSON must not disagree
   const text = typeof obj[key] === "string" ? (obj[key] as string) : "";
   const set = (next: Record<string, unknown>) => { const e = validate(p.schema, next); p.onChange(e.length ? undefined : next, e); };
-  const restValue = Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
+  // X25.p19-1/p19-2: a source whose query has a `type` that names its languages (OpenSearch: ppl and sql) offers them as a Language choice built from what the source type declares
+  const typeEnum = ((p.schema.properties?.type as { enum?: string[] } | undefined)?.enum ?? []);
+  const langs = (p.languages ?? []).filter((l) => typeEnum.includes(l));
+  const lang = typeof obj.type === "string" && langs.includes(obj.type) ? obj.type : "";
+  const restValue = Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key && !(hasLang && k === "type")));
   return (
     <div class="qf" data-testid="query-field">
+      {langs.length > 0 && <Select label="Language" data-testid="pd-language" value={lang} onChange={(e) => { const next = { type: (e.currentTarget as HTMLSelectElement).value, [key]: text }; p.onChange(next, validate(p.schema, next)); }} /* only the language and its text: the settings of the other kinds (index, body, pattern) are not part of a PPL or SQL query, and a query with only these two keys runs as a language query that takes variables */
+        options={[...(lang ? [] : [{ value: "", label: "Choose a language" }]), ...langs.map((l) => ({ value: l, label: languageLabel(l) }))]} />}
       <div class="nb-field">
-        <label class="nb-label" for="pd-query">Query{p.language ? ` (${p.language})` : ""}</label>
+        <label class="nb-label" for="pd-query">Query{lang ? ` (${languageLabel(lang)})` : p.language ? ` (${p.language})` : ""}</label>
         <textarea id="pd-query" class="qf-input" rows={3} spellcheck={false} value={text} data-testid="pd-query"
           onInput={(e) => set({ ...obj, [key]: (e.currentTarget as HTMLTextAreaElement).value })} />
         <span class="nb-hint">{p.variables.length ? `Variables you can use: ${p.variables.map((v) => "$" + v).join(", ")}.` : "Add dashboard variables to use $name here."}</span>
       </div>
       {hasMore && (
         <details class="qf-more" data-testid="query-advanced" open={needsMore || !p.language}><summary>{p.language ? "Advanced" : "Query settings"}</summary>
-          <QueryEditor schema={rest} value={restValue} idPrefix="pd" onChange={(v, e) => { if (v === undefined) { p.onChange(undefined, e); return; } set({ ...(v as object), [key]: text }); }} />
+          <QueryEditor schema={rest} value={restValue} idPrefix="pd" onChange={(v, e) => { if (v === undefined) { p.onChange(undefined, e); return; } set({ ...(v as object), ...(hasLang && obj.type !== undefined ? { type: obj.type } : {}), [key]: text }); }} />
         </details>
       )}
     </div>
@@ -121,7 +131,7 @@ export function QueryField(p: { language?: string; schema?: Schema; value: unkno
 
 export interface PanelDialogProps {
   ctx: ExtensionContext; panel: PanelV2; isNew: boolean;
-  dss: { id: string; name: string; type: string }[];
+  dss: { id: string; name: string; type: string; queryLanguages?: string[] }[];
   variables: Variable[]; values: VarValues;
   range: Range;
   onClose: () => void; onSave: (q: PanelV2) => void;
@@ -137,6 +147,7 @@ export function PanelDialog(p: PanelDialogProps) {
   const [valid, setValid] = useState(true);
   const [own, setOwn] = useState<Range | null>(p.panel.timeRange ?? null);
   const [res, setRes] = useState<QueryResult | null>(null);
+  const [perrFatal, setPerrFatal] = useState(false);
   const [perr, setPerr] = useState<{ summary: string; detail: string } | null>(null);
   const [rev, setRev] = useState(0);
   const [runs, setRuns] = useState(0);
@@ -172,12 +183,12 @@ export function PanelDialog(p: PanelDialogProps) {
     const ac = new AbortController();
     const t = setTimeout(() => {
       runPanelQuery(p.ctx, { ref: "A", datasourceId: dsId, language: languageOf({ query }), query }, p.values, own ?? p.range, ac.signal)
-        .then((r) => { if (!ac.signal.aborted) { setRes(r); setPerr(null); } }, (e) => { if (!ac.signal.aborted) { setRes(null); setPerr(humanError(e)); } });
+        .then((r) => { if (!ac.signal.aborted) { setRes(r); setPerr(null); setPerrFatal(false); } }, (e) => { if (!ac.signal.aborted) { setRes(null); setPerr(humanError(e)); setPerrFatal(!canRetry(e)); } });
     }, 400);
     return () => { clearTimeout(t); ac.abort(); };
   }, [qkey, valid, seededFor, armed, runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ok = valid && title.trim() && dsId && optErrs.length === 0;
+  const ok = valid && !(perr && perrFatal) && title.trim() && dsId && optErrs.length === 0;
   const draft: PanelV2 = { ...p.panel, title: title.trim() || "Panel", viz: { type: typeId, version: typeInfo?.version ?? p.panel.viz.version, options }, queries: [{ ref: q0?.ref ?? "A", datasourceId: dsId, ...(languageOf({ query }) ? { language: languageOf({ query }) } : {}), query, ...(q0?.maxRows !== undefined ? { maxRows: q0.maxRows } : {}) }], timeRange: own ?? undefined };
   return (
     <Dialog open onClose={p.onClose} title={p.isNew ? "Add panel" : "Edit panel"}
@@ -192,9 +203,9 @@ export function PanelDialog(p: PanelDialogProps) {
         </div>
         <div class="pd-form">
           <Input label="Title" value={title} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} />
-          <Select label="Data source" value={dsId} onChange={(e) => { setCarry(query && typeof query === "object" && !Array.isArray(query) ? (query as Record<string, unknown>) : {}); setSeededFor(""); setQuery({}); setRes(null); setPerr(null); setArmed(true); setDsId((e.currentTarget as HTMLSelectElement).value); }}
+          <Select label="Data source" value={dsId} onChange={(e) => { setCarry(query && typeof query === "object" && !Array.isArray(query) ? (query as Record<string, unknown>) : {}); setSeededFor(""); setQuery({}); setRes(null); setPerr(null); setPerrFatal(false); setArmed(true); setDsId((e.currentTarget as HTMLSelectElement).value); }}
             options={[{ value: "", label: "Select..." }, ...p.dss.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))]} />
-          {info && info.type === dsType && seededFor === dsId && <QueryField language={LANGUAGE[dsType ?? ""]} schema={info.querySchema} value={query} variables={p.variables.map((v) => v.name)} onChange={(v, e) => { setValid(e.length === 0); setArmed(true); if (v !== undefined) setQuery(v); }} />}
+          {info && info.type === dsType && seededFor === dsId && <QueryField languages={p.dss.find((d) => d.id === dsId)?.queryLanguages} language={LANGUAGE[dsType ?? ""]} schema={info.querySchema} value={query} variables={p.variables.map((v) => v.name)} onChange={(v, e) => { setValid(e.length === 0); setArmed(true); if (v !== undefined) setQuery(v); }} />}
           {choices.length > 8 && <Input label="Find a visualization" type="search" data-testid="pd-type-find" value={find} placeholder="Name or what it shows" onInput={(e) => setFind((e.currentTarget as HTMLInputElement).value)} />}
           <Select label="Visualization" data-testid="pd-type" value={typeId}
             hint={current?.description ?? (resolved.status === "ok" ? undefined : `Not available here (${resolved.status}). Pick another type or keep it to restore later.`)}
@@ -248,7 +259,7 @@ function SourceFields(p: { src?: Variable["source"]; dss: { id: string; name: st
     <div class="vars-src" data-testid="var-source">
       <Select label="Data source" value={src.datasourceId} onChange={(e) => { const id = (e.currentTarget as HTMLSelectElement).value; const l = p.dss.find((d) => d.id === id)?.queryLanguages ?? []; p.onChange({ ...src, datasourceId: id, language: l.includes(src.language) ? src.language : (l[0] ?? "") }); }}
         options={[{ value: "", label: "Select..." }, ...p.dss.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))]} />
-      <Select label="Language" value={src.language} onChange={(e) => p.onChange({ ...src, language: (e.currentTarget as HTMLSelectElement).value })} options={langs.map((l) => ({ value: l, label: l.toUpperCase() }))} />
+      <Select label="Language" value={src.language} onChange={(e) => p.onChange({ ...src, language: (e.currentTarget as HTMLSelectElement).value })} options={langs.map((l) => ({ value: l, label: languageLabel(l) }))} />
       <div class="nb-field">
         <label class="nb-label" for="var-src-text">Query for the choices</label>
         <textarea id="var-src-text" class="qf-input" rows={2} spellcheck={false} data-testid="var-src-text" value={src.text} onInput={(e) => p.onChange({ ...src, text: (e.currentTarget as HTMLTextAreaElement).value })} />

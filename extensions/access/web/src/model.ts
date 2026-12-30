@@ -243,6 +243,8 @@ export function plainError(e: unknown): Plain {
     case "group_exists": return { code, field: "name", text: "A group with this name already exists. Choose another name." };
     case "conflict": case "already_exists": return { code, field: "name", text: "That name is taken. Choose another." };
     case "rate_limited": return { code, field: "form", text: "Too many changes in a short time. Wait a moment and try again." };
+    // X25.p19-1: the server's own sentence says why (a role cannot hold lent access; only the owner lends it), so it is shown as it is, capitalised, with its hint, never behind "only an administrator"
+    case "owner_only_grant": return { code, field: "form", text: [x.message, x.hint].filter(Boolean).map((t) => String(t).trim().replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, ".")).join(" ") || "Only the owner can lend this access to others or take it back." };
   }
   if (x.status === 401 || code === "unauthorized") return { code: code || "unauthorized", field: "form", text: "Your session has ended. Sign in again." };
   if (x.status === 403 || code === "forbidden" || code === "insufficient_scope") return { code: code || "forbidden", field: "form", text: "Only an administrator can change access." };

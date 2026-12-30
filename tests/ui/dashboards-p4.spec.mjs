@@ -57,12 +57,42 @@ test("P4-01: Add panel opens without an error, and a rejected query offers Edit 
     await page.getByLabel("Data source", { exact: true }).selectOption(b.prom);
     await page.getByTestId("pd-query").fill("boom(");
     await expect(prev.locator("[role=alert]").first()).toBeVisible({ timeout: 10000 });
+    // X25.p19-6: a query the source refused cannot be applied
+    await expect(page.getByTestId("pd-apply")).toBeDisabled();
+    // the panel on the page can still be refused later (the source changed its mind): the same fix is offered there
+    await page.getByTestId("pd-query").fill("up");
+    await expect(page.getByTestId("pd-apply")).toBeEnabled({ timeout: 10000 });
+    await page.route(/\/v1\/query$/, (r) => r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: { code: "bad_request", message: "bad_request: bad_data: 1:5: parse error: unexpected end of input" } }) }));
     await page.getByTestId("pd-apply").click();
     const panel = page.locator("[data-panel]").first();
     await expect(panel.locator(".gp-err")).toBeVisible({ timeout: 10000 });
     await expect(panel.getByTestId("retry")).toHaveCount(0);
     await expect(panel.getByTestId("gp-fix")).toContainText("Edit panel");
     await shot(page, "p4-01-after-apply");
+    await context.close();
+  } finally { await b.stop(); }
+});
+
+test("X25.p19-2: an OpenSearch panel offers PPL and SQL as its Language and the query is sent in the chosen one", async ({ browser }, testInfo) => {
+  const b = await boot();
+  try {
+    await b.empty();
+    const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/empty?edit=1");
+    await page.getByTestId("db-add-panel").click();
+    const lang = page.getByTestId("pd-language");
+    await expect(lang).toBeVisible();
+    const labels = await lang.locator("option").allInnerTexts();
+    expect(labels).toEqual(expect.arrayContaining(["PPL", "SQL"]));
+    let sent = "";
+    await page.route(/\/v1\/query/, (r) => { sent = r.request().postData() ?? ""; return r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ code: "validation", message: "the query does not match the datasource's query schema", hint: "GET /v1/datasource-types/opensearch has the query schema." }) }); });
+    await lang.selectOption("ppl");
+    await page.getByTestId("pd-query").fill("source=logs | head 5");
+    const prev = page.getByTestId("pd-preview");
+    await expect(prev.locator("[role=alert]").first()).toBeVisible({ timeout: 10000 });
+    await expect(prev.locator("[role=alert]").first()).toContainText("cannot read this query");
+    await expect(prev).not.toContainText("/v1/");
+    expect(sent).toContain('"language":"ppl"');
+    await testInfo.attach("p19-2-panel-os.png", { body: await page.screenshot(), contentType: "image/png" });
     await context.close();
   } finally { await b.stop(); }
 });

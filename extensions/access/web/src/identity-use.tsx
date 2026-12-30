@@ -7,7 +7,8 @@ import { Button, Input, Select } from "@nebula/ui";
 import type { Plain } from "./model";
 import type { IdentityUse, Store } from "./store";
 
-export function IdentityUsePanel({ x, id, name }: { x: Store; id: string; name: string }) {
+/** `owner`: the owner's name where the page already knows it (the people list an administrator loads); empty says "someone else". */
+export function IdentityUsePanel({ x, id, name, owner = "" }: { x: Store; id: string; name: string; owner?: string }) {
   const [a, setA] = useState<IdentityUse | null>(null);
   const [err, setErr] = useState<Plain | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,12 +26,12 @@ export function IdentityUsePanel({ x, id, name }: { x: Store; id: string; name: 
       {a && (
         <>
           <ul class="ac-plain" aria-label={`Who can use ${name}`} data-testid="identity-use-list">
-            <li data-testid="identity-use-owner">{a.ownedByMe ? "You" : a.workspace ? "The workspace" : "Its owner"} <span class="ac-note">owner</span></li>
+            <li data-testid="identity-use-owner">{a.ownedByMe ? "You" : a.workspace ? "The workspace" : owner || "Someone else"} <span class="ac-note">owner</span></li>
             {users.map((g) => (
               <li key={g.kind + g.id} data-testid={`identity-use-${g.kind}-${g.id}`}>{g.kind === "group" ? `Group ${g.id.replace(/^local:/, "")}` : g.name || g.id}
                 {canShare && <Button variant="ghost" size="sm" disabled={busy} aria-label={`Remove ${g.name || g.id} from the people who can use ${name}`} data-testid={`identity-use-remove-${g.kind}-${g.id}`} onClick={() => void run(() => x.revokeUse(id, g.kind as "user" | "group", g.id))}>Remove</Button>}</li>))}
           </ul>
-          {!canShare && <p class="ac-note" data-testid="identity-use-readonly">You cannot change who may use this identity. Ask its owner.</p>}
+          {!canShare && <p class="ac-note" data-testid="identity-use-readonly">{`You cannot change who may use this identity: only ${a.ownedByMe ? "you" : owner ? owner : "its owner"} can lend it${a.ownedByMe || owner ? "" : ", and this page does not know who that is"}. As an administrator you can still disable or revoke it below.`}</p>}
           {canShare && (
             <form class="ac-add" onSubmit={(e) => { e.preventDefault(); if (who.trim()) void run(() => x.grantUse(id, kind, who.trim())).then((ok) => ok && setWho("")); }}>
               <Select label="Person or group" value={kind} data-testid="identity-use-kind" onChange={(e: Event) => setKind((e.target as HTMLSelectElement).value as "user" | "group")} options={[{ value: "user", label: "Person" }, { value: "group", label: "Group" }]} />

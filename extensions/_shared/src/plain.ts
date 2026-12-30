@@ -19,6 +19,8 @@ export interface Human { /** seconds to wait before asking again, from the serve
 const RULES: [RegExp, string][] = [
   [/not_implemented|not implemented yet|\b501\b/i, "This is not available on this server yet. Ask your administrator."],
   [/no such datasource|datasource .*(not found|does not exist|deleted)/i, "This panel's data source no longer exists. Choose another one."],
+  [/does not match the datasource's query schema/i, "The data source cannot read this query. Check that the language and the query text fit each other, and that every required field is filled in."],
+  [/cannot reach datasource|connection refused|no such host/i, "Nebula could not reach this data source. Check its address under Data sources."],
   [/no data source is selected/i, "No data source is chosen for this panel."],
   [/failed to fetch|networkerror|network error|load failed|econnrefused/i, "Could not reach Nebula. Check your connection and try again."],
   // R117-05: each cause its own words (the server's messages: guard.go, the connectors, the MCP proxy); the generic line is last
@@ -44,7 +46,8 @@ export function humanError(e: unknown): Human {
 function humanSentence(e: unknown): Human {
   const raw = (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e ?? "")).trim();
   if (!raw) return { summary: "Something went wrong. Try again.", detail: "" };
-  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw };
+  // X25.p19-2: the sentence that sends a developer to an API path is not detail for a person either
+  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: /query schema/.test(raw) ? raw.replace(/\s*(GET|POST|PUT|PATCH|DELETE) \/\S+.*$/s, "").trim() || raw : raw };
   // a query the data source refused: its own words ("1:1: parse error: unexpected ...") are what the person needs
   const rej = /^bad_request:\s*(?:bad_data:\s*)?(.+?)(?:\s*\(upstream status \d+\))?(?:\s+Check the datasource settings.*)?$/s.exec(raw);
   if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].replace(/(:\s*){2,}/g, ": ").replace(/^[:\s]+/, "").trim()}` /* X25.p15-9: an empty field left ": :" in the connector's text */, detail: raw };

@@ -50,7 +50,7 @@ export function languageBody(q: PanelQuery, values: VarValues, range: { from: st
   const c = languageCall(q);
   if (!c) {
     const used = refsIn(JSON.stringify(q.query) ?? "", Object.keys(values));
-    return used.length ? new Error(`This panel uses ${used.map((n) => "$" + n).join(", ")} in a query that is not in a language the server can bind variables for (PPL, SQL or PromQL). Rewrite the query as PPL, SQL or PromQL, or remove the variable.`) : new Error("");
+    return used.length ? new Error(`This panel uses ${used.map((n) => "$" + n).join(", ")} in a query that cannot take variables yet. Write it in PPL, SQL or PromQL, or remove the variable.`) : new Error("");
   }
   const vars: Record<string, string | string[]> = {};
   for (const n of refsIn(c.text, Object.keys(values))) vars[n] = values[n]!;

@@ -374,7 +374,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
       </>}>
         <ToolbarGroup label="Time range"><RangePicker value={dash.timeRange} validate={rangeError} label="Dashboard time range" onChange={(r) => change((d) => ({ ...d, timeRange: r }))} /></ToolbarGroup>
         {dash.variables.map((v) => (
-          <ToolbarGroup key={v.name} label={v.label ?? v.name}>
+          <ToolbarGroup key={v.name} label={v.label ?? v.name} inline>
             {(v.kind === "custom" || v.kind === "query") && !v.multi
               ? <Select aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={String(values[v.name] ?? "")} hint={choices[v.name]?.error} onChange={(e) => pick(v.name, (e.currentTarget as HTMLSelectElement).value)} options={(v.kind === "query" ? [...new Set([String(values[v.name] ?? ""), ...(choices[v.name]?.list ?? [])])].filter(Boolean) : v.options ?? []).map((o) => ({ value: o, label: o }))} />
               : <Input aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={Array.isArray(values[v.name]) ? (values[v.name] as string[]).join(",") : String(values[v.name] ?? "")} placeholder={v.multi ? "a,b,c" : ""} onChange={(e) => pick(v.name, (e.currentTarget as HTMLInputElement).value)} />}

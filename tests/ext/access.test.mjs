@@ -149,6 +149,15 @@ test("server refusals become plain sentences", () => {
   assert.match(M.plainError({ code: "last_admin" }).text, /without an administrator/);
   assert.match(M.plainError({ code: "unknown_principal" }).text, /not found/);
   assert.match(M.plainError({ code: "session_required" }).text, /signed-in session/);
+  // X25.p19-1: owner_only_grant carries the server's own sentence (a role is not a person or a group; only the owner lends), never "Only an administrator can change access"
+  for (const e of [{ status: 403, code: "owner_only_grant", message: "this access can be lent to a person or a group, not to a role", hint: "Use a local: or idp: group." }, { status: 403, code: "owner_only_grant", message: "only the owner can lend this access to others or take it back", hint: "Ask the owner." }]) {
+    for (const f of [M.plainError, M.svcPlainError]) {
+      const t = f(e).text;
+      assert.doesNotMatch(t, /Only an administrator can change access|owner_only_grant/);
+      assert.ok(t.startsWith(e.message[0].toUpperCase() + e.message.slice(1)) && t.includes(e.hint.replace(/\.$/, "")), t);
+    }
+  }
+  assert.match(M.plainError({ status: 403, code: "owner_only_grant" }).text, /Only the owner can lend this access/, "a refusal with no text still says why");
   assert.equal(M.plainError({ code: "group_read_only" }).code, "group_read_only");
   assert.match(M.plainError({ status: 403, message: "x" }).text, /administrator/);
   assert.match(M.plainError({ status: 422, message: "bad scope", hint: "use read" }).text, /bad scope use read/);

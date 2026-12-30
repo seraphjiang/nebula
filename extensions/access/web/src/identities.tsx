@@ -139,7 +139,7 @@ function IdentityPanel({ x, actor, dir, identity, dsName, busy, onClose, credent
       <p class="ac-note" data-testid="identity-datasources">{identity.datasources.length ? identity.datasources.map(dsName).join(", ") : "None"}</p>
       <p class="ac-note">Ends {identity.expiresAt ? svcDate(identity.expiresAt) : "never"}. {identity.credentialMode === "none" ? "No credential has been issued (jobs and workflows do not need one)." : `Credential: version ${identity.credentialVersion}.`}</p>
 
-      <IdentityUsePanel x={x} id={identity.id} name={identity.name} />
+      <IdentityUsePanel x={x} id={identity.id} name={identity.name} owner={dir.people.find((p) => p.id === identity.owner)?.username ?? ""} />
 
       <h3 class="ac-h3">Where it is used</h3>
       <div class="ac-add">

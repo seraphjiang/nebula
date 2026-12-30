@@ -117,7 +117,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
     <div class="al-stack" data-testid="tab-alerts">
       <section class="al-first" data-testid="coverage" data-kind="none" aria-labelledby="al-first-h">
         <h2 id="al-first-h" class="al-first-h">No alerts to watch yet</h2>
-        <p class="al-first-lead">Nothing is being checked because there is no rule group. Three steps set it up, one after the other.</p>
+        <p class="al-first-lead">{can.roleLimited || !can.write ? "No rule group is shared with you, so this page cannot say whether anything is being checked. Rule groups are seen by the people they are shared with." : "Nothing is being checked because there is no rule group. Three steps set it up, one after the other."}</p>
         <ol class="al-steps" data-testid="coverage-text">
           <li class="al-step"><h3>Make a service identity</h3>
             <p>{can.admin ? "The checks run as a service identity made for alerts, with the right to run queries on the data sources the rules read. It is made in Access." : "Ask an administrator for a service identity for alerts that may run queries."}</p>
@@ -403,7 +403,7 @@ export function AlertingApp({ api, tab: first, query, go }: { api: Api; tab: str
         : !d ? <div data-testid="loading"><Skeleton lines={5} /></div>
         : (
           <>
-            {!can.write && <p class="al-note" data-testid="read-only">You can see alerts here but not change anything: acknowledging, muting and editing rules are switched off for Alerting in this workspace. An administrator can switch them on under Extensions.</p>}
+            {!can.write && <p class="al-note" data-testid="read-only">{can.roleLimited ? "You can see alerts here but not change anything: your role is read only. An administrator can give you a role that may acknowledge, mute and edit rules." : "You can see alerts here but not change anything: acknowledging, muting and editing rules are switched off for Alerting in this workspace. An administrator can switch them on under Extensions."}</p>}
             <Tabs label="Alerting" value={tab} onChange={setTab} tabs={[
               { id: "alerts", label: d.instances.some((i) => i.state === "firing") ? `Alerts (${d.instances.filter((i) => i.state === "firing").length})` : "Alerts", content: <AlertsTab data={d} can={can} api={api} reload={() => void reload(true)} go={go} toTab={setTab} /> },
               { id: "rules", label: "Rules", content: <RulesTab data={d} can={can} api={api} reload={() => void reload(true)} openNew={start} go={go} /> },

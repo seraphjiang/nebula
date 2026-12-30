@@ -21,7 +21,7 @@ export interface AlertEvent { id: string; rule: string; fingerprint: string; fro
 export interface Silence { id: string; matchers: { key: string; op: string; value: string }[]; ruleIds?: string[]; scope?: string[]; startsAt: string; endsAt: string; reason: string; createdBy: string; active: boolean; broad: boolean; expiredAt?: string }
 export interface Said { code: string; text: string; status: number; permission?: string }
 /** What this extension was granted (alerts:write carries alerts:read), probed once; and whether the person is an administrator (a convenience: the server decides). */
-export interface Can { read: boolean; write: boolean; silence: boolean; admin: boolean }
+export interface Can { read: boolean; write: boolean; silence: boolean; admin: boolean; /** X25.p19-4: the extension may change alerts here, the person's own role may not (a viewer) */ roleLimited?: boolean }
 
 export const INSTANCE_STATE: Record<string, { label: string; tone: Tone; text: string }> = {
   firing: { label: "Firing", tone: "danger", text: "The condition is true and has been long enough to alert." },

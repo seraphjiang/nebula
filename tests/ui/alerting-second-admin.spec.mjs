@@ -107,7 +107,8 @@ test.describe("a second administrator", () => {
     await o.page.goto(srv.url + "/access/identities");
     await o.page.waitForSelector("html[data-ready]");
     await o.page.getByTestId("open-identity-alert-eval").click();
-    await expect(o.page.getByTestId("identity-use-readonly")).toHaveText("You cannot change who may use this identity. Ask its owner.");
+    await expect(o.page.getByTestId("identity-use-readonly")).toHaveText("You cannot change who may use this identity: only root can lend it. As an administrator you can still disable or revoke it below.");
+    await expect(o.page.getByTestId("identity-use-owner")).toContainText("root"); // X25.p19-3: the owner is named where the page already knows the person
     await expect(o.page.getByTestId("identity-use-who")).toHaveCount(0);
     await expect(o.page.getByTestId("identity-use-add")).toHaveCount(0);
     await testInfo.attach("p18-1-admin-readonly-panel.png", { body: await o.page.screenshot(), contentType: "image/png" });
@@ -122,6 +123,15 @@ test.describe("a second administrator", () => {
     await use.getByTestId("identity-use-who").fill("ada");
     await use.getByTestId("identity-use-add").click();
     await expect(use.getByTestId("identity-use-list")).toContainText("ada");
+    // X25.p19-1: a role name is refused with the server's own sentence, not "Only an administrator can change access"
+    await use.getByTestId("identity-use-kind").selectOption("group");
+    await use.getByTestId("identity-use-who").fill("admin");
+    await use.getByTestId("identity-use-add").click();
+    const roleErr = use.getByTestId("identity-use-error");
+    await expect(roleErr).toBeVisible();
+    await expect(roleErr).toHaveText("This access can be lent to a person or a group, not to a role. Lend it to a person, or to a group made for it (local: or idp:).");
+    await expect(roleErr).not.toContainText("Only an administrator");
+    await testInfo.attach("p19-1-role-name.png", { body: await own.page.screenshot(), contentType: "image/png" });
     await testInfo.attach("p18-1-identity-use.png", { body: await own.page.screenshot(), contentType: "image/png" });
     await checkA11y(own.page, testInfo);
     await own.context.close();
@@ -145,6 +155,24 @@ test.describe("a second administrator", () => {
     const plain = await api("PUT", idUse + "/grants", { kind: "user", principal: "ada", level: "use" }, await cookieOf("erin"));
     expect(plain.status, JSON.stringify(plain.json)).toBe(403);
     expect(plain.json.code).toBe("forbidden_resource");
+  });
+
+  test("X25.p19-1: adding a person to the group that holds use is refused with the server's sentence, not 'Only an administrator can change access'", async ({ browser }, testInfo) => {
+    const g = await api("POST", "/v1/access/groups", { name: "lenders" });
+    expect(g.status, JSON.stringify(g.json)).toBeLessThan(300);
+    const grant = await api("PUT", `/v1/resources/core.serviceidentity/${ids.si.id}/grants`, { kind: "group", principal: "lenders", level: "use" });
+    expect(grant.status, JSON.stringify(grant.json)).toBe(200);
+    const o = await as(browser, "ada", "/access/groups");
+    await o.page.getByTestId("group-lenders").getByRole("button").first().click();
+    const panel = o.page.getByTestId("group-panel");
+    await panel.getByTestId("member-select").selectOption({ label: "erin" });
+    await panel.getByTestId("member-add").click();
+    const err = panel.locator('[role="alert"]').first();
+    await expect(err).toBeVisible();
+    await expect(err).toHaveText("Only the owner can lend this access to others or take it back. Ask the owner of the item. Access that was lent to you is yours alone.");
+    await expect(err).not.toContainText("Only an administrator");
+    await testInfo.attach("p19-1-member-add.png", { body: await o.page.screenshot(), contentType: "image/png" });
+    await o.context.close();
   });
 
   // from here on Ada holds the use right of alert-eval (the p18-1 test above lent it), so the checks below reach the rules and the group's own rights
