@@ -1412,3 +1412,11 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] X25.p17-5 (UI): Review and approve is offered only when `access.mine` holds write and no rule is hidden; the card counts every rule; plain sentences for `rules_not_readable`, `forbidden_resource` and read only access (Approvals and Rules); Pause and Resume follow `access.mine`.
 - [x] X25.p17-2 (rest): sentences about Jobs follow `schedule.canReadJob` and `canWriteJob`; the jobSeen probe runs only against a server that does not send them.
 - [ ] X25.p17-4 Jobs row of a paused group: still Active; the Jobs page cannot read the group, and the job record does not say the group is paused.
+
+## Reviewer pass 122 (all accepted; security first)
+- [ ] R122-02 (minor, leak): an explicit `shared: true` on a rule is honoured when its group is private, so another administrator reads the rule's query, data source and group id by id and in ListRules while the group is not_found. Refuse unless the group is a workspace group; test.
+- [ ] R122-01 (minor): `readsAll` in ApproveGroup counts private draft/denied rules that an approval does not cover; a write-grantee's private draft blocks every approver. Count only approvable-state rules; test.
+- [ ] R122-03 (nit): the group `rules` list still shows ids of unreadable rules and `hash` covers their bodies; decide and document or hide ids.
+- [ ] R122-04 (nit): dry run skips the Create/CreateShared check (shared:true dry run passes for an editor); create audit rows do not mark workspace objects.
+- [ ] R122-05 (nit): the job pause reason takes only a length rule; run it through the same notify.PlainText rule as the group pause reason.
+- [ ] R122-06 (nit): esbuild preflight message for a JS-package mismatch should not say "native binary"; emoji-only or punctuation-only pause reasons are dropped silently (say so or keep).
