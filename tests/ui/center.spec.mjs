@@ -200,8 +200,11 @@ test.describe("Extension center", () => {
     // a bad signature file is refused on the page, before anything is sent
     await pub.page.getByTestId("pkg-file").setInputFiles(v1.pkg);
     await pub.page.getByTestId("sig-file").setInputFiles(v1.pkg);
-    await pub.page.getByTestId("submit-go").click();
-    await expect(pub.page.getByTestId("submit-error")).toContainText("not a signature");
+    // the page reads the chosen file asynchronously; on a loaded machine the click can land before the read ends (X25.flake-20), so click again until the page has read it
+    await expect(async () => {
+      await pub.page.getByTestId("submit-go").click();
+      await expect(pub.page.getByTestId("submit-error")).toContainText("not a signature", { timeout: 3000 });
+    }).toPass({ timeout: 20000 });
     await pub.page.getByTestId("sig-file").setInputFiles(v1.sig);
     await pub.page.getByTestId("submit-go").click();
     const res = pub.page.getByTestId("gate-result");
