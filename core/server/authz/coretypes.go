@@ -96,6 +96,8 @@ func CoreTypes() []TypeDef {
 			{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, Visible, Read, Write, Delete, Share}},
 		},
 		Sharing: Sharing{Everyone: "none", Groups: true, Users: true},
+		// the owner decides who may act as the identity: a person who was lent `use` cannot lend it on, directly or through a group (R129-02, X25.p27a)
+		OwnerOnly: []string{Use},
 	}, {
 		Name: JobType, Title: "Scheduled job", Actions: []string{Execute},
 		RolePerms: []RolePerm{

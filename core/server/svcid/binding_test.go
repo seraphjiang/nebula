@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -663,7 +664,76 @@ func TestCanQueryNeedsUseNotRead(t *testing.T) {
 	if _, err := e.svc.CanQuery(as(user), user, "si_nope", ""); err == nil {
 		t.Error("an unknown identity")
 	}
-	if _, err := e.svc.Lookup(as(user), user, x.ID); err != nil {
+	proof, err := e.svc.RequireUseProof(as(user), user, x.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.svc.Lookup(as(user), proof); err != nil || got.ID != x.ID {
 		t.Errorf("lookup after use: %v", err)
+	}
+}
+
+// R129-05: Lookup reads without `read`, so it takes the proof RequireUseProof returns, which only this package can make; the zero proof reads nothing, and a proof
+// is for the identity it was made for. A person without use never gets one.
+func TestLookupNeedsTheProofOfUse(t *testing.T) {
+	e, a, x := openEnv(t)
+	other := e.create(a, "other", []string{"read", "query"}, ds("p", "q"))
+	if _, err := e.svc.Lookup(as(a), UseProof{}); err == nil || status(err) != 500 {
+		t.Fatalf("the zero proof must be refused as a failure of the caller, not looked up: %v", err)
+	}
+	bella := admin("A", "bella") // governs, no use
+	if _, err := e.svc.RequireUseProof(as(bella), bella, x.ID); err == nil {
+		t.Fatal("a person without use got a proof")
+	}
+	p1, err := e.svc.RequireUseProof(as(a), a, x.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.svc.Lookup(as(a), p1); err != nil || got.ID != x.ID || got.ID == other.ID {
+		t.Errorf("the proof opens its own identity: %v", err)
+	}
+}
+
+// R129-02: use that arrives only through a group leaves a distinct audit row each time it is exercised; use as the owner or by a grant to the person leaves none.
+func TestUseThroughAGroupIsMarkedInTheAudit(t *testing.T) {
+	e, a, x := openEnv(t)
+	e.w.Group("A", "ops")
+	if err := e.w.Share(authz.FromTenant(a), authz.Ref{Tenant: "A", Type: authz.ServiceIdentityType, ID: x.ID}, authz.KindGroup, "ops", authz.Use); err != nil {
+		t.Fatal(err)
+	}
+	member := tenant.Principal{AuthMethod: tenant.AuthSession, TenantID: "A", UserID: "gina", Roles: []string{"admin"}, Scopes: []string{"read", "write", "admin"}, Groups: []string{"ops"}}
+	snapshot := func() []audit.Entry { e.aud.mu.Lock(); defer e.aud.mu.Unlock(); return slices.Clone(e.aud.rows) }
+	count := func() int {
+		n := 0
+		for _, r := range snapshot() {
+			if r.Action == "serviceidentity.use_via_group" && r.Target == "serviceidentity/"+x.ID {
+				n++
+			}
+		}
+		return n
+	}
+	if _, err := e.svc.RequireUseProof(as(a), a, x.ID); err != nil || count() != 0 {
+		t.Fatalf("the owner's own use is not a group use: %v %d", err, count())
+	}
+	if err := e.svc.RequireUse(as(member), member, x.ID); err != nil || count() != 1 {
+		t.Fatalf("use through the group: %v %d", err, count())
+	}
+	row := snapshot()[len(snapshot())-1]
+	if row.Actor != "gina" || row.Outcome != "ok" || row.Detail["groups"] == nil {
+		t.Errorf("the row names who and which group: %+v", row)
+	}
+	// no audit row, no use through a group
+	e.aud.fail = true
+	if err := e.svc.RequireUse(as(member), member, x.ID); err == nil {
+		t.Error("use through a group was allowed although its audit row could not be written")
+	}
+	e.aud.fail = false
+	// with a grant to the person as well, the use does not depend on the group: no mark
+	e.w.Person("A", "gina", nil, "read", "write", "admin")
+	if err := e.w.Share(authz.FromTenant(a), authz.Ref{Tenant: "A", Type: authz.ServiceIdentityType, ID: x.ID}, authz.KindUser, "gina", authz.Use); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RequireUse(as(member), member, x.ID); err != nil || count() != 1 {
+		t.Fatalf("direct grant: %v %d", err, count())
 	}
 }

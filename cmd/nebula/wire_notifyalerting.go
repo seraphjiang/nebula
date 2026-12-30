@@ -77,7 +77,8 @@ func init() {
 					return apierr.New(503, "unavailable", "service identities are not available on this server", "Ask an operator.")
 				}
 				// `use` first: whoever lacks it learns only that (an identity they cannot see and one that does not exist answer alike), and never its purpose or state
-				if err := currentSvcid.RequireUse(ctx, p, id); err != nil {
+				proof, err := currentSvcid.RequireUseProof(ctx, p, id)
+				if err != nil {
 					var ae *apierr.Error
 					if errors.As(err, &ae) && (ae.Code == "forbidden_resource" || ae.Code == "not_found") {
 						_, name := currentSvcid.Standing(ctx, p, id)
@@ -85,7 +86,7 @@ func init() {
 					}
 					return err
 				}
-				x, err := currentSvcid.Lookup(ctx, p, id)
+				x, err := currentSvcid.Lookup(ctx, proof)
 				if err != nil {
 					return err
 				}

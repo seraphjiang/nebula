@@ -32,6 +32,7 @@ type accessOut struct {
 	OwnedByMe bool       `json:"ownedByMe"`
 	Workspace bool       `json:"workspace"`
 	Mine      []string   `json:"mine"`
+	OwnerOnly []string   `json:"ownerOnly,omitempty"`
 	Grants    []grantOut `json:"grants,omitempty"`
 	Policy    policyOut  `json:"policy"`
 }
@@ -72,7 +73,7 @@ func Module(eng *authz.Engine, namer Namer, resolve Resolver) httpapi.Module {
 		if err != nil {
 			return nil, authz.APIError(err)
 		}
-		out := accessOut{OwnedByMe: a.Owned, Workspace: a.Workspace, Mine: a.Mine, Policy: policyOut{EveryoneWrite: eng.EveryoneWriteAllowed(ctx, rf.Tenant, rf.Type)}}
+		out := accessOut{OwnedByMe: a.Owned, Workspace: a.Workspace, Mine: a.Mine, OwnerOnly: a.OwnerOnly, Policy: policyOut{EveryoneWrite: eng.EveryoneWriteAllowed(ctx, rf.Tenant, rf.Type)}}
 		for _, g := range a.Grants {
 			go_ := grantOut{Kind: string(g.Kind), ID: g.ID, Level: g.Level, GrantedBy: g.GrantedBy, GrantedAt: g.GrantedAt}
 			if namer != nil && (g.Kind == authz.KindUser) {

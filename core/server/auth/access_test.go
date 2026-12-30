@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"nebula.dev/nebula/core/server/apierr"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -676,3 +677,71 @@ func tail(s string) string {
 }
 
 func jsonUnmarshal(s string, v any) error { return json.Unmarshal([]byte(s), v) }
+
+// X25.p27a (R129-02): adding a person to a group is checked by the member gate (what the group lends that only an owner may hand out). A refusal is audited as
+// denied and nobody is added; an allowed addition says in its audit row what the group lends; no gate set, no change in behaviour.
+func TestAddMemberGate(t *testing.T) {
+	e := newEnv(t, opts{})
+	admin := e.adminSession()
+	e.mkUser(admin, "vi", "viewer")
+	e.do("POST", "/v1/access/groups", map[string]any{"name": "ops"}, admin.opts()...)
+	viID := e.userID("vi")
+	ctx := context.Background()
+	actor := func(id string) tenant.Principal {
+		return tenant.Principal{TenantID: "acme", UserID: id, Scopes: []string{"admin"}, Roles: []string{"admin"}, AuthMethod: tenant.AuthSession}
+	}
+	members := func() int {
+		g, err := e.s.GetGroup(ctx, "acme", "local:ops")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(g.Members)
+	}
+	var asked []string
+	e.s.SetMemberGate(func(_ context.Context, tn, actorID, groupID string) ([]string, error) {
+		asked = append(asked, tn+"|"+actorID+"|"+groupID)
+		if actorID != "owner" {
+			return nil, apierr.Forbidden("owner_only_grant", "only the owner can lend this access to others or take it back", "Ask the owner.")
+		}
+		return []string{"core.serviceidentity/si_1"}, nil
+	})
+	err := e.s.AddMember(ctx, actor("root"), "local:ops", viID, false)
+	if ae := apierr.From(err); err == nil || ae.Code != "owner_only_grant" {
+		t.Fatalf("a non-owner adds to a group that lends use: %v", err)
+	}
+	if members() != 0 {
+		t.Fatal("the person was added in spite of the refusal")
+	}
+	if err := e.s.AddMember(ctx, actor("root"), "local:ops", viID, true); err == nil {
+		t.Error("the dry run says something else")
+	}
+	rows := e.s.cfg.Audit.(*recAudit).es
+	last := rows[len(rows)-1]
+	if last.Action != "access.member.add" || last.Outcome != "denied" || last.Detail["reason"] != "owner_only_grant" {
+		// the dry run writes no row; the refusal before it did
+		found := false
+		for _, r := range rows {
+			found = found || r.Action == "access.member.add" && r.Outcome == "denied" && r.Detail["reason"] == "owner_only_grant"
+		}
+		if !found {
+			t.Errorf("the refusal is not audited: %+v", last)
+		}
+	}
+	if err := e.s.AddMember(ctx, actor("owner"), "local:ops", viID, false); err != nil || members() != 1 {
+		t.Fatalf("the owner adds: %v", err)
+	}
+	rows = e.s.cfg.Audit.(*recAudit).es
+	row := rows[len(rows)-1]
+	if row.Action != "access.member.add" || row.Outcome != "ok" || row.Detail["lendsUseOf"] == nil {
+		t.Errorf("the row says what the group lends: %+v", row)
+	}
+	if len(asked) < 2 || asked[0] != "acme|root|local:ops" {
+		t.Errorf("the gate was asked about the right group and actor: %v", asked)
+	}
+	// without a gate nothing changes
+	e.s.SetMemberGate(nil)
+	e.mkUser(admin, "vi2", "viewer")
+	if err := e.s.AddMember(ctx, actor("root"), "local:ops", e.userID("vi2"), false); err != nil {
+		t.Errorf("no gate: %v", err)
+	}
+}

@@ -1738,7 +1738,7 @@ paths:
       x-nebula-scope: write
       x-nebula-session-only: true
       tags: [access]
-      summary: Give one person, one group or everyone in the workspace access to an object, replacing what that principal had. Needs `share` on the object; you cannot give more than you hold; everyone may get view or edit only, and edit only when the workspace policy allows it. Needs a signed-in user session; an API token or an OAuth grant is refused with 403 session_required whatever its scopes (R50-04). Not an MCP tool.
+      summary: Give one person, one group or everyone in the workspace access to an object, replacing what that principal had. Needs `share` on the object; you cannot give more than you hold; everyone may get view or edit only, and edit only when the workspace policy allows it. Needs a signed-in user session; an API token or an OAuth grant is refused with 403 session_required whatever its scopes (R50-04). Not an MCP tool. The use of a service identity is lent by its owner alone (403 owner_only_grant for anyone else).
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
@@ -1752,7 +1752,7 @@ paths:
       x-nebula-scope: write
       x-nebula-session-only: true
       tags: [access]
-      summary: Take away the access of one person, one group or everyone (idempotent). Needs `share`; you cannot take away more than you hold. Needs a signed-in user session (403 session_required for a token or OAuth grant, R50-04). Not an MCP tool.
+      summary: Take away the access of one person, one group or everyone (idempotent). Needs `share`; you cannot take away more than you hold. Needs a signed-in user session (403 session_required for a token or OAuth grant, R50-04). Not an MCP tool. Taking back the use of a service identity is the owner's alone (403 owner_only_grant).
       parameters:
         - { $ref: "#/components/parameters/DryRun" }
         - { name: kind, in: query, required: true, schema: { enum: [user, group, everyone] } }
@@ -5313,6 +5313,7 @@ components:
         ownedByMe: { type: boolean }
         workspace: { type: boolean, description: Nobody owns it; it belongs to the workspace }
         mine: { type: array, items: { enum: [visible, read, write, delete, share, admin, execute, use] }, description: What the caller may do with it }
+        ownerOnly: { type: array, items: { enum: [use] }, description: "Of `mine`, the actions only the owner may lend on or take back (the caller was lent them, for example the use of a service identity). A page does not offer to hand them on; the server refuses with 403 owner_only_grant." }
         grants:
           type: array
           description: Only for a caller who may share the object

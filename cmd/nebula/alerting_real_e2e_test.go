@@ -160,3 +160,75 @@ func TestRealServerSecondAdministratorNeedsUseOfTheIdentity(t *testing.T) {
 		t.Fatalf("approve after the grant: %d %s", ap.Status, ap.Raw)
 	}
 }
+
+// X25.p27a (R129-02 and the lend-on question) on a real server: the use of an identity is lent by its owner alone. An administrator who was lent it cannot lend it
+// to a person or a group; an administrator cannot put himself into a group that holds it; the owner can, and then the audit log marks the use as coming through
+// the group. Direct use by a grant leaves no such mark.
+func TestRealServerUseIsLentByTheOwnerAlone(t *testing.T) {
+	s := startRealServer(t, "NEBULA_SERVICEIDENTITY_LEVEL=open")
+	root := s.Setup("root", "Setup-person-pass-2026-xyz!")
+	pw := "Second-admin-pass-2026-xyz!"
+	ada := s.AddUser(root, "ada", pw, "admin")
+	gil := s.AddUser(root, "gil", pw, "admin")
+	do := func(h []string) func(m, p string, b any) authzResp {
+		return func(m, p string, b any) authzResp { return s.Do(m, p, "", b, h...) }
+	}
+	dRoot, dAda, dGil := do(root), do(ada), do(gil)
+	dsr := dRoot("POST", "/v1/datasources", map[string]any{"name": "alert-ds", "type": "static", "config": map[string]any{}})
+	s.mustStatus(t, "datasource", dsr, 201)
+	dsID, _ := dsr.JSON["id"].(string)
+	idr := dRoot("POST", "/v1/service-identities", map[string]any{"name": "alert-eval", "purpose": "evaluate alerts", "purposeKind": "alert", "scopes": []string{"query"}, "datasources": []string{dsID}})
+	s.mustStatus(t, "identity", idr, 200)
+	id, _ := idr.JSON["id"].(string)
+	grants := "/v1/resources/core.serviceidentity/" + id + "/grants"
+	s.mustStatus(t, "the owner lends use to ada", dRoot("PUT", grants, map[string]any{"kind": "user", "principal": "ada", "level": "use"}), 200)
+
+	// Ada holds share (an administrator) and use; she may not lend it on, to a person or a group, and cannot take back what the owner lent
+	acc := dAda("GET", "/v1/resources/core.serviceidentity/"+id+"/access", nil)
+	s.mustStatus(t, "ada reads her access", acc, 200)
+	if oo, _ := acc.JSON["ownerOnly"].([]any); len(oo) != 1 || oo[0] != "use" {
+		t.Errorf("the page can tell that use is hers alone: %s", acc.Raw)
+	}
+	for _, g := range []map[string]any{{"kind": "user", "principal": "gil", "level": "use"}, {"kind": "group", "principal": "local:ops", "level": "use"}} {
+		r := dAda("PUT", grants, g)
+		if r.Status != 403 || r.JSON["code"] != "owner_only_grant" {
+			t.Errorf("ada lends use on (%v): %d %s", g["kind"], r.Status, r.Raw)
+		}
+	}
+	if r := dAda("DELETE", grants+"?kind=user&principal=ada", nil); r.Status != 403 || r.JSON["code"] != "owner_only_grant" {
+		t.Errorf("ada takes back her own lent use: %d %s", r.Status, r.Raw)
+	}
+
+	// a group that holds use: an administrator cannot add himself, the owner can
+	s.mustStatus(t, "group", dRoot("POST", "/v1/access/groups", map[string]any{"name": "ops"}), 201)
+	s.mustStatus(t, "the owner lends use to the group", dRoot("PUT", grants, map[string]any{"kind": "group", "principal": "local:ops", "level": "use"}), 200)
+	if r := dGil("PUT", "/v1/access/groups/local:ops/members/gil", nil); r.Status != 403 || r.JSON["code"] != "owner_only_grant" {
+		t.Errorf("gil adds himself to a group that holds use: %d %s", r.Status, r.Raw)
+	}
+	if r := dAda("PUT", "/v1/access/groups/local:ops/members/gil", nil); r.Status != 403 || r.JSON["code"] != "owner_only_grant" {
+		t.Errorf("ada, who holds use, adds gil to it: %d %s", r.Status, r.Raw)
+	}
+	gg := dRoot("GET", "/v1/access/groups/local:ops", nil)
+	if m, _ := gg.JSON["members"].([]any); len(m) != 0 {
+		t.Fatalf("nobody joined: %s", gg.Raw)
+	}
+	s.mustStatus(t, "the owner adds gil", dRoot("PUT", "/v1/access/groups/local:ops/members/gil", nil), 200)
+
+	// gil now binds and approves as himself through the group, and the log marks it
+	gr := dRoot("POST", "/v1/alerting/groups", map[string]any{"name": "Core checks", "interval": "1m", "identity": id, "shared": true})
+	s.mustStatus(t, "shared group", gr, 200)
+	gid, _ := gr.JSON["id"].(string)
+	s.mustStatus(t, "shared rule", dRoot("POST", "/v1/alerting/rules", map[string]any{"group": gid, "name": "Too many", "shared": true, "expr": map[string]any{"kind": "query", "datasource": dsID, "query": "x"}, "condition": map[string]any{"op": "gt", "value": 1, "reduce": "last"}, "severity": "critical"}), 200)
+	g := dGil("GET", "/v1/alerting/groups/"+gid, nil)
+	s.mustStatus(t, "gil reads the group", g, 200)
+	hash, _ := g.JSON["hash"].(string)
+	if ap := dGil("POST", "/v1/alerting/groups/"+gid+"/approve", map[string]any{"hash": hash}); ap.Status != 200 {
+		t.Fatalf("gil approves through the group: %d %s", ap.Status, ap.Raw)
+	}
+	au := dRoot("GET", "/v1/audit?limit=200", nil)
+	for _, want := range []string{"serviceidentity.use_via_group", "owner_only_grant", "lendsUseOf"} {
+		if !strings.Contains(string(au.Raw), want) {
+			t.Errorf("the audit log lacks %q", want)
+		}
+	}
+}
