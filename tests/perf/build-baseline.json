@@ -1,0 +1,16 @@
+{
+  "_comment": "X2 build-time baseline (tests/perf/build-time.test.mjs), milliseconds, the median of 3 on the 16 vCPU box. shellMs: buildShell into a scratch dir (esbuild). goMs: go build -ldflags '-s -w' ./cmd/nebula with a warm cache. goColdMs: the same with a fresh GOCACHE (recorded by hand, not run by the test). Ceiling: max(2 x baseline, 10 s shell / 60 s go). Re-record with NEBULA_PERF_RECORD=1 and say why in the commit.",
+  "shellMs": 383,
+  "goMs": 1625,
+  "goColdMs": 26187,
+  "handTimedMs": {
+    "npm run build:ext": 2090,
+    "npm run ui:build": 2420
+  },
+  "measuredOn": "2026-12-30",
+  "factor": 2,
+  "floorMs": {
+    "shellMs": 10000,
+    "goMs": 60000
+  }
+}
