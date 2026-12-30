@@ -63,5 +63,6 @@
   "_raised58": "304027: R118-04 (the kit sentence about automatic runs says the true cap, 34 B over 303993)",
   "_raised60": "304696: merge of r118c (304639 measured alone: the session/turn/call-id block key and digest, replayed blocks expired) with r118a (server side only) and r118b (the unknown coverage kind and corrected wording, 304027 alone); measured 304696 B, 57 B over from combining the lanes; still under the 300 KB budget (307200 B).",
   "_raised61": "304734: R119-04 (live blocks during a running turn after a stream drop, shell/agent/state.ts, 38 B over 304696)",
-  "_raised61x": "304749: merge of r119b (304734 alone: the unknown summary sentence and the live-once rebuild after a stream drop) with r119a (the schedule type gains reasonGiven) and the setup-person drill and guard test (no shell code); measured 304749 B, 15 B over from combining the lanes; still under the 300 KB budget (307200 B), about 2.4 KB left (X2.shell-diet)."
+  "_raised61x": "304749: merge of r119b (304734 alone: the unknown summary sentence and the live-once rebuild after a stream drop) with r119a (the schedule type gains reasonGiven) and the setup-person drill and guard test (no shell code); measured 304749 B, 15 B over from combining the lanes; still under the 300 KB budget (307200 B), about 2.4 KB left (X2.shell-diet).",
+  "_raised62": "304772: R119-03 UI (Reason given after the paused sentence in group-state.ts, 38 B over 304734)"
 }

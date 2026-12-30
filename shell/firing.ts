@@ -4,7 +4,7 @@
 // "No alerts are firing" is only said when something is being checked: a group that waits for approval, is paused or has no job checks nothing (same rule as the Alerting coverage notice).
 import { checks, groupKind, groupLine, needsPerson } from "../extensions/_shared/src/group-state";
 type Get = (path: string) => Promise<unknown>;
-interface G { name?: string; state?: string; hash?: string; approvedHash?: string; pausedUntil?: string; rules?: unknown[]; schedule?: { state?: string } }
+interface G { name?: string; state?: string; hash?: string; approvedHash?: string; pausedUntil?: string; rules?: unknown[]; schedule?: { state?: string; reasonGiven?: string } }
 /** `unchecked`: rules the person may read whose last check failed (X25.p15-11): not an all-clear. `truncated`: the server listed only part of what is firing (never an all-clear). `failed`: the firing list could not be read. */
 export interface AlertState { firing: number; groups: number; waiting: number; idle: number; checked: number; truncated: boolean; failed: boolean; unchecked: number; /** groups whose approved version is checked while a change waits (R117-03) */ changed: number; reason?: string; /** X25.p16-2: the shared sentence of every group that is not simply running */ lines: string[] }
 export async function alertState(get: Get): Promise<AlertState | null> {
