@@ -657,7 +657,7 @@ func (s *Service) AddTrustedKey(ctx context.Context, publicKey, label string, dr
 	}
 	pk, perr := sign.ParsePublicKey(publicKey)
 	if perr != nil {
-		return TrustedKey{}, apierr.Validation("publicKey is not a minisign public key", "Pass the contents of the publisher's .pub file or its base64 line.")
+		return TrustedKey{}, apierr.Validation("That is not a minisign public key.", "Paste the whole .pub file of the publisher, or only its second line of letters and digits.")
 	}
 	k := TrustedKey{KeyID: pk.ID.String(), PublicKey: pk.String(), Label: label, AddedBy: p.UserID, AddedAt: s.now().UTC()}
 	if dry {

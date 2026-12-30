@@ -76,7 +76,7 @@ export function CenterApp({ api, nav, admin, tab: first }: { api: Api; nav?: Nav
   const tabs = [
     { id: "publishers", label: "Publishers", content: <div class="ce-stack" data-testid="tab-publishers">{admin && <PublisherTable api={api} onChanged={() => void probe()} />}<MyAccount api={api} me={me} loaded={meLoaded} onChange={(p) => { setMe(p); void probe(); }} standalone={!admin} /></div> },
     { id: "submit", label: "Submit", content: <div data-testid="tab-submit"><SubmitView api={api} me={me} loaded={meLoaded} nav={{ go: () => setTab("publishers") }} /></div> },
-    ...(admin ? [{ id: "review", label: "Review", content: <div data-testid="tab-review"><ReviewView api={api} /></div> }] : []),
+    ...(admin ? [{ id: "review", label: "Review", content: <div data-testid="tab-review"><ReviewView api={api} me={me} /></div> }] : []),
     { id: "published", label: "Published", content: <div data-testid="tab-published"><PublishedView api={api} admin={admin} /></div> },
   ];
   return (

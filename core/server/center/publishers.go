@@ -112,7 +112,7 @@ func (s *Service) CreateInvite(ctx context.Context, req InviteRequest) (*Invite,
 func parseKey(text string) (sign.PublicKey, error) {
 	pk, err := sign.ParsePublicKey(text)
 	if err != nil {
-		return pk, apierr.Validation("publicKey is not a minisign public key", err.Error())
+		return pk, apierr.Validation("That is not a minisign public key.", "Paste the whole .pub file, or only its second line of letters and digits.")
 	}
 	return pk, nil
 }

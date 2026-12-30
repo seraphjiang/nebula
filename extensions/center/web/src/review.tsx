@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Dialog, EmptyState, Select, Skeleton } from "@neb
 import { ErrorState } from "@nebula/ui/data";
 import { ago } from "../../../_shared/src/ago";
 import { CommentForm, Comments, DiffView, PermissionList, ReasonDialog, ScanView } from "./common";
-import { bytesText, diffRows, isOpen, said, shortDigest, stamp, submissionState, type Said, type Submission } from "./model";
+import { bytesText, diffRows, isOpen, said, shortDigest, stamp, submissionState, type Publisher, type Said, type Submission } from "./model";
 import type { Api } from "./store";
 
 const FILTERS = [
@@ -12,7 +12,7 @@ const FILTERS = [
   { value: "rejected", label: "Rejected" }, { value: "published", label: "Published" },
 ];
 
-function Detail({ api, id, onBack, onChanged }: { api: Api; id: string; onBack: () => void; onChanged: () => void }) {
+function Detail({ api, id, me, onBack, onChanged }: { api: Api; id: string; me?: Publisher | null; onBack: () => void; onChanged: () => void }) {
   const [s, setS] = useState<Submission | null>(null);
   const [err, setErr] = useState<Said | null>(null);
   const [act, setAct] = useState<"" | "changes" | "reject" | "approve">("");
@@ -24,7 +24,9 @@ function Detail({ api, id, onBack, onChanged }: { api: Api; id: string; onBack: 
   if (!s) return <Skeleton lines={5} />;
   const st = submissionState(s.state);
   const careful = diffRows(s.diff).some((r) => r.tone === "danger") || !!s.diff?.first;
-  const change = async (fn: () => Promise<Submission>) => { try { setS(await fn()); setNote(null); onChanged(); } catch (e) { setNote(said(e)); } };
+  // the answer to a decision carries no diff or scan; the detail is read again so they stay on screen (X25.p21-2)
+  const change = async (fn: () => Promise<Submission>) => { try { const r = await fn(); try { setS(await api.submission(r.id)); } catch { setS(r); } setNote(null); onChanged(); } catch (e) { setNote(said(e)); } };
+  const own = !!me && me.id === s.publisherId; // X25.p21-6: the server refuses it; say so before the click
   const publish = async () => { setBusy("publish"); await change(() => api.publish(s.id)); setBusy(""); };
   return (
     <div class="ce-pane ce-detail" data-testid="review-detail" data-id={s.id}>
@@ -47,9 +49,10 @@ function Detail({ api, id, onBack, onChanged }: { api: Api; id: string; onBack: 
       {note && <p class="ce-err" role="alert" data-testid="decision-error">{note.text}</p>}
       <div class="ce-actions" data-testid="decisions">
         {isOpen(s) && <>
-          <Button onClick={() => setAct("approve")} data-testid="approve">Approve</Button>
+          <Button onClick={() => setAct("approve")} disabled={own} aria-describedby={own ? "ce-own" : undefined} data-testid="approve">Approve</Button>
           <Button variant="outline" onClick={() => setAct("changes")} data-testid="request-changes">Request changes</Button>
-          <Button variant="danger" onClick={() => setAct("reject")} data-testid="reject">Reject</Button></>}
+          <Button variant="danger" onClick={() => setAct("reject")} data-testid="reject">Reject</Button>
+          {own && <span class="ce-note" id="ce-own" data-testid="own-submission">You submitted this version, so another administrator has to approve it.</span>}</>}
         {s.state === "approved" && <Button loading={busy === "publish"} onClick={() => void publish()} data-testid="publish">Publish</Button>}
         {!isOpen(s) && s.state !== "approved" && <span class="ce-note">No decision is open on this version.</span>}
       </div>
@@ -65,7 +68,7 @@ function Detail({ api, id, onBack, onChanged }: { api: Api; id: string; onBack: 
   );
 }
 
-export function ReviewView({ api }: { api: Api }) {
+export function ReviewView({ api, me }: { api: Api; me?: Publisher | null }) {
   const [state, setState] = useState("submitted");
   const [list, setList] = useState<Submission[] | null>(null);
   const [err, setErr] = useState<Said | null>(null);
@@ -73,7 +76,7 @@ export function ReviewView({ api }: { api: Api }) {
   const [open, setOpen] = useState("");
   const load = async () => { setLoading(true); setErr(null); try { setList(await api.submissions(state)); } catch (e) { setErr(said(e)); } finally { setLoading(false); } };
   useEffect(() => { setList(null); void load(); }, [state]);
-  if (open) return <Detail api={api} id={open} onBack={() => setOpen("")} onChanged={() => void load()} />;
+  if (open) return <Detail api={api} id={open} me={me} onBack={() => setOpen("")} onChanged={() => void load()} />;
   return (
     <section class="ce-pane" aria-labelledby="ce-q" data-testid="review-queue">
       <div class="ce-head"><h2 class="ce-h3" id="ce-q">Review queue</h2>

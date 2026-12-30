@@ -4,7 +4,7 @@ What Nebula stores about a person, how long, and what happens when they are remo
 
 ## Removing a person
 
-`DELETE /v1/auth/users/{id}` (operation `deleteUser`) removes a person and erases what is stored about them. There is no command line path on purpose: removal needs a signed-in administrator session and the administrator's own password again (step-up), and the API token commands (`nebula identity`) never create or widen anything that a person must approve.
+`DELETE /v1/auth/users/{id}` (operation `deleteUser`) removes a person and erases what is stored about them. The Access page offers it on a person's panel ("Remove person": successor, own password, a check first). There is no command line path on purpose: removal needs a signed-in administrator session and the administrator's own password again (step-up), and the API token commands (`nebula identity`) never create or widen anything that a person must approve.
 
 Rules, all tested against the real binary (`TestRemovingAPersonErasesWhatIsStoredAboutThem`) and in the package (`TestRemoveUser`):
 

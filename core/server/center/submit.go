@@ -325,6 +325,16 @@ func (s *Service) detail(ctx context.Context, p tenant.Principal, x *Submission)
 	if diff != "" {
 		x.Diff = json.RawMessage(diff)
 	}
+	// X25.p21-4: the stored diff was made at submit time; a version still waiting is compared again with what is published now
+	if x.State == "submitted" || x.State == "approved" {
+		if raw, rerr := s.readObject(p.TenantID, x.Digest); rerr == nil {
+			if pk, perr := pkg.Read(raw, pkg.Limits{MaxArchive: s.lims.MaxPackage}); perr == nil {
+				if db, merr := json.Marshal(s.reviewDiff(ctx, p.TenantID, pk.Manifest, pk)); merr == nil {
+					x.Diff = db
+				}
+			}
+		}
+	}
 	var err error
 	x.Comments, err = s.comments(ctx, p.TenantID, x.ID)
 	return x, err

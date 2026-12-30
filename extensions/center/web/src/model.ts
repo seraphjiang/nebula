@@ -68,6 +68,27 @@ export function permissionWord(p: string): { id: string; text: string; risky: bo
 
 export interface DiffRow { key: string; label: string; items: string[]; tone: Tone }
 /** The change against the previous published version, most important first. An empty result for a later version means: nothing changed that needs care. */
+/** What a contribution of a new version lets it do, as a sentence (the server names them kind:id; a point entry is `points:<point id> <hash>`). */
+export function contributionWord(c: string): string {
+  const i = c.indexOf(":"), kind = i < 0 ? "" : c.slice(0, i), id = i < 0 ? c : c.slice(i + 1);
+  switch (kind) {
+    case "datasourceType": return `Adds a data source type: ${id}.`;
+    case "queryLanguage": return `Adds a query language: ${id}.`;
+    case "notification": return `Adds a way to send notifications: ${id}.`;
+    case "detector": return `Adds a detector that looks for problems in your data: ${id}.`;
+    case "visualization": return `Adds a chart type: ${id}.`;
+    case "points": { const [pt, hash] = id.split(" "); return `Adds an entry to the extension point ${pt}${hash ? ` (content ${hash})` : ""}.`; }
+    default: return `Adds ${c}.`;
+  }
+}
+/** A raised server limit (`memoryMb 64 -> 256`) as a sentence. */
+export function limitWord(l: string): string {
+  const m = /^(\w+) (\d+) -> (\d+)$/.exec(l);
+  if (!m) return l;
+  const what: Record<string, [string, string]> = { memoryMb: ["Memory for its server part", " MB"], timeoutMs: ["Time allowed for one call", " ms"], maxConcurrent: ["Calls at the same time", ""], maxResponseKb: ["Size of one answer", " KB"] };
+  const w = what[m[1]!];
+  return w ? `${w[0]} goes from ${m[2]}${w[1]} to ${m[3]}${w[1]}.` : l;
+}
 export function diffRows(d?: Diff): DiffRow[] {
   if (!d) return [];
   const r: DiffRow[] = [];
@@ -75,8 +96,8 @@ export function diffRows(d?: Diff): DiffRow[] {
   if (d.addedPermissions?.length) r.push({ key: "perm+", label: "New permissions", items: d.addedPermissions.map((p) => { const w = permissionWord(p); return `${w.text} (${p})`; }), tone: "danger" });
   if (d.addedHosts?.length) r.push({ key: "host+", label: "New hosts it may call", items: d.addedHosts, tone: "danger" });
   if (d.addedEgressHosts?.length) r.push({ key: "egress+", label: "Notifications now go to", items: d.addedEgressHosts.map((h) => (d.removedEgressHosts?.length ? `${h} (instead of ${d.removedEgressHosts.join(", ")})` : h)), tone: "danger" });
-  if (d.addedContributions?.length) r.push({ key: "contrib+", label: "New things it contributes", items: d.addedContributions, tone: "warning" });
-  if (d.raisedLimits?.length) r.push({ key: "limits+", label: "Higher limits for its server part", items: d.raisedLimits, tone: "warning" });
+  if (d.addedContributions?.length) r.push({ key: "contrib+", label: "New things it contributes", items: d.addedContributions.map(contributionWord), tone: "warning" });
+  if (d.raisedLimits?.length) r.push({ key: "limits+", label: "Higher limits for its server part", items: d.raisedLimits.map(limitWord), tone: "warning" });
   if (d.addedProvides?.length) r.push({ key: "prov+", label: "New things it adds to Nebula", items: d.addedProvides, tone: "warning" });
   if (d.addedDependencies?.length) r.push({ key: "dep+", label: "New dependencies", items: d.addedDependencies, tone: "warning" });
   const noClick = d.first ? d.safeActions : d.addedSafeActions;

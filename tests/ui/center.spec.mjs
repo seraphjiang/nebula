@@ -23,12 +23,12 @@ const work = mkdtempSync(join(tmpdir(), "center-ui-"));
 const nebula = (...a) => execFileSync(bin(), a, { encoding: "utf8" });
 const keygen = (name) => { nebula("ext", "keygen", "--out", join(work, name)); return { secret: join(work, name + ".key"), pub: join(work, name + ".pub") }; };
 /** Pack and sign an extension of the publisher acme: returns the package and signature paths. */
-const pack = (version, permissions = ["help:viewer"], key, tag = "") => {
+const pack = (version, permissions = ["help:viewer"], key, tag = "", extra = {}) => {
   const d = join(work, "ext-" + version + tag);
   mkdirSync(join(d, "web"), { recursive: true });
-  writeFileSync(join(d, "nebula.json"), JSON.stringify({ id: "acme.tool", name: "Acme Tool", version, publisher: "acme", description: "A test tool.", engines: { nebula: "^0.1.0", sdk: "^0.1.0" }, web: { entry: "web/index.js" }, permissions }));
+  writeFileSync(join(d, "nebula.json"), JSON.stringify({ id: "acme.tool", name: "Acme Tool", version, publisher: "acme", description: "A test tool.", engines: { nebula: "^0.1.0", sdk: "^0.1.0" }, web: { entry: "web/index.js" }, permissions, ...extra }));
   writeFileSync(join(d, "web/index.js"), "export default { activate() { return { dispose() {} }; } };\n");
-  const out = join(work, `acme-${version}${tag}.nebulaext`);
+  const out = join(work, `${extra.id ?? "acme.tool"}-${version}${tag}.nebulaext`);
   nebula("ext", "pack", d, "--out", out, "--key", key.secret);
   return { pkg: out, sig: out + ".minisig" };
 };
@@ -275,6 +275,36 @@ test.describe("Extension center", () => {
     await adm.context.close(); await pub.context.close();
   });
 
+  // X25.p21-2, p21-3, p21-4: a version that waits is compared with what is published now; contributions read as sentences; the diff and the scan stay after Publish
+  test("X25.p21: a waiting version is compared with what is published, contributions are sentences, and Publish keeps the diff and the scan on screen", async ({ browser }, testInfo) => {
+    const v12 = pack("1.2.0", ["help:viewer"], pubKey, "-contrib", { contributes: { datasourceTypes: [{ id: "acme-db", label: "Acme DB", configSchema: { type: "object" }, querySchema: { type: "object" }, capabilities: [] }], queryLanguages: [{ id: "acmeql", label: "AcmeQL" }] } });
+    const pub = await openAs(browser, "editor", "/center/submit");
+    await pub.page.getByTestId("pkg-file").setInputFiles(v12.pkg);
+    await pub.page.getByTestId("sig-file").setInputFiles(v12.sig);
+    await expect(async () => { await pub.page.getByTestId("submit-go").click(); await expect(pub.page.getByTestId("gate-result")).toContainText("acme.tool@1.2.0", { timeout: 3000 }); }).toPass({ timeout: 20000 });
+    const adm = await openAs(browser, "admin");
+    await tab(adm.page, "Review");
+    await adm.page.locator("[data-testid=queue-row]", { hasText: "1.2.0" }).getByRole("button", { name: /^Review/ }).click();
+    await expect(adm.page.getByTestId("diff-summary")).toContainText("since 1.0.0"); // p21-4: against 1.0.0, which is published now
+    await expect(adm.page.getByTestId("diff-summary")).not.toContainText("First version");
+    const contrib = adm.page.getByTestId("diff-contrib+");
+    await expect(contrib).toContainText("Adds a data source type: acme-db.");
+    await expect(contrib).toContainText("Adds a query language: acmeql.");
+    await expect(contrib).not.toContainText("datasourceType:");
+    await shot(adm.page, testInfo, "p21-3-center-review-contrib.png");
+    await checkA11y(adm.page, testInfo);
+    await adm.page.getByTestId("approve").click();
+    await adm.page.getByTestId("approve-confirm").click();
+    await expect(adm.page.getByTestId("review-detail")).toContainText("Approved, not published");
+    await adm.page.getByTestId("publish").click();
+    await expect(adm.page.getByTestId("review-detail")).toContainText("Live in the signed index");
+    await expect(adm.page.getByTestId("diff-summary")).not.toContainText("No comparison is available"); // p21-2
+    await expect(adm.page.getByTestId("diff-contrib+")).toContainText("Adds a data source type: acme-db.");
+    await expect(adm.page.getByTestId("scan")).not.toContainText("No scan result");
+    await shot(adm.page, testInfo, "p21-2-center-after-publish.png");
+    await adm.context.close(); await pub.context.close();
+  });
+
   test("published versions: yank is not revoke; unyank, deprecate, and a revoke that must be acknowledged", async ({ browser }, testInfo) => {
     const pub = await openAs(browser, "editor", "/center/published");
     await expect(pub.page.getByTestId("yank-vs-revoke")).toContainText("Copies already installed keep running");
@@ -413,5 +443,38 @@ test.describe("Extension center", () => {
     await page.getByTestId("retry").click();
     await expect(page.getByTestId("ext")).toHaveCount(1);
     await context.close();
+  });
+
+  // X25.p21-6: an administrator who submitted a version cannot approve it; the button says so before the click
+  test("X25.p21-6: Approve is off for the administrator's own submission, with the reason beside it", async ({ browser }, testInfo) => {
+    const bossKey = keygen("boss");
+    const own = pack("1.0.0", ["help:viewer"], bossKey, "-boss", { id: "boss.tool", publisher: "boss", name: "Boss Tool" });
+    const adm = await openAs(browser, "admin", "/center");
+    await adm.page.getByTestId("invite-open").click();
+    await adm.page.getByTestId("invite-create").click();
+    const code = (await adm.page.getByTestId("invite-code").textContent()).trim();
+    await adm.page.getByTestId("invite-done").click();
+    await fill(adm.page, "join-invite", code); await fill(adm.page, "join-id", "boss"); await fill(adm.page, "join-name", "Boss Tools"); await fill(adm.page, "join-contact", "boss@acme.example");
+    await fill(adm.page, "join-key", readFileSync(bossKey.pub, "utf8"));
+    await adm.page.getByTestId("join-go").click();
+    await expect(adm.page.getByTestId("my-account")).toContainText("Waiting for verification");
+    await adm.page.getByTestId("claim-go").click();
+    await expect(adm.page.getByTestId("my-ns-row")).toContainText("waiting for verification");
+    await adm.page.reload(); await adm.page.waitForSelector("html[data-ready]"); // the publisher table reads the new publisher
+    await adm.page.getByTestId("verify-boss").click(); await reasonDialog(adm.page, "status", "The administrator is the publisher");
+    await adm.page.getByTestId("verify-ns-boss.").click(); await reasonDialog(adm.page, "ns", "Owner is the administrator");
+    await expect(adm.page.locator('[data-testid=ns-row][data-prefix="boss."]')).toContainText("verified");
+    await tab(adm.page, "Submit");
+    await adm.page.getByTestId("pkg-file").setInputFiles(own.pkg);
+    await adm.page.getByTestId("sig-file").setInputFiles(own.sig);
+    await expect(async () => { await adm.page.getByTestId("submit-go").click(); await expect(adm.page.getByTestId("gate-result")).toContainText("boss.tool@1.0.0", { timeout: 3000 }); }).toPass({ timeout: 20000 });
+    await tab(adm.page, "Review");
+    await adm.page.locator("[data-testid=queue-row]", { hasText: "boss.tool" }).getByRole("button", { name: /^Review/ }).click();
+    await expect(adm.page.getByTestId("approve")).toBeDisabled();
+    await expect(adm.page.getByTestId("own-submission")).toContainText("another administrator has to approve it");
+    await expect(adm.page.getByTestId("reject")).toBeEnabled();
+    await shot(adm.page, testInfo, "p21-6-approve-own.png");
+    await checkA11y(adm.page, testInfo);
+    await adm.context.close();
   });
 });

@@ -58,6 +58,11 @@ export function createStore(ctx: ExtensionContext) {
         set({ loading: false, loaded: true, identities, dir, actor: actorOf(ctx.user.id, mine(), dir), truncated: !!ds.nextCursor });
       } catch (e) { if (my === seq) set({ loading: false, error: plainError(e) }); }
     },
+    /** X25.p21-5: remove a person. dry = the checks only (the password, the person, the successor); the real call erases. Throws the plain refusal; reads the list again after the real one. */
+    async removePerson(id: string, password: string, successor: string, dry: boolean): Promise<void> {
+      try { await call("DELETE", "/v1/auth/users/" + encodeURIComponent(id), { password, successor }, dry); } catch (e) { throw plainError(e); }
+      if (!dry) await api.load();
+    },
     /** Run one change: first as a dry run (nothing changes, the server may refuse), then for real; then reload. Throws the plain refusal. */
     async commit(fn: (dry: boolean) => Promise<unknown>): Promise<void> {
       set({ busy: true });
