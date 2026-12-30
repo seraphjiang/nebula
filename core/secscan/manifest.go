@@ -36,7 +36,8 @@ var manifestRules = []Rule{
 	{ID: "MAN-HASH-MISSING", Severity: Low, Category: "integrity", Message: "no integrity list: the directory has no .nebulaext/hashes.json and the manifest pins no sha256 of the web entry", Fix: "Run nebula ext pack; installs only accept packages with a hash list. Pin web.integrity once the schema has it."},
 	{ID: "MAN-HASH-UNCOVERED", Severity: High, Category: "integrity", Message: "a file in the package is not covered by the hash list", Fix: "Rebuild with nebula ext pack."},
 	{ID: "MAN-ISOLATION-SHADOW", Severity: Info, Category: "isolation", Message: "web.isolation is shadow: the web part runs in the shell realm (not a hostile-code boundary)", Fix: "Third-party packs should use isolation iframe once available (docs/ISOLATION.md)."},
-	{ID: "MAN-WASM-LIMITS", Severity: Low, Category: "dos", Message: "server part declares no or very large limits", Fix: "Declare memoryMb and timeoutMs."},
+	{ID: "MAN-WASM-LIMITS", Severity: Low, Category: "dos", Message: "server part declares no memory or time limit", Fix: "Declare memoryMb and timeoutMs."},
+	{ID: "MAN-WASM-LIMITS-HIGH", Severity: Medium, Category: "dos", Message: "server part asks for limits above the default host ceilings (256 MB memory, 30 s per call, 32 concurrent calls, 4096 KB response)", Fix: "Lower memoryMb, timeoutMs, maxConcurrent and maxResponseKb to what the extension needs; the server refuses limits above its ceiling unless the operator raises wasm.max_* (R143-04)."},
 	{ID: "MAN-CORE-CLAIM", Severity: Medium, Category: "trust", Message: "coreExtension is set; only first-party extensions of the repository may set it", Fix: "Remove the field for third-party extensions."},
 }
 
@@ -139,8 +140,13 @@ func scanManifest(file string, raw []byte, hasHashList bool, isArchive bool) []F
 		lim, _ := srv["limits"].(map[string]any)
 		mem, _ := lim["memoryMb"].(float64)
 		to, _ := lim["timeoutMs"].(float64)
-		if lim == nil || mem == 0 || to == 0 || mem > 512 || to > 60000 {
+		conc, _ := lim["maxConcurrent"].(float64)
+		resp, _ := lim["maxResponseKb"].(float64)
+		if lim == nil || mem == 0 || to == 0 {
 			add("MAN-WASM-LIMITS", -1, "", "")
+		}
+		if mem > 256 || to > 30000 || conc > 32 || resp > 4096 {
+			add("MAN-WASM-LIMITS-HIGH", -1, "", "")
 		}
 	}
 	// Paths and URLs.

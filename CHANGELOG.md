@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Security (R143-01, R143-04): the wasm `http.fetch` guard is `connector/netguard` now (NAT64, 6to4, site-local, benchmarking, Oracle metadata and class E addresses were reachable through the private copy, which is deleted; `fec0::/10` is refused everywhere); manifest server limits have host ceilings `wasm.max_memory_mb`, `wasm.max_timeout`, `wasm.max_concurrent`, `wasm.max_response_kb`, refused with a plain message at install and load above them, schema maximums, and the scan rule `MAN-WASM-LIMITS-HIGH`. An extension that declares larger limits must lower them or ask the operator.
+
 - Error details (R142-03): the focusable scroll state of a long error text follows its container (a folded side panel, a split pane), not only the window.
 - Error details (R141-01, R141-02): a long error text that scrolls is a named, focusable group with the kit focus ring whatever it is made of, and the failed-request scan catches errors mutated by hand, rewrapped catches and same-file request wrappers.
 - Failed loads (R140-01 to R140-04): the shell screens' Try again keeps a still label and name while it counts down, only a 429 turns it off, a long error message scrolls in a capped box, and the failed-request scan catches more ways to throw a response.

@@ -39,7 +39,7 @@
       "required": ["wasm"],
       "properties": {
         "wasm": { "type": "string" },
-        "limits": { "type": "object", "properties": { "memoryMb": { "type": "integer", "minimum": 1 }, "timeoutMs": { "type": "integer", "minimum": 1 }, "maxResponseKb": { "type": "integer", "minimum": 1 }, "maxConcurrent": { "type": "integer", "minimum": 1 } } }
+        "limits": { "type": "object", "description": "What the server part may use. The host also has operator ceilings (wasm.max_memory_mb 256, wasm.max_timeout 30 s, wasm.max_concurrent 32, wasm.max_response_kb 4096 by default) and refuses a manifest above them at install; these maximums are the hard upper bound of any ceiling.", "properties": { "memoryMb": { "type": "integer", "minimum": 1, "maximum": 4095 }, "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 }, "maxResponseKb": { "type": "integer", "minimum": 1, "maximum": 65536 }, "maxConcurrent": { "type": "integer", "minimum": 1, "maximum": 256 } } }
       }
     },
     "contributes": {
