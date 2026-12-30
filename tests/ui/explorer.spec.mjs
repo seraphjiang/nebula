@@ -45,17 +45,6 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await context.close();
   });
 
-  test("p21a: a query-rate refusal (429, Retry-After 3) from the query API shows Try again in Ns (the page calls the API through fetch)", async ({ browser }) => {
-    const { page, context } = await open(browser, env.srv);
-    await page.route(/\/v1\/query$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "3" }, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
-    await page.getByTestId("run").click();
-    const retry = page.getByTestId("retry");
-    await expect(retry).toBeDisabled({ timeout: 10000 });
-    await expect(retry).toContainText(/Try again in [123]s/);
-    await expect(retry).toBeEnabled({ timeout: 8000 });
-    await context.close();
-  });
-
   test("X24.2 S2: opening Explorer shows events and a histogram with no input, one dismissible banner, the first row above the fold, navigation as a rail", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv);
     await expect(rowsOf(page).first()).toBeVisible({ timeout: 3000 });
@@ -78,6 +67,17 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await expect(page.getByTestId("nav-collapse")).toHaveAttribute("aria-expanded", "true");
     await runCommand(page, "nav.go", { path: "/" });
     await expect(page.getByTestId("nav-collapse")).toHaveAttribute("aria-expanded", "true"); // other pages keep their own mode
+    await context.close();
+  });
+
+  test("p21a: a query-rate refusal (429, Retry-After 3) from the query API shows Try again in Ns (the page calls the API through fetch)", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await page.route(/\/v1\/query$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "3" }, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
+    await page.getByTestId("run").click();
+    const retry = page.getByTestId("retry");
+    await expect(retry).toBeDisabled({ timeout: 10000 });
+    await expect(retry).toContainText(/Try again in [123]s/);
+    await expect(retry).toBeEnabled({ timeout: 8000 });
     await context.close();
   });
 
