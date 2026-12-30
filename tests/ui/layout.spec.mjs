@@ -141,8 +141,9 @@ test.describe("agent sidebar", () => {
     await page.locator("#nb-agent").getByTestId("agent-maximize").click();
     await expect(dock(page)).toHaveAttribute("data-maximized", "true");
     const nav = await navBox(page);
+    // the dock slides to its maximized place: read the box until it has settled, not on the first frame after the attribute appears
+    await expect.poll(async () => Math.abs((await dock(page).boundingBox()).x - nav.width), { timeout: 5000 }).toBeLessThan(2); // next to the navigation
     const box = await dock(page).boundingBox();
-    expect(Math.abs(box.x - nav.width)).toBeLessThan(2); // next to the navigation
     expect(box.width + nav.width).toBeCloseTo(1280, -1);
     expect((await describe(page)).agentPanel).toMatchObject({ open: true, maximized: true });
     await page.reload(); await page.waitForSelector("html[data-ready]");
