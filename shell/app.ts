@@ -407,7 +407,7 @@ const navLink = (title: string, route: string, icon: string, ext?: string, owner
   a.dataset.nebulaCommand = "nav.go";
   if (ext) a.dataset.ext = ext;
   if (route === "/alerting" && alertNow) { // X25.p13-2, X25.p14-1: the number of alerts firing, or "!" when nothing is being checked, on the entry that leads to them
-    const l = alertLine(alertNow), t = alertNow.firing > 0 ? String(alertNow.firing) : l.tone === "ok" ? "" : "!";
+    const l = alertLine(alertNow), t = alertNow.firing > 0 ? String(alertNow.firing) : l.tone === "ok" || !alertNow.groups ? "" : "!"; // X25.p17-8: no "!" before any group exists (a badge is for something that went wrong)
     if (t) { const b = el("span", "nb-nav-badge", t); b.dataset.testid = "nav-alerting-firing"; b.title = l.text; if (t === "!") b.dataset.tone = "warning"; a.append(" ", b); a.setAttribute("aria-label", `${title} ${t}, ${l.text}`); } // the name holds the visible text "Alerting 1" (WCAG 2.5.3)
   }
   if (route === owner) a.setAttribute("aria-current", "page");

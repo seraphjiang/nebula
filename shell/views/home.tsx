@@ -114,6 +114,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     { id: "ds", done: (ds?.length ?? 0) > 0, title: "Connect a data source", text: "Point Nebula at OpenSearch, Prometheus or ClickHouse. Credentials are encrypted at rest.", to: "/admin/datasources", cta: "Add data source", admin: true },
     { id: "ext", done: apps.length > 0, title: "Install an app", text: "Explorer, Metrics and Traces are extensions. Approve them under Extensions.", to: "/admin/extensions", cta: "Open extensions", admin: true },
     { id: "run", done: visits.some((v) => isAppRoute(v.route)), title: "Open an app and run a query", text: "Pick an app on the left. Queries run against your default data source.", to: apps[0]?.route ?? "/", cta: apps[0] ? `Open ${apps[0].title}` : "", admin: false },
+    ...(p.items.some((i) => i.route === "/alerting") ? [{ id: "al", done: (alerts?.groups ?? 0) > 0, title: "Set up alerts", text: "Make a group of rules and approve it; Alerting then tells you when something fails.", to: "/alerting", cta: "Open Alerting", admin: true }] : []), // X25.p17-8
     { id: "k", done: usedPalette, title: "Try the command palette", text: `Press ${mac() ? "⌘" : "Ctrl"} K to jump anywhere or run any command.`, to: "", cta: "Open palette", admin: false },
   ].filter((s) => p.isAdmin || !s.admin);
   const doneN = steps.filter((s) => s.done).length;

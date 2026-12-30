@@ -1387,3 +1387,21 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] X25.p17-1 (server half, p17a): `shared: true` on a group or rule makes a workspace object every administrator reads and governs; rules in a workspace group inherit it for a person holding create_shared; group views carry `access` and `hiddenRules`. UI half: use `access.mine` for Share/Pause/Approve offers, an access API Share control, and the workspace flag in the New group dialog. Negative tests: a person without read gets 404 and an empty list, an editor or viewer cannot create a workspace object.
 - [x] X25.p17-5 (server half, p17a): an approval needs reading every rule (`403 rules_not_readable`, count only); a refusal of a person who may see the object carries `details[0] = {path: action, issue: write}` with the code still `forbidden_resource`; `hiddenRules` makes the card and the dialog count agree. UI half: say "you can read this but not approve it" from `access.mine` and hide the offer without write.
 - [x] X25.p17-2 (server half, p17a): `schedule.canReadJob` and `canWriteJob`. UI half: send a person to the Jobs page only when `canReadJob`, say who can change it otherwise, hide Pause/Resume without `access.mine` write.
+
+## Reviewer pass 121 (accepted nits)
+- [x] R121-01 (p17a): esbuild preflight also requires the node_modules/esbuild JS package version to equal the lockfile's (not just the platform binary).
+- [x] R121-02 (p17a): setup-person drill: make buildBinary interruptible (kill during the Go build), and stopAll must confirm a recorded pid is still its own child before signalling; the signal test should not depend on pgrep//proc where avoidable.
+- [x] R121-03 (p17a): cleanGiven drops the field when no letter or digit remains (Hangul fillers, Braille blank, non-ASCII spaces), so the page never shows "Reason given:" with nothing after it.
+### Pass 17, UI lane (branch p17b)
+- [x] X25.p17-3: the Alerts banner counts as waiting only a group that really waits for a person; a change beside a paused job is "the checks are paused", a paused group "every group is paused", a job waiting for approval has its own headline.
+- [~] X25.p17-2: Alerting no longer says "Resume it on the Jobs page" or offers Open Jobs / Resume for a job the person cannot read (GET /v1/jobs/<id> answers 403 or 404), and a person whose own scopes lack write is not offered Pause, New group or New rule. Left: Approvals and Home still print the Jobs sentence without that check.
+- [~] X25.p17-4: a pause by a person shows "Reason given: ..." on Rules, Alerts, Approvals and Home, every reason ends in a full stop. Left: the Jobs row of a paused group still says Active (Jobs cannot read the group).
+- [x] X25.p17-6: the approve dialog says "none of these rules is checked" only for a first approval.
+- [x] X25.p17-8: no "!" badge before any group exists; Getting started has "Set up alerts" when Alerting is on.
+- [x] X25.p17-11: focus goes to the approval answer after Approve group (test: toBeFocused).
+- [~] X25.p17-10 / X25.p16-9: the sentence for a signed-in person reads "Too many queries from you in the last minute". Left: the Retry wait (the API client does not carry Retry-After to the page; needs an SDK change).
+- [~] X25.p17-12: the rule line reads "held for 5m before it fires". Left: Check rule still runs no query.
+- [x] X25.p17-13: one "New service identity" button on the empty list; the only data source is ticked.
+- [x] X25.p17-16: a problemText test per install problem code (tests/unit/firing.test.mjs). Left: a browser walk of the setup person on a non-test server.
+- Not touched: X25.p17-1 and p17-5 (server half), X25.p17-7, p17-9 (= p16-6), p17-14, p17-15.
+- [ ] X25.p17-leftovers (from p17b): Retry wait on the query-rate error needs the API client to carry Retry-After (SDK change); p17-4 Jobs row for a paused group still says Active (Jobs cannot read the group); p17-2 Approvals/Home still print Jobs sentences without the visibility check; p17-7 alerting first-run strip; p17-9/p16-6 phone top bar title; p17-14/15 axe moderate on Help; browser walk of the setup person on a non-test server.

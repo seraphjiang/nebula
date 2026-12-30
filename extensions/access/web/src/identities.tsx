@@ -23,7 +23,7 @@ export function Identities({ x, actor, dir, identities, busy, selected, onSelect
       <div class="ac-split">
         <div>
           {identities.length === 0 ? (
-            <EmptyState icon="shield" title="No service identities yet" description="Make one when a report, alert or workflow has to run without a person. Most workspaces need only a few." actions={<Button disabled={!!blocked} onClick={() => setMaking(true)} data-testid="new-identity-empty">New service identity</Button>} />
+            <EmptyState icon="shield" title="No service identities yet" description="Make one when a report, alert or workflow has to run without a person. Most workspaces need only a few." />
           ) : (
             <div class="ac-scroll" tabIndex={0} role="region" aria-label="Service identities, scroll sideways for more">
               <table class="nb-table ac-table" data-testid="identity-table">
@@ -53,6 +53,7 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
   const [scopes, setScopes] = useState<string[]>(["read"]); const [ds, setDs] = useState<string[]>([]);
   const [err, setErr] = useState<Plain | null>(null); const [busy, setBusy] = useState(false);
   useEffect(() => { if (!open) { setStep(1); setName(""); setPurpose(""); setKind("report"); setScopes(["read"]); setDs([]); setErr(null); } }, [open]);
+  useEffect(() => { if (open && dir.datasources.length === 1) setDs([dir.datasources[0].id]); }, [open]); // X25.p17-13: the only data source is ticked, the person can untick it
   const bad = name ? svcNameProblem(name) : "";
   const choices = svcScopeChoices(kind);
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((s) => s !== v) : [...list, v]);
