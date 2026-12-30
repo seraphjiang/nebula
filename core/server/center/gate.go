@@ -213,7 +213,13 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 	if err := s.noCycle(ctx, tn, m.ID, depIDs(pk)); err != nil {
 		return nil, err
 	}
-	// diff against the highest published version of the same id
+	d := s.reviewDiff(ctx, tn, m, pk)
+	db, _ := json.Marshal(d)
+	return &gateResult{scan: scan, diff: db, deps: depIDs(pk)}, nil
+}
+
+// reviewDiff compares a package with the highest published version of the same id as it is now. The submit gate stores it; an open submission is compared again when it is shown (X25.p21-4).
+func (s *Service) reviewDiff(ctx context.Context, tn string, m *manifest.Manifest, pk *pkg.Package) ReviewDiff {
 	d := ReviewDiff{AddedPermissions: []string{}, RemovedPermissions: []string{}, AddedHosts: []string{}, AddedProvides: []string{}, AddedDependencies: []string{}, SafeActions: m.SafeActions(), AddedSafeActions: []string{}, AddedEgressHosts: []string{}, RemovedEgressHosts: []string{}, AddedContributions: []string{}, RaisedLimits: []string{}}
 	prev, perr := s.previousPackage(ctx, tn, m.ID)
 	if perr != nil || prev == nil {
@@ -241,8 +247,7 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 		d.AddedContributions = added(contributionsOf(m), contributionsOf(prev.Manifest))
 		d.RaisedLimits = raisedLimits(m, prev.Manifest)
 	}
-	db, _ := json.Marshal(d)
-	return &gateResult{scan: scan, diff: db, deps: depIDs(pk)}, nil
+	return d
 }
 
 func (s *Service) dependencySatisfied(ctx context.Context, tn, id, rng string) (bool, error) {

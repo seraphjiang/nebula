@@ -421,11 +421,11 @@ function SettingsTab(p: { o: Ops }) {
         <div class="nbv-wrap"><Table caption="Trusted publisher keys"><thead><tr><th scope="col">Key id</th><th scope="col">Label</th><th scope="col">Trusted for</th><th scope="col"><span class="nb-sr">Remove</span></th></tr></thead>
           <tbody>{d.trustedKeys.map((k) => (
             <tr key={k.keyId}><td><code>{k.keyId}</code></td><td>{k.label}</td><td>{k.scope ?? "Every extension"}</td>
-              <td><Button size="sm" variant="outline" aria-label={`Stop trusting ${k.keyId}`} disabled={act.busy} onClick={() => act.run(async () => { await p.o.removeKey(k.keyId); pol.reload(); })}>Remove</Button></td></tr>
+              <td><Button size="sm" variant="outline" aria-label={`Remove the trusted key ${k.keyId}`} disabled={act.busy} onClick={() => act.run(async () => { await p.o.removeKey(k.keyId); pol.reload(); })}>Remove</Button></td></tr>
           ))}</tbody></Table></div>
       )}
       <form class="nbv-row" onSubmit={(e) => { e.preventDefault(); act.run(async () => { await p.o.addKey(key, lbl); setKey(""); setLbl(""); pol.reload(); }); }}>
-        <div class="nbv-grow"><Input label="Public key (contents of the .pub file)" value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} required /></div>
+        <div class="nbv-grow nb-field"><label class="nb-label" for="trust-key">Public key (the whole .pub file)</label><textarea id="trust-key" class="nb-input nbv-key" rows={3} style="min-height:76px" value={key} required spellcheck={false} data-testid="trust-key" aria-describedby="trust-key-hint" onInput={(e) => setKey((e.target as HTMLTextAreaElement).value)} /><span id="trust-key-hint" class="nb-hint">Paste both lines of the file, or only its second line of letters and digits.</span></div>
         <Input label="Label" value={lbl} onInput={(e) => setLbl((e.target as HTMLInputElement).value)} />
         <Button type="submit" disabled={act.busy || !key.trim()}>Trust key</Button>
       </form>

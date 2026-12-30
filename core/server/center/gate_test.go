@@ -586,3 +586,31 @@ func TestDiffCoversEveryContributionKindOfTheManifest(t *testing.T) {
 		}
 	}
 }
+
+// X25.p21-4: the diff of a version that still waits is made against what is published when it is shown, not when it was submitted.
+func TestQueuedVersionDiffFollowsWhatIsPublishedNow(t *testing.T) {
+	e := newEnv(t)
+	ak := e.verified("alice", "acme")
+	one, err := e.submitPkg("alice", ak, buildPkg(t, "acme", "acme.q", "1.0.0", []string{"kv"}, ""), "acme.q", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := e.submitPkg("alice", ak, buildPkg(t, "acme", "acme.q", "1.2.0", []string{"kv"}, ""), "acme.q", "1.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d ReviewDiff
+	got, _ := e.s.GetSubmission(person("root", true), queued.ID)
+	json.Unmarshal(got.Diff, &d)
+	if !d.First {
+		t.Fatalf("nothing is published yet: %+v", d)
+	}
+	e.s.Approve(person("rev", true), one.ID)
+	e.s.Publish(person("rev", true), one.ID)
+	got, _ = e.s.GetSubmission(person("root", true), queued.ID)
+	d = ReviewDiff{}
+	json.Unmarshal(got.Diff, &d)
+	if d.First || d.Previous != "1.0.0" || len(d.AddedPermissions) != 0 {
+		t.Fatalf("the queued version is compared with 1.0.0 now: %+v", d)
+	}
+}

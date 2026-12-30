@@ -45,16 +45,20 @@ export function AccessApp({ x, tab, onTab, go, approvals, notify, focus }: { x: 
   const setGroup = (g: string) => x.setUi({ group: g });
   const setIdentity = (i: string) => x.setUi({ identity: i });
   const [hidden, setHidden] = useState(dismissed());
+  const [removed, setRemoved] = useState("");
   useEffect(() => { void x.load(); }, [x]);
   const { dir, actor, busy } = st;
   const subject = useMemo(() => (pick ? subjects(dir).find((s) => s.kind === pick.kind && s.id === pick.id) ?? null : null), [dir, pick]);
   const items = useMemo(() => checklist(dir), [dir]);
 
   const matrix = (
+    <>
+    {removed && <Alert tone="success"><span role="status" data-testid="person-removed">{removed}</span></Alert>}
     <div class="ac-split">
       <Matrix dir={dir} picked={pick} onPick={setPick} mode={mode} onMode={setMode} />
-      {subject && <SubjectPanel go={go} x={x} dir={dir} actor={actor} subject={subject} busy={busy} onClose={() => setPick(null)} />}
+      {subject && <SubjectPanel go={go} x={x} dir={dir} actor={actor} subject={subject} busy={busy} onClose={() => setPick(null)} onRemoved={(n) => setRemoved(`Removed ${n}. What they owned that others use was handed over; what was only theirs is erased.`)} />}
     </div>
+    </>
   );
   return (
     <div class="ac-page" data-testid="access">

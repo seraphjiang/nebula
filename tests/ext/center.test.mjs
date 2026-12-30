@@ -236,3 +236,15 @@ test("X25.p14-8b: the overview of an instance without a center is enabled:false,
   assert.equal((await S.createApi(ctx).info()).enabled, false);
   assert.match(readFileSync(join(root, "extensions/center/web/src/app.tsx"), "utf8"), /info\.enabled === false\) \{ setStatus\(\{ kind: "off" \}\)/);
 });
+
+test("X25.p21-3: contributions and raised limits read as sentences, not as kind:id codes", () => {
+  assert.equal(M.contributionWord("datasourceType:acme-db"), "Adds a data source type: acme-db.");
+  assert.equal(M.contributionWord("queryLanguage:acmeql"), "Adds a query language: acmeql.");
+  assert.match(M.contributionWord("detector:spike"), /^Adds a detector that looks for problems in your data: spike\.$/);
+  assert.match(M.contributionWord("points:acme.points deadbeef"), /^Adds an entry to the extension point acme\.points \(content deadbeef\)\.$/);
+  assert.equal(M.limitWord("memoryMb 32 -> 64"), "Memory for its server part goes from 32 MB to 64 MB.");
+  assert.equal(M.limitWord("timeoutMs 1000 -> 5000"), "Time allowed for one call goes from 1000 ms to 5000 ms.");
+  const rows = M.diffRows({ previous: "1.0.0", addedContributions: ["datasourceType:acme-db"], raisedLimits: ["maxConcurrent 2 -> 8"] });
+  assert.deepEqual(rows.find((r) => r.key === "contrib+").items, ["Adds a data source type: acme-db."]);
+  assert.deepEqual(rows.find((r) => r.key === "limits+").items, ["Calls at the same time goes from 2 to 8."]);
+});
