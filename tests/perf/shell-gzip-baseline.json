@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 284634,
+  "gzipBytes": 284936,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -69,8 +69,10 @@
   "_raised66": "304956: merge of p17c (304945 on p17b+p17a main 304911) with p17a/p17b together (304923); measured 304956 B, 33 B over; under the 307200 cap",
   "_raised67": "284610: merge of diet1 (284599 alone) with p18a (reasonDropped and the access types in extensions/alerting/web/src/model.ts reach the shell through the shared group sentence); measured 284610 B, 11 B over; cap 307200",
   "_raised68": "284634: R123-02 (the shared group sentence says when a reason was given but has no readable text, extensions/_shared/src/group-state.ts, 24 B over 284610); under the 307200 cap",
+  "_raised70": "284936: merge of font1 (284890 alone, name entries kept) with p19a (284634 alone, the reasonDropped sentence); measured 284936 B, 46 B over; cap 307200",
   "_raised62": "304786: r119c (the labelled Reason given text for a paused job in the shared group-state sentence; 304772 alone) merged on top of r119a/r119b (304749); measured 304786 B, 37 B over; still under the 300 KB budget (307200 B), about 2.4 KB left (X2.shell-diet).",
   "_raised64": "304911: X25.p17-8 (an alerting step in Getting started and no badge before a group exists, shell/views/home.tsx and shell/app.ts) and X25.p17-3/4 (shared sentences), 116 B over 304795",
   "_raised65": "304945: X25.p17-2 (canReadJob and canWriteJob in the shared group sentence, group-state.ts), 34 B over 304911",
-  "_lowered1": "284599: X2.shell-diet, the bundled Inter font (shell/fonts/inter-latin.woff2) is subset to the weights the product uses (variable axis wght 400 to 700, the @font-face range says so) and to the layout features it uses (calt, ccmp, locl, tnum, kern, mark, mkmk; no hinting), 48,444 B to 28,064 B; no glyph outline or metric changed for those weights. 304956 to 284599 (20,357 B); the budget stays 307200."
+  "_lowered1": "284599: X2.shell-diet, the bundled Inter font (shell/fonts/inter-latin.woff2) is subset to the weights the product uses (variable axis wght 400 to 700, the @font-face range says so) and to the layout features it uses (calt, ccmp, locl, tnum, kern, mark, mkmk; no hinting), 48,444 B to 28,064 B; no glyph outline or metric changed for those weights. 304956 to 284599 (20,357 B); the budget stays 307200.",
+  "_raised69": "284890: R123-04 keeps the font's own name entries (0 copyright, 5 version, 13 and 14 licence) in the subset: the woff2 is 28,360 B instead of 28,064, 280 B over 284610; the font is rebuilt by scripts/subset-font.sh."
 }
