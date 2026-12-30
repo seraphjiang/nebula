@@ -77,6 +77,9 @@ func init() {
 			if err != nil {
 				return httpapi.Module{}, nil, err
 			}
+			if env.Services != nil && env.Services.Identity != nil {
+				claimUserData(env.Services.Identity, "center", svc.EraseUser)
+			}
 			return svc.Module(), svc, nil
 		}
 	}})

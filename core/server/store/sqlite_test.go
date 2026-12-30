@@ -95,3 +95,25 @@ func TestSQLiteInjectionIsHarmless(t *testing.T) {
 		t.Error("table was dropped or id mangled")
 	}
 }
+
+// R143-02: the extension preferences of a removed person go, other people's stay.
+func TestEraseUserPrefs(t *testing.T) {
+	for name, st := range map[string]interface {
+		store.Store
+		EraseUser(context.Context, string, string) error
+	}{"memory": store.NewMemory(), "sqlite": func() *store.SQLite { s, _ := openTemp(t); return s }()} {
+		a := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "T", UserID: "pat"})
+		b := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "T", UserID: "quinn"})
+		_ = st.SetUserPref(a, "x.y", true)
+		_ = st.SetUserPref(b, "x.y", true)
+		if err := st.EraseUser(context.Background(), "T", "pat"); err != nil {
+			t.Fatal(err)
+		}
+		if set, _, _ := st.UserPref(a, "x.y"); set {
+			t.Errorf("%s: the removed person's preference remains", name)
+		}
+		if set, _, _ := st.UserPref(b, "x.y"); !set {
+			t.Errorf("%s: another person's preference was erased", name)
+		}
+	}
+}

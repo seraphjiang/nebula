@@ -18,7 +18,10 @@ import (
 
 // Config holds the guardrails and wiring of the gateway. Zero values get safe defaults.
 type Config struct {
-	Provider Provider // nil: sendAgentMessage answers 503 until one is configured
+	// SessionRetention is how long a conversation (its messages and approvals) is kept after its last activity; zero or less keeps it. Read on every
+	// sweep, so a hot configuration change applies. Nil keeps conversations (tests).
+	SessionRetention func() time.Duration
+	Provider         Provider // nil: sendAgentMessage answers 503 until one is configured
 	// Resolver, when set, picks the provider per tenant from configuration and takes precedence over Provider.
 	Resolver *Resolver
 	// Admit reserves budget for one model call (the cost guard). tokens is a pre-call estimate; the returned
@@ -102,8 +105,9 @@ type Service struct {
 	idFloor int                  // no id of this process is below it: the boot epoch, raised when lastID entries are pruned (R107-03)
 	waiters map[string]chan struct{}
 
-	proxy proxyLimiter
-	lists listCache
+	stopJanitor chan struct{}
+	proxy       proxyLimiter
+	lists       listCache
 }
 
 // New opens the module database in dir (empty: in-memory) and returns the service.
@@ -118,10 +122,21 @@ func New(dir string, cfg Config) (*Service, error) {
 		sdb.Close()
 		return nil, err
 	}
-	return &Service{cfg: cfg, db: d, log: cfg.Log, idFloor: bootEpoch(cfg.Now()), running: map[string]*runState{}, lastID: map[string]int{}, waiters: map[string]chan struct{}{}}, nil
+	svc := &Service{cfg: cfg, db: d, log: cfg.Log, idFloor: bootEpoch(cfg.Now()), running: map[string]*runState{}, lastID: map[string]int{}, waiters: map[string]chan struct{}{}, stopJanitor: make(chan struct{})}
+	if cfg.SessionRetention != nil {
+		go svc.janitor(svc.stopJanitor)
+	}
+	return svc, nil
 }
 
-func (s *Service) Close() error { return s.db.sql.Close() }
+func (s *Service) Close() error {
+	select {
+	case <-s.stopJanitor:
+	default:
+		close(s.stopJanitor)
+	}
+	return s.db.sql.Close()
+}
 
 // SetToolHost gives the service in-process access to Nebula's MCP tools (see httpapi.Module.Bind).
 func (s *Service) SetToolHost(h httpapi.ToolHost) { s.host = h }
@@ -143,6 +158,7 @@ func (s *Service) Module() httpapi.Module {
 			"getAgentSession":        s.getSession,
 			"sendAgentMessage":       s.sendMessage,
 			"cancelAgentRun":         s.cancelRun,
+			"deleteAgentSession":     s.deleteSession,
 			"resumeAgentRun":         s.resumeRun,
 			"resolveApproval":        s.resolveApproval,
 			"listAgentMcpServers":    s.listServers,

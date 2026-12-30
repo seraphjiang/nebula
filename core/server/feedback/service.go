@@ -919,3 +919,26 @@ func (s *Service) Module() httpapi.Module {
 		"feedbackExport": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.Export(ctx) },
 	}}
 }
+
+// EraseUser is the erasure hook of a removed person (S-029, R143-02): their feedback items (text, screenshot, context and the comments under
+// them) and the comments they wrote on other items are deleted.
+func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, st := range []struct {
+		q    string
+		args []any
+	}{
+		{`DELETE FROM feedback_comments WHERE tenant=? AND feedback_id IN (SELECT id FROM feedback WHERE tenant=? AND user_id=?)`, []any{tenantID, tenantID, userID}},
+		{`DELETE FROM feedback_comments WHERE tenant=? AND author_id=?`, []any{tenantID, userID}},
+		{`DELETE FROM feedback WHERE tenant=? AND user_id=?`, []any{tenantID, userID}},
+	} {
+		if _, err := tx.ExecContext(ctx, st.q, st.args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

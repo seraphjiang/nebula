@@ -37,7 +37,12 @@ func init() {
 				}
 			}
 			if env.Services != nil && env.Services.Identity != nil { // a removed person's snapshot rows go with them
-				env.Services.Identity.OnUserRemoved(svc.EraseUser)
+				claimUserData(env.Services.Identity, "extkv", svc.EraseUser)
+				if ue, ok := env.Store.(interface {
+					EraseUser(context.Context, string, string) error
+				}); ok {
+					claimUserData(env.Services.Identity, "userprefs", ue.EraseUser)
+				}
 			}
 			if env.Ext != nil {
 				svc.SetGuard(env.Ext) // cross-extension reads are checked against kv:read:<id> on the server (S-003)

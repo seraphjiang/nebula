@@ -1202,6 +1202,16 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AgentSessionDetail" } } } }
         default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAgentSession
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: agent
+      tags: [agent]
+      summary: Delete a conversation with its messages and approvals (the owner, or an administrator of the tenant). A session that does not exist, or is not yours (and you are no administrator), answers 404. Not exposed over MCP.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
   /v1/agent/sessions/{id}/cancel:
     post:
       operationId: cancelAgentRun
@@ -1365,6 +1375,22 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/UserPatch" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthUser" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteUser
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [auth]
+      summary: Remove a person and erase what Nebula stores about them (admin, confirm with your own password)
+      description: |
+        Erases the person's sessions, tokens, agent conversations, feedback, journeys, personal extension storage and the other personal records, and hands content they owned that other people use (shared dashboards and the like) to the successor. Service identities they owned are disabled, not handed over. Audit rows keep the person's opaque id and nothing else (docs/PRIVACY.md). Needs a signed-in administrator session and the administrator's own current password (step-up). You cannot remove yourself and the last administrator cannot be removed. A person of another tenant answers 404.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserDelete" } } }
+      responses:
+        "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M4 (vault, datasources)
   # >>> paths:M5 (wasm)
@@ -5122,6 +5148,13 @@ components:
         disabled: { type: boolean }
         password: { type: string, writeOnly: true }
         unlock: { type: boolean }
+    UserDelete:
+      type: object
+      required: [password]
+      additionalProperties: false
+      properties:
+        password: { type: string, writeOnly: true, maxLength: 1024, description: The signed-in administrator's own current password (step-up). }
+        successor: { type: string, maxLength: 128, description: "The active administrator who takes over shared content the person owned. Default: the caller." }
     # >>> schemas:M4
     # >>> schemas:M5
     # >>> schemas:M6

@@ -52,7 +52,7 @@ func init() {
 			if env.Services != nil {
 				env.Services.Authz = eng
 				if env.Services.Identity != nil { // a grant never survives its person (docs/SHARING.md rule 5)
-					env.Services.Identity.OnUserRemoved(func(ctx context.Context, tenantID, userID string) error {
+					claimUserData(env.Services.Identity, "authz", func(ctx context.Context, tenantID, userID string) error {
 						return eng.RemovePrincipalGrants(ctx, tenantID, authz.KindUser, userID)
 					})
 					// groups, memberships, roles and bindings live in the identity database: every committed change bumps the

@@ -160,3 +160,15 @@ func (m *Memory) SetUserPref(ctx context.Context, extID string, enabled bool) er
 	m.prefs[t][k] = enabled
 	return nil
 }
+
+// EraseUser deletes a removed person's extension preferences (the erasure hook, S-029).
+func (m *Memory) EraseUser(ctx context.Context, tenantID, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.prefs[tenantID] {
+		if k.user == userID {
+			delete(m.prefs[tenantID], k)
+		}
+	}
+	return nil
+}

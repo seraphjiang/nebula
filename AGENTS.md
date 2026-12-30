@@ -162,6 +162,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 - **Keep shadow roots closed and the CSP strict** (`core/server/httpapi/shell.go`, `shell/boot.js`). Do not add inline script, remote origins or global patching of built-ins.
 - **Service credentials are closed by default (X35.3b)**: a new API operation is unreachable with an `nbsi_` credential or a service run principal until it carries `x-nebula-service: true`. Only read, query, write or run scoped operations that are not session only, secret returning, MCP writes or under a closed prefix may (`spec.CheckService` fails startup, `tests/contract/check.mjs` mirrors it). Administration of identities, tokens, delegations, access and the agent is never open to services.
 - **Public API changes go through `api/openapi.yaml` first**, then code. Config changes regenerate `docs/CONFIG.md`. Within `/v1` only add (optional fields, endpoints, enum values).
+- **A table that holds a person must be claimed (R143-02)**: any column that can hold a user id or name (`user_id`, `owner`, `actor`, `*_by`, `username`, `contact`, ...) needs an entry in `userDataClaims` (`cmd/nebula/erasure.go`): `hook:<name>` with an erasure hook registered through `claimUserData` (removal of a person runs it, `docs/PRIVACY.md`), or `kept:<reason>` (attribution, chain or ended). `TestUserDataIsClaimed` reads the schemas of a running server and fails otherwise. A module built before the identity module registers its hook in `cmd/nebula/wire_zerasure.go`.
 - Connectors must go through the operator-controlled network guard (SSRF); loopback is refused by default.
 - Tests bind only `127.0.0.1` on ephemeral ports, use `httptest` fakes, never call real third-party services.
 - Do not copy or paste OpenSearch Dashboards code; learn from behaviour (`docs/REFERENCES.md`).
@@ -232,6 +233,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Security | `docs/SECURITY-POLICY.md` (severity, fix deadlines, revocation, advisories), `docs/SECURITY-DESIGN-REVIEW.md` (threat model template, STRIDE checklist, ranked hole list), `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md`, `docs/SECURITY-SCANNING.md` (static scan, admission gate, AI scan, open architecture holes), `docs/SECURITY-SCAN-BASELINE.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
+| Removing a person, erasure hooks, retention (R143-02, S-029) | `docs/PRIVACY.md`, `cmd/nebula/erasure.go` |
 | Authorization, sharing, access control UI (design, X36; audit of every route) | `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`, `docs/AUTHORIZATION-AUDIT.md` |
 | Security levels (one way door), policy engine and cache, extension conformance, testing from day one, access search (design, X37) | `docs/adr/0005-security-levels-and-policy-engine.md`, `docs/SECURITY-LEVELS.md`, `docs/POLICY-ENGINE.md`, `docs/TESTING-SECURITY.md`, `docs/ACCESS-SEARCH.md` |
 | Value and complexity evaluation, roadmap order of X33 to X36 | `docs/EVALUATION-X33-X36.md` |

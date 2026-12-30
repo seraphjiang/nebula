@@ -224,3 +224,9 @@ func (s *SQLite) SetUserPref(ctx context.Context, extID string, enabled bool) er
 		ON CONFLICT (tenant, user, ext) DO UPDATE SET enabled = excluded.enabled`, p.TenantID, p.UserID, extID, v)
 	return err
 }
+
+// EraseUser deletes a removed person's extension preferences (the erasure hook, S-029).
+func (s *SQLite) EraseUser(ctx context.Context, tenantID, userID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM user_pref WHERE tenant = ? AND user = ?`, tenantID, userID)
+	return err
+}

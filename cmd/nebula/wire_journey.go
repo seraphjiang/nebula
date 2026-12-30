@@ -43,7 +43,7 @@ func init() {
 			// process (people come from a proxy or test login and are removed elsewhere): the recording stays on and the operator is warned
 			// that journeys then follow retention only.
 			if env.Services != nil && env.Services.Identity != nil {
-				env.Services.Identity.OnUserRemoved(func(_ context.Context, tn, id string) error { return svc.DeleteUser(tn, id) })
+				claimUserData(env.Services.Identity, "journey", func(_ context.Context, tn, id string) error { return svc.DeleteUser(tn, id) })
 			} else {
 				env.Log.Warn("journey: identity is off, so user removal cannot erase journeys; they follow the retention period only")
 			}

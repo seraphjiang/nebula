@@ -643,3 +643,45 @@ func (s *Service) testIntegration(ctx context.Context, name string) (map[string]
 	s.audit(ctx, p.TenantID, p.UserID, "integration.test", name, map[bool]string{true: "ok", false: "failed"}[terr == nil], nil)
 	return out, nil
 }
+
+// EraseUser is the erasure hook of a removed person (S-029, R143-02): their open authorizations go, and their id leaves every allowed-users list.
+// The integration itself (a workspace connection) stays; `updated_by` keeps only the opaque id.
+func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error {
+	if _, err := s.db.sql.ExecContext(ctx, `DELETE FROM oauth_states WHERE tenant=? AND user_id=?`, tenantID, userID); err != nil {
+		return err
+	}
+	rows, err := s.db.sql.QueryContext(ctx, `SELECT name, allowed_users FROM integrations WHERE tenant=?`, tenantID)
+	if err != nil {
+		return err
+	}
+	type upd struct{ name, users string }
+	var todo []upd
+	for rows.Next() {
+		var name, raw string
+		if err := rows.Scan(&name, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		var us []string
+		if json.Unmarshal([]byte(raw), &us) != nil {
+			continue
+		}
+		kept := us[:0:0]
+		for _, u := range us {
+			if u != userID {
+				kept = append(kept, u)
+			}
+		}
+		if len(kept) != len(us) {
+			b, _ := json.Marshal(kept)
+			todo = append(todo, upd{name, string(b)})
+		}
+	}
+	rows.Close()
+	for _, u := range todo {
+		if _, err := s.db.sql.ExecContext(ctx, `UPDATE integrations SET allowed_users=? WHERE tenant=? AND name=?`, u.users, tenantID, u.name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
