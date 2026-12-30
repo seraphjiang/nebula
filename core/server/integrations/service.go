@@ -54,6 +54,7 @@ type Options struct {
 	MaxAttempts int             // webhook attempts, default 5
 	Backoff     []time.Duration // waits before attempt 2, 3, ...; the last repeats. Default 10 s, 1 min, 5 min, 30 min
 	MaxBody     int             // webhook body cap, default 64 KiB
+	NewID       func() string   // the delivery id source (tests force digit-only ids); default a random hex id
 }
 
 // Service holds both features.

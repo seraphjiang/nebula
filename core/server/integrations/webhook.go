@@ -222,7 +222,7 @@ func (s *Service) deleteWebhook(ctx context.Context, name string) error {
 
 func (s *Service) noEffects() bool { return s.o.NoEffects != nil && s.o.NoEffects() }
 
-// redactBody puts the envelope through the credential floor of the redaction library; the result is always valid JSON.
+// redactBody puts the payload (the `data` of an envelope) through the credential floor of the redaction library; the result is always valid JSON.
 func redactBody(b []byte) []byte {
 	out, _ := redact.Default().Text(redact.SinkWorkflowRun, string(b))
 	if json.Valid([]byte(out)) {
@@ -265,8 +265,15 @@ func (s *Service) EmitFor(ctx context.Context, tenantID, event string, data any)
 func (s *Service) enqueue(ctx context.Context, tenantID, hook, event string, data any) error {
 	now := s.o.Now()
 	id := randID("whd_", 12)
-	env, _ := json.Marshal(map[string]any{"id": id, "type": event, "time": now.UTC().Format(time.RFC3339), "data": data})
-	body := redactBody(env)
+	if s.o.NewID != nil {
+		id = s.o.NewID()
+	}
+	// Only `data` goes through the redactor. The envelope fields are ours (the id is the idempotency key receivers rely on, the type was validated, the time
+	// is a timestamp), and a random digit run in an id must never be read as a card number and mangled (the delivered body and its signed digest would
+	// then disagree with the id in the delivery log).
+	dj, _ := json.Marshal(data)
+	env, _ := json.Marshal(map[string]any{"id": id, "type": event, "time": now.UTC().Format(time.RFC3339), "data": json.RawMessage(redactBody(dj))})
+	body := env
 	if len(body) > s.o.MaxBody {
 		_, err := s.db.sql.ExecContext(ctx, `INSERT INTO deliveries(id,tenant,webhook,event,status,next_at,result,body_bytes,created_at,finished_at) VALUES(?,?,?,?, 'failed', ?, 'too_large', ?, ?, ?)`,
 			id, tenantID, hook, event, ts(now), len(body), ts(now), ts(now))
