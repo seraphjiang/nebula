@@ -98,8 +98,11 @@ type Config struct {
 	// Notice tells the administrators of a tenant about an event of the store (a version blocked by the tenant's own source). Nil sends
 	// nothing; the audit row and the revocations list carry the facts either way. It must never block and never carries a reason.
 	Notice func(ctx context.Context, tenant, key, template string, vars map[string]any)
-	DBDir  string // directory for the module SQLite files; empty means in-memory
-	Dir    string // where verified packages are extracted (shared, content addressed). Required.
+	// SourceTimeout bounds one read of a tenant source (default 10 s); TenantTimeout all reads of one tenant per refresh (default 20 s).
+	// One tenant's slow source can then never keep another tenant's revocations unread (R148-01).
+	SourceTimeout, TenantTimeout time.Duration
+	DBDir                        string // directory for the module SQLite files; empty means in-memory
+	Dir                          string // where verified packages are extracted (shared, content addressed). Required.
 	// DefaultAllowUnsigned is the tenant policy before an admin sets one (dev mode only). It needs Dev: a production start with
 	// it set is refused (S-019), so a development configuration cannot reach a production binary by accident.
 	DefaultAllowUnsigned bool
@@ -172,6 +175,8 @@ type Service struct {
 	revoked map[string]string            // "id@version" or "id@*" -> reason
 	scoped  map[string]map[string]string // "id@version" or "id@*" -> signer key id -> reason (R44-03)
 	tenRev  map[string]map[string]string // tenant -> "id@version" or "id@*" -> reason, from the tenant's own sources (R145-01)
+	rotate  uint64                       // start offset of the next tenant refresh (R148-01)
+	srcFail map[string]int               // tenant|source -> consecutive failed reads
 	rejSeen map[string]bool              // tenant revocation entries already logged as outside the grants (once per process)
 
 	checks []func(ctx context.Context, m *manifest.Manifest) error

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/audit"
@@ -115,35 +116,141 @@ func (s *Service) tenantsWithSources(ctx context.Context, only string) ([]string
 	return out, rows.Err()
 }
 
+// Fairness (R148-01): one tenant's slow or broken source must never keep another tenant's revocations from being read.
+//   - every source fetch has its own deadline (Config.SourceTimeout, default 10 s) and every tenant a budget over all its sources
+//     (Config.TenantTimeout, default 20 s), both inside the caller's context;
+//   - tenants are read by a small pool (refreshWorkers) that starts at a rotating offset, so no tenant is always last;
+//   - an error or timeout of one source or tenant is recorded and the loop goes on; the tenant's stored rows stay in force (rows are only
+//     ever added or withdrawn on a successful read);
+//   - a source that fails sourceFailLimit refreshes in a row is reported once to that tenant's administrators (audit row and the notice
+//     store.source_unreachable) until it answers again.
+const (
+	refreshWorkers  = 4
+	sourceFailLimit = 3
+)
+
+func (s *Service) sourceTimeout() time.Duration {
+	if s.cfg.SourceTimeout > 0 {
+		return s.cfg.SourceTimeout
+	}
+	return 10 * time.Second
+}
+
+func (s *Service) tenantTimeout() time.Duration {
+	if s.cfg.TenantTimeout > 0 {
+		return s.cfg.TenantTimeout
+	}
+	return 20 * time.Second
+}
+
 // refreshTenants reads the revocations of the tenants' own sources (only one tenant when only is set).
 func (s *Service) refreshTenants(ctx context.Context, only string, res *RefreshResult) error {
 	tenants, err := s.tenantsWithSources(ctx, only)
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	tick := s.rotate
+	s.rotate++
+	s.mu.Unlock()
+	tenants = rotateTenants(tenants, tick)
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	sem := make(chan struct{}, refreshWorkers)
 	for _, tn := range tenants {
-		srcs, berrs, err := s.mgr.TenantSources(ctx, tn)
-		if err != nil {
-			return err
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(tn string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			local := RefreshResult{Errors: []string{}, Revoked: []Revocation{}, Affected: []string{}}
+			err := s.refreshTenant(ctx, tn, &local)
+			mu.Lock()
+			defer mu.Unlock()
+			res.Registries += local.Registries
+			res.Errors = append(res.Errors, local.Errors...)
+			res.Rejected = append(res.Rejected, local.Rejected...)
+			res.Revoked = append(res.Revoked, local.Revoked...)
+			res.Affected = append(res.Affected, local.Affected...)
+			if err != nil { // a database error of one tenant is reported, the others still run
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", tn, err))
+			}
+		}(tn)
+	}
+	wg.Wait()
+	sort.Strings(res.Errors)
+	if err := s.loadTenantRevocations(ctx); err != nil {
+		return err
+	}
+	return nil
+}
+
+// rotateTenants starts the list at a different tenant on every tick, so none is always read last.
+func rotateTenants(tenants []string, tick uint64) []string {
+	n := len(tenants)
+	if n < 2 {
+		return tenants
+	}
+	off := int(tick % uint64(n))
+	return append(append([]string{}, tenants[off:]...), tenants[:off]...)
+}
+
+func (s *Service) refreshTenant(ctx context.Context, tn string, res *RefreshResult) error {
+	tctx, cancel := context.WithTimeout(ctx, s.tenantTimeout())
+	defer cancel()
+	srcs, berrs, err := s.mgr.TenantSources(tctx, tn)
+	if err != nil {
+		return err
+	}
+	res.Errors = append(res.Errors, prefixAll(tn+": ", berrs)...)
+	for _, src := range srcs {
+		rv, ok := src.(extsrc.Revoker)
+		if !ok {
+			continue
 		}
-		res.Errors = append(res.Errors, prefixAll(tn+": ", berrs)...)
-		for _, src := range srcs {
-			rv, ok := src.(extsrc.Revoker)
-			if !ok {
-				continue
-			}
-			revs, err := rv.Revocations(ctx)
-			if err != nil {
-				res.Errors = append(res.Errors, fmt.Sprintf("%s: %s: %v", tn, src.Name(), err))
-				continue
-			}
-			res.Registries++
-			if err := s.applyTenantRevocations(ctx, tn, src, revs, res); err != nil {
-				return err
-			}
+		sctx, scancel := context.WithTimeout(tctx, s.sourceTimeout())
+		revs, err := rv.Revocations(sctx)
+		scancel()
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %s: %v", tn, src.Name(), err))
+			s.noteSourceFailure(ctx, tn, src.Name(), err)
+			continue
+		}
+		s.noteSourceOK(tn, src.Name())
+		res.Registries++
+		if err := s.applyTenantRevocations(ctx, tn, src, revs, res); err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %s: %v", tn, src.Name(), err))
 		}
 	}
-	return s.loadTenantRevocations(ctx)
+	return nil
+}
+
+// noteSourceFailure counts consecutive failed reads of one tenant source and, at the limit, tells that tenant's administrators once.
+func (s *Service) noteSourceFailure(ctx context.Context, tn, name string, cause error) {
+	k := tn + "|" + name
+	s.mu.Lock()
+	if s.srcFail == nil {
+		s.srcFail = map[string]int{}
+	}
+	s.srcFail[k]++
+	first := s.srcFail[k] == sourceFailLimit
+	s.mu.Unlock()
+	if !first {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Tenant: tn, Actor: "system", Action: "store.source.unreachable", Target: name, Outcome: "failed",
+		Detail: map[string]any{"registry": name, "error": cause.Error(), "failures": sourceFailLimit}})
+	if s.cfg.Notice != nil {
+		s.cfg.Notice(ctx, tn, "store-source-unreachable:"+tn+":"+name, "store.source_unreachable", map[string]any{"source": name, "link": "/store"})
+	}
+}
+
+func (s *Service) noteSourceOK(tn, name string) {
+	s.mu.Lock()
+	delete(s.srcFail, tn+"|"+name)
+	s.mu.Unlock()
 }
 
 func prefixAll(p string, in []string) []string {

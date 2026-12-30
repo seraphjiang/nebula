@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/core/server/connector/netguard"
 	"nebula.dev/nebula/core/server/extsrc"
@@ -283,3 +284,162 @@ func TestNoProductionCodeAllowsInsecureTenantCenter(t *testing.T) {
 }
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+
+// ---- R148-01: one tenant's slow or broken source never starves the others ----
+
+// addRawSource stores a tenant source without the add probe (a hostile administrator's slow source passes the probe by answering it quickly).
+func (h *harness) addRawSource(tn, name, url string, c *stubCenter) {
+	h.t.Helper()
+	set, _ := json.Marshal(map[string]any{"url": url, "indexKey": c.idxPub.File(), "namespaces": []string{"acme."}, "refreshSeconds": 0})
+	if _, err := h.svc.db.Exec(`INSERT INTO sources (tenant, name, type, settings, created_by, created_at) VALUES (?,?,?,?,?,?)`, tn, name, "center", string(set), "u", "2026-01-01T00:00:00Z"); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func slowServer(t *testing.T) *httptest.Server {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		case <-time.After(10 * time.Second):
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	return srv
+}
+
+func slowHarness(t *testing.T) (*harness, *stubCenter, *noticeLog) {
+	nl := &noticeLog{}
+	h := newHarnessWith(t, func(c *Config) {
+		c.Notice = nl.add
+		c.SourceTimeout, c.TenantTimeout = 300*time.Millisecond, 600*time.Millisecond
+		c.SourceEnv.AllowInsecureTenantCenter = true
+		c.SourceEnv.HTTP = func() *http.Client { return netguard.NewClient(netguard.Options{AllowLoopback: true}) }
+	})
+	return h, newStubCenter(t, h), nl
+}
+
+// The reviewer's repro: tenant "0" sorts first and subscribes to a source that never answers in time; tenant A's revocation is still applied
+// well inside the overall budget.
+func TestSlowTenantDoesNotStarveTheTenantsAfterIt(t *testing.T) {
+	h, c, _ := slowHarness(t)
+	c.pub.Release(ext, "1.0.0", []string{"kv"}, &h.key)
+	c.seal()
+	h.subscribe("A", "ctr", c, "acme.")
+	if r := h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "registry": "ctr", "grantPermissions": []string{"kv"}}); r.Status != 201 {
+		t.Fatalf("install: %s", r.Raw)
+	}
+	slow := slowServer(t)
+	for i := 0; i < 6; i++ { // more slow tenants than workers, all sorted before A
+		h.addRawSource("0"+string(rune('0'+i)), "slow", slow.URL, c)
+	}
+	c.seal(registry.Revocation{ID: ext, Version: "1.0.0", Reason: "bad"})
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	start := time.Now()
+	res, err := h.svc.Refresh(ctx)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if d := time.Since(start); d > 3500*time.Millisecond {
+		t.Errorf("took %v: the slow sources were not cut off", d)
+	}
+	if got := h.state("adm-a", ext); got != "revoked" {
+		t.Fatalf("tenant A's copy after one refresh: %q (revoked=%v errors=%v)", got, res.Revoked, res.Errors)
+	}
+	n := 0
+	for _, e := range res.Errors {
+		if strings.Contains(e, "slow") {
+			n++
+		}
+	}
+	if n != 6 {
+		t.Errorf("each slow source is reported as an error: %v", res.Errors)
+	}
+}
+
+// A failing source keeps its tenant's stored revocations; it is reported once to that tenant, again only after it recovered and failed anew.
+func TestFailingSourceKeepsRowsAndIsReportedOnce(t *testing.T) {
+	h, c, nl := slowHarness(t)
+	bg := context.Background()
+	c.pub.Release(ext, "1.0.0", []string{"kv"}, &h.key)
+	c.seal()
+	h.subscribe("A", "ctr", c, "acme.")
+	if r := h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "registry": "ctr", "grantPermissions": []string{"kv"}}); r.Status != 201 {
+		t.Fatalf("install: %s", r.Raw)
+	}
+	c.seal(registry.Revocation{ID: ext, Version: "1.0.0", Reason: "bad"})
+	if _, err := h.svc.Refresh(bg); err != nil {
+		t.Fatal(err)
+	}
+	if h.state("adm-a", ext) != "revoked" {
+		t.Fatal("not revoked")
+	}
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close()
+	h.addRawSource("A", "down", deadURL, c)
+	unreachable := func() int {
+		nl.mu.Lock()
+		defer nl.mu.Unlock()
+		n := 0
+		for _, r := range nl.rows {
+			if r["template"] == "store.source_unreachable" {
+				n++
+				if r["tenant"] != "A" || strings.Contains(string(mustJSON(r)), "refused") {
+					t.Errorf("notice: %+v", r)
+				}
+			}
+		}
+		return n
+	}
+	for i := 0; i < 6; i++ {
+		res, err := h.svc.Refresh(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 && len(res.Errors) == 0 {
+			t.Fatal("the failure is in the result")
+		}
+		if i < 2 && unreachable() != 0 {
+			t.Fatalf("reported after %d failures", i+1)
+		}
+	}
+	if unreachable() != 1 || len(h.audit("store.source.unreachable")) != 1 {
+		t.Fatalf("once, not every tick: %d notices, %d audit rows", unreachable(), len(h.audit("store.source.unreachable")))
+	}
+	if h.state("adm-a", ext) != "revoked" { // the working source's rows, and the failing source's tenant, are untouched
+		t.Fatal("the block was lost")
+	}
+	// recovery resets the count: a new streak reports again
+	if _, err := h.svc.db.Exec(`DELETE FROM sources WHERE name = 'down'`); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.noteSourceOK("A", "down")
+	h.addRawSource("A", "down", deadURL, c)
+	for i := 0; i < 3; i++ {
+		h.svc.Refresh(bg)
+	}
+	if unreachable() != 2 {
+		t.Fatalf("a new streak is reported: %d", unreachable())
+	}
+}
+
+func TestTenantOrderRotatesFromTickToTick(t *testing.T) {
+	ts := []string{"0", "A", "B", "C"}
+	first := map[string]bool{}
+	for tick := uint64(0); tick < 4; tick++ {
+		r := rotateTenants(ts, tick)
+		if len(r) != 4 {
+			t.Fatal(r)
+		}
+		first[r[0]] = true
+	}
+	if len(first) != 4 {
+		t.Fatalf("every tenant leads once in n ticks: %v", first)
+	}
+	if got := rotateTenants(ts, 4); got[0] != "0" || ts[0] != "0" {
+		t.Fatal("wraps and does not modify its input")
+	}
+}
