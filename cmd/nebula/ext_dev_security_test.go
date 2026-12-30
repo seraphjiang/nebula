@@ -19,7 +19,7 @@ import (
 // R130-01 .. R130-05 (pass 130): what `ext dev` lets its child see and keep, where the build scripts come from, and what `validate` prints.
 
 func TestExtDevEnvIsAnAllowlist(t *testing.T) {
-	parent := []string{"PATH=/usr/bin", "HOME=/home/dev", "NEBULA_DB=/real/nebula.db", "NEBULA_CONFIG=/real/c.yaml", "NEBULA_TOKENS_FILE=/real/t.json", "NEBULA_HOME=/real", "NEBULA_BIN=/evil", "NEBULA_PROFILE=center", "TMPDIR=/tmp", "LANG=C", "AWS_SECRET_ACCESS_KEY=x", "LC_ALL=C", "TZ=UTC", "LD_PRELOAD=/evil.so"}
+	parent := []string{"PATH=/usr/bin", "HOME=/example/dev-home", "NEBULA_DB=/real/nebula.db", "NEBULA_CONFIG=/real/c.yaml", "NEBULA_TOKENS_FILE=/real/t.json", "NEBULA_HOME=/real", "NEBULA_BIN=/evil", "NEBULA_PROFILE=center", "TMPDIR=/tmp", "LANG=C", "AWS_SECRET_ACCESS_KEY=x", "LC_ALL=C", "TZ=UTC", "LD_PRELOAD=/evil.so"}
 	got := extDevEnv(parent)
 	want := []string{"PATH=/usr/bin", "TMPDIR=/tmp", "LANG=C", "LC_ALL=C", "TZ=UTC"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
