@@ -326,10 +326,14 @@ test("X25.p17-2: canReadJob and canWriteJob decide whether a sentence sends a pe
   assert.doesNotMatch(F.alertLine(await F.alertState(mk([{ ...base, name: "G", rules: ["r1"], ...paused({ canReadJob: false }) }]))).text, /Jobs page/);
   const A = await import(pathToFileURL(outA).href);
   const g = { ...base, id: "ag_1", rules: ["r1", "r2"] };
-  assert.equal(A.cannotApprove({ ...g, access: { mine: ["visible", "read", "write"], ownedByMe: false, workspace: true } }), "");
-  assert.equal(A.cannotApprove(g), "", "a server that sends no access keeps the old offer");
-  assert.match(A.cannotApprove({ ...g, hiddenRules: 1, access: { mine: ["write"], ownedByMe: false, workspace: false } }), /^1 of its 2 rules is not shared with you/);
-  assert.match(A.cannotApprove({ ...g, access: { mine: ["visible", "read"], ownedByMe: false, workspace: false } }), /^You can look at this group but not change it/);
+  // R129-01: only the server's `approve` answer is read, and a missing or renamed one is never "offered"
+  const ok = { can: true };
+  assert.equal(A.cannotApprove({ ...g, approve: ok }), "");
+  assert.match(A.cannotApprove(g), /could not tell whether you may approve/, "no answer: not offered");
+  assert.match(A.cannotApprove({ ...g, canApprove: true, approved_: true }), /could not tell/, "a renamed field is not an answer");
+  assert.match(A.cannotApprove({ ...g, approve: { can: "yes" } }), /could not tell/, "a can that is not a boolean is not an answer");
+  assert.match(A.cannotApprove({ ...g, hiddenRules: 1, approve: { can: false, reason: "rules_not_readable" } }), /^1 of its 2 rules is not shared with you/);
+  assert.match(A.cannotApprove({ ...g, approve: { can: false, reason: "read_only" } }), /^You can look at this group but not change it/);
   assert.match(A.said({ code: "rules_not_readable" }).text, /not shared with you/);
   assert.match(A.said({ code: "forbidden_resource", status: 403 }).text, /look at this group but not change it/);
   assert.doesNotMatch(A.said({ code: "forbidden_resource", status: 403 }).text, /administrator can/i, "no 'only an administrator' for an administrator");
@@ -368,25 +372,21 @@ test("p21a: failedRequest carries status and the capped, numeric Retry-After; th
 });
 
 // X25.p18-1: a missing right to use the group's service identity is said as that, naming the identity; it is never "ask a workspace administrator" (they may be one)
-test("X25.p18-1: identity_use_missing says which identity and who to ask, from the server's canApprove or from the 403 on the identity", async () => {
+test("X25.p18-1, R129-01: identity_use_missing says which identity and who to ask, from the server's approve answer or from the 403 on the identity", async () => {
   const A = await import(pathToFileURL(outA).href);
   const g = { ...base, id: "ag_1", rules: ["r1"], identity: "si_1" };
   const want = /^This group runs as alert-eval, which you may not use yet\. Ask its owner to share it with you\.$/;
-  assert.match(A.cannotApprove({ ...g, canApprove: { ok: false, reason: "identity_use_missing" } }, "alert-eval"), want);
-  assert.match(A.cannotApprove({ ...g, canApprove: { allowed: false, code: "identity_use_missing" } }, "alert-eval"), want);
-  assert.doesNotMatch(A.cannotApprove({ ...g, canApprove: { ok: false, reason: "identity_use_missing" } }, "alert-eval"), /administrator/i);
-  // the other reasons keep their own sentences, and a server that says yes (or nothing) offers the button
-  assert.match(A.cannotApprove({ ...g, canApprove: { ok: false, reason: "read_only" } }), /look at this group but not change it/);
-  assert.match(A.cannotApprove({ ...g, hiddenRules: 1, canApprove: { ok: false, reason: "rules_not_readable" } }), /not shared with you/);
-  assert.equal(A.cannotApprove({ ...g, canApprove: true }), "");
-  assert.equal(A.cannotApprove({ ...g, canApprove: { ok: true } }), "");
-  assert.equal(A.cannotApprove(g), "");
-  // the refusal itself (an older server): 403 forbidden_resource whose hint names the identity, or the new code
+  assert.match(A.cannotApprove({ ...g, approve: { can: false, reason: "identity_use_missing", identityName: "alert-eval" } }), want);
+  assert.match(A.cannotApprove({ ...g, approve: { can: false, reason: "identity_use_missing" } }, "alert-eval"), want, "the readable name from the identity list when the server names none");
+  assert.match(A.cannotApprove({ ...g, approve: { can: false, reason: "identity_use_missing" } }), /^This group runs as a service identity, which/, "an identity nobody may read is not named by id");
+  assert.doesNotMatch(A.cannotApprove({ ...g, approve: { can: false, reason: "identity_use_missing", identityName: "alert-eval" } }), /administrator/i);
+  assert.match(A.cannotApprove({ ...g, approve: { can: false, reason: "identity_unusable" } }), /cannot say whether you may use the service identity/);
+  assert.match(A.cannotApprove({ ...g, approve: { can: false } }), /^You cannot approve this group/, "a refusal with no reason is still a refusal");
+  // the refusal itself (an older server): 403 forbidden_resource whose hint names the identity, or the code
   const hint = { code: "forbidden_resource", status: 403, hint: "Ask the owner of the identity for access." };
   assert.match(A.said(hint, "alert-eval").text, want);
   assert.equal(A.said(hint, "alert-eval").final, true, "the button stays off");
   assert.match(A.said({ code: "identity_use_missing", status: 403 }, "alert-eval").text, want);
-  assert.match(A.said(hint).text, /^This group runs as a service identity, which you may not use yet/, "an identity the person cannot read is not named by id");
-  // a plain forbidden_resource (no identity in the hint) is still the group sentence
+  assert.match(A.said(hint).text, /^This group runs as a service identity, which you may not use yet/);
   assert.match(A.said({ code: "forbidden_resource", status: 403 }).text, /look at this group but not change it/);
 });

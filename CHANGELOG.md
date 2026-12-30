@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- p27b (R129-01, 03, 04): Access Approvals reads the server's `approve` answer (`can`, `reason`, `identityName`) and offers Approve only when it says yes; a missing answer is not an offer; the identity panel shows the add form only to someone the server lets lend it (share and use), and a refusal for lending above one's own level has a plain sentence.
 - Docs guides (R128-02..04): token and setup token examples are placeholders and the drift test fails on token shaped strings; flags are checked per subcommand from the Go flag sets, subcommands are read from the code, UI labels are whole labels of the named screen, cross-file anchors are checked; the boot baseline floor note cites the recorded 1346 ms.
 
 - p24b (UX pass 18): a group on a service identity the person may not use says which identity and who to ask; Access > Identities gets "Who can use it" (the Access extension now asks for `access:share`, needed to lend an identity; an installed copy must be approved again); Rules cards say who a group is shared with; viewers are told what they can and cannot see; the Metrics sidebar and Changes strip say a rate limit in words; the Alerting banner stacks at phone width; Home ticks "Install an app" only for a data app; Help has one main landmark; Jobs says it lists the jobs you may see. Try again keeps its visible text during a Retry-After wait and the countdown is a separate note (R128-01).

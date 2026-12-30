@@ -1,6 +1,7 @@
 // X25.p18-1: "Who can use it" in the service identity panel. A group of alert rules, a job or a workflow runs as an identity only for a person who may use it;
-// the owner (and anyone the owner lent it to) hands that right on to one person or group at a time, never to everyone. The server decides every call (docs/SERVICE-IDENTITIES.md 4):
-// this is the control, and a refusal is shown as the sentence it came with. An administrator governs identities but holds no use right, so they see who has it and are told to ask the owner.
+// the owner hands that right on to one person or group at a time, never to everyone: only a holder of both `use` and `share` can (a plain `use` grant lends the identity to a job or
+// group, it cannot be handed on). The server decides every call (docs/SERVICE-IDENTITIES.md 4): the form is shown only when the server's answer for this person (`mine`) holds both,
+// never by role, and a refusal is shown as a plain sentence. An administrator governs identities but holds no use right, so they see who has it and are told to ask the owner.
 import { useEffect, useState } from "preact/hooks";
 import { Button, Input, Select } from "@nebula/ui";
 import type { Plain } from "./model";
@@ -14,7 +15,7 @@ export function IdentityUsePanel({ x, id, name }: { x: Store; id: string; name: 
   const [who, setWho] = useState("");
   useEffect(() => { let live = true; setA(null); setErr(null); x.identityUse(id).then((r) => live && setA(r), (e) => live && setErr(e as Plain)); return () => { live = false; }; }, [x, id]);
   const run = async (f: () => Promise<IdentityUse>) => { setBusy(true); setErr(null); try { setA(await f()); return true; } catch (e) { setErr(e as Plain); return false; } finally { setBusy(false); } };
-  const canShare = !!a?.mine.includes("share");
+  const canShare = !!a?.mine.includes("share") && !!a?.mine.includes("use"); // the server's answer, not the role: an administrator holds share but never use
   const users = (a?.grants ?? []).filter((g) => g.kind !== "everyone" && g.level === "use");
   return (
     <section data-testid="identity-use" aria-labelledby="ac-use-h">

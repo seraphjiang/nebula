@@ -70,13 +70,84 @@ test.describe("a second administrator", () => {
     await expect(o.page.getByTestId("coverage")).not.toContainText("No rule group exists");
     await o.page.goto(srv.url + "/access/approvals");
     await o.page.waitForSelector("html[data-ready]");
-    await expect(o.page.getByTestId(`approve-${ids.shared.id}`)).toBeVisible();
+    await expect(o.page.locator(`[data-testid=approval][data-id="${ids.shared.id}"]`)).toBeVisible(); // the group is listed; whether this person may approve it is said by the server (R129-01, see the p18-1 test)
     await expect(o.page.getByTestId("approvals")).not.toContainText("Private health");
     await testInfo.attach("second-admin-approvals.png", { body: await o.page.screenshot(), contentType: "image/png" });
     await checkA11y(o.page, testInfo);
     await o.context.close();
   });
 
+  test("X25.p18-1, R129-01/03/04: a group on an identity the second administrator may not use says so before any click, and approving opens once its owner shares it; nobody else can lend it", async ({ browser }, testInfo) => {
+    const idUse = `/v1/resources/core.serviceidentity/${ids.si.id}`;
+    // an administrator governs identities but holds no use right of their own: they cannot hand it on, to themselves or anyone (the exact answers of the server)
+    const self = await api("PUT", idUse + "/grants", { kind: "user", principal: "ada", level: "use" }, await cookieOf("ada"));
+    expect(self.status, JSON.stringify(self.json)).toBe(403);
+    expect(self.json.code).toBe("share_above_own_level");
+    // an editor cannot even see the identity
+    const erin = await api("PUT", idUse + "/grants", { kind: "user", principal: "erin", level: "use" }, await cookieOf("erin"));
+    expect(erin.status, JSON.stringify(erin.json)).toBe(404);
+    expect(erin.json.code).toBe("not_found");
+    // not even the owner lends it to everyone
+    const every = await api("PUT", idUse + "/grants", { kind: "everyone", level: "use" });
+    expect(every.status, JSON.stringify(every.json)).toBe(403);
+    expect(every.json.code).toBe("sharing_limited");
+    // what the server says about this group to Ada: the answer the page reads (R129-01); a renamed field would make the next assertions fail
+    const view = await api("GET", "/v1/alerting/groups/" + ids.shared.id, null, await cookieOf("ada"));
+    expect(view.status).toBe(200);
+    expect(view.json.approve).toMatchObject({ can: false, reason: "identity_use_missing", identityName: "alert-eval" });
+    // before: the true cause is on the list, before any click, and no approve button is offered
+    const o = await as(browser, "ada", "/access/approvals");
+    await expect(o.page.locator(`[data-testid=approval][data-id="${ids.shared.id}"]`)).toBeVisible();
+    const why = o.page.getByTestId(`cannot-approve-${ids.shared.id}`);
+    await expect(why).toHaveText("This group runs as alert-eval, which you may not use yet. Ask its owner to share it with you.");
+    await expect(o.page.getByTestId(`approve-${ids.shared.id}`)).toHaveCount(0);
+    await testInfo.attach("p18-1-before-share.png", { body: await o.page.screenshot(), contentType: "image/png" });
+    await checkA11y(o.page, testInfo);
+    // the identity panel of the administrator shows who can use it and no way to change it (R129-04: by the server's answer, not by the role)
+    await o.page.goto(srv.url + "/access/identities");
+    await o.page.waitForSelector("html[data-ready]");
+    await o.page.getByTestId("open-identity-alert-eval").click();
+    await expect(o.page.getByTestId("identity-use-readonly")).toHaveText("You cannot change who may use this identity. Ask its owner.");
+    await expect(o.page.getByTestId("identity-use-who")).toHaveCount(0);
+    await expect(o.page.getByTestId("identity-use-add")).toHaveCount(0);
+    await testInfo.attach("p18-1-admin-readonly-panel.png", { body: await o.page.screenshot(), contentType: "image/png" });
+    await o.context.close();
+    // the owner shares the identity in the identity panel
+    const own = await as(browser, "admin", "/access/identities");
+    await own.page.getByTestId("open-identity-alert-eval").click();
+    const use = own.page.getByTestId("identity-use");
+    await expect(use).toBeVisible();
+    await expect(use.getByTestId("identity-use-owner")).toContainText("You");
+    await expect(use.getByTestId("identity-use-readonly")).toHaveCount(0);
+    await use.getByTestId("identity-use-who").fill("ada");
+    await use.getByTestId("identity-use-add").click();
+    await expect(use.getByTestId("identity-use-list")).toContainText("ada");
+    await testInfo.attach("p18-1-identity-use.png", { body: await own.page.screenshot(), contentType: "image/png" });
+    await checkA11y(own.page, testInfo);
+    await own.context.close();
+    // after: Ada may approve (the dialog opens without a refusal), and a plain use grant still cannot be handed on
+    const after = await as(browser, "ada", "/access/approvals");
+    await expect(after.page.getByTestId(`cannot-approve-${ids.shared.id}`)).toHaveCount(0);
+    await after.page.getByTestId(`approve-${ids.shared.id}`).click();
+    await expect(after.page.getByTestId("approve-confirm")).toBeEnabled();
+    await expect(after.page.getByTestId("approve-blocked")).toHaveCount(0);
+    await testInfo.attach("p18-1-after-share.png", { body: await after.page.screenshot(), contentType: "image/png" });
+    await after.page.goto(srv.url + "/access/identities");
+    await after.page.waitForSelector("html[data-ready]");
+    await after.page.getByTestId("open-identity-alert-eval").click();
+    // Ada is an administrator (share) who now also holds use, so the server lets her hand it on and the panel shows the form: the form follows the server's answer, not the role
+    await expect(after.page.getByTestId("identity-use-who")).toBeVisible();
+    await expect(after.page.getByTestId("identity-use-readonly")).toHaveCount(0);
+    await after.context.close();
+    // a plain use grant (no share) cannot be handed on
+    const lend = await api("PUT", idUse + "/grants", { kind: "user", principal: "erin", level: "use" });
+    expect(lend.status, JSON.stringify(lend.json)).toBe(200);
+    const plain = await api("PUT", idUse + "/grants", { kind: "user", principal: "ada", level: "use" }, await cookieOf("erin"));
+    expect(plain.status, JSON.stringify(plain.json)).toBe(403);
+    expect(plain.json.code).toBe("forbidden_resource");
+  });
+
+  // from here on Ada holds the use right of alert-eval (the p18-1 test above lent it), so the checks below reach the rules and the group's own rights
   test("X25.p17-5: a rule the second administrator cannot read stops the approval with a plain sentence, the card counts every rule; read only access says so", async ({ browser }, testInfo) => {
     const mk = async (name, level, withRule) => {
       const g = await api("POST", "/v1/alerting/groups", { name, interval: "1m", identity: ids.si.id });
@@ -104,48 +175,6 @@ test.describe("a second administrator", () => {
     await expect(o.page.getByTestId(`pause-${readOnly.id}`)).toHaveCount(0);
     await testInfo.attach("second-admin-rules-read-only.png", { body: await o.page.screenshot(), contentType: "image/png" });
     await o.context.close();
-  });
-
-  test("X25.p18-1: a group on an identity the second administrator may not use says so, names the identity, and approving opens once its owner shares it; nobody else can lend it", async ({ browser }, testInfo) => {
-    const idUse = `/v1/resources/core.serviceidentity/${ids.si.id}`;
-    // the administrator holds no use right of their own (docs/SERVICE-IDENTITIES.md 4): they cannot hand it on either
-    const self = await api("PUT", idUse + "/grants", { kind: "user", principal: "ada", level: "use" }, await cookieOf("ada"));
-    expect(self.status, JSON.stringify(self.json)).toBeGreaterThanOrEqual(403);
-    const erin = await api("PUT", idUse + "/grants", { kind: "user", principal: "erin", level: "use" }, await cookieOf("erin"));
-    expect(erin.status, JSON.stringify(erin.json)).toBeGreaterThanOrEqual(403);
-    const every = await api("PUT", idUse + "/grants", { kind: "everyone", level: "use" });
-    expect(every.status, "an identity is never lent to everyone").toBeGreaterThanOrEqual(400);
-    // before: the approval says the true cause
-    const o = await as(browser, "ada", "/access/approvals");
-    const row = o.page.locator(`[data-testid=approval][data-id="${ids.shared.id}"]`);
-    await expect(row).toBeVisible();
-    await checkA11y(o.page, testInfo); // the list, before the dialog's scrim dims it
-    await o.page.getByTestId(`approve-${ids.shared.id}`).click().catch(() => undefined);
-    const why = o.page.getByTestId("approve-blocked").or(o.page.getByTestId(`cannot-approve-${ids.shared.id}`));
-    await expect(why).toContainText("This group runs as alert-eval, which you may not use yet. Ask its owner to share it with you.");
-    await expect(why).not.toContainText("workspace administrator");
-    await expect(o.page.getByTestId("approve-confirm")).toBeDisabled().catch(() => undefined);
-    await testInfo.attach("p18-1-before-share.png", { body: await o.page.screenshot(), contentType: "image/png" });
-    await o.context.close();
-    // the owner shares the identity in the identity panel
-    const own = await as(browser, "admin", "/access/identities");
-    await own.page.getByTestId("open-identity-alert-eval").click();
-    const use = own.page.getByTestId("identity-use");
-    await expect(use).toBeVisible();
-    await expect(use.getByTestId("identity-use-owner")).toContainText("You");
-    await use.getByTestId("identity-use-who").fill("ada");
-    await use.getByTestId("identity-use-add").click();
-    await expect(use.getByTestId("identity-use-list")).toContainText("ada");
-    await testInfo.attach("p18-1-identity-use.png", { body: await own.page.screenshot(), contentType: "image/png" });
-    await checkA11y(own.page, testInfo);
-    await own.context.close();
-    // after: Ada may approve (the dialog opens without a refusal)
-    const after = await as(browser, "ada", "/access/approvals");
-    await after.page.getByTestId(`approve-${ids.shared.id}`).click();
-    await expect(after.page.getByTestId("approve-confirm")).toBeEnabled();
-    await expect(after.page.getByTestId("approve-blocked")).toHaveCount(0);
-    await testInfo.attach("p18-1-after-share.png", { body: await after.page.screenshot(), contentType: "image/png" });
-    await after.context.close();
   });
 
   test("X25.p18-6, p18-3: the Rules card says who it is shared with; the banner stacks its button under the text at 390", async ({ browser }, testInfo) => {
