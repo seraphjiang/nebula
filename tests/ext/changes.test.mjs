@@ -110,3 +110,55 @@ test("X25.p18-2: loadNames puts a rate limit into a plain sentence", async () =>
   assert.match(r.note, /^Metric and label names are not available: too many queries/);
   assert.doesNotMatch(r.note, /Retry-After|exceeded its query rate|token/);
 });
+
+// R135-01/02: the look never asks a listing of names first (an alias or a data stream is not listed by its own name), so it cannot say "none" for a source that works,
+// and a source that could not answer is not asked again for a minute.
+const stub = ({ statuses = [], rows = [["2026-12-29T08:41:00Z", "checkout", "deployed checkout v2"]], prefer } = {}) => {
+  const urls = [];
+  const ctx = {
+    data: { listDatasources: async () => [{ id: "d1", name: "logs", type: "opensearch" }] },
+    storage: { list: async () => (prefer ? [{ key: "changes.config", value: prefer }] : []) },
+    api: { fetch: async (path, init) => {
+      urls.push(path);
+      if (path !== "/v1/query") return { ok: false, status: 404, json: async () => ({}) }; // a listing, a schema, anything else: failing or empty, must change nothing
+      const st = statuses.shift();
+      if (st) return { ok: false, status: st, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ frames: [{ fields: [{ name: "@timestamp", type: "time" }, { name: "service", type: "string" }, { name: "body", type: "string" }], values: [rows.map((x) => x[0]), rows.map((x) => x[1]), rows.map((x) => x[2])] }] }) };
+    } },
+  };
+  return { ctx, urls };
+};
+for (const [name, source] of [["a plain index", "otel-logs-demo"], ["an alias", "logs-current"], ["a data stream", "logs-app"], ["a wildcard", "logs-*"]]) {
+  test(`R135-01: ${name} is asked the query, never judged by a list of names`, async () => {
+    C.forgetRefused();
+    const { ctx, urls } = stub({ prefer: { source } });
+    const r = await C.findChanges(ctx, RANGE, "checkout", { source });
+    assert.equal(r.status, "found", "the change line is shown");
+    assert.deepEqual(urls, ["/v1/query"], "one request, the query itself; no listing first");
+  });
+}
+test("R135-01: a missing index is told by the data source's own answer, and a failing or empty listing can never turn into none", async () => {
+  C.forgetRefused();
+  const { ctx, urls } = stub({ statuses: [502] });
+  const r = await C.findChanges(ctx, RANGE, "checkout");
+  assert.equal(r.status, "failed"); assert.match(r.reason, /answered 502/);
+  assert.ok(urls.every((u) => u === "/v1/query"));
+});
+test("R135-02: a source that could not answer is not asked again for a minute; a refusal of the person or a rate limit is not remembered", async () => {
+  C.forgetRefused();
+  const a = stub({ statuses: [404] });
+  assert.equal((await C.findChanges(a.ctx, RANGE, "checkout")).status, "failed");
+  const again = await C.findChanges(a.ctx, RANGE, "checkout");
+  assert.equal(again.status, "failed"); assert.equal(again.reason, "the data source answered 404");
+  assert.equal(a.urls.length, 1, "the second look asked nothing");
+  assert.equal(C.refusedRecently("d1", "otel-logs-demo", Date.now() + 61_000), undefined, "a minute later it is asked again");
+  C.forgetRefused();
+  const b = stub({ statuses: [403, 429] });
+  await C.findChanges(b.ctx, RANGE, "checkout"); await C.findChanges(b.ctx, RANGE, "checkout");
+  assert.equal(b.urls.length, 2, "403 and 429 are asked again");
+  C.forgetRefused();
+  const c = stub({ statuses: [502] });
+  await C.findChanges(c.ctx, RANGE, "checkout");
+  const ok = await C.findChanges(c.ctx, RANGE, "checkout", { source: "other-source" });
+  assert.equal(ok.status, "found", "another source is not held back by the first");
+});

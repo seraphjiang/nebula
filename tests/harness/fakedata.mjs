@@ -75,7 +75,8 @@ function runSQL(text, docs) {
 }
 
 /** Start the fake. Returns { url, requests, docs, stop }. `requests` records { method, path, body } for assertions. */
-export async function startFakeOpenSearch({ docs = makeDocs() } = {}) {
+/** `known`: names a PPL or SQL `source=` may use (plain indices, aliases, data streams). When given, any other source answers 404 index_not_found like a real cluster, and `_cat/indices/<pattern>` lists `indices` (the concrete names behind them: an alias and a data stream never appear by their own name). */
+export async function startFakeOpenSearch({ docs = makeDocs(), known = null, indices = [] } = {}) {
   const requests = [];
   const srv = createServer((req, res) => {
     let body = "";
@@ -88,6 +89,8 @@ export async function startFakeOpenSearch({ docs = makeDocs() } = {}) {
       requests.push({ method: req.method, path: url, body: b });
       try {
         if (req.method === "GET" && url === "/") return send(200, { name: "fake", version: { number: "2.17.0", distribution: "opensearch" } });
+        if (known && req.method === "GET" && url.startsWith("/_cat/indices")) { const pat = decodeURIComponent(url.slice("/_cat/indices/".length) || "*"); const re = new RegExp("^" + pat.split(",").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")).join("|") + "$"); return send(200, indices.filter((n) => re.test(n)).map((n) => ({ index: n, health: "green", status: "open", pri: "1", rep: "0", "docs.count": "10", "store.size": "1000" }))); }
+        if (known && req.method === "POST" && url === "/_plugins/_ppl") { const m = /^\s*source\s*=\s*([^\s|]+)/.exec(String(b.query)); if (!m || !known.includes(m[1])) return send(404, { error: { type: "index_not_found_exception", reason: "no such index [" + (m?.[1] ?? "") + "]" }, status: 404 }); }
         if (req.method === "POST" && url === "/_plugins/_ppl") return send(200, runPPL(String(b.query), docs));
         if (req.method === "POST" && url === "/_plugins/_sql") return send(200, runSQL(String(b.query), docs));
         return send(404, { error: "fake: no route " + req.method + " " + url });
