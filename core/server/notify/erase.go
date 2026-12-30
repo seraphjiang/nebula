@@ -1,7 +1,12 @@
 package notify
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,16 +85,74 @@ func (s *Service) EraseUser(ctx context.Context, tenantID, userID string, addrs 
 	return nil
 }
 
-// eraseAddresses forgets the rate-limit records of the addresses and takes the addresses out of the delivery queue: a queued message that holds
-// one is suppressed (it must not go to a person who is gone), a finished one loses its body now instead of at the end of its retention. The
-// row itself (sender id, hashes, state) stays: it is the delivery record.
+// eraseAddresses forgets the rate-limit records of the addresses and takes the addresses out of the delivery queue. The match is on the parsed
+// recipient list of the message ("to" of the mail envelope), an address equal to one of the removed ones ignoring case, never a piece of text:
+// another person's address that merely contains the removed one stays untouched (R151-01). A message that has other recipients keeps them (only
+// the removed address leaves the list); one left with nobody is suppressed when it was still queued, and a finished one loses its body. The row
+// itself (sender id, hashes, state) stays: it is the delivery record, and its reason says only how many recipients were removed, never who.
 func (d *db) eraseAddresses(ctx context.Context, tn string, gone map[string]bool) {
+	var addrs []string
 	for a := range gone {
 		_, _ = d.ExecContext(ctx, `DELETE FROM nt_recipient WHERE tenant=? AND lower(addr)=lower(?)`, tn, a)
-		if !strings.Contains(a, "@") { // a message body holds an address, never an opaque id
+		if strings.Contains(a, "@") { // a message body holds an address, never an opaque id
+			addrs = append(addrs, strings.ToLower(a))
+		}
+	}
+	if len(addrs) == 0 {
+		return
+	}
+	rows, err := d.QueryContext(ctx, `SELECT id, state, payload FROM nt_delivery WHERE tenant=? AND payload IS NOT NULL AND instr(CAST(payload AS TEXT), '"to"')>0`, tn)
+	if err != nil {
+		return
+	}
+	type row struct {
+		id, state string
+		payload   []byte
+	}
+	var found []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.id, &r.state, &r.payload) == nil {
+			found = append(found, r)
+		}
+	}
+	rows.Close()
+	isGone := func(v string) bool { return slices.Contains(addrs, strings.ToLower(v)) }
+	for _, r := range found {
+		var env map[string]any
+		dec := json.NewDecoder(bytes.NewReader(r.payload))
+		dec.UseNumber()
+		if dec.Decode(&env) != nil {
 			continue
 		}
-		_, _ = d.ExecContext(ctx, `UPDATE nt_delivery SET state='suppressed', reason='recipient removed', payload=NULL, done_at=? WHERE tenant=? AND state='queued' AND payload IS NOT NULL AND instr(lower(CAST(payload AS TEXT)), lower(?))>0`, ms(time.Now()), tn, a)
-		_, _ = d.ExecContext(ctx, `UPDATE nt_delivery SET payload=NULL WHERE tenant=? AND payload IS NOT NULL AND state<>'queued' AND instr(lower(CAST(payload AS TEXT)), lower(?))>0`, tn, a)
+		to, ok := env["to"].([]any)
+		if !ok {
+			continue
+		}
+		var left []any
+		for _, v := range to {
+			if sv, ok := v.(string); !ok || !isGone(sv) {
+				left = append(left, v)
+			}
+		}
+		removed := len(to) - len(left)
+		if removed == 0 {
+			continue
+		}
+		switch {
+		case len(left) == 0 && r.state == "queued":
+			_, _ = d.ExecContext(ctx, `UPDATE nt_delivery SET state='suppressed', reason=?, payload=NULL, done_at=? WHERE tenant=? AND id=? AND state='queued' AND payload=?`,
+				"recipient removed: "+strconv.Itoa(removed)+" of "+strconv.Itoa(len(to)), ms(time.Now()), tn, r.id, r.payload)
+		case len(left) == 0:
+			_, _ = d.ExecContext(ctx, `UPDATE nt_delivery SET payload=NULL WHERE tenant=? AND id=? AND payload=?`, tn, r.id, r.payload)
+		default: // the others still get it; the hash and the length follow the new body
+			env["to"] = left
+			nb, err := json.Marshal(env)
+			if err != nil {
+				continue
+			}
+			sum := sha256.Sum256(nb)
+			_, _ = d.ExecContext(ctx, `UPDATE nt_delivery SET payload=?, body_hash=?, body_len=? WHERE tenant=? AND id=? AND payload=?`, nb, hex.EncodeToString(sum[:]), len(nb), tn, r.id, r.payload)
+		}
 	}
 }

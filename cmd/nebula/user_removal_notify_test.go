@@ -51,11 +51,17 @@ func TestRemovingAPersonLeavesTheChannelAllowlists(t *testing.T) {
 	}
 	for _, x := range []struct{ id, st string }{{"nd_q", "queued"}, {"nd_s", "sent"}} {
 		if _, err := w.Exec(`INSERT INTO nt_delivery (tenant,id,channel,template,class,purpose,sender,state,effect_key,body_hash,body_len,payload,created_at,next_at) VALUES (?,?,'nc_shared','test','test','p','_x',?,?,'h',1,?,1,9999999999999)`,
-			tn, x.id, x.st, "ek"+x.id, []byte(`{"to":"pat@corp.example"}`)); err != nil {
+			tn, x.id, x.st, "ek"+x.id, []byte(`{"to":["pat@corp.example"]}`)); err != nil {
 			t.Fatal(err)
 		}
 	}
 
+	for _, x := range []struct{ id, to string }{{"nd_pre", "spat@corp.example"}, {"nd_suf", "pat@corp.example.net"}} { // other people whose address contains the removed one
+		if _, err := w.Exec(`INSERT INTO nt_delivery (tenant,id,channel,template,class,purpose,sender,state,effect_key,body_hash,body_len,payload,created_at,next_at) VALUES (?,?,'nc_shared','test','test','p','_x','queued',?,'h',1,?,1,9999999999999)`,
+			tn, x.id, "ek"+x.id, []byte(`{"to":["`+x.to+`"]}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s.mustStatus(t, "remove", s.Do("DELETE", "/v1/auth/users/"+patID, "", map[string]any{"password": removalPass}, root...), 204)
 
 	nd := roDB(t, dir, "notify.db")
@@ -78,8 +84,11 @@ func TestRemovingAPersonLeavesTheChannelAllowlists(t *testing.T) {
 	if n := countWhere(t, nd, `SELECT COUNT(*) FROM nt_recipient WHERE lower(addr)='pat@corp.example'`); n != 0 {
 		t.Errorf("%d rate row(s) with the address", n)
 	}
-	if n := countWhere(t, nd, `SELECT COUNT(*) FROM nt_delivery WHERE instr(lower(CAST(payload AS TEXT)),'pat@corp.example')>0`); n != 0 {
+	if n := countWhere(t, nd, `SELECT COUNT(*) FROM nt_delivery WHERE instr(lower(CAST(payload AS TEXT)),'"pat@corp.example"')>0`); n != 0 {
 		t.Errorf("%d delivery body(ies) with the address", n)
+	}
+	if n := countWhere(t, nd, `SELECT COUNT(*) FROM nt_delivery WHERE id IN ('nd_pre','nd_suf') AND state='queued' AND payload IS NOT NULL`); n != 2 {
+		t.Errorf("a message to somebody else whose address contains the removed one was touched (%d of 2 intact)", n)
 	}
 	if n := countWhere(t, nd, `SELECT COUNT(*) FROM nt_delivery WHERE id='nd_q' AND state='suppressed'`); n != 1 {
 		t.Error("the queued message to the removed person was not suppressed")
