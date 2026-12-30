@@ -50,7 +50,7 @@ func TestRemoveUser(t *testing.T) {
 	}
 	// another tenant's administrator gets the same 404 as for a person who does not exist
 	other := tenant.Principal{TenantID: "elsewhere", UserID: "x", Scopes: []string{"admin"}, AuthMethod: tenant.AuthSession}
-	if err := e.s.RemoveUser(context.Background(), other, patID, ""); err == nil || !strings.Contains(err.Error(), "no such user") {
+	if _, err := e.s.RemoveUser(context.Background(), other, patID, "", false); err == nil || !strings.Contains(err.Error(), "no such user") {
 		t.Errorf("another tenant: %v", err)
 	}
 	// the successor must be an active person of the tenant
@@ -171,7 +171,7 @@ func TestRemoveUserNeedsToHoldWhatThePersonHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor := tenant.Principal{TenantID: "acme", UserID: e.userID("root"), Scopes: []string{"admin"}, AuthMethod: tenant.AuthSession}
-	err := e.s.RemoveUser(context.Background(), actor, e.userID("rr"), "")
+	_, err := e.s.RemoveUser(context.Background(), actor, e.userID("rr"), "", false)
 	if err == nil || !strings.Contains(err.Error(), "escalation") && !strings.Contains(err.Error(), "run") {
 		t.Fatalf("an administrator without run removed a person who holds run: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestRemoveUserNeedsToHoldWhatThePersonHolds(t *testing.T) {
 		t.Fatal("the person was removed")
 	}
 	actor.Scopes = []string{"admin", "run", "read"}
-	if err := e.s.RemoveUser(context.Background(), actor, e.userID("rr"), ""); err != nil {
+	if _, err := e.s.RemoveUser(context.Background(), actor, e.userID("rr"), "", false); err != nil {
 		t.Fatalf("an administrator who holds run: %v", err)
 	}
 }

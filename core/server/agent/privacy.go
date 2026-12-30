@@ -78,6 +78,15 @@ func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error 
 	return nil
 }
 
+// CountUser is what EraseUser would delete, as a number (R150-01).
+func (s *Service) CountUser(ctx context.Context, tenantID, userID string) (map[string]int, error) {
+	var n int
+	if err := s.db.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE tenant_id=? AND user_id=?`, tenantID, userID).Scan(&n); err != nil {
+		return nil, err
+	}
+	return map[string]int{"agentConversations": n}, nil
+}
+
 // SweepRetention deletes the sessions (with messages and approvals) whose last activity, the newest message or the creation, is older than the
 // retention (Config.SessionRetention; zero or less keeps them). It returns the number of sessions deleted. A run in progress is never swept.
 func (s *Service) SweepRetention(ctx context.Context) (int64, error) {

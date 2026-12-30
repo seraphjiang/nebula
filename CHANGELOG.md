@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Removing a person (R150-01): the dry run now runs every check of the real removal (yourself, the successor, what you are allowed to remove, the last administrator, your password with its lockout) and answers with counts of what would be erased or handed over, numbers only. The real call answers with the same counts (200, was 204).
 - Privacy (R149-01): removing a person now also takes their id and their sign-in address out of every notification channel allowlist of their workspace, suppresses queued messages to that address and drops its rate records; a channel left with no recipient is reported to the administrators. The check that lists the places that can hold a person is wider and the new places are explained in docs/PRIVACY.md.
 - Revocations (R148-01): a workspace's slow or unreachable extension source can no longer delay other workspaces' revocation checks. Each source read is cut off after 10 seconds, workspaces are read in a rotating order, and the workspace that owns a source that keeps failing is told once.
 - UX pass 21 (X25.p21-1 to p21-6): Trust key takes the whole .pub file with a plain refusal; Center keeps the diff and scan after Publish, compares a waiting version with what is published now, writes contributions and raised limits as sentences and switches Approve off for your own submission; Access can remove a person (step-up, successor, plain account of what is erased and kept).

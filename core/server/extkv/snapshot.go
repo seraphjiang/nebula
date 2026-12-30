@@ -89,6 +89,42 @@ func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error 
 	return err
 }
 
+// CountUser says what EraseUser would do for the person, as numbers (R150-01): the rows of their personal storage, the managed objects that are
+// erased because nobody else can reach them, the shared ones handed to the successor and the other objects handed over. It changes nothing.
+func (s *Service) CountUser(ctx context.Context, tenantID, userID string) (map[string]int, error) {
+	out := map[string]int{}
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ext_kv WHERE tenant=? AND owner=?`, tenantID, "u:"+userID).Scan(&n); err != nil {
+		return nil, err
+	}
+	out["personalStorage"] = n
+	if s.acl == nil {
+		return out, nil
+	}
+	owned, err := s.acl.OwnedBy(ctx, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range owned {
+		if o.OwnerOnly {
+			continue // deleted from the engine; its data is counted by the module that owns it (service identities)
+		}
+		managed := false
+		for _, m := range managedKeys {
+			managed = managed || o.Ref.Type == m.Type
+		}
+		switch {
+		case managed && !o.Shared:
+			out["privateDashboards"]++
+		case managed:
+			out["sharedDashboardsHandedOver"]++
+		default:
+			out["otherObjectsHandedOver"]++
+		}
+	}
+	return out, nil
+}
+
 // PurgeTenant deletes the snapshot rows of a tenant (called when a tenant is deleted).
 func (s *Service) PurgeTenant(ctx context.Context, tenantID string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=?`, tenantID); err != nil {

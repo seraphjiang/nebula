@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strings"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
@@ -33,53 +35,121 @@ func (s *Service) ConfirmPassword(ctx context.Context, p tenant.Principal, passw
 	return nil
 }
 
+// RemovalCounts are the names under which the dry run of a removal reports what the real call would do. Numbers only, never a name. The modules
+// fill in their own (OnUserCount); a name that no module reports is simply absent.
+var RemovalCounts = []string{"sessions", "tokens", "agentConversations", "feedbackItems", "personalStorage", "privateDashboards", "sharedDashboardsHandedOver", "otherObjectsHandedOver", "serviceIdentitiesRevoked", "channelRecipientEntries"}
+
+// CountRemoval is what removing the person would erase or hand over, per RemovalCounts name. It changes nothing.
+func (s *Service) countRemoval(ctx context.Context, tenantID, id string) (map[string]int, error) {
+	out := map[string]int{}
+	for _, c := range []struct{ name, q string }{
+		{"sessions", `SELECT COUNT(*) FROM sessions WHERE tenant_id=? AND user_id=?`},
+		{"tokens", `SELECT COUNT(*) FROM tokens WHERE tenant_id=? AND owner_id=?`},
+	} {
+		var n int
+		if err := s.db.QueryRowContext(ctx, c.q, tenantID, id).Scan(&n); err != nil {
+			return nil, err
+		}
+		out[c.name] = n
+	}
+	s.mu.Lock()
+	counters := append([]func(context.Context, string, string) (map[string]int, error){}, s.onUserCount...)
+	s.mu.Unlock()
+	for _, f := range counters {
+		m, err := f(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range m {
+			out[k] += v
+		}
+	}
+	for _, k := range RemovalCounts {
+		if _, ok := out[k]; !ok {
+			out[k] = 0
+		}
+	}
+	return out, nil
+}
+
 // RemoveUser removes a person for an administrator. successor is the administrator who takes over shared content ("" means the actor). The
 // actor cannot remove themselves (another administrator does that, the last administrator guard still applies), must hold what the person
 // holds, and the person must be in the actor's tenant (anyone else's answers 404). The audit row names only the person's opaque id.
-func (s *Service) RemoveUser(ctx context.Context, actor tenant.Principal, id, successor string) error {
+//
+// dry runs every check the real call runs (self, the hold rules for the person and the successor, a valid successor, the last administrator
+// guard) and stops before the audit row and the erasure; it returns what the real call would erase or hand over (R150-01). A refusal is a refusal
+// either way, with the same status and the same denied audit row.
+func (s *Service) RemoveUser(ctx context.Context, actor tenant.Principal, id, successor string, dry bool) (map[string]int, error) {
 	aud := s.cfg.Audit
 	if aud == nil {
-		return errNoAudit()
+		return nil, errNoAudit()
 	}
 	u, err := s.userByID(ctx, actor.TenantID, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if u == nil {
-		return apierr.NotFound("no such user", "")
+		return nil, apierr.NotFound("no such user", "")
 	}
 	deny := func(err error, reason string) error {
 		_ = aud.Record(ctx, audit.Entry{Action: "access.user.delete", Target: "user/" + id, Outcome: "denied", Detail: map[string]any{"user": id, "reason": reason}, Tenant: actor.TenantID, Actor: actor.UserID})
 		return err
 	}
 	if id == actor.UserID {
-		return deny(apierr.Conflict("cannot_delete_self", "you cannot remove your own account", "Ask another administrator to remove it; the last administrator can never be removed."), "self")
+		return nil, deny(apierr.Conflict("cannot_delete_self", "you cannot remove your own account", "Ask another administrator to remove it; the last administrator can never be removed."), "self")
 	}
 	if err := s.holdsTargetQ(ctx, s.db, actor, u); err != nil {
-		return deny(err, "escalation")
+		return nil, deny(err, "escalation")
 	}
 	if successor == "" {
 		successor = actor.UserID
 	}
 	if successor == id {
-		return deny(apierr.Validation("the successor cannot be the person who is removed", ""), "successor")
+		return nil, deny(apierr.Validation("the successor cannot be the person who is removed", ""), "successor")
 	}
 	su, err := s.userByID(ctx, actor.TenantID, successor)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if su == nil || su.Disabled {
-		return deny(apierr.Validation("the successor must be an active user of this tenant", ""), "successor")
+		return nil, deny(apierr.Validation("the successor must be an active user of this tenant", ""), "successor")
 	}
 	if err := s.holdsTargetQ(ctx, s.db, actor, su); err != nil { // the actor cannot hand content to someone who holds more than they do
-		return deny(err, "successor_escalation")
+		return nil, deny(err, "successor_escalation")
+	}
+	if dry {
+		if err := s.guardRemoval(ctx, actor.TenantID, id); err != nil { // the last administrator guard, the same one the real call meets
+			return nil, deny(err, "last_admin")
+		}
+		if strings.Contains(u.Username, "@") {
+			ctx = tenant.WithAddresses(ctx, []string{u.Username})
+		}
+		return s.countRemoval(tenant.WithSuccessor(ctx, successor), actor.TenantID, id)
+	}
+	if strings.Contains(u.Username, "@") {
+		ctx = tenant.WithAddresses(ctx, []string{u.Username})
+	}
+	counts, err := s.countRemoval(tenant.WithSuccessor(ctx, successor), actor.TenantID, id) // what is about to go, for the answer (the same numbers the dry run gave)
+	if err != nil {
+		return nil, err
 	}
 	if err := aud.Record(ctx, audit.Entry{Action: "access.user.delete", Target: "user/" + id, Outcome: "ok", Detail: map[string]any{"user": id, "successor": successor}, Tenant: actor.TenantID, Actor: actor.UserID}); err != nil {
-		return errNoAudit() // no audit row, no removal
+		return nil, errNoAudit() // no audit row, no removal
 	}
 	if err := s.DeleteUser(tenant.WithSuccessor(ctx, successor), actor.TenantID, id); err != nil {
 		_ = aud.Record(ctx, audit.Entry{Action: "access.user.delete", Target: "user/" + id, Outcome: "failed", Detail: map[string]any{"user": id}, Tenant: actor.TenantID, Actor: actor.UserID})
-		return err
+		return nil, err
 	}
-	return nil
+	return counts, nil
+}
+
+// guardRemoval runs the last administrator guard of DeleteUser without removing anyone: the change is applied in a transaction that is never
+// committed (R150-01).
+func (s *Service) guardRemoval(ctx context.Context, tenantID, id string) error {
+	s.acc.mu.Lock()
+	defer s.acc.mu.Unlock()
+	return s.guardUserChange(ctx, tenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id)
+		return err
+	})
 }

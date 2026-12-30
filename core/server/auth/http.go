@@ -568,21 +568,14 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if b.Password == "" || len(b.Password) > maxPassword {
 				return nil, apierr.Forbidden("step_up_required", "confirm your identity again with your own current password", "Send your password as `password`.")
 			}
-			if r.DryRun { // the checks that do not change anything: the step-up and that the person exists in this tenant
-				if err := s.ConfirmPassword(ctx, p, b.Password); err != nil {
-					return nil, err
-				}
-				if u, err := s.userByID(ctx, p.TenantID, r.Path["id"]); err != nil {
-					return nil, err
-				} else if u == nil {
-					return nil, apierr.NotFound("no such user", "")
-				}
-				return nil, nil
-			}
-			if err := s.ConfirmPassword(ctx, p, b.Password); err != nil {
+			if err := s.ConfirmPassword(ctx, p, b.Password); err != nil { // counted like a sign-in, dry or not
 				return nil, err
 			}
-			return nil, s.RemoveUser(ctx, p, r.Path["id"], b.Successor)
+			counts, err := s.RemoveUser(ctx, p, r.Path["id"], b.Successor, r.DryRun)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"dryRun": r.DryRun, "counts": counts}, nil
 		},
 	}
 }

@@ -36,7 +36,7 @@ export const RESOURCE = {
   listRegistryTypes: ["admin", ""], listRegistries: ["admin", ""], addRegistry: ["admin", ""], removeRegistry: ["admin", ""], setRegistryCredentials: ["admin", "write only secret"],
   listRegistryExtensions: ["admin", ""], reviewRegistryExtension: ["admin", ""],
   getMe: ["self", ""], listRoles: ["scope", "any signed in user reads the whole role table (S-036)"], putRole: ["admin", "built in roles immutable"], deleteRole: ["admin", ""],
-  listGroupMappings: ["admin", ""], putGroupMapping: ["admin", ""], deleteGroupMapping: ["admin", ""], listUsers: ["admin", ""], createUser: ["admin", ""], updateUser: ["admin", ""], deleteUser: ["admin", "session only, the administrator's own password again (step-up), cannot remove yourself or the last administrator, must hold what the person holds, audited before anything is erased, another tenant answers 404 (R143-02)"],
+  listGroupMappings: ["admin", ""], putGroupMapping: ["admin", ""], deleteGroupMapping: ["admin", ""], listUsers: ["admin", ""], createUser: ["admin", ""], updateUser: ["admin", ""], deleteUser: ["admin", "session only, the administrator's own password again (step-up), cannot remove yourself or the last administrator, must hold what the person holds, audited before anything is erased, another tenant answers 404 (R143-02); ?dryRun=true runs every one of these checks and answers 200 with counts, changing nothing (R150-01)"],
   callExtensionGet: ["ext", "read scope only; the extension decides (S-035)"], callExtensionPost: ["ext", "admin scope; the extension decides"],
   callExtensionPut: ["ext", "admin scope"], callExtensionDelete: ["ext", "admin scope"],
   listIntegrations: ["admin", "tenant from the credential; secrets and tokens never returned"],

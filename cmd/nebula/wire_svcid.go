@@ -106,6 +106,7 @@ func init() {
 			if env.Services != nil && env.Services.Identity != nil {
 				env.Services.Identity.SetReservedUsername(svc.NameTaken)        // R75-02: both directions of the reserved name rule
 				claimUserData(env.Services.Identity, "svcid", svc.OwnerRemoved) // a removed owner ends the identities they owned (R143-02)
+				countUserData(env.Services.Identity, svc.CountUser)
 			}
 			_, _ = svc.SweepLevel(context.Background()) // a level raised while the server was down takes effect at start (X35.3f)
 			c := &svcidCloser{svc: svc, stop: make(chan struct{})}

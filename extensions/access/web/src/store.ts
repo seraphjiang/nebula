@@ -10,6 +10,8 @@ export interface IdentityUse { ownedByMe: boolean; workspace: boolean; mine: str
 export interface Ui { mode: "person" | "resource"; pick: { kind: "user" | "group"; id: string } | null; group: string; identity: string }
 export interface State { ui: Ui; loading: boolean; error: Plain | null; dir: Directory; actor: Actor; busy: boolean; loaded: boolean; truncated: boolean; identities: SvcIdentity[]; svc: { createBlocked: string; credentials: boolean } }
 type Json = Record<string, unknown>;
+/** R150-01: what removing a person erases or hands over, as numbers (DELETE /v1/auth/users/{id} answers `{ dryRun, counts }`). */
+export type RemovalCounts = Partial<Record<"sessions" | "tokens" | "agentConversations" | "feedbackItems" | "personalStorage" | "privateDashboards" | "sharedDashboardsHandedOver" | "otherObjectsHandedOver" | "serviceIdentitiesRevoked" | "channelRecipientEntries", number>>;
 
 export function createStore(ctx: ExtensionContext) {
   const mine = (): readonly string[] => ctx.user.scopes ?? [];
@@ -58,10 +60,12 @@ export function createStore(ctx: ExtensionContext) {
         set({ loading: false, loaded: true, identities, dir, actor: actorOf(ctx.user.id, mine(), dir), truncated: !!ds.nextCursor });
       } catch (e) { if (my === seq) set({ loading: false, error: plainError(e) }); }
     },
-    /** X25.p21-5: remove a person. dry = the checks only (the password, the person, the successor); the real call erases. Throws the plain refusal; reads the list again after the real one. */
-    async removePerson(id: string, password: string, successor: string, dry: boolean): Promise<void> {
-      try { await call("DELETE", "/v1/auth/users/" + encodeURIComponent(id), { password, successor }, dry); } catch (e) { throw plainError(e); }
+    /** X25.p21-5: remove a person. dry = every check of the real call (password, person, successor, what you may remove, last administrator) and the counts of what it would do; the real call erases. Throws the plain refusal; reads the list again after the real one. */
+    async removePerson(id: string, password: string, successor: string, dry: boolean): Promise<RemovalCounts> {
+      let counts: RemovalCounts = {};
+      try { counts = (await call<{ counts?: RemovalCounts }>("DELETE", "/v1/auth/users/" + encodeURIComponent(id), { password, successor }, dry))?.counts ?? {}; } catch (e) { throw plainError(e); }
       if (!dry) await api.load();
+      return counts;
     },
     /** Run one change: first as a dry run (nothing changes, the server may refuse), then for real; then reload. Throws the plain refusal. */
     async commit(fn: (dry: boolean) => Promise<unknown>): Promise<void> {

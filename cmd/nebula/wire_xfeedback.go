@@ -51,6 +51,7 @@ func init() {
 			}
 			if env.Services != nil && env.Services.Identity != nil {
 				claimUserData(env.Services.Identity, "feedback", svc.EraseUser)
+				countUserData(env.Services.Identity, svc.CountUser)
 			}
 			return svc.Module(), svc, nil
 		}

@@ -3,7 +3,15 @@
 import { useState } from "preact/hooks";
 import { Alert, Button, Dialog, Input, Select } from "@nebula/ui";
 import type { Actor, Directory, Subject } from "./model";
-import type { Store } from "./store";
+import type { RemovalCounts, Store } from "./store";
+
+const KINDS: [keyof RemovalCounts, string, string][] = [
+  ["sessions", "sign-in", "sign-ins"], ["tokens", "API token", "API tokens"], ["agentConversations", "assistant conversation", "assistant conversations"], ["feedbackItems", "feedback item", "feedback items"],
+  ["personalStorage", "saved query or setting", "saved queries and settings"], ["privateDashboards", "private dashboard", "private dashboards"], ["serviceIdentitiesRevoked", "service identity (revoked)", "service identities (revoked)"],
+  ["channelRecipientEntries", "notification recipient", "notification recipients"], ["sharedDashboardsHandedOver", "shared dashboard handed over", "shared dashboards handed over"], ["otherObjectsHandedOver", "other object handed over", "other objects handed over"],
+];
+/** The counts the server gave for the removal, as plain phrases. Zero kinds are left out. */
+export function countPhrases(c: RemovalCounts): string[] { return KINDS.filter(([k]) => c[k]).map(([k, one, many]) => `${c[k]} ${c[k] === 1 ? one : many}`); }
 
 export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: Store; dir: Directory; actor: Actor; subject: Subject; busy: boolean; onRemoved: (name: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -12,6 +20,7 @@ export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: S
   const [step, setStep] = useState<"ask" | "sure">("ask");
   const [err, setErr] = useState("");
   const [wait, setWait] = useState(false);
+  const [counts, setCounts] = useState<RemovalCounts | null>(null);
   const me = actor.me ?? "";
   if (subject.kind !== "user") return null;
   const self = subject.id === me;
@@ -19,11 +28,12 @@ export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: S
   const person = dir.people.find((p) => p.id === subject.id);
   const groups = (person?.groups ?? []).length, roles = (person?.roles ?? []).length;
   const leaves = [groups ? `leave ${groups} ${groups === 1 ? "group" : "groups"}` : "", roles ? `lose ${roles} ${roles === 1 ? "role" : "roles"}` : ""].filter(Boolean).join(" and ");
-  const close = () => { setOpen(false); setPw(""); setSuccessor(""); setStep("ask"); setErr(""); };
+  const close = () => { setOpen(false); setPw(""); setSuccessor(""); setStep("ask"); setErr(""); setCounts(null); };
   const chosen = successor || me;
+  const phrases = counts ? countPhrases(counts) : [];
   const check = async () => {
     setErr(""); setWait(true);
-    try { await x.removePerson(subject.id, pw, chosen, true); setStep("sure"); } catch (e) { setErr((e as { text?: string }).text ?? "That did not work. Try again."); } finally { setWait(false); }
+    try { setCounts(await x.removePerson(subject.id, pw, chosen, true)); setStep("sure"); } catch (e) { setErr((e as { text?: string }).text ?? "That did not work. Try again."); } finally { setWait(false); }
   };
   const remove = async () => {
     setErr(""); setWait(true);
@@ -44,6 +54,7 @@ export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: S
           <Input label="Your own password" type="password" autocomplete="current-password" value={pw} data-testid="remove-password" hint="Enter the password you sign in with, to confirm it is you."
             onInput={(e) => { setPw((e.target as HTMLInputElement).value); setStep("ask"); setErr(""); }} />
           {step === "sure" && <Alert tone="warning"><span data-testid="remove-checked">Your password is right and {subject.name} can be removed. Nothing has been erased yet.</span></Alert>}
+          {step === "sure" && counts && <p class="ac-note" data-testid="remove-counts">{phrases.length ? `This will erase or hand over: ${phrases.join(", ")}. Shared content goes to the person you chose.` : "There is nothing stored about them to erase or hand over."}</p>}
           {err && <p class="ac-err" role="alert" data-testid="remove-error">{err}</p>}
           <div class="nb-dialog-actions">
             <Button variant="ghost" data-testid="remove-cancel" onClick={close}>Cancel</Button>

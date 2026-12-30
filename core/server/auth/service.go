@@ -81,9 +81,10 @@ type Service struct {
 	sem          chan struct{}          // bounds concurrent argon2 work (memory)
 	oidc         *oidcClient
 
-	onUserRemoved []func(ctx context.Context, tenantID, userID string) error // erasure hooks (journeys, S-029)
-	onRevoked     []func(ctx context.Context, tenantID, userID string)       // sessions of a user ended by a reset or disable (workflow runs, R65-01)
-	acc           accessState                                                // groups, bindings and the last administrator guard (access.go)
+	onUserRemoved []func(ctx context.Context, tenantID, userID string) error                   // erasure hooks (journeys, S-029)
+	onUserCount   []func(ctx context.Context, tenantID, userID string) (map[string]int, error) // what the hooks would erase or hand over (R150-01)
+	onRevoked     []func(ctx context.Context, tenantID, userID string)                         // sessions of a user ended by a reset or disable (workflow runs, R65-01)
+	acc           accessState                                                                  // groups, bindings and the last administrator guard (access.go)
 
 	extraAuth  []httpapi.Authenticator // other authenticators (trusted proxy) that may identify the user at the consent screen
 	oauthForms map[string]oauthForm
@@ -678,6 +679,14 @@ func (s *Service) OnUserRemoved(h func(ctx context.Context, tenantID, userID str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onUserRemoved = append(s.onUserRemoved, h)
+}
+
+// OnUserCount registers the counting twin of an erasure hook: what the hook would erase or hand over for this person, as numbers under the fixed
+// names of RemovalCounts. It must not change anything. The dry run of a removal sums the counters of every module (R150-01).
+func (s *Service) OnUserCount(f func(ctx context.Context, tenantID, userID string) (map[string]int, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onUserCount = append(s.onUserCount, f)
 }
 
 // OnUserSessionsRevoked registers a hook that runs after a password reset or a disable ended every live session of a person, so

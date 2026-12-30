@@ -56,7 +56,7 @@ func TestRemovingAPersonLeavesTheChannelAllowlists(t *testing.T) {
 		}
 	}
 
-	s.mustStatus(t, "remove", s.Do("DELETE", "/v1/auth/users/"+patID, "", map[string]any{"password": removalPass}, root...), 204)
+	s.mustStatus(t, "remove", s.Do("DELETE", "/v1/auth/users/"+patID, "", map[string]any{"password": removalPass}, root...), 200)
 
 	nd := roDB(t, dir, "notify.db")
 	recipients := func(tn, id string) string {

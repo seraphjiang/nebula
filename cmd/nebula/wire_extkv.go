@@ -38,6 +38,7 @@ func init() {
 			}
 			if env.Services != nil && env.Services.Identity != nil { // a removed person's snapshot rows go with them
 				claimUserData(env.Services.Identity, "extkv", svc.EraseUser)
+				countUserData(env.Services.Identity, svc.CountUser)
 				if ue, ok := env.Store.(interface {
 					EraseUser(context.Context, string, string) error
 				}); ok {

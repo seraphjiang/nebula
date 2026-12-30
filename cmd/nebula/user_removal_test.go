@@ -101,12 +101,12 @@ func TestRemovingAPersonErasesWhatIsStoredAboutThem(t *testing.T) {
 	s.mustStatus(t, "yourself", s.Do("DELETE", "/v1/auth/users/"+rootID, "", body(removalPass), root...), 409)
 	s.mustStatus(t, "unknown person", s.Do("DELETE", "/v1/auth/users/u_nobody", "", body(removalPass), root...), 404)
 	s.mustStatus(t, "unknown successor", s.Do("DELETE", del, "", map[string]any{"password": removalPass, "successor": "u_nobody"}, root...), 422)
-	s.mustStatus(t, "dry run", s.Do("DELETE", del+"?dryRun=true", "", body(removalPass), root...), 200, 204)
+	s.mustStatus(t, "dry run", s.Do("DELETE", del+"?dryRun=true", "", body(removalPass), root...), 200)
 	if countWhere(t, roDB(t, dir, "auth.db"), `SELECT COUNT(*) FROM users WHERE id=?`, patID) != 1 {
 		t.Fatal("a refused or dry run removal removed the person")
 	}
 
-	s.mustStatus(t, "remove", s.Do("DELETE", del, "", body(removalPass), root...), 204)
+	s.mustStatus(t, "remove", s.Do("DELETE", del, "", body(removalPass), root...), 200)
 
 	// pat is gone and so is everything pat held
 	s.mustStatus(t, "pat signs in", s.Do("POST", "/auth/login", "", map[string]string{"username": "pat", "password": removalPass}), 401)

@@ -60,6 +60,9 @@ func init() {
 			}
 			currentNotify = svc
 			if env.Services.Identity != nil { // R149-01: a removed person leaves every channel's allowlist
+				countUserData(env.Services.Identity, func(ctx context.Context, tn, id string) (map[string]int, error) {
+					return svc.CountUser(ctx, tn, id, tenant.AddressesFrom(ctx))
+				})
 				claimUserData(env.Services.Identity, "notify", func(ctx context.Context, tn, id string) error {
 					return svc.EraseUser(ctx, tn, id, tenant.AddressesFrom(ctx))
 				})

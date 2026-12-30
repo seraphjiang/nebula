@@ -920,6 +920,15 @@ func (s *Service) Module() httpapi.Module {
 	}}
 }
 
+// CountUser is what EraseUser would delete, as a number of items (R150-01).
+func (s *Service) CountUser(ctx context.Context, tenantID, userID string) (map[string]int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM feedback WHERE tenant=? AND user_id=?`, tenantID, userID).Scan(&n); err != nil {
+		return nil, err
+	}
+	return map[string]int{"feedbackItems": n}, nil
+}
+
 // EraseUser is the erasure hook of a removed person (S-029, R143-02): their feedback items (text, screenshot, context and the comments under
 // them) and the comments they wrote on other items are deleted.
 func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error {

@@ -41,3 +41,18 @@ func (s *Service) OwnerRemoved(ctx context.Context, tenantID, userID string) err
 	}
 	return nil
 }
+
+// CountUser is how many identities OwnerRemoved would revoke (R150-01).
+func (s *Service) CountUser(ctx context.Context, tenantID, userID string) (map[string]int, error) {
+	xs, err := s.db.list(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	for _, x := range xs {
+		if x.Owner == userID && x.State != StateRevoked {
+			n++
+		}
+	}
+	return map[string]int{"serviceIdentitiesRevoked": n}, nil
+}

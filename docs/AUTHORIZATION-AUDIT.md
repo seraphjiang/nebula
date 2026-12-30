@@ -151,7 +151,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/auth/users` | listUsers | admin | explicit | no | admin |  |
 | POST `/v1/auth/users` | createUser | admin | explicit | no | admin |  |
 | PATCH `/v1/auth/users/{id}` | updateUser | admin | explicit | no | admin |  |
-| DELETE `/v1/auth/users/{id}` | deleteUser | admin | explicit | no | admin | session only, the administrator's own password again (step-up), cannot remove yourself or the last administrator, must hold what the person holds, audited before anything is erased, another tenant answers 404 (R143-02) |
+| DELETE `/v1/auth/users/{id}` | deleteUser | admin | explicit | no | admin | session only, the administrator's own password again (step-up), cannot remove yourself or the last administrator, must hold what the person holds, audited before anything is erased, another tenant answers 404 (R143-02); ?dryRun=true runs every one of these checks and answers 200 with counts, changing nothing (R150-01) |
 | GET `/v1/x/{extId}/{path}` | callExtensionGet | read | explicit | no | ext | read scope only; the extension decides (S-035) |
 | POST `/v1/x/{extId}/{path}` | callExtensionPost | admin | explicit | no | ext | admin scope; the extension decides |
 | PUT `/v1/x/{extId}/{path}` | callExtensionPut | admin | explicit | no | ext | admin scope |

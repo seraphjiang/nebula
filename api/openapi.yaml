@@ -1384,13 +1384,13 @@ paths:
       tags: [auth]
       summary: Remove a person and erase what Nebula stores about them (admin, confirm with your own password)
       description: |
-        Erases the person's sessions, tokens, agent conversations, feedback, journeys, personal extension storage and the other personal records, and hands content they owned that other people use (shared dashboards and the like) to the successor. Service identities they owned are disabled, not handed over. Audit rows keep the person's opaque id and nothing else (docs/PRIVACY.md). Needs a signed-in administrator session and the administrator's own current password (step-up). You cannot remove yourself and the last administrator cannot be removed. A person of another tenant answers 404.
+        Erases the person's sessions, tokens, agent conversations, feedback, journeys, personal extension storage and the other personal records, and hands content they owned that other people use (shared dashboards and the like) to the successor. Service identities they owned are disabled, not handed over. Audit rows keep the person's opaque id and nothing else (docs/PRIVACY.md). Needs a signed-in administrator session and the administrator's own current password (step-up). You cannot remove yourself and the last administrator cannot be removed. A person of another tenant answers 404. With `?dryRun=true` every check of the real call runs (the step-up and its lockout, yourself, the successor, the hold rules, the last administrator) and nothing is changed or audited as a removal; the answer is 200 with the counts.
       parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/UserDelete" } } }
       responses:
-        "204": { description: Removed }
+        "200": { description: "With ?dryRun=true every check ran and nothing was changed: `counts` is what the real call would erase or hand over. Without it the person is removed and `counts` is what was erased or handed over. Numbers only, never a name.", content: { application/json: { schema: { $ref: "#/components/schemas/UserRemoval" } } } }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M4 (vault, datasources)
   # >>> paths:M5 (wasm)
@@ -5157,6 +5157,28 @@ components:
       properties:
         password: { type: string, writeOnly: true, maxLength: 1024, description: The signed-in administrator's own current password (step-up). }
         successor: { type: string, maxLength: 128, description: "The active administrator who takes over shared content the person owned. Default: the caller." }
+    UserRemoval:
+      type: object
+      required: [dryRun, counts]
+      additionalProperties: false
+      properties:
+        dryRun: { type: boolean }
+        counts:
+          type: object
+          description: Per kind, how many were erased or handed over. Kinds a module did not report are 0.
+          additionalProperties: false
+          required: [sessions, tokens, agentConversations, feedbackItems, personalStorage, privateDashboards, sharedDashboardsHandedOver, otherObjectsHandedOver, serviceIdentitiesRevoked, channelRecipientEntries]
+          properties:
+            sessions: { type: integer, minimum: 0 }
+            tokens: { type: integer, minimum: 0 }
+            agentConversations: { type: integer, minimum: 0 }
+            feedbackItems: { type: integer, minimum: 0 }
+            personalStorage: { type: integer, minimum: 0, description: Rows of personal extension storage (saved queries, settings). }
+            privateDashboards: { type: integer, minimum: 0, description: Dashboards nobody else can reach, erased. }
+            sharedDashboardsHandedOver: { type: integer, minimum: 0, description: Shared dashboards handed to the successor. }
+            otherObjectsHandedOver: { type: integer, minimum: 0 }
+            serviceIdentitiesRevoked: { type: integer, minimum: 0 }
+            channelRecipientEntries: { type: integer, minimum: 0, description: Notification channel allowlist entries (their id and known address) removed. }
     # >>> schemas:M4
     # >>> schemas:M5
     # >>> schemas:M6

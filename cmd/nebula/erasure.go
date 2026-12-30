@@ -133,3 +133,9 @@ func claimUserData(id *auth.Service, name string, h func(ctx context.Context, te
 		return nil
 	})
 }
+
+// countUserData registers the counting twin of a hook: the dry run of a removal sums what each module would erase or hand over, as numbers
+// (R150-01). A hook without a twin simply adds nothing to the counts.
+func countUserData(id *auth.Service, f func(ctx context.Context, tenantID, userID string) (map[string]int, error)) {
+	id.OnUserCount(f)
+}

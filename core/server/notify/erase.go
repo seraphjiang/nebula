@@ -16,13 +16,7 @@ import (
 // ends with no recipient at all is reported: an audit row for each and one notice to the tenant's administrators. It never widens a channel:
 // the new hash is adopted as approved only when the old one was, so a removal does not send an approved channel back to review.
 func (s *Service) EraseUser(ctx context.Context, tenantID, userID string, addrs []string) error {
-	gone := map[string]bool{userID: true}
-	for _, a := range addrs {
-		if a != "" {
-			gone[strings.ToLower(a)] = true
-		}
-	}
-	has := func(v string) bool { return gone[v] || gone[strings.ToLower(v)] }
+	gone, has := goneSet(userID, addrs)
 	chs, err := s.db.channels(ctx, tenantID)
 	if err != nil {
 		return err
@@ -31,18 +25,7 @@ func (s *Service) EraseUser(ctx context.Context, tenantID, userID string, addrs 
 	var emptied []*Channel
 	for _, c := range chs {
 		n := len(c.Recipients.Users) + len(c.Recipients.Domains) + len(c.Recipients.External)
-		var us []string
-		for _, u := range c.Recipients.Users {
-			if !has(u) {
-				us = append(us, u)
-			}
-		}
-		var ex []External
-		for _, e := range c.Recipients.External {
-			if !has(e.Address) {
-				ex = append(ex, e)
-			}
-		}
+		us, ex := keep(c.Recipients, has)
 		dropped := len(c.Recipients.Users) - len(us) + len(c.Recipients.External) - len(ex)
 		if dropped == 0 {
 			continue
@@ -92,4 +75,44 @@ func (d *db) eraseAddresses(ctx context.Context, tn string, gone map[string]bool
 		_, _ = d.ExecContext(ctx, `UPDATE nt_delivery SET state='suppressed', reason='recipient removed', payload=NULL, done_at=? WHERE tenant=? AND state='queued' AND payload IS NOT NULL AND instr(lower(CAST(payload AS TEXT)), lower(?))>0`, ms(time.Now()), tn, a)
 		_, _ = d.ExecContext(ctx, `UPDATE nt_delivery SET payload=NULL WHERE tenant=? AND payload IS NOT NULL AND state<>'queued' AND instr(lower(CAST(payload AS TEXT)), lower(?))>0`, tn, a)
 	}
+}
+
+func goneSet(userID string, addrs []string) (map[string]bool, func(string) bool) {
+	gone := map[string]bool{userID: true}
+	for _, a := range addrs {
+		if a != "" {
+			gone[strings.ToLower(a)] = true
+		}
+	}
+	return gone, func(v string) bool { return gone[v] || gone[strings.ToLower(v)] }
+}
+
+// keep is the allowlist without the person.
+func keep(r Recipients, has func(string) bool) (users []string, external []External) {
+	for _, u := range r.Users {
+		if !has(u) {
+			users = append(users, u)
+		}
+	}
+	for _, e := range r.External {
+		if !has(e.Address) {
+			external = append(external, e)
+		}
+	}
+	return users, external
+}
+
+// CountUser is how many allowlist entries EraseUser would remove (R150-01); it changes nothing.
+func (s *Service) CountUser(ctx context.Context, tenantID, userID string, addrs []string) (map[string]int, error) {
+	_, has := goneSet(userID, addrs)
+	chs, err := s.db.channels(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	for _, c := range chs {
+		us, ex := keep(c.Recipients, has)
+		n += len(c.Recipients.Users) - len(us) + len(c.Recipients.External) - len(ex)
+	}
+	return map[string]int{"channelRecipientEntries": n}, nil
 }
