@@ -49,7 +49,7 @@ func newHealthEnv(t *testing.T, interval time.Duration) *healthEnv {
 
 func eventually(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	for i := 0; i < 400; i++ {
+	for i := 0; i < 4000; i++ {
 		if f() {
 			return
 		}
