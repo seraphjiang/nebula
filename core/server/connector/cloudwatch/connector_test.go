@@ -401,17 +401,15 @@ func TestLogsCallerCancellation(t *testing.T) {
 		t.Fatalf("want context.Canceled, got %v", err)
 	}
 	// StopQuery goes out after the cancel; wait for it (up to 5 s) instead of a fixed 50 ms that a loaded machine misses (X25.flake-14).
-	var last string
 	var all []string
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		f.mu.Lock()
 		all = append([]string(nil), f.requests...)
 		f.mu.Unlock()
-		if len(all) > 0 {
-			last = all[len(all)-1]
-		}
-		if last == logsTarget+"StopQuery" {
-			return
+		for _, r := range all { // a poll already in flight may land after StopQuery; the request only ever goes out on cancel (X25.flake-19)
+			if r == logsTarget+"StopQuery" {
+				return
+			}
 		}
 	}
 	t.Fatalf("StopQuery not sent on cancel: %v", all)
