@@ -217,11 +217,23 @@ test("p21a: a panel refused for query rate (429, Retry-After 3) counts down on i
     await b.put("rate", { id: "rate", name: "Rate", timeRange: { from: "now-1h", to: "now" }, panels: [{ id: "p", title: "Cpu", viz: { type: "nebula.viz.stat", options: {} }, queries: [{ ref: "A", datasourceId: b.prom, query: { type: "range", expr: "process_cpu_usage" } }], x: 0, y: 0, w: 6, h: 5 }], variables: [], requires: [], schemaVersion: 2, updatedAt: T });
     const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/rate");
     const refuse = (headers) => page.route(/\/v1\/datasources\/[^/]+\/query$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
+    // R126-01: watch the panel's Retry button from the first frame it exists in: it must never be enabled at that moment (no one-render flash)
+    await page.addInitScript(() => {
+      window.__retrySeen = [];
+      const deep = (root, out) => { root.querySelectorAll("*").forEach((e) => { if (e.matches("[data-testid=retry]")) out.push(e); if (e.shadowRoot) deep(e.shadowRoot, out); }); return out; };
+      const look = () => deep(document, []).forEach((b) => { if (!b.__seen) { b.__seen = true; window.__retrySeen.push({ disabled: b.disabled, name: b.getAttribute("aria-label"), text: b.textContent }); } });
+      const watch = (root) => { new MutationObserver(() => { look(); root.querySelectorAll("*").forEach((e) => { if (e.shadowRoot && !e.shadowRoot.__w) { e.shadowRoot.__w = true; watch(e.shadowRoot); } }); }).observe(root, { childList: true, subtree: true }); };
+      watch(document);
+    });
     await refuse({ "Retry-After": "3" });
     await page.reload();
     const retry = page.locator('[data-panel="p"]').getByTestId("retry");
     await expect(retry).toBeDisabled({ timeout: 20000 });
     await expect(retry).toContainText(/Try again in [123]s/);
+    const first = await page.evaluate(() => window.__retrySeen[0]);
+    expect(first.disabled, "disabled on the first render after the error").toBe(true);
+    // label in name: the accessible name contains the visible text, then the panel title
+    for (const sec of [3, 2, 1]) { const nm = await retry.getAttribute("aria-label"), vis = (await retry.innerText()).trim(); if (nm) { expect(nm).toContain(vis); expect(nm).toMatch(/, Cpu$/); break; } void sec; }
     await expect(retry).toBeEnabled({ timeout: 8000 });
     await expect(retry).toContainText("Retry");
     await page.unroute(/\/v1\/datasources\/[^/]+\/query$/);

@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- R126-01 (p22a): the Dashboards panel Retry is disabled from the first render after a query-rate refusal (the wait is computed from the error, no enabled flash), and its accessible name starts with the visible text ("Try again in 3s, <panel>").
 - p21a, R125-01..03: Try again counts down ("Try again in Ns") for query-rate refusals in Trace and in a Dashboards panel too; Explorer, Metrics and Trace now keep the status and Retry-After of a failed query call (the p20a countdown did not reach them before); the ticking label is hidden from screen readers and the button name is set once; only a 429 sets the wait, a 503 with Retry-After does not; the font weight guard says "non-literal weight".
 - Font and test hardening (R124-01..03): the font script really drops STAT and installs fonttools and brotli with pip hashes; the weight guard knows attributes, JSX props, setAttribute and canvas font strings; the Help and Traces axe tests emulate reduced motion instead of waiting for transitions.
 

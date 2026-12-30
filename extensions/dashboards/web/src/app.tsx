@@ -424,6 +424,7 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
   const [err, setErr] = useState<unknown>("");
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(0);
+  const [errAt, setErrAt] = useState(0);
   // Variables are filled in before the query runs; the key holds the filled-in query, so only panels that read a changed variable reload.
   const queries = useMemo(() => panel.queries.map((q) => ({ ...q, query: interpolateDeep(q.query, values) })), [panel.queries, values]);
   const qkey = JSON.stringify([queries, range]);
@@ -437,14 +438,15 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
     // One result with the frames of every query, in order (frame names carry the query ref when the connector left them empty).
     Promise.all(queries.map((q) => ctx.data.query(q.datasourceId, { query: q.query, timeRange: range, maxRows: q.maxRows ?? 1000, signal: ac.signal })))
       .then((rs) => { if (!ac.signal.aborted) { setRes({ ...rs[0]!, frames: rs.flatMap((r, i) => (rs.length > 1 ? r.frames.map((f) => ({ ...f, name: f.name || queries[i]!.ref })) : r.frames)) }); setBusy(false); } },
-        (e) => { if (!ac.signal.aborted) { setErr(e); setRes(null); setBusy(false); } });
+        (e) => { if (!ac.signal.aborted) { setErrAt(Date.now()); setErr(e); setRes(null); setBusy(false); } });
     return () => ac.abort();
   }, [ctx, qkey, tick, again]); // eslint-disable-line react-hooks/exhaustive-deps
   const why = err ? humanError(err) : null;
-  // a query-rate refusal (429 with Retry-After): the button is off and counts down (X25.p16-9, p21a)
-  const [wait, setWait] = useState(0);
-  useEffect(() => { setWait(why?.retryAfter ?? 0); }, [err]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((n) => n - 1), 1000); return () => clearTimeout(t); }, [wait]);
+  // a query-rate refusal (429 with Retry-After): the button is off and counts down (X25.p16-9, p21a). The wait is computed from the error and the time it arrived,
+  // so the very first render after the error already has it (R126-01: no one-render enabled flash).
+  const [now, setNow] = useState(() => Date.now());
+  const wait = why?.retryAfter ? Math.max(0, Math.ceil(why.retryAfter - Math.max(0, now - errAt) / 1000)) : 0;
+  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setNow(Date.now()), 1000); return () => clearTimeout(t); }, [wait, now]);
   useEffect(() => { report(panel.id, why?.summary ?? ""); return () => report(panel.id, ""); }, [report, panel.id, why?.summary]);
   if (why) {
     const fixable = !queries[0]?.datasourceId || /no longer exists/.test(why.summary);
@@ -458,7 +460,7 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
           : <div class="gp-err-text"><span class="gp-err-sum" title={plain(why.summary)}>{why.summary}</span><ErrDetails detail={why.detail} /></div>}
         {fixable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Choose source</Button>
           : editable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Edit panel</Button>
-          : <Button size="sm" variant="ghost" loading={busy} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try ${panel.title} again in ${why.retryAfter} seconds` : `Try ${panel.title} again`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />{wait > 0 ? <span aria-hidden="true">Try again in {wait}s</span> : "Retry"}</Button>}
+          : <Button size="sm" variant="ghost" loading={busy} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try again in ${wait}s, ${panel.title}` : `Try ${panel.title} again`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />{wait > 0 ? <span aria-hidden="true">Try again in {wait}s</span> : "Retry"}</Button>}
       </div>
     );
   }
