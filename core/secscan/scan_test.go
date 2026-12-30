@@ -697,3 +697,46 @@ func TestScannerCatchesTheHostileFixture(t *testing.T) {
 		t.Fatal("the hostile fixture must fail the high threshold")
 	}
 }
+
+// R129-07: every access-class permission a shipped first-party manifest asks for is decided by name in the built-in
+// allowlist, and a permission nobody decided on is not covered by a neighbouring entry of the same extension.
+func TestFirstPartyAccessPermissionsAreDecidedByName(t *testing.T) {
+	al := DefaultAllowlist()
+	read := func(perms ...string) map[string][]byte {
+		b, _ := json.Marshal(map[string]any{"id": "nebula.access", "permissions": perms})
+		return map[string][]byte{"nebula.json": b}
+	}
+	r := ScanFiles("t", read("access:admin", "access:share"), Options{Allowlist: al, Extension: "nebula.access", Ext: true})
+	n := 0
+	for _, f := range r.Findings {
+		if f.Rule == "MAN-PERM-ACCESS" {
+			n++
+			if !f.Allowlisted {
+				t.Errorf("the listed permission must be covered: %+v", f)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("want 2 findings, got %d", n)
+	}
+	for _, p := range []string{"agent:admin", "center:admin"} {
+		r := ScanFiles("t", read(p), Options{Allowlist: al, Extension: "nebula.access", Ext: true})
+		seen := false
+		for _, f := range r.Findings {
+			if f.Rule == "MAN-PERM-ACCESS" {
+				seen = true
+				if f.Allowlisted {
+					t.Errorf("%s is not in the allowlist for nebula.access", p)
+				}
+			}
+		}
+		if !seen {
+			t.Errorf("%s must still be reported", p)
+		}
+	}
+	for _, e := range al.Entries {
+		if e.Rule == "MAN-PERM-ACCESS" && e.Contains == "" {
+			t.Errorf("entry for %s must name the permission it covers", e.Extension)
+		}
+	}
+}

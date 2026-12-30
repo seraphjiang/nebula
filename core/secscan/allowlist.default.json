@@ -12,24 +12,35 @@
       "rule": "MAN-PERM-ACCESS",
       "path": "nebula.json",
       "extension": "nebula.dashboards",
+      "contains": "access:share",
       "justification": "First-party Dashboards holds access:share for its Share dialog (R51-06)."
     },
     {
       "rule": "MAN-PERM-ACCESS",
       "path": "nebula.json",
       "extension": "nebula.access",
+      "contains": "access:admin",
       "justification": "First-party Access page: access:admin is its function; the server still needs an administrator session (R60-02)."
     },
     {
       "rule": "MAN-PERM-ACCESS",
       "path": "nebula.json",
+      "extension": "nebula.access",
+      "contains": "access:share",
+      "justification": "First-party Access page: access:share lets the owner of a service identity grant use on it to one person or group at a time, through /v1/resources/*/grants; it cannot grant to everyone. This entry records an accepted first-party request and grants nothing on any running server (R129-07)."
+    },
+    {
+      "rule": "MAN-PERM-ACCESS",
+      "path": "nebula.json",
       "extension": "nebula.workflows",
+      "contains": "access:share",
       "justification": "First-party Workflows page: access:share is for granting Can run it and approving a creator delegation, both session only (X41.3)."
     },
     {
       "rule": "MAN-PERM-ACCESS",
       "path": "nebula.json",
       "extension": "nebula.center",
+      "contains": "center:admin",
       "justification": "First-party Extension center page (X45.2e): the SDK guard refuses every /v1/center call without center:admin; the server still decides each call by the signed-in person (a publisher reaches only own objects, review and publish need an administrator session)."
     }
   ]

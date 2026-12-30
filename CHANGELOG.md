@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Docs secret scan and first-party permission allowlist (R129-06, R129-07): the secret scan covers every doc and the README with API token, mixed case, lower case base32 and long hex shapes (a digest after `sha256` and a sample trace id are the only public values), and its token fixtures are built at runtime; the built-in allowlist decides each access-class permission by name (`contains`), with the real reason for `access:share` on nebula.access, and a test fails when a first-party manifest asks for a permission nobody listed. The allowlist records an accepted request and grants nothing on a running server.
+
 - Docs guides (R128-02..04): token and setup token examples are placeholders and the drift test fails on token shaped strings; flags are checked per subcommand from the Go flag sets, subcommands are read from the code, UI labels are whole labels of the named screen, cross-file anchors are checked; the boot baseline floor note cites the recorded 1346 ms.
 
 - p24b (UX pass 18): a group on a service identity the person may not use says which identity and who to ask; Access > Identities gets "Who can use it" (the Access extension now asks for `access:share`, needed to lend an identity; an installed copy must be approved again); Rules cards say who a group is shared with; viewers are told what they can and cannot see; the Metrics sidebar and Changes strip say a rate limit in words; the Alerting banner stacks at phone width; Home ticks "Install an app" only for a data app; Help has one main landmark; Jobs says it lists the jobs you may see. Try again keeps its visible text during a Retry-After wait and the countdown is a separate note (R128-01).

@@ -176,19 +176,31 @@ test("no real looking secret in the guides: placeholders only", () => {
   const files = [];
   const w = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) w(p); else if (/\.md$/.test(e.name)) files.push(p); } };
   w(docsDir);
-  const hits = (t) => [
+  const files2 = [...files, join(root, "README.md")];
+  // The shapes of the secrets this product hands out, as one rule set for every doc: the API token, a mixed case base64url
+  // run (setup token), a lower case base32 run (service identity credential) and a long hex run (key material).
+  const hits = (t, own = true) => [
     ...[...t.matchAll(/nbl_[A-Za-z0-9_-]{20,}/g)].map((m) => "API token " + m[0].slice(0, 12) + "..."),
-    // any 32+ character base64url run with upper case, lower case and a digit that is not hex and not a public key
-    ...[...t.matchAll(/[A-Za-z0-9_-]{32,}/g)].map((m) => m[0]).filter((v) => !/^[0-9a-f]+$/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v) && !v.startsWith("RW") && !v.startsWith("nbl_")).map((v) => "token shaped " + v.slice(0, 12) + "..."),
+    // the mixed case rule is for the three guides: other docs hold ids and test names of that length
+    ...(own ? [...t.matchAll(/[A-Za-z0-9_-]{32,}/g)] : []).map((m) => m[0]).filter((v) => !/^[0-9a-f]+$/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v) && !v.startsWith("RW") && !v.startsWith("nbl_")).map((v) => "token shaped " + v.slice(0, 12) + "..."),
+    ...[...t.matchAll(/(?<![A-Za-z0-9_-])[a-z2-7]{26,}(?![A-Za-z0-9_-])/g)].map((m) => m[0]).filter((v) => /[a-z]/.test(v) && /[2-7]/.test(v)).map((v) => "base32 secret " + v.slice(0, 8) + "..."),
+    // a digest printed after the word sha256 and a trace id in a sample payload are public values, anything else hex is a key
+    ...[...t.matchAll(/(?<!sha256\s+|traceId"\s*:\s*")(?<![A-Za-z0-9_-])[0-9a-f]{32,}(?![A-Za-z0-9_-])/g)].map((m) => m[0]).filter((v) => /[a-f]/.test(v) && /\d/.test(v)).map((v) => "hex secret " + v.slice(0, 8) + "..."),
   ];
-  assert.deepEqual(hits("a nbl_gZfKBd40McgS6XgVMC5_VtP6XyuR_58KRTKD6ZiHnPc b"), ["API token nbl_gZfKBd40..."], "the check sees an API token");
-  assert.ok(hits('{"token":"-Wq-5zK1-hvWWLDEL5FLshoKMSrOSRb9"}').length > 0, "the check sees a setup token");
+  // The fixtures are built here, so this file holds no token shaped literal itself.
+  const api = ["nbl_gZfKBd40McgS6XgV", "MC5_VtP6XyuR_58KRTKD6ZiHnPc"].join("");
+  const setup = ["-Wq-5zK1-hvWWLDEL", "5FLshoKMSrOSRb9"].join("");
+  const b32 = ["mfrggzdf", "mzthi3tpnr", "uwy3dp", "nzsxg4a"].join("");
+  const hex = ["9f86d081884c7d65", "9a2feaa0c55ad015", "a3bf4f1b2b0b822c"].join("");
+  assert.deepEqual(hits("a " + api + " b"), ["API token nbl_gZfKBd40..."], "the check sees an API token");
+  assert.ok(hits(`{"token":"${setup}"}`).length > 0, "the check sees a setup token");
+  assert.ok(hits(`identity key ${b32}`).length > 0, "the check sees a base32 secret");
+  assert.ok(hits(`key: ${hex}`).length > 0, "the check sees a hex secret");
+  assert.deepEqual(hits(`sha256 ${hex}${hex}`), [], "a digest after sha256 is public");
   assert.deepEqual(hits("nbl_<43 characters, shown once> <setup-token-printed-at-start>"), []);
-  for (const f of files) {
-    const own = /GETTING-STARTED|EXTENSION-GUIDE|API-GUIDE/.test(f);
+  for (const f of files2) {
     const t = readFileSync(f, "utf8");
-    const bad = own ? hits(t) : [...t.matchAll(/nbl_[A-Za-z0-9_-]{20,}/g)].map((m) => "API token " + m[0].slice(0, 12) + "...");
-    assert.deepEqual(bad, [], `${f.slice(root.length + 1)} shows a secret: use a placeholder such as nbl_<your-token>`);
+    assert.deepEqual(hits(t, /GETTING-STARTED|EXTENSION-GUIDE|API-GUIDE/.test(f)), [], `${f.slice(root.length + 1)} shows a secret: use a placeholder such as nbl_<your-token>`);
   }
 });
 
