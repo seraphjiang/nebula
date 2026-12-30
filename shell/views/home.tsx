@@ -44,7 +44,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const [extsMore, setExtsMore] = useState(false); // R40-03: more pages exist than Home reads, so the counts read "N+"
   const [health, setHealth] = useState<Record<string, Health>>({});
   const [alerts, setAlerts] = useState<AlertState | null>(null); // X25.p13-2: alerts firing now (null: unknown, or the person may not read alerts)
-  const [chainBroken, setChainBroken] = useState(false); // X25.p22-6: the audit chain failed its check (admins only)
+  const [chainBroken, setChainBroken] = useState<string | null>(null); // X25.p22-6: the audit chain failed its check (admins only)
   const [refreshing, setRefreshing] = useState(false); // an admin's explicit refresh (POST /v1/datasources/health/refresh), itself rate limited by the server
   const [refreshNote, setRefreshNote] = useState("");
   const [healthLoaded, setHealthLoaded] = useState(false);
@@ -59,7 +59,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 50 }, ac.signal).then((r) => {
       setDs(r.items ?? []);
     }).catch(() => { if (!ac.signal.aborted) setDs([]); });
-    if (p.isAdmin) void checkAudit(p.api).then((r) => { if (!ac.signal.aborted && r.ok && r.audit.state === "broken") setChainBroken(true); });
+    if (p.isAdmin) void checkAudit(p.api).then((r) => { if (!ac.signal.aborted && r.ok && r.audit.state === "broken") setChainBroken(r.audit.reason ?? "The audit log does not check out."); });
     if (p.isAdmin) (async () => {
       // Follow nextCursor (up to EXT_PAGES pages); when pages are still left the counts read "N+", never a silent cut.
       const all: Ext[] = []; let cursor: string | undefined;
@@ -156,7 +156,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
         </div>
       </div>
 
-      {chainBroken && <div class="nbh-chain" role="alert" data-testid="home-chain-broken"><strong>The audit log chain is broken.</strong> Treat the log as altered. <a href="/settings" onClick={go("/settings")}>Open Settings, Workspace</a>.</div>}
+      {chainBroken && <div class="nbh-chain" role="alert" data-testid="home-chain-broken"><strong>The audit log chain is broken.</strong> {chainBroken} Treat the log as altered. <a class="nb-link" href="/settings" onClick={go("/settings")}>Open Settings, Workspace</a>.</div>}
 
       {signals.length > 0 && (
         <nav class="nbh-signals" aria-label="Investigate" data-testid="home-signals">

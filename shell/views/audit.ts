@@ -2,7 +2,7 @@
 import { ApiError, type Api } from "./api";
 import { tryAgainIn } from "../../extensions/_shared/src/plain";
 
-export interface Audit { state: "ok" | "broken"; checkedAt: string; anchor: string; anchorConfigured?: boolean; reason?: string }
+export interface Audit { state: "ok" | "broken"; checkedAt: string; anchor: string; anchorConfigured: boolean; reason?: string }
 export type AuditResult = { ok: true; audit: Audit; at: number } | { ok: false; text: string; wait: number };
 
 let last: { at: number; result: AuditResult } | null = null;
@@ -20,7 +20,7 @@ export async function checkAudit(api: Api, force = false): Promise<AuditResult> 
   }
 }
 export const forgetAudit = () => { last = null; };
-export const anchorOn = (a: Audit) => a.anchorConfigured ?? a.anchor !== "none";
+export const anchorOn = (a: Audit) => a.anchorConfigured;
 export const auditState = (a: Audit) => (a.state === "ok" ? "Sound" : "Broken");
 export const anchorText = (a: Audit) => anchorOn(a)
   ? (a.anchor === "mismatch" ? "An external anchor is configured and does not match the chain." : "An external anchor is configured.")

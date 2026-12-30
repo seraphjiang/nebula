@@ -146,7 +146,7 @@ test("X25.71: a 501 is one product sentence with no operation, milestone or doc 
 
 test("R152-01: a locked step-up says why and when to try again, in the server's wait, not the shared 60 second cap", async () => {
   assert.match(M.plainError({ status: 429, code: "locked", wait: 840, retryAfter: 60 }).text, /Too many wrong passwords.*Try again in 14 minutes\./);
-  assert.match(M.plainError({ status: 429, code: "locked", wait: 30 }).text, /Try again in 1 minute\./);
+  assert.match(M.plainError({ status: 429, code: "locked", wait: 30 }).text, /Try again in 30 seconds\./);
   assert.match(M.plainError({ status: 429, code: "locked" }).text, /Try again in a few minutes\./);
   assert.doesNotMatch(M.plainError({ status: 429, code: "locked", wait: 840 }).text, /Too many requests|few seconds/, "not the generic rate sentence");
   assert.equal(M.plainError({ status: 429, code: "rate_limited", retryAfter: 5 }).retryAfter, 5, "other 429 keep the shared wait");

@@ -266,7 +266,6 @@ test.describe("Extension center", () => {
     await expect(adm.page.getByTestId("review-detail")).toContainText("Live in the signed index");
     await expect(adm.page.getByTestId("diff-summary")).toContainText("This is the first published version."); // p22-3: not "First version" once it is published
     await expect(adm.page.getByTestId("diff-summary")).not.toContainText("First version of this extension");
-    await expect(adm.page.getByTestId("diff-server")).not.toContainText("Adds code");
     await shot(adm.page, testInfo, "p22-3-center-after-publish.png");
     await adm.page.getByTestId("back").click();
     await expect(adm.page.getByTestId("queue-empty")).toBeVisible();

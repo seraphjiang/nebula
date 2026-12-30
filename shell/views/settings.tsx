@@ -128,7 +128,7 @@ function SecurityRow(p: { api: Api }) {
     <div data-testid="settings-security">
       {!r && <p class="nbv-muted">Checking the audit log.</p>}
       {r?.ok && <>
-        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : `The audit log chain does not check out${r.audit.reason ? ": " + r.audit.reason.replace(/[.\s]+$/, "") : ""}. Treat the log as altered and tell the person who runs this server.`} Last checked {when}.</p>
+        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : `${r.audit.reason ?? "The audit log chain does not check out."} Treat the log as altered and tell the person who runs this server.`} Last checked {when}.</p>
         <p class="nbv-muted" data-testid="settings-audit-anchor">{anchorText(r.audit)}</p>
       </>}
       {r && !r.ok && <p role="alert" data-testid="settings-audit-error">{r.text}{left > 0 && <span aria-hidden="true"> ({left} s)</span>}</p>}

@@ -37,7 +37,7 @@ test("settings hub: grouped sections open on Account, Data sources is not a sect
   assert.match(m.q('[data-testid="settings-account"]').textContent!, /acme/);
   await click(byText(m, '[role="tab"]', "Workspace")!);
   assert.match(m.q('[data-testid="settings-datasources-missing"]').textContent!, /Install the Datasources extension/, "no extension page: say what to install");
-  assert.equal(m.qa('[data-testid="settings-workspace"] input, [data-testid="settings-workspace"] button').length, 0, "read only");
+  assert.equal(m.qa('[data-testid="settings-workspace"] input, [data-testid="settings-workspace"] button:not([data-testid="settings-audit-again"])').length, 0, "read only");
   await click(byText(m, '[role="tab"]', "From extensions")!);
   assert.match(m.q('[data-testid="settings-page-x.alerts"]').textContent!, /Alerts settings/);
   m.unmount();

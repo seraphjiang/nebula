@@ -61,7 +61,7 @@ test("X25.p22-7: a secret key pasted into Trust key says it looks like a secret 
 
 test("X25.p22-6: Settings shows the audit chain once, Check again honors the wait, and Home warns when it is broken", async ({ browser }, testInfo) => {
   let calls = 0;
-  const okBody = JSON.stringify({ state: "ok", checkedAt: new Date().toISOString(), full: true, anchor: "none", checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [] });
+  const okBody = JSON.stringify({ state: "ok", checkedAt: new Date().toISOString(), full: true, anchor: "none", anchorConfigured: false, rowsKeyed: true, headSealed: true, checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [] });
   const { page, context } = await view(browser, "/settings", VIEWS[0]);
   await page.route("**/v1/audit/verify", (r) => { calls++; return calls === 2 ? r.fulfill({ status: 429, headers: { "Retry-After": "3", "Content-Type": "application/json" }, body: JSON.stringify({ code: "rate_limited", message: "slow down" }) }) : r.fulfill({ status: 200, contentType: "application/json", body: okBody }); });
   await page.goto(srv.url + "/settings"); await page.waitForSelector("html[data-ready]");
@@ -82,15 +82,19 @@ test("X25.p22-6: Settings shows the audit chain once, Check again honors the wai
   await context.close();
   // broken: Home carries a banner
   const h = await view(browser, "/", VIEWS[0]);
-  await h.page.route("**/v1/audit/verify", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ state: "broken", checkedAt: new Date().toISOString(), full: true, anchor: "none", checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [], reason: "an entry was changed" }) }));
+  await h.page.route("**/v1/audit/verify", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ state: "broken", checkedAt: new Date().toISOString(), full: true, anchor: "none", anchorConfigured: false, rowsKeyed: true, headSealed: true, checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [], kind: "row_changed", reason: "A row of the audit log was changed after it was written." }) }));
   await h.page.reload(); await h.page.waitForSelector("html[data-ready]");
   await expect(h.page.getByTestId("home-chain-broken")).toContainText("The audit log chain is broken.");
+  await expect(h.page.getByTestId("home-chain-broken")).not.toContainText("row_changed");
+  await expect(h.page.getByTestId("home-chain-broken")).toContainText("A row of the audit log was changed after it was written.");
   await shot(h.page, testInfo, "p22-6-home-broken.png");
   await checkA11y(h.page, testInfo);
   await h.context.close();
 });
 
 test("X25.p22-4: Home tells a new administrator that no alert group exists and where to start", async ({ browser }, testInfo) => {
+  const ds = await api("POST", "/v1/datasources", { name: "new-prom", type: "prometheus", config: { baseUrl: "http://127.0.0.1:9" } });
+  expect([200, 201]).toContain(ds.status);
   const { page, context } = await view(browser, "/", VIEWS[0]);
   await expect(page.getByTestId("home-firing")).toContainText("no alert group exists. Create the first one in Alerting.");
   await expect(page.getByTestId("home-firing")).not.toContainText("shared with you");
