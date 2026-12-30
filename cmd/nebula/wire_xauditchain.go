@@ -58,6 +58,8 @@ func init() {
 			if rerr != nil {
 				w.log.Error("the audit row key could not be read from the vault; new rows are not keyed (and are refused if the log is already keyed)", "err", rerr)
 				ring = nil
+				w.al.SetRowKeyError(rerr) // /healthz degraded, the route says why, the administrators get a notice (R156)
+				w.keyNotice = true
 			}
 			w.al.SetRowKeys(ring)
 			if ring == nil && env.Services.Secrets == nil {
@@ -103,7 +105,7 @@ var currentAudit *audit.Log
 
 // auditChainBroken is the instance wide condition that turns /healthz to degraded: the state word only, never a detail.
 func auditChainBroken() bool {
-	return currentAudit != nil && currentAudit.State().State == audit.StateBroken
+	return currentAudit != nil && (currentAudit.State().State == audit.StateBroken || currentAudit.RowKeyError() != nil)
 }
 
 // auditKeyName is the vault secret that holds the checkpoint key: 32 random bytes made once. It lives in the vault, sealed by the master key that is kept
@@ -205,9 +207,10 @@ type auditWatch struct {
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 
-	mu       sync.Mutex
-	lastFull time.Time
-	pending  bool // a break that no notice has been sent for yet
+	mu        sync.Mutex
+	lastFull  time.Time
+	pending   bool // a break that no notice has been sent for yet
+	keyNotice bool // the row key could not be read at start and no notice has been sent for it yet
 }
 
 // verify runs a check (tail rows, 0 for all), keeps the state, writes the audit event and raises the alarm on a break.
@@ -245,16 +248,26 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 // notify tells the administrators of every workspace once per break, as soon as the notification service exists.
 func (w *auditWatch) notify() {
 	w.mu.Lock()
-	if !w.pending || currentNotify == nil {
+	if currentNotify == nil || (!w.pending && !w.keyNotice) {
 		w.mu.Unlock()
 		return
 	}
-	w.pending = false
+	keyOnly := w.keyNotice
+	chain := w.pending
+	w.pending, w.keyNotice = false, false
 	w.mu.Unlock()
 	r := w.al.State()
 	ctx := context.Background()
-	for _, tn := range w.al.Tenants(ctx) {
-		currentNotify.Notice(ctx, tn, "audit-chain:"+tn+":"+r.Kind+":"+strconv.FormatInt(r.BadSeq, 10), "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	tenants := w.al.Tenants(ctx)
+	if keyOnly {
+		for _, tn := range tenants {
+			currentNotify.Notice(ctx, tn, "audit-rowkey:"+tn, "audit.row_key_unreadable", map[string]any{"link": "/"}, "", true)
+		}
+	}
+	if chain && r.Kind != "row_key_unreadable" { // an unreadable key is its own notice, not a sign of tampering
+		for _, tn := range tenants {
+			currentNotify.Notice(ctx, tn, "audit-chain:"+tn+":"+r.Kind+":"+strconv.FormatInt(r.BadSeq, 10), "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+		}
 	}
 }
 

@@ -69,6 +69,7 @@ export const NOTIFY_TEMPLATES: readonly NotifyTemplate[] = [
   { id: "center.version_revoked", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },
   { id: "notify.channel_no_recipients", class: "workflow", vars: { channel: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
   { id: "audit.chain_broken", class: "workflow", vars: { link: { type: "link", required: true } } },
+  { id: "audit.row_key_unreadable", class: "workflow", vars: { link: { type: "link", required: true } } },
   { id: "center.key_revoked", class: "workflow", vars: { link: { type: "link", required: true } } },
   { id: "store.source_unreachable", class: "workflow", vars: { source: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
   { id: "store.version_blocked", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },

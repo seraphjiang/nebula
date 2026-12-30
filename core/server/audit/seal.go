@@ -117,3 +117,47 @@ func (l *Log) Head(ctx context.Context) (seq int64, hash string, err error) {
 	}
 	return
 }
+
+// SetRowKeyError records that the row key could not be read from the vault at start. The log then refuses keyed rows (fail closed), reports
+// `row_key_unreadable` in every check, and /healthz says degraded (R156 remark 2).
+func (l *Log) SetRowKeyError(err error) {
+	l.stMu.Lock()
+	l.rowKeyErr = err
+	l.stMu.Unlock()
+}
+
+// RowKeyError is the reason the row key is unreadable, nil when it is fine.
+func (l *Log) RowKeyError() error {
+	l.stMu.Lock()
+	defer l.stMu.Unlock()
+	return l.rowKeyErr
+}
+
+// ErrOldSchema says the audit database was written by an older version and has not been upgraded yet.
+var ErrOldSchema = errors.New("this audit data was written by an older version: start the new server once so the audit database is upgraded, then verify")
+
+// CheckSchema fails with ErrOldSchema when the database lacks a column this version reads (a read only open does not migrate).
+func (l *Log) CheckSchema(ctx context.Context) error {
+	rows, err := l.db.QueryContext(ctx, `SELECT name FROM pragma_table_info('audit_events')`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	have := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return err
+		}
+		have[n] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, c := range []string{"cp_ref", "hv", "kid"} {
+		if !have[c] {
+			return ErrOldSchema
+		}
+	}
+	return nil
+}

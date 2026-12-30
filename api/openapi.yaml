@@ -5045,7 +5045,7 @@ components:
       additionalProperties: false
       properties:
         id: { type: string, pattern: "^ni_[a-z2-7]{26}$" }
-        kind: { type: string, enum: [audit.chain_broken, store.source_unreachable, store.version_blocked, notify.channel_no_recipients] }
+        kind: { type: string, enum: [audit.chain_broken, audit.row_key_unreadable, store.source_unreachable, store.version_blocked, notify.channel_no_recipients] }
         title: { type: string }
         text: { type: string, description: The template's text with its checked variables. No address, reason or person name. }
         link: { type: string, description: An own path in the shell that shows the details to people who may see them, e.g. /store. }
@@ -5069,7 +5069,7 @@ components:
         anchorBehind: { type: integer, description: Checkpoint lines not yet delivered to the anchor file or command; they are kept and tried again. }
         anchorFailures: { type: integer, description: Deliveries to the anchor file or command that failed since the server started. }
         notes: { type: array, items: { type: string }, description: Information in plain words (anchor_gap, anchor_behind). }
-        kind: { type: string, enum: [row_changed, row_missing, tail_removed, chain_rewritten, checkpoint_altered, checkpoint_missing, head_rolled_back, scheme_downgrade, row_key_missing], description: What kind of break (broken only). }
+        kind: { type: string, enum: [row_changed, row_missing, tail_removed, chain_rewritten, checkpoint_altered, checkpoint_missing, head_rolled_back, scheme_downgrade, row_key_missing, row_key_unreadable], description: What kind of break (broken only). }
         reason: { type: string, description: Plain words for the break. Names a row only when it is a row of your workspace. }
         firstBadSeq: { type: integer, description: The first bad row, only when it belongs to your workspace. }
         elsewhere: { type: boolean, description: The first bad row is not one of your workspace's. }

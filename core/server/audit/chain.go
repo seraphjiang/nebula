@@ -394,6 +394,8 @@ type CheckOptions struct {
 	// RowKeys verify keyed rows (R155-01); nil on a site without a vault. SealedFn reads the head sealed in the vault (nil: none to compare).
 	RowKeys  *RowKeys
 	SealedFn func(ctx context.Context) (*Head, error)
+	// RowKeyErr is why the row key could not be read from the vault (nil when it could): the result then says row_key_unreadable.
+	RowKeyErr error
 	// External says whether an anchor outside the server's reach is set (information in the result only).
 	External bool
 }
@@ -467,6 +469,9 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 			}
 			want, herr := rowHashWith(o.RowKeys, hv, kid, prev, e, detail, ref)
 			switch {
+			case errors.Is(herr, errNoRowKey) && o.RowKeyErr != nil:
+				rows.Close()
+				return bad(e.Seq, e.Tenant, "row_key_unreadable", "the audit row key could not be read from the vault, so rows written with it cannot be checked and no new row is taken until it can be read")
 			case errors.Is(herr, errNoRowKey):
 				rows.Close()
 				return bad(e.Seq, e.Tenant, "row_key_missing", fmt.Sprintf("row %d was written with a key (%s) that this vault does not have: the vault was replaced, emptied or is not the one of this log", e.Seq, kid))
@@ -598,6 +603,9 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 			res.Notes = append(res.Notes, fmt.Sprintf("anchor_gap: the anchor copy %s lacks %d checkpoint line(s) it never received; every line it has verifies", filepath.Base(f), gaps))
 		}
 	}
+	if o.RowKeyErr != nil {
+		return bad(0, "", "row_key_unreadable", "the audit row key could not be read from the vault, so the log refuses keyed rows (and takes no new row once it is keyed) until it can be read")
+	}
 	if !o.External && o.RefFile != "" {
 		res.Notes = append(res.Notes, "no_external_anchor: no external anchor is configured (audit.anchor_file or audit.anchor_command), so cutting the log and its checkpoint file together to an earlier point is found only through the head sealed in the vault, which an older copy of the vault would hide")
 	}
@@ -654,7 +662,7 @@ func (l *Log) Options(tail int64) CheckOptions {
 		o.Files, o.CopyFiles, o.RefFile, o.Key, o.Keyed = []string{a.File}, []string{a.CopyFile}, a.File, a.Key, a.Keyed
 		o.External = a.CopyFile != "" || a.Command != ""
 	}
-	o.RowKeys, o.SealedFn = l.rowKeys, l.sealGet
+	o.RowKeys, o.SealedFn, o.RowKeyErr = l.rowKeys, l.sealGet, l.RowKeyError()
 	return o
 }
 
