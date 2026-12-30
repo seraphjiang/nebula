@@ -301,7 +301,7 @@ export function svcPlainError(e: unknown): Plain {
   const x = (e ?? {}) as { code?: string; message?: string; status?: number };
   // X25.p18-1: lending an identity needs the right to use it, and the page needs `access:share` to change who has it
   if (/needs the "access:share" permission/.test(String(x.message ?? ""))) return { code: "permission", field: "form", text: "Access was not given the right to change who can use an identity. An administrator can allow it under Extensions." };
-  if (x.code === "forbidden_resource") return { code: x.code, field: "form", text: "Only someone who may use this identity can lend it. Ask its owner." };
+  if (x.code === "forbidden_resource" || x.code === "share_above_own_level") return { code: x.code, field: "form", text: "Only someone who may use this identity can lend it. Ask its owner." };
   switch (x.code) {
     case "step_up_required": return { code: x.code, field: "form", text: "At this security level an administrator has to confirm their identity again before authority is lent, and this server cannot ask for that yet. Making a service identity is not available here." };
     case "four_eyes_unavailable": return { code: x.code, field: "form", text: "This security level needs a second person to approve, and this server cannot ask for that yet. Making a service identity is not available here. Ask an operator." };
