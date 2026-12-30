@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Revocations (R148-01): a workspace's slow or unreachable extension source can no longer delay other workspaces' revocation checks. Each source read is cut off after 10 seconds, workspaces are read in a rotating order, and the workspace that owns a source that keeps failing is told once.
 - Trusted publisher keys (R147-01): keys confirmed from a center before key scopes existed are now limited to what they signed in your workspace (or to nothing if nothing yet), and the key list shows what each key may sign in plain words. Keys you added by hand are unchanged.
 - Removing a person (R143-02): `DELETE /v1/auth/users/{id}` (admin session, the administrator's own password again, cannot remove yourself or the last administrator, audited first) erases the person's sessions, tokens, assistant conversations, feedback, journeys, personal extension storage (saved queries, private dashboards) and other personal records; shared dashboards go to the administrator who removed them, and service identities they owned are revoked. `TestUserDataIsClaimed` fails for any column that can hold a person and is not claimed by an erasure hook or listed as kept with a reason. See docs/PRIVACY.md.
 - Assistant conversations (R143-03): `agent.session_retention` (default 30 days after the last activity, 0 keeps) with an hourly sweep, and `DELETE /v1/agent/sessions/{id}` for the owner or a tenant administrator.

@@ -181,6 +181,8 @@ var Templates = map[string]Template{
 		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
 	"store.version_blocked": {ID: "store.version_blocked", Class: ClassWorkflow, Title: "An extension was blocked", Summary: "{{extension}} {{version}} was blocked because a source you subscribed to revoked it. Open the store to see why.",
 		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
+	"store.source_unreachable": {ID: "store.source_unreachable", Class: ClassWorkflow, Title: "An extension source cannot be reached", Summary: "The extension source {{source}} did not answer several times in a row, so its revocations are not being read. Open the store to check it.",
+		Vars: map[string]VarSpec{"source": {VString, 80, nil, true}, "link": {VLink, 0, nil, true}}},
 	"test": {ID: "test", Class: ClassTest, Title: "Test notification", Summary: "This is a test message from Nebula. It carries no data.", Vars: map[string]VarSpec{}},
 }
 
