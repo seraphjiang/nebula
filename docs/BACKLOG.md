@@ -1521,3 +1521,4 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R130-05 (nit): `ext validate` prints file names raw (terminal escapes pass through; sanitize), silently skips files over 2 MiB or with a NUL (say how many were skipped), first-build error prints an empty "()" reason.
 - [x] R130-06 (nit): the two new scan-allowlist entries for cmd/nebula/ext_cli.go are per file with no `contains`; narrow them to the call sites (contains).
 - [x] X5-gofmt (done in p28a): cmd/nebula/ext_cli_test.go is not gofmt-clean (go-lint red in batch 83); run gofmt -w.
+- [x] X25.p29a: first-run cards for Jobs (5% to 13% at 1440) and Center (7% to 17%); the 12% content bar is now met on every first-run screen (merged, deploy with the next batch).
