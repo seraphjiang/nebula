@@ -106,10 +106,13 @@ type JobInfo struct {
 // Schedule says whether a group's rules are actually checked, in the words of the page. State: scheduled (an active job runs it), paused (the
 // job is paused), waiting (the job awaits approval or review), not_scheduled (no job: nothing is checked), unknown (this person cannot read the job).
 type Schedule struct {
-	State  string     `json:"state"`
-	JobID  string     `json:"jobId,omitempty"`
-	Reason string     `json:"reason,omitempty"`
-	Next   *time.Time `json:"nextRun,omitempty"`
+	State  string `json:"state"`
+	JobID  string `json:"jobId,omitempty"`
+	Reason string `json:"reason,omitempty"` // fixed wording, never typed by a person
+	// ReasonGiven is the free text the person who paused the job typed (cleaned and cut to 200 characters). It is a separate field so a client labels it
+	// ("Reason given") and never reads it as Nebula's own sentence (R119-03).
+	ReasonGiven string     `json:"reasonGiven,omitempty"`
+	Next        *time.Time `json:"nextRun,omitempty"`
 }
 
 // SavedQuery is a saved query as the evaluator and the approval read it: where it runs and what, and the hash of exactly that content.
@@ -499,13 +502,39 @@ func scheduleFromJob(ji JobInfo) *Schedule {
 	case "active":
 		sc.State = "scheduled"
 	case "paused":
-		sc.State, sc.Reason = "paused", firstNonEmpty(ji.Reason, "The evaluation job is paused.")
+		sc.State, sc.Reason, sc.ReasonGiven = "paused", "The evaluation job is paused.", cleanGiven(ji.Reason)
 	case "pending_review":
 		sc.State, sc.Reason = "waiting", "The evaluation job waits for an approval. Approve the group again, or approve the job in Jobs."
 	default:
 		sc.State, sc.Reason = "not_scheduled", "The evaluation job is "+strings.ReplaceAll(ji.State, "_", " ")+", so nothing checks the rules."
 	}
 	return sc
+}
+
+// cleanGiven makes text a person typed safe to show next to a label: control characters and line breaks become spaces, runs of spaces collapse, and it is cut to
+// 200 characters (the length the scheduler allows when pausing).
+func cleanGiven(s string) string {
+	var b strings.Builder
+	space := false
+	n := 0
+	for _, r := range strings.TrimSpace(s) {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 {
+			r = ' '
+		}
+		if r == ' ' {
+			if space {
+				continue
+			}
+			space = true
+		} else {
+			space = false
+		}
+		if n++; n > 200 {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func firstNonEmpty(a, b string) string {
