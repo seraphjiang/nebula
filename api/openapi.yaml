@@ -4538,6 +4538,7 @@ components:
         step: { type: string, description: "PromQL range resolution, e.g. 15s or 1m. Omitted: derived from the range." }
         mode: { enum: [range, instant], description: PromQL. Default range when timeRange is set, else instant. }
         params: { type: object, additionalProperties: true, description: "Values for SQL {name:Type} placeholders (ClickHouse)." }
+        vars: { type: object, additionalProperties: { oneOf: [ { type: string, maxLength: 4096 }, { type: array, maxItems: 200, items: { type: string, maxLength: 4096 } } ] }, description: "Dashboard variable values for $name or ${name} in text. They are bound as values for the language (ClickHouse SQL: typed placeholders; PPL, PromQL, OpenSearch SQL: one escaped string literal, several values as a comma list), never as query syntax. A reference to a name not given stays as written; a reference inside a comment or a quoted name is refused." }
         maxRows: { type: integer, minimum: 1, maximum: 100000 }
         timeField: { type: string, description: "PPL: apply timeRange to this field with a where clause after the source command." }
         shape: { enum: [table, timeseries, trace], description: "Ask for a result shape. trace reads span columns from a table result." }

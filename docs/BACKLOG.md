@@ -169,7 +169,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] M8.7 Metrics extension (PromQL editor, instant/range, charts, multiple series, step/range controls)
 - [x] M8.8 Trace extension (trace search, waterfall/span detail, service map/latency, linked logs)
 - [x] M8.9 Visualization components in @nebula/ui (time series, bar, table, stat, heatmap, trace waterfall) driven by frames, usable by dashboards
-- [ ] M8.10 Dashboards integration: panels save query+language+datasource+viz, variables; e2e on the dev data stack
+- [x] M8.10 Dashboards integration: panels save query+language+datasource+viz, variables; e2e on the dev data stack
 - [ ] M8.11 Agent/MCP: query tools per language, schema discovery, explain results
 - [ ] M8.12 CI: integration tests against the dev stack (service containers), publish results
 

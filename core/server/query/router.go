@@ -30,7 +30,10 @@ type Request struct {
 	Step       string         `json:"step,omitempty"` // promql range: "15s", "1m" or seconds; empty means derive from the range
 	Mode       string         `json:"mode,omitempty"` // promql: "range" (default when timeRange is set) or "instant"
 	Params     map[string]any `json:"params,omitempty"`
-	MaxRows    int            `json:"maxRows,omitempty"`
+	// Vars are dashboard variable values for $name / ${name} in Text (a string, or an array of strings for a multi value
+	// variable). They are bound per language, never spliced as syntax (vars.go).
+	Vars    map[string]any `json:"vars,omitempty"`
+	MaxRows int            `json:"maxRows,omitempty"`
 	// TimeField makes the router apply TimeRange to a language that has no time parameter: for PPL it inserts a
 	// where clause on this field after the source command. For SQL on ClickHouse use {from:DateTime64(3)} and
 	// {to:DateTime64(3)} in the text instead.
@@ -161,6 +164,12 @@ func (r *Router) Run(ctx context.Context, req Request) (*Result, error) {
 	if !ok {
 		return nil, apierr.Validation("unknown query language "+strconv.Quote(req.Language), "Available languages: "+strings.Join(r.Langs.IDs(), ", ")+". GET /v1/query-languages lists them.",
 			apierr.Detail{Path: "language", Issue: "not a registered language"})
+	}
+	if len(req.Vars) > 0 {
+		var err error
+		if req, err = r.BindRequest(ctx, req); err != nil {
+			return nil, err
+		}
 	}
 	diags := lang.Validate(req.Text)
 	if HasErrors(diags) {
@@ -440,4 +449,46 @@ func (r *Router) Languages() []LanguageInfo {
 		out = append(out, li)
 	}
 	return out
+}
+
+// BindRequest resolves the datasource (the same checks as the run itself), binds req.Vars into req.Text and req.Params and
+// returns the request without Vars. Run does it itself; a caller that hands the request to another runner (the query
+// engine) binds first, so no runner ever sees a variable reference with its values left over.
+func (r *Router) BindRequest(ctx context.Context, req Request) (Request, error) {
+	if _, ok := r.Langs.Get(req.Language); !ok {
+		return req, apierr.Validation("unknown query language "+strconv.Quote(req.Language), "Available languages: "+strings.Join(r.Langs.IDs(), ", ")+". GET /v1/query-languages lists them.", apierr.Detail{Path: "language", Issue: "not a registered language"})
+	}
+	vars, err := ParseVars(req.Vars)
+	if err != nil {
+		return req, varsError(err)
+	}
+	if req.Datasource == "" {
+		if req.Datasource, err = r.Exec.DefaultFor(ctx, req.Language); err != nil {
+			return req, err
+		}
+		if req.Datasource == "" {
+			return req, apierr.Validation("no datasource given and none is the default for "+req.Language, "Pass datasource.", apierr.Detail{Path: "datasource", Issue: "required"})
+		}
+	}
+	info, err := r.Exec.Datasource(ctx, req.Datasource)
+	if err != nil {
+		return req, err
+	}
+	text, params, err := BindVars(req.Language, info.Type, req.Text, vars)
+	if err != nil {
+		return req, varsError(err)
+	}
+	merged := make(map[string]any, len(req.Params)+len(params))
+	for k, v := range req.Params {
+		merged[k] = v
+	}
+	req.Params = merged
+	for k, v := range params {
+		if _, dup := req.Params[k]; dup {
+			return req, varsError(fmt.Errorf("params.%s is reserved for variables", k))
+		}
+		req.Params[k] = v
+	}
+	req.Text, req.Vars = text, nil
+	return req, nil
 }

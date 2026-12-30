@@ -5,6 +5,8 @@ import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, Icon, Input, PageHe
 import { packName, typeName } from "@nebula/ui/viz";
 import { DataToolbar, ErrorState, RangePicker, RowMenu, ToolbarGroup } from "@nebula/ui/data";
 import { Grid } from "./grid";
+import { languageOf } from "../../../_shared/src/panel-query";
+import { runPanelQuery, runVariableOptions } from "./run";
 import { PanelDialog, VariablesDialog } from "./panel-editor";
 import { PanelViz, resolveType } from "./viz-adapter";
 import { Templates, Thumb, type Tpl } from "./templates";
@@ -17,7 +19,7 @@ import { ErrDetails, FriendlyError } from "../../../_shared/src/errdetails";
 import { startingQuery } from "../../../_shared/src/schema";
 import { COLS, DASH_PREFIX, addPanel, layoutHeight, newId } from "../../../_shared/src/models";
 import {
-  LEGACY_VIZ, TEMPLATE_POINT, exportDashboardV2, fromTemplate, importDashboardV2, interpolateDeep, neededTypes, requiresOf, resolveVariables, upgradeDashboard,
+  LEGACY_VIZ, TEMPLATE_POINT, exportDashboardV2, fromTemplate, importDashboardV2, neededTypes, requiresOf, resolveVariables, upgradeDashboard, variablesUsed,
   parseV2, type DashboardV2, type PanelV2, type TemplateContribution, type TemplateImpl, type TemplateReadiness, type Variable,
 } from "../../../_shared/src/panel-model";
 
@@ -284,7 +286,26 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
     return () => window.removeEventListener("beforeunload", f);
   }, [dirty]);
 
-  const values = useMemo(() => resolveVariables(dash?.variables ?? [], picked), [dash?.variables, picked]);
+  // Choices of query variables, read with the viewer's own rights; a failure is said next to the variable, the others keep working.
+  const [choices, setChoices] = useState<Record<string, { list: string[]; error?: string }>>({});
+  const srcKey = JSON.stringify((dash?.variables ?? []).filter((v) => v.kind === "query").map((v) => [v.name, v.source]));
+  useEffect(() => {
+    const qv = (dash?.variables ?? []).filter((v) => v.kind === "query" && v.source);
+    if (!qv.length) { setChoices({}); return; }
+    const ac = new AbortController();
+    for (const v of qv) {
+      runVariableOptions(ctx, v.source!, dash!.timeRange, ac.signal).then(
+        (list) => { if (!ac.signal.aborted) setChoices((c) => ({ ...c, [v.name]: { list } })); },
+        (e) => { if (!ac.signal.aborted) setChoices((c) => ({ ...c, [v.name]: { list: [], error: humanError(e).summary } })); });
+    }
+    return () => ac.abort();
+  }, [ctx, srcKey, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const values = useMemo(() => {
+    const r = resolveVariables(dash?.variables ?? [], picked);
+    // a query variable with no saved default and no pick starts at its first choice
+    for (const v of dash?.variables ?? []) if (v.kind === "query" && !Object.prototype.hasOwnProperty.call(picked, v.name) && !v.default) { const f = choices[v.name]?.list[0]; if (f !== undefined) r[v.name] = v.multi ? [f] : f; }
+    return r;
+  }, [dash?.variables, picked, choices]);
   const pick = (name: string, v: string) => {
     setPicked((o) => ({ ...o, [name]: v }));
     const u = new URL(location.href);
@@ -294,7 +315,9 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const change = (fn: (d: DashboardV2) => DashboardV2) => { setDash((d) => (d ? fn(d) : d)); setDirty(true); };
   const save = async () => {
     if (!dash) return;
-    const d = { ...dash, requires: requiresOf(dash.panels), schemaVersion: 2 as const, updatedAt: new Date().toISOString() };
+    // a query saved without its language gets the one its text is written in (read from its shape), so the file says what each panel runs
+    const panels = dash.panels.map((p) => ({ ...p, queries: p.queries.map((q) => { const l = q.language ?? languageOf(q); return l ? { ...q, language: l } : q; }) }));
+    const d = { ...dash, panels, requires: requiresOf(panels), schemaVersion: 2 as const, updatedAt: new Date().toISOString() };
     // Journey step (X33.2e): a write, expected to end with the "Saved." notice. Neither the name nor the panels are recorded.
     const h = ctx.journey.step({ action: { kind: "click", target: "db-save", classHint: "write" }, expect: { kind: "state", target: "toast", value: "saved" } });
     try { await ctx.storage.set(scope, DASH_PREFIX + d.id, d); setDash(d); setDirty(false); setMsg("Saved."); setErr(""); h.observe({ kind: "state", target: "toast", value: "saved" }); h.end(); } catch (e) { setErr(errText(e)); h.end("error", "storage.failed"); }
@@ -352,8 +375,8 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         <ToolbarGroup label="Time range"><RangePicker value={dash.timeRange} validate={rangeError} label="Dashboard time range" onChange={(r) => change((d) => ({ ...d, timeRange: r }))} /></ToolbarGroup>
         {dash.variables.map((v) => (
           <ToolbarGroup key={v.name} label={v.label ?? v.name}>
-            {v.kind === "custom" && !v.multi
-              ? <Select aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={String(values[v.name] ?? "")} onChange={(e) => pick(v.name, (e.currentTarget as HTMLSelectElement).value)} options={(v.options ?? []).map((o) => ({ value: o, label: o }))} />
+            {(v.kind === "custom" || v.kind === "query") && !v.multi
+              ? <Select aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={String(values[v.name] ?? "")} hint={choices[v.name]?.error} onChange={(e) => pick(v.name, (e.currentTarget as HTMLSelectElement).value)} options={(v.kind === "query" ? [...new Set([String(values[v.name] ?? ""), ...(choices[v.name]?.list ?? [])])].filter(Boolean) : v.options ?? []).map((o) => ({ value: o, label: o }))} />
               : <Input aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={Array.isArray(values[v.name]) ? (values[v.name] as string[]).join(",") : String(values[v.name] ?? "")} placeholder={v.multi ? "a,b,c" : ""} onChange={(e) => pick(v.name, (e.currentTarget as HTMLInputElement).value)} />}
           </ToolbarGroup>
         ))}
@@ -392,7 +415,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
       {editPanel && <PanelDialog ctx={ctx} panel={editPanel.panel} isNew={editPanel.isNew} dss={ds.list} variables={dash.variables} values={values} range={dash.timeRange} onClose={() => setEditPanel(null)}
         onSave={(q) => { change((d) => ({ ...d, panels: d.panels.some((x) => x.id === q.id) ? d.panels.map((x) => (x.id === q.id ? { ...x, ...q, x: x.x, y: x.y, w: x.w, h: x.h } : x)) : addPanel(d.panels, q) })); setEditPanel(null); }} />}
       {sharing && <ShareDialog ctx={ctx} id={dash.id} name={dash.name} onClose={() => setSharing(false)} onChanged={setAccess} />}
-      {editVars && <VariablesDialog variables={dash.variables} onClose={() => setEditVars(false)} onSave={(v: Variable[]) => { change((d) => ({ ...d, variables: v })); setEditVars(false); }} />}
+      {editVars && <VariablesDialog variables={dash.variables} dss={ds.list} onClose={() => setEditVars(false)} onSave={(v: Variable[]) => { change((d) => ({ ...d, variables: v })); setEditVars(false); }} />}
       <Dialog open={exp} onClose={() => setExp(false)} title="Export dashboard" description="Versioned JSON. Import it on any Nebula to get a copy; it lists the visualization types it needs."
         actions={<><Button variant="ghost" onClick={() => setExp(false)}>Close</Button><Button onClick={() => download(dash)}>Download file</Button></>}>
         <textarea class="qe-json" rows={12} readOnly aria-label="Exported JSON" value={exportDashboardV2(dash)} />
@@ -426,8 +449,9 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
   const [again, setAgain] = useState(0);
   const [errAt, setErrAt] = useState(0);
   // Variables are filled in before the query runs; the key holds the filled-in query, so only panels that read a changed variable reload.
-  const queries = useMemo(() => panel.queries.map((q) => ({ ...q, query: interpolateDeep(q.query, values) })), [panel.queries, values]);
-  const qkey = JSON.stringify([queries, range]);
+  // Values are not put into the text: they travel beside it and the server binds them (M8.10). The key holds the panel's queries and only the values it reads.
+  const queries = panel.queries;
+  const qkey = JSON.stringify([queries, range, Object.fromEntries(Object.entries(values).filter(([k]) => variablesUsed(queries, [k]).length))]);
   useEffect(() => {
     const first = queries[0];
     // a panel without queries (a text panel) gets one empty row, so the host does not show its "No data" state
@@ -436,7 +460,7 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
     const ac = new AbortController();
     setBusy(true); setErr("");
     // One result with the frames of every query, in order (frame names carry the query ref when the connector left them empty).
-    Promise.all(queries.map((q) => ctx.data.query(q.datasourceId, { query: q.query, timeRange: range, maxRows: q.maxRows ?? 1000, signal: ac.signal })))
+    Promise.all(queries.map((q) => runPanelQuery(ctx, q, values, range, ac.signal)))
       .then((rs) => { if (!ac.signal.aborted) { setRes({ ...rs[0]!, frames: rs.flatMap((r, i) => (rs.length > 1 ? r.frames.map((f) => ({ ...f, name: f.name || queries[i]!.ref })) : r.frames)) }); setBusy(false); } },
         (e) => { if (!ac.signal.aborted) { setErrAt(Date.now()); setErr(e); setRes(null); setBusy(false); } });
     return () => ac.abort();

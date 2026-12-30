@@ -226,3 +226,15 @@ Package `core/server/queryengine`; wiring `cmd/nebula/wire_xqueryengine.go` (con
 - **Errors (S-078, R63-01)**: connector error text, including an `apierr` a connector builds from upstream text, passes `redact.Credentials` (the credential floor: DSNs and URLs with a password, tokens, Authorization headers, key ids and signatures; addresses stay for the administrator and the operator) in `datasource.Service` and in the shell, so legacy and engine mode return the same text.
 - **Stars (R63-02)**: when the SQL projection has a star, any position (`ORDER BY 2`, `GROUP BY 1`, `LIMIT n BY 2`), `ALL`, `tuple(...)`, `DISTINCT`, a star modifier (`EXCEPT`, `REPLACE`, `APPLY`) and `COLUMNS(...)` is refused.
 - **Shadow cost (R63-04)**: a shadow run is marked (`datasource.WithShadow`), skips the cost guard and the per tenant concurrency slot, is not started when the person's own query was refused with 429, and both audit rows carry `shadow`.
+
+
+## Variables in a query (M8.10)
+
+`POST /v1/query` takes `vars` beside `text`: `{"env": "prod"}` or `{"env": ["a","b"]}` for a multi value variable. `$env` and `${env}` in the text name them. The server binds the values per language and never splices them as syntax (`core/server/query/vars.go`), before the router or the query engine sees the request, with the same datasource checks as the run:
+
+| Language | Binding |
+|---|---|
+| SQL on ClickHouse | the reference becomes `{nbl_v_env:String}` (`Array(String)` for several values) and the value travels in `params`; inside a quoted string only a literal that is exactly the reference can be bound |
+| PPL, PromQL, SQL on OpenSearch | one string literal of the language, quote, backslash and line breaks escaped; several values outside a literal are a comma list of literals; a control character is refused; the bound text is lexed again and each value must stay inside its own literal |
+
+A reference to a name that is not in `vars` stays as written (`$__rate_interval`). A reference in a comment or a quoted name is refused. A multi value variable inside a literal is refused (use it outside quotes). Dashboards send only the variables a panel's text uses; a panel saves `{datasourceId, language, query}` and runs through this call as the person who views it, so the datasource allowlist, tenant, rate limit (`Retry-After`) and audit are the server's. A panel on a query that is not PPL, SQL or PromQL runs natively and may not use variables. Tests: `core/server/query/vars_test.go` (hostile values per language), `core/server/datasource/m8_query_test.go`, `tests/ui/dashboards-m810.spec.mjs` (dev data stack).
