@@ -1,6 +1,6 @@
 // X25.p21-5: remove a person (admin only). The server needs the administrator's own password again; the first press only checks (a dry run, nothing is erased),
 // the second does it. What is erased and what is kept follows docs/PRIVACY.md. The shell session ends nothing; the list is read again afterwards.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Alert, Button, Dialog, Input, Select } from "@nebula/ui";
 import type { Actor, Directory, Subject } from "./model";
 import type { RemovalCounts, Store } from "./store";
@@ -21,6 +21,10 @@ export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: S
   const [err, setErr] = useState("");
   const [wait, setWait] = useState(false);
   const [counts, setCounts] = useState<RemovalCounts | null>(null);
+  // X25.p22-1: after a lock the password checks stop for a while; the time left ticks here and the button comes back by itself
+  const [lock, setLock] = useState(0);
+  useEffect(() => { if (lock <= 0) return; const t = setTimeout(() => setLock((n) => n - 1), 1000); return () => clearTimeout(t); }, [lock]);
+  const fail = (e: unknown) => { const p = e as { text?: string; code?: string; wait?: number }; setErr(p.text ?? "That did not work. Try again."); if (p.code === "locked") setLock(p.wait && p.wait > 0 ? p.wait : 300); };
   const me = actor.me ?? "";
   if (subject.kind !== "user") return null;
   const self = subject.id === me;
@@ -33,11 +37,11 @@ export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: S
   const phrases = counts ? countPhrases(counts) : [];
   const check = async () => {
     setErr(""); setWait(true);
-    try { setCounts(await x.removePerson(subject.id, pw, chosen, true)); setStep("sure"); } catch (e) { setErr((e as { text?: string }).text ?? "That did not work. Try again."); } finally { setWait(false); }
+    try { setCounts(await x.removePerson(subject.id, pw, chosen, true)); setStep("sure"); } catch (e) { fail(e); } finally { setWait(false); }
   };
   const remove = async () => {
     setErr(""); setWait(true);
-    try { await x.removePerson(subject.id, pw, chosen, false); const n = subject.name; close(); onRemoved(n); } catch (e) { setErr((e as { text?: string }).text ?? "That did not work. Try again."); setStep("ask"); } finally { setWait(false); }
+    try { await x.removePerson(subject.id, pw, chosen, false); const n = subject.name; close(); onRemoved(n); } catch (e) { fail(e); setStep("ask"); } finally { setWait(false); }
   };
   return (
     <div class="ac-remove" data-testid="remove-person">
@@ -56,10 +60,11 @@ export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: S
           {step === "sure" && <Alert tone="warning"><span data-testid="remove-checked">Your password is right and {subject.name} can be removed. Nothing has been erased yet.</span></Alert>}
           {step === "sure" && counts && <p class="ac-note" data-testid="remove-counts">{phrases.length ? `This will erase or hand over: ${phrases.join(", ")}. Shared content goes to the person you chose.` : "There is nothing stored about them to erase or hand over."}</p>}
           {err && <p class="ac-err" role="alert" data-testid="remove-error">{err}</p>}
+          {lock > 0 && <p class="ac-note" aria-hidden="true" data-testid="remove-lock-left">Checks are available again in {Math.floor(lock / 60)}:{String(lock % 60).padStart(2, "0")}.</p>}
           <div class="nb-dialog-actions">
             <Button variant="ghost" data-testid="remove-cancel" onClick={close}>Cancel</Button>
-            {step === "ask" ? <Button variant="outline" loading={wait} disabled={!pw || wait || !chosen} data-testid="remove-check" onClick={() => void check()}>Check and continue</Button>
-              : <Button variant="danger" loading={wait} data-testid="remove-confirm" onClick={() => void remove()}>{`Remove ${subject.name} for good`}</Button>}
+            {step === "ask" ? <Button variant="outline" loading={wait} disabled={!pw || wait || !chosen || lock > 0} data-testid="remove-check" onClick={() => void check()}>Check and continue</Button>
+              : <Button variant="danger" loading={wait} disabled={lock > 0} data-testid="remove-confirm" onClick={() => void remove()}>{`Remove ${subject.name} for good`}</Button>}
           </div>
         </div>
       </Dialog>

@@ -54,11 +54,11 @@ export function PermissionList({ perms }: { perms: string[] }) {
 }
 
 /** What changed against the previous published version. Always shows something: silence would look like "not checked". */
-export function DiffView({ diff }: { diff?: Diff }) {
-  const rows = diffRows(diff);
+export function DiffView({ diff, published }: { diff?: Diff; published?: boolean }) {
+  const rows = diffRows(diff, published);
   return (
     <div data-testid="diff">
-      <p class="ce-note" data-testid="diff-summary">{diff ? diffSummary(diff) : "No comparison is available."}</p>
+      <p class="ce-note" data-testid="diff-summary">{diff ? diffSummary(diff, published) : "No comparison is available."}</p>
       {rows.length > 0 && <dl class="ce-diff">{rows.map((r) => (
         <div key={r.key} data-testid={`diff-${r.key}`} data-tone={r.tone}><dt><Badge tone={r.tone}>{r.label}</Badge></dt><dd><ul class="ce-plain">{r.items.map((i) => <li key={i}>{i}</li>)}</ul></dd></div>))}</dl>}
     </div>

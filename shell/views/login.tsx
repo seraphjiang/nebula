@@ -1,7 +1,8 @@
 // First-run setup and sign-in. Rendered by shell/login.ts when /v1/boot says 401.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BrandMark, Button, Icon, Input } from "@nebula/ui";
-import { describeError, type Api } from "./api";
+import { ApiError, describeError, type Api } from "./api";
+import { heldBackText } from "../../extensions/_shared/src/plain";
 import { Alert, Loading, useAsync } from "./kit";
 
 export interface AuthStatus { setupRequired: boolean; localLogin: boolean; oidc: boolean }
@@ -18,6 +19,13 @@ export function validateSetup(f: { token: string; username: string; password: st
 }
 
 /** A server refusal as a sentence: capital letter and a full stop ("invalid username or password" becomes "Invalid username or password."). */
+/** The text under a failed sign-in (or setup): a held back attempt is one shared sentence with the time to wait (X25.p22-2), anything else the server's own words as a sentence. */
+export function signInError(x: unknown): string {
+  if (x instanceof ApiError && x.status === 429 && (x.code === "locked" || x.code === "rate_limited")) {
+    return heldBackText(x.code === "locked" ? "locked" : "rate", x.wait) + (x.code === "locked" ? " If you cannot wait, ask an administrator to unlock the account." : "");
+  }
+  return sentence(describeError(x));
+}
 export function sentence(t: string): string {
   const s = t.trim();
   return s ? s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".") : s;
@@ -56,7 +64,7 @@ function Setup(p: { api: Api; onDone(): void }) {
       await p.api.request("POST", "/auth/setup", { body: { token: f.token.trim(), username: f.username.trim(), password: f.password } });
       await p.api.request("POST", "/auth/login", { body: { username: f.username.trim(), password: f.password } });
       p.onDone();
-    } catch (x) { setErr(sentence(describeError(x))); setBusy(false); }
+    } catch (x) { setErr(signInError(x)); setBusy(false); }
   };
   return (
     <form onSubmit={submit} aria-labelledby="nbv-t" noValidate>
@@ -86,7 +94,7 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
     if (v.username || v.password) { setErr(undefined); focusFirstInvalid(e.currentTarget as HTMLFormElement); return; }
     setBusy(true); setErr(undefined);
     try { await p.api.request("POST", "/auth/login", { body: { username: f.username.trim(), password: f.password } }); p.onDone(); }
-    catch (x) { setErr(sentence(describeError(x))); setBusy(false); setF((c) => ({ ...c, password: "" })); setRetry((n) => n + 1); } // a failed attempt clears the password and puts the cursor back in it
+    catch (x) { setErr(signInError(x)); setBusy(false); setF((c) => ({ ...c, password: "" })); setRetry((n) => n + 1); } // a failed attempt clears the password and puts the cursor back in it
   };
   return (
     <div class="nbv-auth-body">

@@ -11,9 +11,23 @@ export function plain(text: string | undefined): string {
 export const retryAfterOf = (e: unknown): number => ((e as { status?: number } | null)?.status === 429 ? (e as { retryAfter?: number }).retryAfter || 0 : 0);
 /** Retry-After as whole seconds, at most 60; anything else (absent, a date, negative, decimal) is 0. Same rule as parseRetryAfter in the SDK host. */
 export const retryAfterSeconds = (v: string | null | undefined): number => (v != null && /^\s*\d+\s*$/.test(v) ? Math.min(60, parseInt(v, 10)) : 0);
+/** The whole wait of Retry-After in seconds (digits only, at most a day), for a text that says when to come back; the button countdown uses the capped retryAfterSeconds (X25.p22-2). */
+export const waitSeconds = (v: string | null | undefined): number => (v != null && /^\s*\d+\s*$/.test(v) ? Math.min(86400, parseInt(v, 10)) : 0);
+/** "Try again in 16 minutes." from a wait in seconds; without one, `fallback`. */
+export function tryAgainIn(seconds: number, fallback = "Try again in a few minutes."): string {
+  if (!(seconds >= 1)) return fallback;
+  if (seconds < 60) return `Try again in ${Math.ceil(seconds)} ${Math.ceil(seconds) === 1 ? "second" : "seconds"}.`;
+  const m = Math.ceil(seconds / 60);
+  return m === 1 ? "Try again in a minute." : m < 120 ? `Try again in ${m} minutes.` : `Try again in ${Math.ceil(m / 60)} hours.`;
+}
+/** A sign-in or password check that was held back, as full sentences with the time (X25.p22-1, p22-2): one builder for the sign-in page and the removal dialog.
+ * `locked` is the lock after repeated wrong passwords, `rate` the limit on how often one may try. */
+export function heldBackText(kind: "locked" | "rate", seconds: number, subject = "sign-in attempts"): string {
+  return kind === "locked" ? `Too many wrong passwords in a row. ${tryAgainIn(seconds)}` : `Too many ${subject}. ${tryAgainIn(seconds, "Try again in a minute.")}`;
+}
 /** The error a failed ctx.api.fetch call throws: the server's message, code and hint, plus the status and the Retry-After wait, so humanError and retryAfterOf can read them. */
 export const failedRequest = (r: { status: number; headers?: { get(n: string): string | null } }, j?: { message?: unknown; code?: unknown; hint?: unknown }, o?: { /** keep a missing code missing (a mapper that tests `!code`) instead of "http_<status>" */ rawCode?: boolean }): Error =>
-  Object.assign(new Error(String(j?.message ?? `Request failed (${r.status}).`)), { status: r.status, retryAfter: retryAfterSeconds(r.headers?.get("Retry-After")), code: o?.rawCode ? (j?.code === undefined ? undefined : String(j.code)) : String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+  Object.assign(new Error(String(j?.message ?? `Request failed (${r.status}).`)), { status: r.status, retryAfter: retryAfterSeconds(r.headers?.get("Retry-After")), wait: r.status === 429 ? waitSeconds(r.headers?.get("Retry-After")) : 0, code: o?.rawCode ? (j?.code === undefined ? undefined : String(j.code)) : String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
 /** R126-02: a rate refusal (429) as the shared plain sentence and the wait the server asked for; null for every other error. Every extension's sentence mapper starts with this, so the same refusal reads the same everywhere and a Retry button can count down. */
 /** The same words as the generic rate rule of humanError (the query-rate variants belong to the query paths of Explorer, Metrics and Trace, which use humanError). */
 const RATE_SENTENCE = "Too many requests. Wait a few seconds and try again.";
@@ -73,3 +87,7 @@ export function canRetry(e: unknown): boolean {
   const raw = e instanceof Error ? e.message : String(e ?? "");
   return /failed to fetch|networkerror|network error|load failed|econnrefused|timed? ?out|deadline exceeded|\b5\d\d\b/i.test(raw);
 }
+
+/** A pasted key that is a secret key (X25.p22-7): the same words in the Center join form and in Trust key. */
+export const looksSecret = (t: string): boolean => /secret/i.test(t);
+export const SECRET_KEY_TEXT = "That looks like a secret key. Paste only the .pub file; the secret key never leaves your machine.";

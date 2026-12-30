@@ -614,3 +614,33 @@ func TestQueuedVersionDiffFollowsWhatIsPublishedNow(t *testing.T) {
 		t.Fatalf("the queued version is compared with 1.0.0 now: %+v", d)
 	}
 }
+
+// X25.p22-3: a version that is itself published is compared with the one published before it, and is the first when none is.
+func TestPublishedVersionDiffIsAgainstThePreviousPublished(t *testing.T) {
+	e := newEnv(t)
+	ak := e.verified("alice", "acme")
+	one, err := e.submitPkg("alice", ak, buildPkg(t, "acme", "acme.p", "1.0.0", []string{"kv"}, ""), "acme.p", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.Approve(person("rev", true), one.ID)
+	e.s.Publish(person("rev", true), one.ID)
+	var d ReviewDiff
+	got, _ := e.s.GetSubmission(person("root", true), one.ID)
+	json.Unmarshal(got.Diff, &d)
+	if !d.First || d.Previous != "" {
+		t.Fatalf("1.0.0 is the first published version: %+v", d)
+	}
+	two, err := e.submitPkg("alice", ak, buildPkg(t, "acme", "acme.p", "1.1.0", []string{"kv"}, ""), "acme.p", "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.Approve(person("rev", true), two.ID)
+	e.s.Publish(person("rev", true), two.ID)
+	got, _ = e.s.GetSubmission(person("root", true), two.ID)
+	d = ReviewDiff{}
+	json.Unmarshal(got.Diff, &d)
+	if d.First || d.Previous != "1.0.0" {
+		t.Fatalf("1.1.0 is compared with 1.0.0, not with itself: %+v", d)
+	}
+}

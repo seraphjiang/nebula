@@ -1,4 +1,4 @@
-import { rateLimited } from "../../../_shared/src/plain";
+import { heldBackText, rateLimited } from "../../../_shared/src/plain";
 // The access model of the admin UI (X36.4): who holds what, derived only from what the list endpoints return (people, groups with members,
 // roles, bindings, data sources). Pure functions, no DOM, no network, so the rules are unit tested (tests/ext/access.test.mjs).
 // The rules mirror the server (core/server/auth/service.go effectiveQ, tenant.Principal): effective roles are the roles on the account, the
@@ -228,14 +228,14 @@ export function checklist(dir: Directory): Check[] {
 }
 
 // ---- refusals from the server, in plain words ----
-export interface Plain { code: string; field: "scopes" | "datasources" | "name" | "person" | "role" | "form"; text: string; /** seconds the server asked to wait (429 only) */ retryAfter?: number }
+export interface Plain { code: string; field: "scopes" | "datasources" | "name" | "person" | "role" | "form"; text: string; /** seconds the server asked to wait (429 only) */ retryAfter?: number; /** the whole wait of a lock in seconds (429 only; the countdown of Try again is capped at 60, this is not) */ wait?: number }
 export function plainError(e: unknown): Plain {
   const x = (e ?? {}) as { code?: string; message?: string; hint?: string; status?: number };
   const code = x.code ?? "";
   const hint = x.hint ? " " + x.hint : "";
-  if (code === "locked") { // R152-01: too many wrong passwords (the sign-in lockout counts the password check of a removal too); say when to try again
-    const w = (e as { wait?: number }).wait, mins = w ? Math.max(1, Math.ceil(w / 60)) : 0;
-    return { code, field: "form", text: "Too many wrong passwords in a row, so password checks are paused for this account. " + (mins ? `Try again in ${mins} ${mins === 1 ? "minute" : "minutes"}.` : "Try again in a few minutes.") };
+  if (code === "locked") { // R152-01, X25.p22-1: too many wrong passwords (the sign-in lockout counts the password check of a removal too); say when to try again
+    const w = (e as { wait?: number }).wait ?? 0;
+    return { code, field: "form", text: heldBackText("locked", w), wait: w };
   }
   const rl = rateLimited(e); if (rl) return { code, field: "form", text: rl.text, retryAfter: rl.retryAfter }; // R126-02
   if (x.status === 501 || code === "not_implemented") return { code: "not_implemented", field: "form", text: "This is not available on this server yet. Ask your administrator." };

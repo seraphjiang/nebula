@@ -41,7 +41,7 @@ function Detail({ api, id, me, onBack, onChanged }: { api: Api; id: string; me?:
         <div><dt>Submitted</dt><dd title={stamp(s.createdAt)}>{ago(s.createdAt)}</dd></div>
         {s.description && <div class="ce-wide"><dt>Description</dt><dd>{s.description}</dd></div>}
       </dl>
-      <h3 class="ce-h4">Changes against the last published version</h3><DiffView diff={s.diff} />
+      <h3 class="ce-h4">Changes against the last published version</h3><DiffView diff={s.diff} published={s.state === "published"} />
       <h3 class="ce-h4">Permissions it asks for</h3><PermissionList perms={s.permissions} />
       <h3 class="ce-h4">Security scan</h3><ScanView scan={s.scan} />
       <h3 class="ce-h4">Comments</h3><Comments list={s.comments} />
