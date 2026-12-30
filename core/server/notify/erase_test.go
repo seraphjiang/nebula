@@ -45,12 +45,17 @@ func TestErasingAPersonLeavesEveryAllowlist(t *testing.T) {
 	}
 	// what the queue holds about the address
 	e.svc.db.recordRecipients(context.Background(), "A", []string{"carol@home.example", "dave"}, e.clock())
-	for _, x := range []struct{ id, st, body string }{{"q", "queued", `{"to":"carol@home.example"}`}, {"s", "sent", `{"to":"CAROL@home.example"}`}, {"k", "queued", `{"to":"dave@corp.example"}`}} {
+	for _, x := range []struct{ id, st, body string }{
+		{"q", "queued", `{"to":["carol@home.example"]}`}, {"s", "sent", `{"to":["CAROL@home.example"]}`}, {"k", "queued", `{"to":["dave@corp.example"]}`},
+		{"pre", "queued", `{"to":["scarol@home.example"]}`}, {"suf", "queued", `{"to":["carol@home.example.net"]}`}, {"present", "sent", `{"to":["xcarol@home.example"]}`},
+		{"many", "queued", `{"to":["a@x.example","Carol@Home.example","b@x.example"],"title":"T"}`}, {"manysent", "sent", `{"to":["carol@home.example","a@x.example"]}`},
+	} {
 		if _, err := e.svc.db.ExecContext(context.Background(), `INSERT INTO nt_delivery (tenant,id,channel,template,class,purpose,sender,state,effect_key,body_hash,body_len,payload,created_at,next_at) VALUES ('A',?,?,'test','test','p','_x',?,?,'h',1,?,1,9999999999999)`,
 			"nd_"+x.id, shared.ID, x.st, "ek"+x.id, []byte(x.body)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	e.svc.db.recordRecipients(context.Background(), "A", []string{"scarol@home.example", "carol@home.example.net"}, e.clock())
 
 	if err := e.svc.EraseUser(context.Background(), "A", "carol", []string{"carol@home.example"}); err != nil {
 		t.Fatal(err)
@@ -91,13 +96,45 @@ func TestErasingAPersonLeavesEveryAllowlist(t *testing.T) {
 	if err := e.svc.EraseUser(context.Background(), "A", "nobody", nil); err != nil || e.aud.count("notify.channel.recipient_erased") != before {
 		t.Error("a person on no list wrote rows")
 	}
-	// the queue
-	var q, s, k, rec int
-	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_delivery WHERE id='nd_q' AND state='suppressed' AND payload IS NULL`).Scan(&q)
-	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_delivery WHERE id='nd_s' AND state='sent' AND payload IS NULL`).Scan(&s)
-	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_delivery WHERE id='nd_k' AND state='queued' AND payload IS NOT NULL`).Scan(&k)
+	// the queue: only the exact address is touched (R151-01)
+	q := func(id string) (state, reason, payload string) {
+		var pl []byte
+		if err := e.svc.db.QueryRow(`SELECT state, reason, COALESCE(payload,'') FROM nt_delivery WHERE id=?`, "nd_"+id).Scan(&state, &reason, &pl); err != nil {
+			t.Fatal(err)
+		}
+		return state, reason, string(pl)
+	}
+	if st, why, pl := q("q"); st != "suppressed" || pl != "" || strings.Contains(why, "@") || !strings.Contains(why, "1 of 1") {
+		t.Errorf("queued to the person: %s %q %q", st, why, pl)
+	}
+	if st, _, pl := q("s"); st != "sent" || pl != "" {
+		t.Errorf("finished to the person keeps a body: %s %q", st, pl)
+	}
+	for _, id := range []string{"k", "pre", "suf"} {
+		if st, _, pl := q(id); st != "queued" || pl == "" {
+			t.Errorf("%s was touched: %s %q", id, st, pl)
+		}
+	}
+	if st, _, pl := q("present"); st != "sent" || pl == "" {
+		t.Errorf("a finished message to a similar address lost its body: %s %q", st, pl)
+	}
+	if st, _, pl := q("many"); st != "queued" || strings.Contains(strings.ToLower(pl), "carol") || !strings.Contains(pl, "a@x.example") || !strings.Contains(pl, "b@x.example") || !strings.Contains(pl, `"title":"T"`) {
+		t.Errorf("several recipients: %s %q", st, pl)
+	}
+	if _, _, pl := q("manysent"); strings.Contains(strings.ToLower(pl), "carol") || !strings.Contains(pl, "a@x.example") {
+		t.Errorf("a finished message with several recipients: %q", pl)
+	}
+	var hash string
+	var ln int
+	_ = e.svc.db.QueryRow(`SELECT body_hash, body_len FROM nt_delivery WHERE id='nd_many'`).Scan(&hash, &ln)
+	if _, _, pl := q("many"); hash == "h" || ln != len(pl) {
+		t.Errorf("the hash and length follow the new body: %q %d", hash, ln)
+	}
+	var rec int
 	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_recipient WHERE addr='carol@home.example'`).Scan(&rec)
-	if q != 1 || s != 1 || k != 1 || rec != 0 {
-		t.Errorf("queue: suppressed %d, body dropped %d, other kept %d, rate rows left %d", q, s, k, rec)
+	var kept int
+	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_recipient WHERE addr IN ('scarol@home.example','carol@home.example.net')`).Scan(&kept)
+	if rec != 0 || kept != 2 {
+		t.Errorf("rate rows: the person's %d, similar addresses kept %d", rec, kept)
 	}
 }
