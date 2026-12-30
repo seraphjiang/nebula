@@ -448,6 +448,14 @@ export async function run(argv, deps = {}) {
       await prepare({ ...d, noise: rest.includes("--noise") });
       return 0;
     }
+    if (cmd === "setup-person") { // X25.p16-4: the first administrator with only `admin`, on a real server (docs/DRILL.md "Setup person")
+      const bad = rest.filter((a) => a !== "--standard");
+      if (bad.length) throw new Error(`setup-person: unknown argument ${clip(bad[0], 30)} (the only option is --standard)`);
+      const { runSetupPerson } = await import("./drill/setup-person.mjs");
+      const r = await runSetupPerson({ level: rest.includes("--standard") ? "standard" : "open", log: d.out });
+      d.out(`setup person: ${r.outcome}`);
+      return 0;
+    }
     if (cmd === "finish") {
       if (rest.includes("--sweep")) { sweep(d); return 0; }
       const o = { force: rest.includes("--force"), transcript: null, agentOutput: null, run: null };
