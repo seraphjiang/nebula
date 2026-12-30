@@ -342,3 +342,15 @@ func (s *Service) record(ctx context.Context, action, target string, err error, 
 	}
 	return err
 }
+
+// EraseUser is the erasure hook of a removed person (S-029, R143-02). Their publisher profile loses the name and the contact (the publisher, its
+// keys and what it published stay, because other workspaces verified signatures against them; the profile is marked suspended so nothing new is
+// accepted under it), and an invite bound to them is unbound. The other columns that name a person (reviewer, author, created_by, used_by,
+// verified_by, revoked_by, yanked_by) keep the opaque id only.
+func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE publishers SET display_name='(removed)', contact='', status='suspended', status_reason='the person was removed' WHERE tenant=? AND user_id=?`, tenantID, userID); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE invites SET bound_user='' WHERE tenant=? AND bound_user=?`, tenantID, userID)
+	return err
+}

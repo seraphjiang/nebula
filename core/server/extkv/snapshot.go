@@ -3,6 +3,10 @@ package extkv
 import (
 	"context"
 	"time"
+
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // R51-01: ext_kv_snapshot keeps user dashboard content, so it follows the same erasure rules as the data itself: an extension purge,
@@ -40,12 +44,48 @@ func (s *Service) ExpireSnapshots(ctx context.Context, retention time.Duration) 
 	return s.PurgeSnapshots(ctx, time.Now().Add(-retention))
 }
 
-// EraseUser deletes the snapshot rows that belong to one person (the erasure hook of a removed user, S-029).
+// EraseUser is the erasure hook of a removed person (S-029, R143-02). It deletes everything the person stored in the extension storage under their
+// own name (every extension's `user` scope: saved queries, personal settings, personal dashboards of the earlier model), the snapshot rows and the
+// aliases that belong to them, and settles the managed documents they own: a document nobody else can reach is deleted, one that is shared with
+// anyone is handed to the successor (tenant.SuccessorFrom, the administrator who removed the person), so a dashboard others use never keeps a
+// dangling owner. Every other object the person owns in the access engine is handed to the successor as well, except an owner-only one (a
+// service identity), which is deleted from the engine because nobody inherits the right to lend it. Without a successor it refuses.
 func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND owner=?`, tenantID, "u:"+userID); err != nil {
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=? AND owner=?`, tenantID, "u:"+userID); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND owner=?`, tenantID, userID)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND owner=?`, tenantID, userID); err != nil {
+		return err
+	}
+	if s.acl == nil {
+		return nil
+	}
+	succ := tenant.SuccessorFrom(ctx)
+	if succ == "" || succ == userID {
+		return apierr.Validation("no successor for the content the person owned", "Remove people through DELETE /v1/auth/users/{id}.")
+	}
+	owned, err := s.acl.OwnedBy(ctx, tenantID, userID)
+	if err != nil {
+		return err
+	}
+	drop := map[authz.Ref]bool{}
+	for _, o := range owned {
+		for _, m := range managedKeys {
+			if o.Ref.Type == m.Type && !o.Shared && !o.OwnerOnly {
+				drop[o.Ref] = true
+				if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, tenantID, m.Ext, managedOwner, o.Ref.ID); err != nil {
+					return err
+				}
+				if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND ext=? AND internal=?`, tenantID, m.Ext, o.Ref.ID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	_, _, err = s.acl.ReleaseOwned(ctx, tenantID, userID, succ, func(o authz.Owned) bool { return drop[o.Ref] })
 	return err
 }
 

@@ -792,7 +792,10 @@ func TestSnapshotGoesWithAnExtensionPurge(t *testing.T) {
 
 func TestSnapshotGoesWithUserErasure(t *testing.T) {
 	e := seedSnapshots(t)
-	if err := e.kv.EraseUser(bg, "A", "alice"); err != nil {
+	if err := e.kv.EraseUser(bg, "A", "alice"); err == nil { // R143-02: nobody to hand shared content to, so no erasure
+		t.Fatal("erasure without a successor")
+	}
+	if err := e.kv.EraseUser(tenant.WithSuccessor(bg, "root"), "A", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if snapRows(e, `tenant='A' AND owner='u:alice'`) != 0 {
@@ -857,7 +860,7 @@ func TestAliasesGoWithErasureAndPurge(t *testing.T) {
 	if count() != 2 {
 		t.Fatalf("alias rows: %d", count())
 	}
-	if err := e.kv.EraseUser(bg, "A", "bob"); err != nil || count() != 1 {
+	if err := e.kv.EraseUser(tenant.WithSuccessor(bg, "root"), "A", "bob"); err != nil || count() != 1 {
 		t.Fatalf("erasure: %v %d", err, count())
 	}
 	_ = e.put(bob, "user", "dashboards:z")

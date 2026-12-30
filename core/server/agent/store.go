@@ -103,7 +103,7 @@ type db struct {
 // mirroredKinds are the agent audit kinds copied to the platform audit log. model_call, tool_call, session_created and run_cancel_requested
 // stay in agent.db only: they happen on every step of every run and carry no change of trust.
 var mirroredKinds = map[string]bool{"model_egress": true, "provider_key_set": true, "provider_key_deleted": true, "approval_requested": true,
-	"approval_resolved": true, "approval_expired": true, "approval_cancelled": true, "mcp_server_put": true, "mcp_server_delete": true, AuditMcpProxy: true}
+	"approval_resolved": true, "approval_expired": true, "approval_cancelled": true, "session_deleted": true, "mcp_server_put": true, "mcp_server_delete": true, AuditMcpProxy: true}
 
 func newRandID(prefix string) string {
 	b := make([]byte, 12)

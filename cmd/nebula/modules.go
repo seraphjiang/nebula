@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"nebula.dev/nebula/core/server/agent"
 	"nebula.dev/nebula/core/server/auth"
 	"net/http"
 
@@ -41,6 +42,8 @@ type Services struct {
 	// Identity is the identity service (set by wire_auth.go when --auth is on, nil otherwise). Modules that store data about a person
 	// register an erasure hook with Identity.OnUserRemoved (S-029); they are built after wire_auth by file name order.
 	Identity *auth.Service
+	// Agent is the assistant gateway (set by wire_agent.go, which is built before the identity module: its erasure hook is registered by wire_zerasure.go).
+	Agent *agent.Service
 }
 
 type ServeEnv struct {

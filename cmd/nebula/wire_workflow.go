@@ -106,7 +106,7 @@ func init() {
 			}
 			// A removed person's stored authority ends with them (S-070): delegations are revoked and runs that use them cancelled.
 			if env.Services.Identity != nil {
-				env.Services.Identity.OnUserRemoved(func(ctx context.Context, tn, id string) error {
+				claimUserData(env.Services.Identity, "workflow", func(ctx context.Context, tn, id string) error {
 					return svc.RevokeCreatorAuthority(ctx, tn, id, "user removed", true)
 				})
 			}

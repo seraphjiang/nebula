@@ -726,13 +726,18 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 			return err
 		}
 	}
-	for _, q := range []string{ // no ghost memberships or bindings of a person who is gone
+	for _, q := range []string{ // no ghost memberships, bindings, tokens, grants or sign-in records of a person who is gone
 		`DELETE FROM local_group_members WHERE tenant_id=? AND user_id=?`,
 		`DELETE FROM bindings WHERE tenant_id=? AND kind='user' AND principal=?`,
+		`DELETE FROM tokens WHERE tenant_id=? AND owner_id=?`,
+		`DELETE FROM oauth_codes WHERE tenant_id=? AND user_id=?`,
 	} {
 		if _, err := s.db.ExecContext(ctx, q, tenantID, id); err != nil {
 			return err
 		}
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, u.Username); err != nil {
+		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id); err != nil {
 		return err

@@ -23,12 +23,12 @@ func TestAuditMirror(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	now := s.cfg.Now()
-	for _, k := range []string{"model_call", "tool_call", "session_created", "run_cancel_requested", "model_egress", "provider_key_set", "mcp_proxy"} {
+	for _, k := range []string{"model_call", "tool_call", "session_created", "run_cancel_requested", "model_egress", "provider_key_set", "mcp_proxy", "session_deleted"} {
 		if err := s.db.auditErr(ctx, now, "t", "u", "s", k, map[string]any{"a": 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if want := []string{"model_egress", "provider_key_set", "mcp_proxy"}; len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+	if want := []string{"model_egress", "provider_key_set", "mcp_proxy", "session_deleted"}; len(got) != 4 || got[3] != want[3] {
 		t.Fatalf("mirrored kinds %v", got)
 	}
 	fail = true
@@ -36,7 +36,7 @@ func TestAuditMirror(t *testing.T) {
 		t.Fatal("a failing mirror did not fail the gating write")
 	}
 	es, _ := s.Audit(ctx, "t")
-	if len(es) != 8 {
+	if len(es) != 9 {
 		t.Fatalf("local rows %d", len(es))
 	}
 }

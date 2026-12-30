@@ -61,6 +61,8 @@ func init() {
 			Description: "Estimated model cost one tenant may spend per minute, in units of 1000 tokens (input estimate plus the output cap of each call). A tenant may lower it, never raise it."},
 		config.Key{Name: "agent.guard.max_concurrent", Type: config.Int, Default: 8, Hot: true, Tenant: true, TenantBound: "max", Min: ptr(int64(1)), Max: ptr(int64(10000)),
 			Description: "Model calls one tenant may have in flight at once. A tenant may lower it, never raise it."},
+		config.Key{Name: "agent.session_retention", Type: config.Duration, Default: 30 * 24 * time.Hour, Min: ptr(int64(0)), Max: ptr(int64(10 * 365 * 24 * 3600)), Hot: true,
+			Description: "How long a conversation with the assistant (its messages, which hold prompts and tool results such as query rows, and its approvals) is kept after its last activity. Older conversations are deleted by an hourly sweep; the audit rows stay (they hold no message text). 0 keeps conversations until the owner or an administrator deletes them (DELETE /v1/agent/sessions/{id}) or the person is removed. Operator only."},
 		config.Key{Name: "agent.key_env", Type: config.String, Flag: "agent-key-env", Default: "NEBULA_AGENT_API_KEY",
 			Description: "Name of the environment variable that holds the provider API key. The key itself is never a setting."},
 		config.Key{Name: "agent.key_file", Type: config.String, Flag: "agent-key-file", Env: "NEBULA_AGENT_KEY_FILE",
@@ -156,6 +158,9 @@ func init() {
 			svc, err := agent.New(env.DBDir, cfg)
 			if err != nil {
 				return httpapi.Module{}, nil, err
+			}
+			if env.Services != nil {
+				env.Services.Agent = svc // its erasure hook is registered by wire_zerasure.go: the identity module is built after this one
 			}
 			if c.String("agent.provider") == "" {
 				env.Log.Info("agent: no provider configured (agent.provider); tenants may select one, otherwise messages answer 503")

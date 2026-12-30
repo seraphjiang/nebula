@@ -23,6 +23,7 @@ type authzServer struct {
 	Base   string
 	hc     *http.Client
 	stdout *lockedBuf
+	Home   string // the server's data directory (its SQLite files)
 }
 
 type authzResp struct {
@@ -89,7 +90,7 @@ func startAuthzServerMode(t *testing.T, real bool, extra ...string) *authzServer
 			t.Logf("server log tail:\n%s", tail(stderr.String(), 3000))
 		}
 	})
-	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, Home: home, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if r, err := http.Get(s.Base + "/healthz"); err == nil {
 			r.Body.Close()
