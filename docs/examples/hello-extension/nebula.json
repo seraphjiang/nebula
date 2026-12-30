@@ -1,0 +1,13 @@
+{
+  "id": "acme.hello-guide",
+  "name": "Hello (guide example)",
+  "version": "0.1.0",
+  "publisher": "acme",
+  "description": "The worked example of docs/EXTENSION-GUIDE.md: one page that says who is signed in and keeps a counter in the extension's own storage.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "hello-guide", "title": "Hello guide", "route": "/hello-guide", "icon": "sparkles" }]
+  },
+  "permissions": ["kv"]
+}
