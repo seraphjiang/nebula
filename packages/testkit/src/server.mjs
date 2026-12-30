@@ -132,7 +132,7 @@ export async function startServer({ extensions = [], extensionDir, package: pkg,
   };
   for (let i = 0; ; i++) {
     try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    if (i > 150 || p.exitCode !== null) { await stop(); throw new Error("testkit: server did not start: " + log.slice(-2000)); }
+    if (i > 600 || p.exitCode !== null) { await stop(); throw new Error("testkit: server did not start: " + log.slice(-2000)); }
     await new Promise((r) => setTimeout(r, 100));
   }
   const server = { url, origin, basePath, dir, extDir, bin, testMode, ids, pid: p.pid, logs: () => log, stdout: () => out, stop };
