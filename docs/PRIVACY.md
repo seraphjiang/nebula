@@ -29,6 +29,7 @@ Rules, all tested against the real binary (`TestRemovingAPersonErasesWhatIsStore
 | `integrations` | open authorizations, their id in allowed-users lists |
 | `center` | publisher profile name and contact (the publisher and its keys stay, because other workspaces verified signatures against them; the profile is suspended) |
 | `svcid` | service identities they owned are **revoked**, not handed over: lending the use of an identity is the owner's alone, so nobody inherits it |
+| `notify` | the person's id and the addresses the server knows for them (the sign-in name when it is an address) leave the allowlist of every channel of their workspace (users and approved external addresses; another workspace's channels are untouched). An approved channel stays approved (the change only narrows it). A channel that ends with nobody on it gets an audit row (`notify.channel.no_recipients`) and a notice to the administrators (`notify.channel_no_recipients`, channel name and link only). Queued messages that hold such an address are suppressed, finished ones lose their body now, and the per address rate records are deleted. Each changed channel gets an audit row (`notify.channel.recipient_erased`) with counts, never an address |
 | `userprefs` | extension preferences |
 
 ### What stays, and why
@@ -39,11 +40,15 @@ Every column that can hold a person is listed in `cmd/nebula/erasure.go` as `hoo
 - **chain**: the platform audit log and the agent audit table are append-only and hash chained; rewriting a row would break the tamper evidence. They hold ids, kinds, digests and counts, never message text, names or contacts (audit rules, S-018). The audit log keeps the actor id of the removed person's past actions and the row of the removal.
 - **ended**: the object is ended by a hook and keeps the id as the record of who owned it (a report whose source resolves as its owner fails closed; a scheduler job runs under its identity binding, which the svcid hook revoked).
 
+Kept columns found by the wider name match (R149-01): `svcid.si_binding.approver` and `.binder`, `workflow.wf_delegations.approver` and `notify.nt_delivery.sender` are opaque ids of who acted (attribution, like `created_by`). `auth.tokens.replaced_by` is the id of the token that replaced this one after a rotation: a token id, not a person. `reports.rp_approval.address` is an external address an administrator typed and approved for one report until it expires.
+
+Typed addresses cannot always be attributed: an external address somebody typed on a channel allowlist or a report approval is erased only when it equals an address the server holds for the removed person. A different private address of the same person that an administrator typed cannot be recognised; it stays until its expiry (at most the limit the channel allows) and administrators should remove it by hand. The same holds for addresses inside an audit row's object labels.
+
 Limit worth knowing: audit rows can hold the label of an object as typed by the person who made it (a token label, a datasource name). Those are object names, not the person's data, but nobody should name objects after a person.
 
 ### Keeping it true
 
-`TestUserDataIsClaimed` starts a real server, opens every module database and fails when a column that can hold a person (names such as `user_id`, `owner`, `actor`, `*_by`, `username`, `contact`) is not listed in `userDataClaims`. A new table is therefore not mergeable until someone decided what removal does to it. `claimUserData` is the only way to register a hook, and refuses a name that is not in `erasureHooks`. Modules built before the identity module (the agent) register in `cmd/nebula/wire_zerasure.go`.
+`TestUserDataIsClaimed` starts a real server, opens every module database and fails when a column that can hold a person (names such as `user_id`, `owner`, `actor`, `*_by`, `approver`, `binder`, `sender`, `recipients`, `replaced_by`, `address`, `username`, `contact`) is not listed in `userDataClaims`. A new table is therefore not mergeable until someone decided what removal does to it. `claimUserData` is the only way to register a hook, and refuses a name that is not in `erasureHooks`. Modules built before the identity module (the agent) register in `cmd/nebula/wire_zerasure.go`.
 
 ## Retention
 

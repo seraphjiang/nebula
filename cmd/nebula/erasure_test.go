@@ -14,7 +14,7 @@ import (
 
 // userColumn is what can hold a person: ids and names of people, in any module database. Deliberately wide; a column that only looks like one
 // is claimed with a `kept:` reason like any other.
-var userColumn = regexp.MustCompile(`^(user|user_id|username|user_name|owner|owner_id|principal|pid|subject_id|actor|author|author_id|author_name|creator|reviewer|bound_user|display_name|contact|email|allowed_users|(created|updated|approved|resolved|ack|started|added|granted|verified|revoked|yanked|used|reviewed|installed|published|changed|set|decided)_by)$`)
+var userColumn = regexp.MustCompile(`^(user|user_id|username|user_name|owner|owner_id|principal|pid|subject_id|actor|author|author_id|author_name|creator|reviewer|approver|binder|sender|recipients?|recipient_[a-z_]+|replaced_by|bound_user|display_name|contact|email|mail|addr|address|member|members|person|who|allowed_users|[a-z]+_by)$`)
 
 // R143-02: every table of every module database that has a column which can hold a person is claimed by an erasure hook or listed as kept with a
 // reason (erasure.go). The schemas are read from the databases of a real server, so a module added later is covered without editing this test.

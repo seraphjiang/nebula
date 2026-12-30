@@ -147,7 +147,7 @@ Service identities never hold `notify:send`; delivery from alerting, reports and
 
 ## 10. Audit
 
-`notify.channel.create|update|rotate|disable|enable|delete|review|block` (diff hash, never a value), `notify.recipient.add|approve|expire|remove`, `notify.send` (queued: channel, template, purpose, sender, count of recipients, body hash, dedupe key; aggregated per channel per minute for alert class when above 20 per minute), `notify.delivery` (final status: sent, failed code, dead), `notify.refused` (reason code), `notify.test`, `notify.storm` (digest started and ended), `notify.system` (system class sends, never aggregated), `notify.channel.health` (failing and recovered transitions). Rows carry the body hash only. Failure to write the audit row at `strict` and above makes the send refused with `audit_unavailable` (queued messages wait).
+`notify.channel.create|update|rotate|disable|enable|delete|review|block` (diff hash, never a value), `notify.recipient.add|approve|expire|remove`, `notify.channel.recipient_erased` and `notify.channel.no_recipients` (a removed person left an allowlist; counts only, R149-01), `notify.send` (queued: channel, template, purpose, sender, count of recipients, body hash, dedupe key; aggregated per channel per minute for alert class when above 20 per minute), `notify.delivery` (final status: sent, failed code, dead), `notify.refused` (reason code), `notify.test`, `notify.storm` (digest started and ended), `notify.system` (system class sends, never aggregated), `notify.channel.health` (failing and recovered transitions). Rows carry the body hash only. Failure to write the audit row at `strict` and above makes the send refused with `audit_unavailable` (queued messages wait).
 
 ## 11. Limits, storms, levels (S-110)
 

@@ -59,6 +59,11 @@ func init() {
 				return httpapi.Module{}, nil, err
 			}
 			currentNotify = svc
+			if env.Services.Identity != nil { // R149-01: a removed person leaves every channel's allowlist
+				claimUserData(env.Services.Identity, "notify", func(ctx context.Context, tn, id string) error {
+					return svc.EraseUser(ctx, tn, id, tenant.AddressesFrom(ctx))
+				})
+			}
 			c := &notifyCloser{svc: svc}
 			c.ctx, c.cancel = context.WithCancel(context.Background())
 			c.wg.Add(1)

@@ -718,6 +718,9 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 			return err
 		}
 	}
+	if strings.Contains(u.Username, "@") { // the one address the server knows for a person; the hooks of modules that keep typed addresses use it (R149-01)
+		ctx = tenant.WithAddresses(ctx, []string{u.Username})
+	}
 	s.mu.Lock()
 	hooks := append([]func(context.Context, string, string) error{}, s.onUserRemoved...)
 	s.mu.Unlock()
