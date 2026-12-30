@@ -278,7 +278,9 @@ func serve(args []string) error {
 	if dbPath != "" {
 		dbDir = filepath.Dir(dbPath)
 	}
-	env := ServeEnv{Services: &Services{Events: events.New()}, Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Cat: cat, Ext: svc, Deps: deps, Config: cfg, ProxyAuth: proxyAuth}
+	late := &closers{}
+	defer late.Close() // declared before any module closer is deferred, so it runs after all of them: the vault outlives the modules that write at shutdown
+	env := ServeEnv{Late: late, Services: &Services{Events: events.New()}, Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Cat: cat, Ext: svc, Deps: deps, Config: cfg, ProxyAuth: proxyAuth}
 	var mods []httpapi.Module
 	cmod, fl, ccloser, err := openConfigModule(env)
 	if err != nil {

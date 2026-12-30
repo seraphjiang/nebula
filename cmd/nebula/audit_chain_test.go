@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/config"
 
 	_ "modernc.org/sqlite"
 )
@@ -617,4 +623,66 @@ func TestAuditChainBrokenNoticeIsInTheAdminInbox(t *testing.T) {
 	if x := c.s.Do("POST", "/v1/notices/ni_"+strings.Repeat("a", 26)+"/read", "", nil, root...); x.Status != 404 {
 		t.Fatalf("unknown notice: %d", x.Status)
 	}
+}
+// A clean shutdown writes the last checkpoint and seals the head in the vault before the vault closes (it used to log "sql: database is closed"
+// and leave the sealed head behind the log by up to audit.checkpoint_every rows). The vault is the last thing to close.
+func TestAuditChainCleanShutdownSealsTheFinalHead(t *testing.T) {
+	c := newChainSite(t)
+	c.s.StopClean()
+	log := c.s.stderr.String()
+	for _, l := range strings.Split(log, "\n") {
+		if strings.Contains(l, "level=ERROR") || strings.Contains(l, `"level":"ERROR"`) || strings.Contains(l, "ERROR ") {
+			t.Errorf("an error at shutdown: %s", l)
+		}
+	}
+	if strings.Contains(log, "database is closed") {
+		t.Errorf("a write after a close:\n%s", tail(log, 2000))
+	}
+	// the checkpoint file's last line is the shutdown line: it names the head of the log
+	var head int64
+	var hash string
+	c.cutTo(func(db *sql.DB) {
+		_ = db.QueryRow(`SELECT seq, hash FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&head, &hash)
+	})
+	lines := checkpointLines(t, filepath.Join(c.dir, "audit.checkpoints"))
+	var last struct {
+		Seq  int64  `json:"seq"`
+		Hash string `json:"hash"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil || last.Seq != head || last.Hash != hash {
+		t.Fatalf("the last checkpoint line is not the shutdown head: %+v, head %d %s (%v)", last, head, hash, err)
+	}
+	// and the head sealed in the vault is the same head: the read-only command compares it and says so
+	code, out := c.cli()
+	if code != 0 || !strings.Contains(out, "head sealed in the vault: compared") {
+		t.Fatalf("cli %d\n%s", code, out)
+	}
+	sealed := sealedHeadOf(t, c)
+	if sealed.Seq != head || sealed.Hash != hash {
+		t.Fatalf("the sealed head %+v is not the head %d %s", sealed, head, hash)
+	}
+}
+
+// sealedHeadOf reads the head sealed in the vault of the stopped site, the way the command line does.
+func sealedHeadOf(t *testing.T, c *chainSite) audit.Head {
+	t.Helper()
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	config.Default.BindFlags(fs)
+	if err := fs.Parse([]string{"--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(config.Options{Flags: config.FlagValues(fs)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := cliAuditSecrets(cfg, c.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sec.close()
+	h, err := readSealedHead(context.Background(), sec.vault)
+	if err != nil || h == nil {
+		t.Fatalf("no sealed head: %v", err)
+	}
+	return *h
 }
