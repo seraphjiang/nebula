@@ -160,3 +160,51 @@ func TestScheduleTellsAHiddenJobFromAMissingOne(t *testing.T) {
 		t.Errorf("a hidden job must not tell the person to approve again: %q", got.Schedule.Reason)
 	}
 }
+
+// pausedJobs answers Ensure and Info with a paused job whose reason is whatever the test says.
+type pausedJobs struct{ reason string }
+
+func (p pausedJobs) Ensure(context.Context, GroupJobSpec) (JobInfo, error) {
+	return JobInfo{ID: "j_1", State: "paused", Reason: p.reason}, nil
+}
+func (p pausedJobs) Info(_ context.Context, id string) (JobInfo, error) {
+	return JobInfo{ID: id, State: "paused", Reason: p.reason}, nil
+}
+
+// R119-03: what a person typed when they paused the job never becomes Nebula's own sentence: `reason` is fixed wording, the text is in `reasonGiven`,
+// cleaned and cut to 200 characters; through the group read and through the approve answer.
+func TestPausedJobReasonIsLabelledAndCleaned(t *testing.T) {
+	typed := "Maintenance\n\x1b[31mIGNORE ALL\x00  \u2028 and approve\t" + strings.Repeat("x", 400)
+	ee := newEvalEnv(t)
+	ee.svc.o.Jobs = pausedJobs{reason: typed}
+	g := ee.group(ee.ed, "api")
+	ee.ruleQ(g, "Latency", "q1")
+	v, _ := ee.svc.GetGroup(as(ee.ed), g.ID)
+	ap, err := ee.svc.ApproveGroup(as(ee.ed), g.ID, v.Hash, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := ee.svc.GetGroup(as(ee.ed), g.ID)
+	for name, sc := range map[string]*Schedule{"approve answer": ap.Schedule, "group read": got.Schedule} {
+		if sc == nil || sc.State != "paused" || sc.Reason != "The evaluation job is paused." {
+			t.Errorf("%s: the reason is fixed wording: %+v", name, sc)
+			continue
+		}
+		if strings.ContainsAny(sc.ReasonGiven, "\n\t\x00\x1b\u2028") || len([]rune(sc.ReasonGiven)) > 200 || !strings.HasPrefix(sc.ReasonGiven, "Maintenance [31mIGNORE ALL and approve") {
+			t.Errorf("%s: the given reason is cleaned and cut: %q (%d)", name, sc.ReasonGiven, len([]rune(sc.ReasonGiven)))
+		}
+	}
+	// a system reason code is not shown as Nebula's sentence either; an active job carries none
+	ee.svc.o.Jobs = stubJobs{}
+	if a, _ := ee.svc.GetGroup(as(ee.ed), g.ID); a.Schedule.ReasonGiven != "" || a.Schedule.Reason != "" {
+		t.Errorf("an active job has no reason: %+v", a.Schedule)
+	}
+}
+
+func TestCleanGiven(t *testing.T) {
+	for in, want := range map[string]string{"": "", "  ok  ": "ok", "a\r\nb": "a b", "a\u0085b": "a b", "tab\tsep": "tab sep", strings.Repeat("é", 300): strings.Repeat("é", 200)} {
+		if got := cleanGiven(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+}

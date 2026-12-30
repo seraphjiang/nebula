@@ -100,17 +100,23 @@ func (groupJobs) Info(ctx context.Context, id string) (alerting.JobInfo, error) 
 	// service level: a person who is not the job's owner (a second administrator, an alerts viewer) is not told "gone" for a job the scheduler hides from them.
 	// Only id, state and reason come back; a job of another kind is read as gone (R118).
 	st, err := sc.Status(ctx, id)
-	if err == nil && st.Kind != scheduler.KindAlertEvaluate {
-		return alerting.JobInfo{}, alerting.ErrJobGone
+	if err == nil {
+		return statusInfo(st)
 	}
-	if err != nil {
-		switch apierr.From(err).Status {
-		case 404:
-			return alerting.JobInfo{}, alerting.ErrJobGone
-		case 403: // no right to read it: not the same as no job (R117-01)
-			return alerting.JobInfo{}, alerting.ErrJobHidden
-		}
-		return alerting.JobInfo{}, err
+	switch apierr.From(err).Status {
+	case 404:
+		return alerting.JobInfo{}, alerting.ErrJobGone
+	case 403: // no right to read it: not the same as no job (R117-01)
+		return alerting.JobInfo{}, alerting.ErrJobHidden
+	}
+	return alerting.JobInfo{}, err
+}
+
+// statusInfo is what the group view may know of a job: its state and reason, and only for a job that is really the group's evaluation job. A job of another
+// kind that a group row points at reads as gone (R119-02).
+func statusInfo(st *scheduler.JobStatus) (alerting.JobInfo, error) {
+	if st.Kind != scheduler.KindAlertEvaluate {
+		return alerting.JobInfo{}, alerting.ErrJobGone
 	}
 	return alerting.JobInfo{ID: st.ID, State: st.State, Reason: st.Reason}, nil
 }
