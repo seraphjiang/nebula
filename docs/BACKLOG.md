@@ -1430,3 +1430,9 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R122-06: preflight message names the JavaScript package when only it is wrong; `schedule.reasonDropped` is set when a typed reason has nothing readable left (UI line: "A reason was given but it has no readable text." is left to the UI lane, mind the shell gzip cap).
 - [ ] X2.font-repro: the subset Inter font (shell/fonts/inter-latin.woff2, 28 KB) was made with fonttools+brotli in a throwaway venv and the script is not committed; commit scripts/subset-font.sh (or document the exact pyftsubset command, weight axis 400-700, kept features calt ccmp locl tnum kern mark mkmk) next to the font, and note the OFL license. Remaining diet ideas (lazy agent outcome code, center review diff) stay open but are no longer urgent: ~22.6 KB headroom.
 - [ ] X25.flake-15: help.spec.mjs:214 dark axe color-contrast on button[data-testid=story-next] failed once in a loaded full run (batch 73b), passed alone; likely axe sampling mid colour transition. Wait for the transition to end before axe, or disable the transition in the test.
+
+## Reviewer pass 123 (all accepted)
+- [ ] R123-03 (minor) = X2.font-repro: commit scripts/subset-font.sh (pyftsubset flags, fonttools and brotli versions, upstream Inter 4.001 sha256) and a unit test decoding the woff2: axis range 400-700, feature list, cmap covers the CSS unicode-range, and fails on any font-weight outside the axis in shell/packages/extensions.
+- [ ] R123-04 (nit): keep the font's name IDs 0 (copyright), 5 (version), 14 (license URL) in the subset; fix "48 KB" in scripts/build.mjs:87 and docs/DESIGN.md:18.
+- [ ] R123-01 (nit): pin the rule dry-run create check with a test (editor with write on a workspace group sends shared:true as a dry run; mutation `&& !req.DryRun` must fail).
+- [ ] R123-02 (nit): UI says something when `schedule.reasonDropped` is true ("A reason was given but it has no readable text.").
