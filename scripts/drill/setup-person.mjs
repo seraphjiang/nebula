@@ -30,12 +30,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Play the setup person's alert path.
- * @param {{ bin?: string, level?: "open"|"standard", onSpawn?: (pid:number)=>void, log?: (line:string)=>void }} opts `level` is the interim security level the operator set
+ * A SIGINT or SIGTERM at any moment stops the server and the fake Prometheus this run started and removes the data directory and the binary directory it made,
+ * then exits 130 (a plain `kill` leaves nothing behind; R120-04). `signals` and `exit` are injectable for a test; `onSecret(value)` is told of every secret the
+ * run makes or receives (the password, the setup token, each cookie value) so a test can check that none of them reached `log` or the result.
+ * @param {{ bin?: string, level?: "open"|"standard", onSpawn?: (pid:number)=>void, log?: (line:string)=>void, onSecret?: (v:string)=>void, signals?: NodeJS.EventEmitter, exit?: (code:number)=>void }} opts `level` is the interim security level the operator set
  *   (default `open`). At `standard` the run expects the first refusal (`step_up_required`) and stops there: `outcome` is "refused-up-front".
  * @returns {Promise<{ outcome: "checked"|"refused-up-front", steps: {step:string, ok:boolean, note?:string}[], roles: string[], jobState?: string, instanceStates?: string[], pids: number[] }>}
  */
-export async function runSetupPerson({ bin, level = "open", onSpawn, log = () => {} } = {}) {
+export async function runSetupPerson({ bin, level = "open", onSpawn, log = () => {}, onSecret = () => {}, signals = process, exit = (c) => process.exit(c) } = {}) {
   const pw = randomBytes(18).toString("base64url") + "-9aZ"; // never printed
+  onSecret(pw);
   const steps = [];
   const step = (name, ok, note) => {
     steps.push({ step: name, ok, ...(note ? { note } : {}) });
@@ -44,17 +48,35 @@ export async function runSetupPerson({ bin, level = "open", onSpawn, log = () =>
   };
   let srv = null, prom = null, binDir = null;
   const pids = [];
+  let booting = null, stopping = null;
+  const stopAll = async (signalled) => {
+    if (signalled) for (const p of pids) { try { process.kill(p, "SIGTERM"); } catch { /* already gone */ } } // a server still booting: its health check then fails and startServer removes its directory
+    const up = await booting?.catch(() => null); // a server that came up just as the signal arrived is stopped too
+    srv ??= up ?? null;
+    try { await srv?.stop(); } catch { /* keep going */ }
+    try { await prom?.stop(); } catch { /* keep going */ }
+    if (binDir) rmSync(binDir, { recursive: true, force: true });
+  };
+  const onSig = () => { if (stopping) return; stopping = stopAll(true); stopping.catch(() => {}).finally(() => exit(130)); };
+  signals.once("SIGINT", onSig);
+  signals.once("SIGTERM", onSig);
   try {
     if (!bin) { bin = process.env.NEBULA_UI_BIN; if (!bin) { binDir = mkdtempSync(join(tmpdir(), "nebula-setup-person-bin-")); bin = await buildBinary(binDir); } }
+    if (stopping) throw new Error("stopped by a signal");
     prom = await startFakeProm();
-    srv = await startServer({ bin, testMode: false, isolateEnv: true, onSpawn: (p) => { pids.push(p); onSpawn?.(p); }, env: { NEBULA_CONNECTORS_ALLOWED_RANGES: "127.0.0.1/32", NEBULA_SERVICEIDENTITY_LEVEL: level }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: [] });
+    if (stopping) throw new Error("stopped by a signal");
+    booting = startServer({ bin, testMode: false, isolateEnv: true, onSpawn: (p) => { pids.push(p); onSpawn?.(p); }, env: { NEBULA_CONNECTORS_ALLOWED_RANGES: "127.0.0.1/32", NEBULA_SERVICEIDENTITY_LEVEL: level }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: [] });
+    srv = await booting;
     const setupToken = /"token":"([^"]+)"/.exec(srv.stdout())?.[1];
+    if (setupToken) onSecret(setupToken);
     step("the server prints a one-time setup token", !!setupToken);
     const su = await fetch(srv.url + "/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: setupToken, username: "first-admin", password: pw }) });
     step("the first administrator is made with the setup token", su.status === 201, "HTTP " + su.status);
     const lg = await fetch(srv.url + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: new URL(srv.url).origin }, body: JSON.stringify({ username: "first-admin", password: pw }) });
     step("sign-in with a password", lg.ok, "HTTP " + lg.status);
-    const api = sessionApi(srv.url, cookiesOf(lg));
+    const cookies = cookiesOf(lg);
+    for (const c of cookies) onSecret(c.value);
+    const api = sessionApi(srv.url, cookies);
     const me = (await api("GET", "/v1/auth/me")).json;
     const roles = me?.roles ?? [];
     step("the person holds only the admin role", roles.length === 1 && roles[0] === "admin", roles.join(","));
@@ -93,6 +115,9 @@ export async function runSetupPerson({ bin, level = "open", onSpawn, log = () =>
     step("the group is still approved and scheduled afterwards", g2?.state === "active" && g2?.schedule?.state === "scheduled", `${g2?.state}/${g2?.schedule?.state}`);
     return { outcome: "checked", steps, roles, jobState: job?.state, instanceStates: states, pids };
   } finally {
-    try { await srv?.stop(); } finally { try { await prom?.stop(); } finally { if (binDir) rmSync(binDir, { recursive: true, force: true }); } }
+    signals.removeListener("SIGINT", onSig);
+    signals.removeListener("SIGTERM", onSig);
+    try { await stopping; } catch { /* reported by the handler */ }
+    await stopAll(false); // idempotent: whatever a signal that came early did not yet see
   }
 }

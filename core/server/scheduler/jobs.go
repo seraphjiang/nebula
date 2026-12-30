@@ -454,6 +454,8 @@ func (s *Service) GetJob(ctx context.Context, id string) (*Job, error) {
 // JobStatus is the little a read of the state of a job gives: no body, no owner, no schedule, no params (R118).
 type JobStatus struct {
 	ID, Kind, State, Reason string
+	// ByPerson says the reason is text a person typed when pausing (not a code the scheduler wrote), R120-02.
+	ByPerson bool
 }
 
 // Status reads the state of one job of the caller's tenant WITHOUT the per-person read check. It is for a caller that has already authorised the person
@@ -468,7 +470,7 @@ func (s *Service) Status(ctx context.Context, id string) (*JobStatus, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return &JobStatus{ID: j.ID, Kind: j.Kind, State: j.State, Reason: strings.TrimSpace(j.StateReason)}, nil
+	return &JobStatus{ID: j.ID, Kind: j.Kind, State: j.State, Reason: strings.TrimSpace(j.StateReason), ByPerson: j.State == StatePaused && j.StatePausedBy != ""}, nil
 }
 
 // ListJobs returns the jobs the caller may read.
@@ -601,7 +603,7 @@ func (s *Service) approveJob(ctx context.Context, id, expectHash string, dry boo
 	j.WorkflowHash, j.Hash = wh, nh
 	j.Binding = &Binding{Hash: nh, Ceiling: ceil, ApprovedBy: p.UserID, ApprovedAt: now, ExpiresAt: now.Add(LevelLifetime[lvl]), LastReviewedAt: now, Level: lvl}
 	j.ExpiresAt = j.Binding.ExpiresAt
-	j.State, j.StateReason, j.ConsecutiveDenied, j.UpdatedAt = StateActive, "", 0, now
+	j.State, j.StateReason, j.StatePausedBy, j.ConsecutiveDenied, j.UpdatedAt = StateActive, "", "", 0, now
 	err = s.auditThen(ctx, audit.Entry{Action: "job.approve", Target: "job/" + id, Detail: map[string]any{"hash": nh, "level": lvl}}, func() error { return s.db.updateJob(ctx, j, old) })
 	if err != nil {
 		return nil, mapErr(err)
@@ -794,10 +796,13 @@ func (s *Service) setJob(ctx context.Context, j *Job, f func(*Job)) {
 			return
 		}
 		old := cur.Version
-		before, reason, until := cur.State, cur.StateReason, cur.StateUntil
+		before, reason, until, by := cur.State, cur.StateReason, cur.StateUntil, cur.StatePausedBy
 		f(cur)
+		if cur.State != before && cur.StatePausedBy == by { // the state moved on: a pause by a person does not carry over (only PauseJob sets a new one)
+			cur.StatePausedBy = ""
+		}
 		if before == StateDisabled { // R99-01: an ended job stays ended, whatever a stale decision (a late resume, expiry or review move) asks
-			cur.State, cur.StateReason, cur.StateUntil = before, reason, until
+			cur.State, cur.StateReason, cur.StateUntil, cur.StatePausedBy = before, reason, until, by
 		}
 		if cur.State != before {
 			s.markDirty(cur.Tenant)

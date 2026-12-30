@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
@@ -92,12 +93,14 @@ type GroupJobSpec struct {
 
 // JobInfo is the state of an evaluation job.
 type JobInfo struct {
-	ID       string
-	State    string // the scheduler's job state: active, paused, pending_review, expired, disabled
-	Reason   string
-	Identity string
-	Every    time.Duration
-	Next     time.Time
+	ID     string
+	State  string // the scheduler's job state: active, paused, pending_review, expired, disabled
+	Reason string
+	// ReasonByPerson says Reason is text the person who paused the job typed; a code the scheduler wrote itself (kind_missing, a review move) is not shown as a reason given.
+	ReasonByPerson bool
+	Identity       string
+	Every          time.Duration
+	Next           time.Time
 	// Note is a thing Ensure could not finish that the approver should read, not an error: an older job it could not read or pause (R96-01).
 	// The older job is refused at run time either way, so this is information, not a hole.
 	Note string
@@ -502,7 +505,10 @@ func scheduleFromJob(ji JobInfo) *Schedule {
 	case "active":
 		sc.State = "scheduled"
 	case "paused":
-		sc.State, sc.Reason, sc.ReasonGiven = "paused", "The evaluation job is paused.", cleanGiven(ji.Reason)
+		sc.State, sc.Reason = "paused", "The evaluation job is paused."
+		if ji.ReasonByPerson {
+			sc.ReasonGiven = cleanGiven(ji.Reason)
+		}
 	case "pending_review":
 		sc.State, sc.Reason = "waiting", "The evaluation job waits for an approval. Approve the group again, or approve the job in Jobs."
 	default:
@@ -511,7 +517,7 @@ func scheduleFromJob(ji JobInfo) *Schedule {
 	return sc
 }
 
-// cleanGiven makes text a person typed safe to show next to a label: control characters and line breaks become spaces, runs of spaces collapse, and it is cut to
+// cleanGiven makes text a person typed safe to show next to a label: control characters and line breaks become spaces, format characters (bidi controls, zero-width) are dropped, runs of spaces collapse, and it is cut to
 // 200 characters (the length the scheduler allows when pausing).
 func cleanGiven(s string) string {
 	var b strings.Builder
@@ -520,6 +526,8 @@ func cleanGiven(s string) string {
 	for _, r := range strings.TrimSpace(s) {
 		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 {
 			r = ' '
+		} else if unicode.Is(unicode.Cf, r) { // bidi controls (U+202E can reorder what follows it) and zero-width format characters
+			continue
 		}
 		if r == ' ' {
 			if space {

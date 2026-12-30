@@ -244,7 +244,7 @@ func (s *Service) Emit(ctx context.Context, event string, data any) int {
 
 // EmitFor is Emit for system code that knows the tenant (an audit or event hook), never for request input.
 func (s *Service) EmitFor(ctx context.Context, tenantID, event string, data any) int {
-	if s.noEffects() || !eventPatternRe.MatchString(event) || strings.HasSuffix(event, "*") {
+	if s.noEffects() || len(event) > 100 || !eventPatternRe.MatchString(event) || strings.HasSuffix(event, "*") { // the same 100 character cap as a subscribed pattern (R120-05)
 		return 0
 	}
 	hooks, err := s.listWebhooks(ctx, tenantID)

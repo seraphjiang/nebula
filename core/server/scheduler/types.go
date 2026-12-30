@@ -153,6 +153,9 @@ type Job struct {
 	State       string          `json:"state"`
 	StateReason string          `json:"stateReason,omitempty"`
 	StateUntil  time.Time       `json:"stateUntil,omitempty"`
+	// StatePausedBy is the person who paused the job (their user id); it is set only by PauseJob, so a pause the scheduler made (kind_missing, a review move) has none
+	// and its StateReason is a code, not text a person typed (R120-02). It is cleared whenever the state moves on.
+	StatePausedBy string `json:"statePausedBy,omitempty"`
 	// Hash is the hash of what runs: kind, parameters, identity, schedules, recipients and, for workflow.run, the definition hash of the
 	// target workflow. WorkflowHash is the part that came from the workflow store when the job was last written or approved.
 	Hash         string    `json:"hash"`

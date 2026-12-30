@@ -39,6 +39,10 @@ Fields of a group:
 - `env`: extra environment. `retry`: `{ specs: [files], command: "... {{files}}" }` (flake policy below).
 - `paths` and `graph`: what selects the group under `--changed`. `ci`: a CI job that runs the group outside the matrix (the vanilla groups).
 
+## Preflight: esbuild's native binary (X25.incident-esbuild)
+
+`npm test`, `npm run test:quick`, `npm run test:group` and every `scripts/build.mjs` command (so `npm run build`, `build:shell`, `build:ext`) first run `scripts/lib/esbuild-check.mjs`: the native esbuild binary must exist, run and print the version package-lock.json pins. If not, the command exits 1 within a second with "esbuild's native binary is missing or the wrong version (expected X). Run npm ci." and starts no work. The check only reads: it never repairs, installs or deletes anything under node_modules. `--list`, `--matrix` and `--check-parity` do not need esbuild and skip it. Tests: `tests/unit/esbuild-check.test.mjs` (a fake binary in a directory the test made; the real binary is never touched).
+
 ## Scheduling
 
 1. The groups form a DAG through `needs`. A group is ready when everything it needs has passed. Ready groups are started by the length of the longest chain behind them (sum of `weight`), whatever their tier (`tier` only breaks ties), so `build-bin`, the Playwright shards and the big Go groups go before the quick checks and the browser stage starts as soon as the binary is built, not after the Go groups. A red group of a cheaper tier (0 or 1) still holds back every tier 2 group that has not started yet; a red tier 2 group does not (browser groups waiting for a free slot would otherwise report `not-run` because of one flaky sibling). `weight` is measured seconds of a clean run: re-measure it (`reports/test-runner/summary.json`) when a group changes a lot. `npm run test:group -- a b c` goes through the same scheduler and the same capacity as `npm test`; it never starts everything at once.
