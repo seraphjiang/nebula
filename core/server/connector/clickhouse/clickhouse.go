@@ -174,6 +174,10 @@ func (c *Connector) Query(ctx context.Context, in connector.Instance, req connec
 	if db := firstNonEmpty(q.Database, cfg.Database); db != "" {
 		vals.Set("database", db)
 	}
+	ptypes, perr := placeholderTypes(stmt)
+	if perr != nil {
+		return nil, apierr.Validation(perr.Error(), "Use one type for a parameter name, or two names.")
+	}
 	for k, v := range params {
 		if !reParamName.MatchString(k) {
 			return nil, apierr.Validation("invalid parameter name "+strconv.Quote(k), "Use letters, digits and underscore.")
@@ -182,7 +186,7 @@ func (c *Connector) Query(ctx context.Context, in connector.Instance, req connec
 		if err != nil {
 			return nil, apierr.Validation("parameter "+k+": "+err.Error(), "Use string, number or boolean values.")
 		}
-		vals.Set("param_"+k, paramWire(stmt, k, s))
+		vals.Set("param_"+k, paramWire(ptypes, k, s))
 	}
 	if !req.From.IsZero() && strings.Contains(stmt, "{from:") && vals.Get("param_from") == "" {
 		vals.Set("param_from", req.From.UTC().Format("2006-01-02 15:04:05.000"))
@@ -280,26 +284,19 @@ func firstNonEmpty(a ...string) string {
 	return ""
 }
 
-// reParamType finds a {name:Type} placeholder in a statement.
-var reParamType = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*):([^{}]+)\}`)
-
 // paramWire is the text of a query parameter as it travels in the HTTP query string. ClickHouse reads the value of a scalar
-// parameter in the escaped (TabSeparated) text form of its type, so a backslash starts an escape sequence ("a\b" arrives as
+// parameter in the escaped (TabSeparated) text form of its type, so a backslash starts an escape sequence ("a\\b" arrives as
 // a, backspace) and a raw tab or line break ends the value. The value is escaped here, once, so the string the caller gave is
-// the string the database binds (M8.11, pass 132). An Array, Tuple or Map parameter holds a literal the caller already wrote
-// with its own escapes (the language layer's multi value variables), so it is sent as it is.
-func paramWire(stmt, name, v string) string {
+// the string the database binds (M8.11, pass 132). An Array, Tuple, Map or Nested parameter holds a literal the caller already wrote
+// with its own escapes (the language layer's multi value variables), so it is sent as it is. types comes from placeholderTypes: the
+// type is taken only from a placeholder that is outside quotes and comments (R133-03).
+func paramWire(types map[string]string, name, v string) string {
 	if !strings.ContainsAny(v, "\\\t\n\r\x00") {
 		return v
 	}
-	for _, m := range reParamType.FindAllStringSubmatch(stmt, -1) {
-		if m[1] != name {
-			continue
-		}
-		t := strings.TrimSpace(m[2])
-		if strings.HasPrefix(t, "Array(") || strings.HasPrefix(t, "Tuple(") || strings.HasPrefix(t, "Map(") || strings.HasPrefix(t, "Nested(") {
-			return v
-		}
+	t := types[name]
+	if strings.HasPrefix(t, "Array(") || strings.HasPrefix(t, "Tuple(") || strings.HasPrefix(t, "Map(") || strings.HasPrefix(t, "Nested(") {
+		return v
 	}
 	return strings.NewReplacer("\\", "\\\\", "\t", "\\t", "\n", "\\n", "\r", "\\r", "\x00", "\\0").Replace(v)
 }

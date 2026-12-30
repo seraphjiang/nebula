@@ -28,6 +28,7 @@ type langFake struct {
 	req   connector.Request
 	inst  connector.Instance
 	out   []connector.Frame
+	err   error // returned by Query when set (a remote system failing)
 }
 
 func (l *langFake) Type() string  { return l.typ }
@@ -46,6 +47,9 @@ func (l *langFake) Query(_ context.Context, in connector.Instance, r connector.R
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.last, l.req, l.inst = r.Query, r, in
+	if l.err != nil {
+		return nil, l.err
+	}
 	if l.out != nil {
 		// a copy per call, like a real connector: the router shapes frames in place, and the query engine's shadow mode runs a second call at once
 		out := make([]connector.Frame, len(l.out))

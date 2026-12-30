@@ -8,11 +8,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/textsafe"
 )
 
 // Schema discovery (M8.11): what a person or an agent may ask a datasource about before writing a query: its databases, tables or indices, fields,
@@ -112,7 +112,7 @@ func (s *Service) Schema(ctx context.Context, r SchemaRequest) (*SchemaPage, err
 	if offset+limit+1 > schemaMaxFetch {
 		return nil, apierr.Validation("this listing is too long to page that far", "Narrow it with prefix.", apierr.Detail{Path: "cursor", Issue: "beyond the discovery window"})
 	}
-	if len(r.Prefix) > schemaMaxPrefix || !utf8.ValidString(r.Prefix) || strings.ContainsFunc(r.Prefix, unicode.IsControl) {
+	if len(r.Prefix) > schemaMaxPrefix || !utf8.ValidString(r.Prefix) || textsafe.Clean(r.Prefix, 0) != r.Prefix {
 		return nil, badSchemaArg("prefix", "prefix must be short text without control characters")
 	}
 	native, err := schemaNative(d.Type, r)
@@ -267,21 +267,5 @@ func schemaItems(typ string, r SchemaRequest, frames []connector.Frame) ([]Schem
 	return items, f.Meta.Truncated, warns
 }
 
-// cleanName makes a name from the remote system safe to show: valid UTF-8, no control characters, bounded length.
-func cleanName(s string) string {
-	s = strings.ToValidUTF8(s, "\uFFFD")
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	if len(s) > schemaMaxName {
-		s = s[:schemaMaxName]
-		for !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
-		s += "..."
-	}
-	return s
-}
+// cleanName makes a name from the remote system safe to show: valid UTF-8, no control, format (bidi, zero width) or separator characters, bounded length.
+func cleanName(s string) string { return textsafe.Clean(s, schemaMaxName) }

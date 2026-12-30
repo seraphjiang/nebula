@@ -376,3 +376,56 @@ func TestArrayParameterIsSentAsTheLiteralItIs(t *testing.T) {
 		t.Errorf("array literal changed on the wire: %q", got)
 	}
 }
+
+// R133-03: the type of a parameter comes only from a placeholder outside quotes and comments; one name with two types is refused.
+func TestPlaceholderTypesComeFromRealPlaceholdersOnly(t *testing.T) {
+	srv, rec := server(t, 200, fixture)
+	send := func(sql string, params map[string]any) error {
+		body, _ := json.Marshal(map[string]any{"sql": sql, "params": params})
+		_, err := run(t, inst(srv.URL, ""), string(body), 0)
+		return err
+	}
+	// two types for one name: refused before anything is sent
+	rec.last = nil
+	err := send("SELECT {x:String}, {x:Array(String)}", map[string]any{"x": `a\b`})
+	if err == nil || !strings.Contains(err.Error(), "two different types") || rec.last != nil {
+		t.Fatalf("want a refusal that sends nothing, got %v (sent %v)", err, rec.last != nil)
+	}
+	// the same type twice, with different spacing, is one type
+	if err := send("SELECT {x:Array( String )}, {x:Array(String)}", map[string]any{"x": `['a\\b']`}); err != nil {
+		t.Fatalf("one type written twice: %v", err)
+	}
+	if got := rec.last.URL.Query().Get("param_x"); got != `['a\\b']` {
+		t.Errorf("array literal changed: %q", got)
+	}
+	// a placeholder inside a string literal, a quoted name or a comment is not a parameter: the real String use decides
+	for _, sql := range []string{
+		"SELECT '{x:Array(String)}', {x:String}",
+		`SELECT "{x:Array(String)}", {x:String}`,
+		"SELECT {x:String} -- {x:Array(String)}",
+		"SELECT {x:String} /* {x:Array(String)} */",
+		"SELECT {x:String} # {x:Array(String)}\n",
+		"SELECT 'it\\'s {x:Array(String)}', {x:String}",
+		"SELECT `{x:Array(String)}`, {x:String}",
+	} {
+		if err := send(sql, map[string]any{"x": `a\b`}); err != nil {
+			t.Fatalf("%q: %v", sql, err)
+		}
+		wire := rec.last.URL.Query().Get("param_x")
+		if got, ok := tsvUnescape(wire); !ok || got != `a\b` {
+			t.Errorf("%q: sent %q, the database would read %q", sql, wire, got)
+		}
+	}
+	// a name that appears nowhere as a placeholder is escaped as a String
+	if err := send("SELECT 1", map[string]any{"x": `a\b`}); err != nil {
+		t.Fatal(err)
+	}
+	if rec.last.URL.Query().Get("param_x") != `a\\b` {
+		t.Errorf("unused parameter: %q", rec.last.URL.Query().Get("param_x"))
+	}
+	// types with parentheses and quoted names are read whole
+	ty, err := placeholderTypes("SELECT {a:Enum8('x}' = 1, 'y' = 2)}, {b:Map(String, Array(UInt8))}, {c:Nullable(String)}")
+	if err != nil || ty["a"] != "Enum8('x}'=1,'y'=2)" || ty["b"] != "Map(String,Array(UInt8))" || ty["c"] != "Nullable(String)" {
+		t.Errorf("%v %v", ty, err)
+	}
+}

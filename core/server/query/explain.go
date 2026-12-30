@@ -6,11 +6,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/textsafe"
 )
 
 // Explain (M8.11): a short plain-language account of a query and of what came of it, for a person or an agent that has just run one. It never
@@ -282,21 +281,5 @@ func joinClean(l []string, max int) string {
 	return strings.Join(out, ", ")
 }
 
-// cleanText makes text taken from a query, a result or a remote system safe to hand on: valid UTF-8, no control characters, bounded.
-func cleanText(s string, max int) string {
-	s = strings.ToValidUTF8(s, "\uFFFD")
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	if len(s) > max {
-		s = s[:max]
-		for !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
-		s += "..."
-	}
-	return s
-}
+// cleanText makes text taken from a query, a result or a remote system safe to hand on: see textsafe.Clean.
+func cleanText(s string, max int) string { return textsafe.Clean(s, max) }

@@ -1528,3 +1528,10 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R131-02 (minor, fixed in p30a): `grant()` replaced everything a principal had and checked only the new level, so an administrator could wipe the owner's lent `use` with `PUT {level: read}`. A non-owner now gets `owner_only_grant` when the grant being replaced holds an owner-only level (dry run too), as `Revoke` does.
 - [x] R131-03 (nit, fixed in p30a): a grant that stops carrying an owner-only action (not made by the owner, or to a role name) is logged once per object and principal per process (`authz: a grant does not carry the owner-only access it names`, ids only, with the reason).
 - [x] X25.flake-17: go-datasource TestHealthFailingDatasourceBacksOff timed out at 2 s under full-run load (third probe); the shared `eventually` helper now waits up to 20 s (it only waits that long when the condition is not met).
+
+## Reviewer pass 133 (accepted; 1 major, 3 nit; fixed in p31a, to be marked merged on merge)
+- [x] R133-01 (MAJOR, fixed in p31a): the trust mark was missing on error results and on every tool but four. Every /mcp tools/call result now carries `_meta` `nebula/trust` and `nebula/rule` (untrusted by default; `serverDataTools` allowlist of pure server data, success only), error text is cleaned and capped, docs/AGENT-EXPERIENCE.md made true, contract test over all tools, real-server probe through runQuery, queryDatasource, getDatasourceSchema, explainQuery and listDatasources.
+- [x] R133-02 (nit, fixed in p31a): `WrapToolResult` neutralises the fence tag in any case and odd forms, start tag too.
+- [x] R133-03 (nit, fixed in p31a): `paramWire` takes the type only from a placeholder outside quotes and comments; one name with two types is refused (422).
+- [x] R133-04 (nit, fixed in p31a): `textsafe.Clean` also drops bidi, zero width, separator and other format characters.
+- [x] R133 item 5 (403 vs 404): left as is; documented in docs/AGENT-EXPERIENCE.md that a restricted token learns it is restricted.
