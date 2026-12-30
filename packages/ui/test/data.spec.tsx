@@ -189,3 +189,19 @@ test("ErrorState countdown: the button keeps its visible text and a name that st
   assert.equal(btn().getAttribute("aria-label"), null, "at the end the name is just the visible Try again");
   m.unmount();
 });
+
+test("ErrorState clamps the retry value it is given (R138-02): whole seconds 1 to 60; anything else is no wait", async () => {
+  const wait = async (v: unknown) => {
+    const m = await mountShadow(<ErrorState title="x" message="too many" retryAfter={v as number} onRetry={() => undefined} />);
+    const btn = m.q('[data-testid="retry"]') as HTMLButtonElement;
+    const r = { disabled: btn.disabled, label: btn.getAttribute("aria-label"), note: m.q('[data-testid="retry-wait"]')?.textContent ?? null };
+    m.unmount(); return r;
+  };
+  const big = await wait(3600);
+  assert.equal(big.disabled, true); assert.match(big.note ?? "", /Available in 60s/); assert.equal(big.label, "Try again, available in about 60 seconds");
+  for (const v of [-1, 0, 1.5, NaN, Infinity, "7", null, undefined, {}]) {
+    const r = await wait(v);
+    assert.equal(r.disabled, false, `${String(v)}: Try again stays on`); assert.equal(r.note, null, `${String(v)}: no countdown`); assert.equal(r.label, null, `${String(v)}: no label text from the value`);
+  }
+  const ok = await wait(7); assert.equal(ok.label, "Try again, available in about 7 seconds");
+});

@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Failed requests (R138-01 to R138-03): the scan that keeps extensions on `failedRequest` reads whole blocks, any variable name and any error shape; Try again in the kit clamps the wait it is given to 1 to 60 whole seconds; a failure without a message reads "Request failed (404)." again.
 - Buttons (X25.p37): a kit button no longer fades its colours at rest, so a colour scheme change cannot pass through a text and background pair that fails contrast; a new spec checks every button variant, size and state in light and dark. The Share dialog says its error once again (a regression of the failed-request helper).
 - Rate refusals everywhere (R126-02): Access, Alerting, Center, Jobs, Workflows, Migrate, Sample data, Feedback, Dashboards (Share) and Data sources carry the status and Retry-After of a failed request through the shared `failedRequest`, say a 429 in the same plain sentence, and count down on Try again; a source scan test fails on a new hand-rolled failed-request error.
 - Changes strip and Alerting (R136-01, R136-02): only 404 and 502 are remembered for a minute (a too expensive or rejected query is asked again), the memory is per person, and the source list behind "when did it begin" is read again after a minute so a new data source is found without a reload.

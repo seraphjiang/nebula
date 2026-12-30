@@ -80,14 +80,15 @@ export function Workbench(p: { id: string; sidebar: ComponentChildren; children?
 /** `retryAfter`: seconds the server asked to wait (Retry-After); Try again is off and counts down until the wait ends (X25.p16-9). The alert text stays static (R125-01) and the button keeps its visible text "Try again" for the whole wait (label in name, R128-01): the countdown is a separate aria-hidden note beside it, and the accessible name ("Try again, available in about N seconds") is set once and dropped when the wait ends. */
 export function ErrorState(p: { title: string; message?: string; hint?: string; onRetry?: () => void; retrying?: boolean; retryAfter?: number; testId?: string; compact?: boolean; actions?: ComponentChildren }) {
   const ref = useDataStyles<HTMLDivElement>();
-  const [wait, setWait] = useState(p.retryAfter ?? 0);
-  useEffect(() => { setWait(p.retryAfter ?? 0); }, [p.retryAfter, p.message]);
+  const r = p.retryAfter, n = Number.isInteger(r) && r! >= 1 ? Math.min(60, r!) : 0;
+  const [wait, setWait] = useState(n);
+  useEffect(() => { setWait(n); }, [n, p.message]);
   useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(t); }, [wait]);
   return (
     <div ref={ref} class={cx("nbd-error", p.compact && "nbd-error-compact")} role="alert">
       <EmptyState tone="danger" icon="alert-circle" title={p.title}
         description={<>{p.message && <span class="nbd-error-detail" data-testid={p.testId}>{p.message}</span>}{p.hint && <span class="nbd-error-hint">{p.hint}</span>}</>}
-        actions={<>{p.onRetry && <><Button size="sm" variant="outline" loading={p.retrying} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try again, available in about ${p.retryAfter} seconds` : undefined} onClick={p.onRetry}><Icon name="refresh" size={14} />Try again</Button>{wait > 0 && <span class="nbd-error-wait" aria-hidden="true" data-testid="retry-wait">Available in {wait}s</span>}</>}{p.actions}</>} />
+        actions={<>{p.onRetry && <><Button size="sm" variant="outline" loading={p.retrying} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try again, available in about ${n} seconds` : undefined} onClick={p.onRetry}><Icon name="refresh" size={14} />Try again</Button>{wait > 0 && <span class="nbd-error-wait" aria-hidden="true" data-testid="retry-wait">Available in {wait}s</span>}</>}{p.actions}</>} />
     </div>
   );
 }
