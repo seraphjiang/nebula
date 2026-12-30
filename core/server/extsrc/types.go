@@ -51,6 +51,10 @@ type Env struct {
 	Tenant string
 	// Scope is who owns the instance being built; it selects the secretRef schemes allowed.
 	Scope Scope
+	// AllowInsecureTenantCenter lets a tenant center subscription use http. It exists only so tests can run a stub center on a loopback
+	// listener. No configuration key sets it and cmd/nebula never does (TestNoProductionCodeAllowsInsecureTenantCenter pins that);
+	// the dial guard still applies on top, so a production client refuses loopback and private addresses anyway.
+	AllowInsecureTenantCenter bool
 }
 
 // SourceType registers a kind of source.

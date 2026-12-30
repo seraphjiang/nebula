@@ -657,7 +657,7 @@ paths:
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
-      summary: Revoked extension versions known from registries. A revoked version is disabled for every tenant.
+      summary: Revoked extension versions known from registries. The operator registries' revocations (disabled for every tenant) and the calling tenant's own sources' revocations (disabled for this tenant only).
       x-nebula-mcp: { readOnly: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Revocation" } } } } } } }

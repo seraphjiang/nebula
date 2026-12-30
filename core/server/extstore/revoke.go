@@ -53,7 +53,10 @@ func (s *Service) loadRevocations(ctx context.Context) error {
 	s.mu.Lock()
 	s.revoked, s.scoped = m, scoped
 	s.mu.Unlock()
-	return sc.Err()
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	return s.loadTenantRevocations(ctx)
 }
 
 func (s *Service) isRevoked(id, version string) (bool, string) {
@@ -93,6 +96,9 @@ func (s *Service) RevokedFor(ctx context.Context, id, version string) (string, b
 	if rv, why := s.isRevoked(id, version); rv {
 		return why, true
 	}
+	if why, rv := s.tenantRevokedCtx(ctx, id, version); rv {
+		return why, true
+	}
 	s.mu.RLock()
 	any := len(s.scoped) > 0
 	s.mu.RUnlock()
@@ -117,7 +123,9 @@ func (s *Service) Revoked(id, version string) (string, bool) {
 
 // Refresh re-reads every registry index and replaces the stored revocations of each registry that answered.
 // ctx may be a background context (no principal): the scheduled refresh runs that way.
-func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
+func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) { return s.refresh(ctx, "") }
+
+func (s *Service) refresh(ctx context.Context, onlyTenant string) (RefreshResult, error) {
 	res := RefreshResult{Errors: []string{}, Revoked: []Revocation{}, Affected: []string{}}
 	before := map[string]bool{}
 	s.mu.RLock()
@@ -199,6 +207,9 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 		}
 	}
 	if err := s.loadRevocations(ctx); err != nil {
+		return res, err
+	}
+	if err := s.refreshTenants(ctx, onlyTenant, &res); err != nil {
 		return res, err
 	}
 	s.mu.RLock()
@@ -377,7 +388,8 @@ func (s *Service) RefreshAs(ctx context.Context) (RefreshResult, error) {
 	if _, err := admin(ctx); err != nil {
 		return RefreshResult{}, err
 	}
-	res, err := s.Refresh(ctx)
+	p, _ := tenant.PrincipalFrom(ctx)
+	res, err := s.refresh(ctx, p.TenantID) // an admin's request re-reads the platform sources and the admin's own tenant, never other tenants' sources
 	if err == nil {
 		err = s.record(ctx, "store.revocations.requested", "*", nil, map[string]any{"registries": res.Registries, "newlyRevoked": len(res.Revoked)})
 	}
@@ -403,5 +415,23 @@ func (s *Service) ListRevocations(ctx context.Context) ([]Revocation, error) {
 		r.SeenAt, _ = time.Parse(time.RFC3339Nano, at)
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	p, _ := tenant.PrincipalFrom(ctx)
+	trows, err := s.db.QueryContext(ctx, `SELECT registry, ext_id, version, reason, seen_at FROM tenant_revocations WHERE tenant = ? ORDER BY ext_id, version`, p.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer trows.Close()
+	for trows.Next() { // the tenant's own: what its subscriptions revoked for it
+		var r Revocation
+		var at string
+		if err := trows.Scan(&r.Registry, &r.ID, &r.Version, &r.Reason, &at); err != nil {
+			return nil, err
+		}
+		r.SeenAt, _ = time.Parse(time.RFC3339Nano, at)
+		out = append(out, r)
+	}
+	return out, trows.Err()
 }

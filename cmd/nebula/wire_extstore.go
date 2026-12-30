@@ -178,7 +178,11 @@ func init() {
 				env.Ext.SetScanner(scanSvc)
 				env.Ext.OnUninstall(func(_ context.Context, tn, id string) { scanSvc.Forget(tn, id) })
 			}
-			ecfg := extstore.Config{Scanner: scanSvc, DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
+			ecfg := extstore.Config{Notice: func(ctx context.Context, tn, key, tpl string, vars map[string]any) {
+				if currentNotify != nil {
+					currentNotify.Notice(ctx, tn, key, tpl, vars, "", true)
+				}
+			}, Scanner: scanSvc, DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
 				AdvisoryKeys: advisory, RegistryRevokeNamespaces: env.Config.List("registry.revoke_namespaces"), Dev: env.Dev,
 				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,
 				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"),
@@ -220,7 +224,7 @@ func init() {
 			}
 			stop := make(chan struct{})
 			var wg sync.WaitGroup
-			if refresh > 0 && len(svc.Manager().Platform()) > 0 {
+			if refresh > 0 { // tenant subscriptions are read too (R145-01), so the loop runs even without an operator source
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
