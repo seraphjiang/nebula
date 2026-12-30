@@ -133,3 +133,84 @@ func TestOnlyTheFourSystemKindsAndOnlyForAdministratorsAreKept(t *testing.T) {
 		t.Fatalf("%+v", pg.Items)
 	}
 }
+
+// R157-02: an incident that comes back after its notice was resolved (and read) is a new incident. The same key opens the row again, unread.
+func TestARepeatedIncidentAfterResolveRaisesAFreshUnreadNotice(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	a := as(admin("A", "alice"))
+	for _, tpl := range []struct{ key, kind string }{{"audit-chain:A:checkpoint_missing:0", "audit.chain_broken"}, {"audit-rowkey:A", "audit.row_key_unreadable"}} {
+		e.svc.Notice(ctx, "A", tpl.key, tpl.kind, map[string]any{"link": "/"}, "", true)
+		pg, _ := e.svc.Inbox(a, 0)
+		var id string
+		for _, it := range pg.Items {
+			if it.Kind == tpl.kind {
+				id = it.ID
+			}
+		}
+		if id == "" {
+			t.Fatalf("%s: no notice", tpl.kind)
+		}
+		_ = e.svc.MarkNoticeRead(a, id)
+		e.svc.ResolveNotices(ctx, "A", tpl.kind)
+		e.now = e.now.Add(time.Hour)
+		e.svc.Notice(ctx, "A", tpl.key, tpl.kind, map[string]any{"link": "/"}, "", true)
+		pg, _ = e.svc.Inbox(a, 0)
+		found := false
+		for _, it := range pg.Items {
+			if it.Kind == tpl.kind {
+				found = true
+				if it.Read || it.Resolved || it.Created.Before(e.now.Add(-time.Second)) {
+					t.Fatalf("%s: the repeat did not open the notice again: %+v", tpl.kind, it)
+				}
+			}
+		}
+		if !found || pg.Unread < 1 {
+			t.Fatalf("%s: %+v", tpl.kind, pg)
+		}
+	}
+	// a repeat while the incident is still open stays one row and does not undo a read
+	pg, _ := e.svc.Inbox(a, 0)
+	for _, it := range pg.Items {
+		_ = e.svc.MarkNoticeRead(a, it.ID)
+	}
+	e.svc.Notice(ctx, "A", "audit-rowkey:A", "audit.row_key_unreadable", map[string]any{"link": "/"}, "", true)
+	if pg, _ = e.svc.Inbox(a, 0); pg.Unread != 0 || len(pg.Items) != 2 {
+		t.Fatalf("an open incident was raised twice: %+v", pg)
+	}
+}
+
+// R157-04: a flood of one kind (an administrator can make channel_no_recipients notices at will) must not push out the notice of another.
+func TestAFloodOfOneKindDoesNotEvictAnUnreadNoticeOfAnother(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	a := as(admin("A", "alice"))
+	e.svc.Notice(ctx, "A", "audit-chain:A:row_changed:7", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	for i := 0; i < inboxMax+5; i++ {
+		e.now = e.now.Add(time.Second)
+		e.svc.Notice(ctx, "A", fmt.Sprintf("nr%d", i), "notify.channel_no_recipients", map[string]any{"channel": fmt.Sprintf("c%d", i), "link": "/notifications"}, "", true)
+	}
+	var broken, total int
+	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_inbox WHERE tenant='A' AND kind='audit.chain_broken'`).Scan(&broken)
+	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_inbox WHERE tenant='A'`).Scan(&total)
+	if broken != 1 || total != inboxMax {
+		t.Fatalf("chain_broken rows %d, total %d (want 1 and %d)", broken, total, inboxMax)
+	}
+	// read and resolved rows go first: with the flood read, the old unread ones of the same kind outlive them
+	pg, _ := e.svc.Inbox(a, 200)
+	for _, it := range pg.Items[:100] {
+		_ = e.svc.MarkNoticeRead(a, it.ID)
+	}
+	e.now = e.now.Add(time.Second)
+	e.svc.Notice(ctx, "A", "nr-last", "notify.channel_no_recipients", map[string]any{"channel": "last", "link": "/notifications"}, "", true)
+	var readLeft int
+	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_inbox WHERE tenant='A' AND read_at>0`).Scan(&readLeft)
+	if readLeft != 99 {
+		t.Fatalf("a read row was kept over an unread one: %d read rows left (want 99)", readLeft)
+	}
+	// another workspace is untouched
+	e.svc.Notice(ctx, "B", "kb", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	if pgB, _ := e.svc.Inbox(as(admin("B", "bob")), 0); len(pgB.Items) != 1 {
+		t.Fatalf("%+v", pgB)
+	}
+}

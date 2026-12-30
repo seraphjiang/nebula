@@ -48,13 +48,30 @@ func (s *Service) writeInbox(ctx context.Context, tn, key, template string, vars
 	title, text := Fill(tp, vars)
 	link, _ := vars["link"].(string)
 	now := s.o.Now().UTC()
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO nt_inbox (tenant,id,kind,title,text,link,key,created_at) VALUES (?,?,?,?,?,?,?,?)`,
+	// A repeat of an open incident is the same row. A repeat after the notice was resolved is a new incident: the row opens again, unread, with
+	// the new time (R157-02). Without this a second break of the same kind (the key carries no sequence for a missing or altered checkpoint)
+	// was silent.
+	_, err := s.db.ExecContext(ctx, `INSERT INTO nt_inbox (tenant,id,kind,title,text,link,key,created_at) VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT(tenant,key) DO UPDATE SET resolved=0, read_at=0, created_at=excluded.created_at, title=excluded.title, text=excluded.text, link=excluded.link
+		WHERE nt_inbox.resolved=1`,
 		tn, newID("ni_"), template, title, text, link, key, ms(now))
 	if err != nil {
 		return
 	}
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM nt_inbox WHERE tenant=? AND (created_at<? OR id NOT IN (SELECT id FROM nt_inbox WHERE tenant=? ORDER BY created_at DESC, id DESC LIMIT ?))`,
-		tn, ms(now.Add(-inboxRetention)), tn, inboxMax)
+	s.trimInbox(ctx, tn, now)
+}
+
+// trimInbox keeps the inbox of one workspace to inboxRetention and inboxMax rows without letting a flood of one kind push out a notice of
+// another (R157-04: an administrator can make channel_no_recipients notices at will). Beyond inboxMax the rows go in this order: resolved or
+// read rows, oldest first, then unread open rows, oldest first. The newest unread open row of each kind is never removed, so a kind that is
+// rare stays visible however much of another kind comes.
+func (s *Service) trimInbox(ctx context.Context, tn string, now time.Time) {
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM nt_inbox WHERE tenant=? AND created_at<?`, tn, ms(now.Add(-inboxRetention)))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM nt_inbox WHERE id IN (
+		SELECT id FROM nt_inbox n WHERE tenant=?1
+		  AND NOT (n.resolved=0 AND n.read_at=0 AND n.id=(SELECT m.id FROM nt_inbox m WHERE m.tenant=n.tenant AND m.kind=n.kind AND m.resolved=0 AND m.read_at=0 ORDER BY m.created_at DESC, m.id DESC LIMIT 1))
+		ORDER BY CASE WHEN n.resolved=1 OR n.read_at>0 THEN 0 ELSE 1 END, n.created_at, n.id
+		LIMIT MAX((SELECT COUNT(*) FROM nt_inbox WHERE tenant=?1)-?2, 0))`, tn, inboxMax)
 }
 
 // Inbox lists the calling workspace's notices, newest first, and how many are unread. Administrators only.

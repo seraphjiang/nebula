@@ -837,80 +837,56 @@ type lockedError struct{ until time.Time }
 
 func (e lockedError) Error() string { return "locked" }
 
-// checkLock returns a lockedError while the username is locked. It tracks unknown usernames too, so the
-// response never reveals whether an account exists.
-func (s *Service) checkLock(ctx context.Context, tenantID, username string) error {
-	var until int64
-	err := s.db.QueryRowContext(ctx, `SELECT locked_until FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, username).Scan(&until)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if until > s.unix() {
-		return lockedError{time.Unix(until, 0)}
-	}
-	return nil
-}
-
-func (s *Service) recordFailure(ctx context.Context, tenantID, username string) {
+// reserveTry takes one try from the counter of a key BEFORE the password is hashed and compared (R157-01). The count, the lock and the answer
+// are one SQL statement, so any number of parallel attempts is serialised by the database: the first max attempts of a window are allowed, every
+// later one is refused, and no password is ever checked for a refused attempt. The max-th reservation sets the lock at once (a provisional lock:
+// the tries in flight cannot be followed by more), a refused attempt counts further only so that it can be told from the allowed ones and does not
+// move the lock or the window. A correct password gives its try back by deleting the row (release). Wrong passwords older than the window, or
+// of a lock that has ended, start the count again. table, keycol and the rest are constants of this file, never input.
+func (s *Service) reserveTry(ctx context.Context, table, keycol, tenantID, key string, max int, window time.Duration) (tries int, locked bool, until time.Time, err error) {
 	now := s.unix()
-	// failures older than the lockout window start over; a lockout that has expired also restarts the count
-	_, err := s.db.ExecContext(ctx, `INSERT INTO login_failures(tenant_id,username,failures,locked_until,last_failure) VALUES(?,?,1,0,?)
-		ON CONFLICT(tenant_id,username) DO UPDATE SET
-		  failures = CASE WHEN last_failure < ? OR locked_until BETWEEN 1 AND ? THEN 1 ELSE failures+1 END,
-		  last_failure = ?`, tenantID, username, now, now-int64(s.cfg.LockoutFor.Seconds()), now, now)
+	win := int64(window.Seconds())
+	// n is the count this attempt would make: 1 when the window or the lock has ended, else one more
+	n := `(CASE WHEN last_failure < ? OR locked_until BETWEEN 1 AND ? THEN 1 ELSE failures+1 END)`
+	q := `INSERT INTO ` + table + `(tenant_id,` + keycol + `,failures,locked_until,last_failure) VALUES(?,?,1,CASE WHEN 1>=? THEN ? ELSE 0 END,?)
+		ON CONFLICT(tenant_id,` + keycol + `) DO UPDATE SET
+		  locked_until = CASE WHEN locked_until > ? THEN locked_until WHEN ` + n + ` >= ? THEN ? ELSE 0 END,
+		  last_failure = CASE WHEN locked_until > ? THEN last_failure ELSE ? END,
+		  failures = CASE WHEN locked_until > ? THEN failures+1 ELSE ` + n + ` END
+		RETURNING failures, locked_until`
+	var f, lu int64
+	err = s.db.QueryRowContext(ctx, q,
+		tenantID, key, max, now+win, now,
+		now, now-win, now, max, now+win,
+		now, now,
+		now, now-win, now).Scan(&f, &lu)
 	if err != nil {
-		s.log.Error("auth: record failure", "err", err)
-		return
+		return 0, false, time.Time{}, err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE login_failures SET locked_until=? WHERE tenant_id=? AND username=? AND failures>=? AND locked_until<=?`,
-		now+int64(s.cfg.LockoutFor.Seconds()), tenantID, username, s.cfg.MaxFailures, now) // a lock that runs is never moved
-	if err != nil {
-		s.log.Error("auth: lock", "err", err)
+	if int(f) > max { // refused: the lock holds (or this attempt is beyond the tries of the window)
+		return max, true, time.Unix(lu, 0), nil
 	}
-	// opportunistic cleanup keeps attacker-supplied usernames from growing the table forever
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE last_failure < ? AND locked_until < ?`, now-86400, now)
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE last_failure < ? AND locked_until < ?`, now-86400, now); derr != nil {
+		s.log.Error("auth: failure cleanup", "err", derr)
+	}
+	return int(f), false, time.Time{}, nil
 }
 
 func (s *Service) clearFailures(ctx context.Context, tenantID, username string) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, username)
 }
 
-// ---- the step-up counter (its own, never the sign-in's) ----
-
-// stepUpLocked returns a lockedError while the confirmation of this user is locked. It only reads: an attempt while locked is refused before the
-// password is looked at and is not counted, so the lock never grows from attempts made while it holds.
-func (s *Service) stepUpLocked(ctx context.Context, tenantID, userID string) error {
-	var until int64
-	err := s.db.QueryRowContext(ctx, `SELECT locked_until FROM stepup_failures WHERE tenant_id=? AND user_id=?`, tenantID, userID).Scan(&until)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+// stepUpReserve takes a try of the confirmation of this user (its own counter, never the sign-in's). It returns a lockedError when the lock
+// holds or the tries of the window are used up, else how many tries are left after this one.
+func (s *Service) stepUpReserve(ctx context.Context, tenantID, userID string) (int, error) {
+	n, locked, until, err := s.reserveTry(ctx, "stepup_failures", "user_id", tenantID, userID, s.cfg.StepUpMaxFailures, s.cfg.StepUpLockFor)
+	if err != nil {
+		return 0, err
 	}
-	if until > s.unix() {
-		return lockedError{time.Unix(until, 0)}
+	if locked {
+		return 0, lockedError{until}
 	}
-	return nil
-}
-
-// stepUpFailed counts a wrong confirmation password and returns how many tries are left before the lock. Wrong passwords older than the window,
-// or of a lock that has ended, start the count again. The lock is set only when none is running.
-func (s *Service) stepUpFailed(ctx context.Context, tenantID, userID string) int {
-	now := s.unix()
-	win := int64(s.cfg.StepUpLockFor.Seconds())
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO stepup_failures(tenant_id,user_id,failures,locked_until,last_failure) VALUES(?,?,1,0,?)
-		ON CONFLICT(tenant_id,user_id) DO UPDATE SET
-		  failures = CASE WHEN last_failure < ? OR locked_until BETWEEN 1 AND ? THEN 1 ELSE failures+1 END,
-		  last_failure = ?`, tenantID, userID, now, now-win, now, now); err != nil {
-		s.log.Error("auth: record step-up failure", "err", err)
-		return 0
-	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE stepup_failures SET locked_until=? WHERE tenant_id=? AND user_id=? AND failures>=? AND locked_until<=?`,
-		now+win, tenantID, userID, s.cfg.StepUpMaxFailures, now); err != nil {
-		s.log.Error("auth: step-up lock", "err", err)
-	}
-	var n int
-	_ = s.db.QueryRowContext(ctx, `SELECT failures FROM stepup_failures WHERE tenant_id=? AND user_id=?`, tenantID, userID).Scan(&n)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM stepup_failures WHERE last_failure < ? AND locked_until < ?`, now-86400, now)
-	return max(s.cfg.StepUpMaxFailures-n, 0)
+	return max(s.cfg.StepUpMaxFailures-n, 0), nil
 }
 
 func (s *Service) stepUpCleared(ctx context.Context, tenantID, userID string) {
@@ -958,8 +934,11 @@ func (s *Service) Login(ctx context.Context, tenantID, username, password string
 	if username == "" || len(username) > 128 || len(password) > maxPassword {
 		return nil, errBadLogin
 	}
-	if err := s.checkLock(ctx, tenantID, username); err != nil {
+	// the try is taken before anything is hashed, for unknown usernames too (R157-01); a correct password gives it back
+	if _, locked, until, err := s.reserveTry(ctx, "login_failures", "username", tenantID, username, s.cfg.MaxFailures, s.cfg.LockoutFor); err != nil {
 		return nil, err
+	} else if locked {
+		return nil, lockedError{until}
 	}
 	u, err := s.userByName(ctx, tenantID, username)
 	if err != nil {
@@ -971,8 +950,7 @@ func (s *Service) Login(ctx context.Context, tenantID, username, password string
 	}
 	ok := s.verify(password, hash)
 	if !ok || u == nil || u.Disabled || u.External || u.pwHash == "" {
-		s.recordFailure(ctx, tenantID, username)
-		return nil, errBadLogin
+		return nil, errBadLogin // the try stays taken
 	}
 	s.clearFailures(ctx, tenantID, username)
 	return u, nil
