@@ -169,3 +169,33 @@ func TestDroppedPauseReasonIsReported(t *testing.T) {
 		}
 	}
 }
+
+// R123-01: the rule dry run checks the same create right as the real call. An editor with write on a workspace group may add private rules but may not make a workspace
+// rule: `shared: true` is refused as a dry run and as the real call, and the dry run never stores anything.
+func TestRuleDryRunRefusesWhatTheRealCallRefuses(t *testing.T) {
+	e := newEnv(t)
+	alice, ed := adminP("A", "alice"), editor("A", "ed", "prom")
+	ws, err := e.svc.CreateGroup(as(alice), GroupRequest{Name: "workspace group", Interval: Duration(time.Minute), Identity: "si_alert", Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.w.Share(authz.FromTenant(alice), authz.Ref{Tenant: "A", Type: authz.AlertGroupType, ID: ws.ID}, authz.KindUser, "ed", authz.Write); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	for _, dry := range []bool{true, false} {
+		_, err := e.svc.CreateRule(as(ed), RuleRequest{Group: ws.ID, Name: "Workspace rule", Expr: query("prom"), Condition: Condition{Op: "gt", Value: 5, Reduce: "last"}, Shared: &yes, DryRun: dry})
+		if c := code(err); c != "forbidden_resource" && c != "insufficient_scope" {
+			t.Errorf("dryRun=%v: an editor's shared rule must be refused, got %v", dry, err)
+		}
+	}
+	if rs, _ := e.svc.ListRules(as(alice), ws.ID); len(rs) != 0 {
+		t.Errorf("nothing was stored: %d", len(rs))
+	}
+	// the same editor's private rule is fine, as a dry run and for real
+	for _, dry := range []bool{true, false} {
+		if _, err := e.svc.CreateRule(as(ed), RuleRequest{Group: ws.ID, Name: "Own rule", Expr: query("prom"), Condition: Condition{Op: "gt", Value: 5, Reduce: "last"}, DryRun: dry}); err != nil {
+			t.Errorf("dryRun=%v: a private rule by a person who may write the group: %v", dry, err)
+		}
+	}
+}

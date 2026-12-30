@@ -272,6 +272,11 @@ test("R119-03: 'Reason given' follows the fixed sentence for a paused job on Rul
   assert.ok(F.alertLine(await F.alertState(mk([{ ...group, name: "Service health", schedule: fixed }]))).text.includes(once), "Home");
   assert.equal(A.approvedText({ ...group, name: "Service health", id: "ag_1", hash: "h", interval: "1m", identity: "si", approvedHash: "h", schedule: fixed }), `"Service health" is approved. ` + once, "Approvals");
   assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "paused" } }).text, /Reason given/, "absent when the server sent none");
+  // R123-02: the server dropped an unreadable reason (reasonDropped): the sentence says so; a kept reason and no reason at all do not
+  const dropped = G.groupLine({ ...group, schedule: { state: "paused", reason: "The evaluation job is paused.", reasonDropped: true } }).text;
+  assert.match(dropped, /is paused\. Resume it on the Jobs page\. A reason was given but it has no readable text\.$/);
+  assert.doesNotMatch(G.groupLine({ ...group, schedule: { ...group.schedule, reasonDropped: true } }).text, /no readable text/, "a reason that was kept is shown, not the note");
+  assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "paused", reason: "The evaluation job is paused." } }).text, /no readable text/, "no note when nothing was dropped");
   assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "waiting", reasonGiven: typed } }).text, /Reason given/, "only a paused job shows it");
 });
 

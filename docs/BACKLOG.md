@@ -1434,5 +1434,5 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 ## Reviewer pass 123 (all accepted)
 - [ ] R123-03 (minor) = X2.font-repro: commit scripts/subset-font.sh (pyftsubset flags, fonttools and brotli versions, upstream Inter 4.001 sha256) and a unit test decoding the woff2: axis range 400-700, feature list, cmap covers the CSS unicode-range, and fails on any font-weight outside the axis in shell/packages/extensions.
 - [ ] R123-04 (nit): keep the font's name IDs 0 (copyright), 5 (version), 14 (license URL) in the subset; fix "48 KB" in scripts/build.mjs:87 and docs/DESIGN.md:18.
-- [ ] R123-01 (nit): pin the rule dry-run create check with a test (editor with write on a workspace group sends shared:true as a dry run; mutation `&& !req.DryRun` must fail).
-- [ ] R123-02 (nit): UI says something when `schedule.reasonDropped` is true ("A reason was given but it has no readable text.").
+- [x] R123-01 (nit, p19a; TestRuleDryRunRefusesWhatTheRealCallRefuses, mutation `&& !req.DryRun` fails it): pin the rule dry-run create check with a test (editor with write on a workspace group sends shared:true as a dry run; mutation `&& !req.DryRun` must fail).
+- [x] R123-02 (nit, p19a; the shared group-state sentence, test in tests/unit/firing.test.mjs): UI says something when `schedule.reasonDropped` is true ("A reason was given but it has no readable text.").

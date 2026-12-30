@@ -1,6 +1,6 @@
 // X25.p16-2: one sentence per alert group state, used identically on Approvals, Alerts, Rules, Home and Jobs. Pure: no UI, no network.
 // Whether a group is checked is decided here and nowhere else: only an active group whose evaluation job is active checks anything.
-export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string; canReadJob?: boolean; canWriteJob?: boolean }; pausedUntil?: string; pauseReason?: string }
+export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string; reasonDropped?: boolean; canReadJob?: boolean; canWriteJob?: boolean }; pausedUntil?: string; pauseReason?: string }
 export type GroupKind = "never" | "review" | "changed" | "running" | "jobwaits" | "jobpaused" | "unscheduled" | "unknown" | "paused" | "denied";
 
 export function groupKind(g: GroupLike): GroupKind {
@@ -33,7 +33,8 @@ export function groupLine(g: GroupLike, name?: string, opts: { onJobs?: boolean;
   const noJobs = opts.onJobs || g.schedule?.canReadJob === false, noWrite = noJobs || g.schedule?.canWriteJob === false;
   const reason = (g.schedule?.reason ?? "").trim();
   // the pause text a person typed (the server cleans it and caps it at 200): plain text after Nebula's own fixed sentence
-  const given = said(g.schedule?.reasonGiven);
+  // R123-02: a reason was typed but nothing readable was left of it (symbols or blanks only): say so, so a paused job is not shown with no reason and no explanation
+  const given = said(g.schedule?.reasonGiven) || (g.schedule?.reasonDropped ? " A reason was given but it has no readable text." : "");
   const why = reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : "";
   switch (k) {
     case "never": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} waits for its first approval. Approve it in Access.${why}`, checks: false, link: "approvals" };
