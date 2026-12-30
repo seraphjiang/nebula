@@ -1377,3 +1377,10 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R120-04 (nit): the setup-person drill test collects the log and fails on a secret; SIGINT/SIGTERM handlers stop the server and remove the directories (test with a real kill; cleanup removes only the directory the test made, guard `removeOwned` tested).
 - [x] R120-05 (nit): `EmitFor` caps the event name at 100 characters; `TestEmitForCapsTheEventName`.
 - [~] X25.incident-esbuild: (1) done: preflight of the native esbuild binary before test and build (scripts/lib/esbuild-check.mjs, tests/unit/esbuild-check.test.mjs). Other parts are the coordinator's.
+
+## UX review pass 17 (docs/UX-REVIEW-3.md "Pass 17"; evidence p17-* in docs/ux/review3)
+- [ ] X25.p17-1 (major): a second administrator who did not create the alert group sees "no alert group yet" on Home, nav badge, Alerts, Rules, Approvals and Jobs, and the firing alert is hidden too (alerting has no Share control).
+- [ ] X25.p17-2 (major): "Resume it on the Jobs page" leads a second admin/viewer to "No jobs yet"; the viewer has no Jobs nav entry and is still offered Pause, New group, New rule.
+- [ ] X25.p17-3 (major): Alerts banner "A group waits for approval, so nothing is being checked" is wrong for a paused group or a paused/waiting job.
+- [ ] X25.p17-5 (major): second admin is offered "Review and approve"; dialog lists 1 query while the card says 2 rules; Approve fails "Only an administrator can change access" (real answer forbidden_resource).
+- [ ] X25.p17-4/6/7/8/9/10/11/12/13/14/15/16 (minor and nits): group pause reason only on Rules, job pause says "paused" twice, Jobs row says Active for a paused group; approve dialog contradiction; alerting first-run steps outside card; Home fresh install orange "!"; phone top bar title (= p16-6); query-rate error wording and Retry wait (= p16-9); focus lost after Approve group; no setup-person browser test and no problemText per-code test; nits per the doc.
