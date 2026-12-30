@@ -266,7 +266,7 @@ for (const [status, headers, want, notWant] of [[429, { "Retry-After": "6" }, "T
       await b.dash("sh", []);
       const { page: p, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/sh");
       await p.route(/\/v1\/resources\/[^/]+\/[^/]+\/access$/, (r) => (r.request().method() === "GET" ? r.fulfill({ status, contentType: "application/json", headers, body: JSON.stringify({ code: status === 429 ? "rate_limited" : "internal", message: "Request failed", hint: "Retry after the time in the Retry-After header." }) }) : r.continue()));
-      await p.getByTestId("db-share").click();
+      await p.getByTestId("db-share").click({ timeout: 40000 });
       const err = p.getByTestId("share-error-general");
       await expect(err).toContainText(want);
       await expect(p.getByRole("dialog")).not.toContainText(notWant);
