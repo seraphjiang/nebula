@@ -85,7 +85,8 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
     const b = ds.type as Backend, pick = prefer?.source || cfg.source, source = pick && validSource(b, pick) ? pick : LOGS[b];
     // R135-01/02: no listing is asked first. A name list cannot say whether a source works (an alias or a data stream is never listed by its own name), so only the query itself can tell.
     // What the query told is remembered for a minute: a source that answered 404 or 502 is not asked again by the next look (no second audited, rate counted query and no second failed request in the console).
-    const again = refusedRecently(ctx.user?.id ?? "", ds.id, source);
+    const who = ctx.user?.id; // R137-01: no person id, no memory (never one shared bucket)
+    const again = who ? refusedRecently(who, ds.id, source) : undefined;
     if (again) return { datasource: ds.id, source, words: w, service, status: "failed", changes: [], scope: "all", reason: again };
     const ask = async (svc?: string): Promise<Change[] | string> => {
       if (!alive()) return "superseded";
@@ -97,7 +98,7 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
         if (r.status === 403 || r.status === 401) return "you may not query this data source";
         if (r.status === 429) return "too many queries were sent just now; wait a few seconds and try again"; // X25.p18-2: not "the data source answered 429"
         const why = `the data source answered ${r.status}`;
-        if (settled(r.status)) rememberRefused(ctx.user?.id ?? "", ds.id, source, why); // R135-02: not asked again for a minute
+        if (who && settled(r.status)) rememberRefused(who, ds.id, source, why); // R135-02: not asked again for a minute
         return why;
       }
       return changeRows(((await r.json()) as { frames?: Frame[] }).frames?.[0]);

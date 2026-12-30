@@ -116,6 +116,7 @@ test("X25.p18-2: loadNames puts a rate limit into a plain sentence", async () =>
 const stub = ({ statuses = [], rows = [["2026-12-29T08:41:00Z", "checkout", "deployed checkout v2"]], prefer } = {}) => {
   const urls = [];
   const ctx = {
+    user: { id: "u0" },
     data: { listDatasources: async () => [{ id: "d1", name: "logs", type: "opensearch" }] },
     storage: { list: async () => (prefer ? [{ key: "changes.config", value: prefer }] : []) },
     api: { fetch: async (path, init) => {
@@ -151,7 +152,7 @@ test("R135-02: a source that could not answer is not asked again for a minute; a
   const again = await C.findChanges(a.ctx, RANGE, "checkout");
   assert.equal(again.status, "failed"); assert.equal(again.reason, "the data source answered 404");
   assert.equal(a.urls.length, 1, "the second look asked nothing");
-  assert.equal(C.refusedRecently("", "d1", "otel-logs-demo", Date.now() + 61_000), undefined, "a minute later it is asked again");
+  assert.equal(C.refusedRecently("u0", "d1", "otel-logs-demo", Date.now() + 61_000), undefined, "a minute later it is asked again");
   C.forgetRefused();
   const b = stub({ statuses: [403, 429, 422, 400] });
   for (let i = 0; i < 4; i++) await C.findChanges(b.ctx, RANGE, "checkout");
@@ -171,4 +172,12 @@ test("R136-02: what one person's lookup remembered is not used for another perso
   assert.equal(b.urls.length, 1);
   assert.equal(C.refusedRecently("u1", "d1", "otel-logs-demo"), "the data source answered 502");
   assert.equal(C.refusedRecently("u2", "d1", "otel-logs-demo"), undefined);
+});
+test("R137-01: without a person id nothing is remembered and nothing is shared", async () => {
+  C.forgetRefused();
+  const a = stub({ statuses: [502] }); delete a.ctx.user;
+  assert.equal((await C.findChanges(a.ctx, RANGE, "checkout")).status, "failed");
+  const b = stub(); delete b.ctx.user;
+  assert.equal((await C.findChanges(b.ctx, RANGE, "checkout")).status, "found", "a caller with no person id asks again, a 502 was not kept for it");
+  assert.equal(C.refusedRecently("", "d1", "otel-logs-demo"), undefined);
 });
