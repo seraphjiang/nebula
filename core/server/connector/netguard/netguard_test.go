@@ -225,7 +225,7 @@ func TestExtraBlockedRanges(t *testing.T) {
 // following the embedded address.
 func TestReservedRangesAreBlockedUnlessAllowed(t *testing.T) {
 	for _, s := range []string{"198.18.0.1", "198.19.255.254", "192.0.0.8", "240.0.0.1", "255.255.255.254", "255.255.255.255", "192.88.99.1", "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
-		"::ffff:198.18.0.1", "64:ff9b::c612:1", "2002:c612:1::1", "64:ff9b:1::7f00:1", "64:ff9b:1::808:808", "64:ff9b:1:ffff::1"} {
+		"::ffff:198.18.0.1", "64:ff9b::c612:1", "2002:c612:1::1", "64:ff9b:1::7f00:1", "64:ff9b:1::808:808", "64:ff9b:1:ffff::1", "fec0::1", "feff::1"} {
 		if err := Check(netip.MustParseAddr(s), DefaultPolicy(), nil, false); err == nil {
 			t.Errorf("%s must be blocked", s)
 		}

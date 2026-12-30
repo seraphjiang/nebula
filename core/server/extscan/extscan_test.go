@@ -2,6 +2,8 @@ package extscan
 
 import (
 	"context"
+	"fmt"
+	"nebula.dev/nebula/core/server/manifest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,5 +139,35 @@ func TestLoadDirSkipsSourceAndDependencies(t *testing.T) {
 	dev, _ := LoadDir(d, true)
 	if len(strict) != len(dev)+2 {
 		t.Fatalf("a package is scanned whole, the operator's own catalog skips tests: strict %v dev %v", Names(strict), Names(dev))
+	}
+}
+
+// R143-04: a package whose server.limits are above the host ceiling is refused at admission with a plain message, in every scan mode, and
+// an operator-raised ceiling admits it.
+func TestAdmitRefusesServerLimitsAboveTheCeiling(t *testing.T) {
+	pkg := func(mem, to int) Input {
+		js := fmt.Sprintf(`{"id":"a.b","version":"1.0.0","server":{"wasm":"s.wasm","limits":{"memoryMb":%d,"timeoutMs":%d}}}`, mem, to)
+		return Input{ID: "a.b", Version: "1.0.0", Digest: "d1", Files: map[string][]byte{"nebula.json": []byte(js)}}
+	}
+	for _, mode := range []string{"enforce", "warn", "off"} {
+		s := open(t, mode)
+		_, err := s.Admit(context.Background(), pkg(4095, 3600000))
+		if err == nil || !strings.Contains(err.Error(), "wasm.max_memory_mb") || !strings.Contains(err.Error(), "wasm.max_timeout") {
+			t.Errorf("%s: want a refusal naming the settings, got %v", mode, err)
+		}
+		if _, err := s.Admit(context.Background(), pkg(256, 30000)); err != nil {
+			t.Errorf("%s: at the ceiling is accepted: %v", mode, err)
+		}
+	}
+	raised, err := Open(Config{Mode: "enforce", Ceilings: manifest.ServerCeilings{MemoryMb: 1024, TimeoutMs: 120000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raised.Close()
+	if _, err := raised.Admit(context.Background(), pkg(1024, 120000)); err != nil {
+		t.Errorf("the raised ceiling is honoured: %v", err)
+	}
+	if _, err := raised.Admit(context.Background(), pkg(1025, 1000)); err == nil {
+		t.Error("above the raised ceiling is refused")
 	}
 }

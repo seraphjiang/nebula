@@ -163,7 +163,7 @@ func init() {
 				al.Close()
 				return httpapi.Module{}, nil, fmt.Errorf("extensions.scan.allowlist: %w", err)
 			}
-			scanSvc, err := extscan.Open(extscan.Config{DBDir: env.DBDir, Mode: env.Config.String("extensions.scan.mode"), Allowlist: allow,
+			scanSvc, err := extscan.Open(extscan.Config{DBDir: env.DBDir, Mode: env.Config.String("extensions.scan.mode"), Allowlist: allow, Ceilings: wasmCeilings(env.Config),
 				Log: func(msg string, args ...any) { env.Log.Warn(msg, args...) },
 				Audit: func(ctx context.Context, action, target, outcome string, detail map[string]any) {
 					if err := al.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: outcome, Detail: detail}); err != nil {

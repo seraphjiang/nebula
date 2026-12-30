@@ -8,15 +8,14 @@ import (
 	"fmt"
 	"io"
 	"nebula.dev/nebula/core/server/corr"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
-	"syscall"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 // DatasourceQuerier is what the host needs from the datasource service. The tenant comes from the context
@@ -248,6 +247,9 @@ func (h *Host) httpFetch(ctx context.Context, st *callState, args json.RawMessag
 		if errors.As(err, &he) {
 			return nil, he
 		}
+		if errors.Is(err, netguard.ErrBlocked) {
+			return nil, &hostErr{"permission_denied", "connections to private or loopback addresses are blocked"}
+		}
 		return nil, &hostErr{"fetch_failed", "request failed"}
 	}
 	defer res.Body.Close()
@@ -265,34 +267,10 @@ func (h *Host) httpFetch(ctx context.Context, st *callState, args json.RawMessag
 	return map[string]any{"status": res.StatusCode, "headers": hdr, "body": string(body)}, nil
 }
 
-// newHTTPClient builds the outbound client. It refuses redirects (a redirect could leave the allowlist) and,
-// unless allowPrivate, refuses to connect to loopback, private, link-local and metadata addresses even when
-// the allowlisted name resolves to one (SSRF and DNS rebinding), checked at dial time on the real address.
-func newHTTPClient(allowPrivate bool) *http.Client {
-	d := &net.Dialer{Timeout: 5 * time.Second}
-	if !allowPrivate {
-		d.Control = func(network, address string, c syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			if ip := net.ParseIP(host); ip == nil || isPrivateIP(ip) {
-				return &hostErr{"permission_denied", "connections to private or loopback addresses are blocked"}
-			}
-			return nil
-		}
-	}
-	return &http.Client{
-		Transport: &http.Transport{Proxy: nil, DialContext: d.DialContext, DisableKeepAlives: true,
-			ResponseHeaderTimeout: 10 * time.Second, MaxResponseHeaderBytes: 64 << 10},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Timeout:       30 * time.Second,
-	}
-}
-
-var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
-
-func isPrivateIP(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || cgnat.Contains(ip) || (ip.To4() != nil && ip.To4()[0] == 0)
+// newHTTPClient builds the outbound client from connector/netguard, the one outbound guard of the platform (R143-01): the check runs
+// in the dialer on the address actually dialled (so a name that resolves to an internal address, DNS rebinding, NAT64 and 6to4
+// forms of metadata and loopback addresses, and the reserved blocks are refused), redirects are never followed, proxies from the
+// environment are never used, and the operator policy decides what else may be reached. allowLoopback is for tests with httptest servers.
+func newHTTPClient(allowLoopback bool) *http.Client {
+	return netguard.NewClient(netguard.Options{AllowLoopback: allowLoopback, Timeout: 30 * time.Second})
 }

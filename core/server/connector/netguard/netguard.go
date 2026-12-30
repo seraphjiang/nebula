@@ -101,6 +101,7 @@ var private = []netip.Prefix{
 var reserved = []netip.Prefix{
 	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("255.255.255.255/32"), netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("fec0::/10"),      // deprecated IPv6 site-local (RFC 3879): internal by definition, R143-01
 	netip.MustParsePrefix("64:ff9b:1::/48"), // RFC 8215 local-use NAT64: not decoded, so refused (R89-02)
 }
 
