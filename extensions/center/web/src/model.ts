@@ -6,7 +6,7 @@ export interface Key { keyId: string; state: "active" | "retired" | "revoked"; c
 export interface Namespace { prefix: string; state: "pending" | "verified"; method?: string; domain?: string; challenge?: string; claimedAt: string; verifiedAt?: string }
 export interface Publisher { id: string; userId: string; displayName: string; contact?: string; status: "pending" | "verified" | "suspended"; statusReason?: string; createdAt: string; keys: Key[]; namespaces: Namespace[] }
 export interface Comment { id: string; author: string; role: "publisher" | "reviewer"; kind: "comment" | "changes_requested" | "rejected"; text: string; at: string }
-export interface Diff { first?: boolean; previous?: string; addedPermissions?: string[]; removedPermissions?: string[]; addedHosts?: string[]; newServer?: boolean; addedProvides?: string[]; addedDependencies?: string[]; safeActions?: string[]; addedSafeActions?: string[] }
+export interface Diff { first?: boolean; previous?: string; addedPermissions?: string[]; removedPermissions?: string[]; addedHosts?: string[]; newServer?: boolean; addedProvides?: string[]; addedDependencies?: string[]; safeActions?: string[]; addedSafeActions?: string[]; addedEgressHosts?: string[]; removedEgressHosts?: string[]; addedContributions?: string[]; raisedLimits?: string[] }
 export interface Finding { rule: string; severity: string; file?: string; line?: number; message: string; fix?: string }
 export interface Scan { status?: string; rulesVersion?: string; counts?: Record<string, number>; findings?: Finding[]; truncated?: boolean }
 export type SubState = "submitted" | "approved" | "changes_requested" | "rejected" | "published";
@@ -74,6 +74,9 @@ export function diffRows(d?: Diff): DiffRow[] {
   if (d.newServer) r.push({ key: "server", label: "Adds code that runs on the server", items: ["This version has a server part the previous one did not have."], tone: "danger" });
   if (d.addedPermissions?.length) r.push({ key: "perm+", label: "New permissions", items: d.addedPermissions.map((p) => { const w = permissionWord(p); return `${w.text} (${p})`; }), tone: "danger" });
   if (d.addedHosts?.length) r.push({ key: "host+", label: "New hosts it may call", items: d.addedHosts, tone: "danger" });
+  if (d.addedEgressHosts?.length) r.push({ key: "egress+", label: "Notifications now go to", items: d.addedEgressHosts.map((h) => (d.removedEgressHosts?.length ? `${h} (instead of ${d.removedEgressHosts.join(", ")})` : h)), tone: "danger" });
+  if (d.addedContributions?.length) r.push({ key: "contrib+", label: "New things it contributes", items: d.addedContributions, tone: "warning" });
+  if (d.raisedLimits?.length) r.push({ key: "limits+", label: "Higher limits for its server part", items: d.raisedLimits, tone: "warning" });
   if (d.addedProvides?.length) r.push({ key: "prov+", label: "New things it adds to Nebula", items: d.addedProvides, tone: "warning" });
   if (d.addedDependencies?.length) r.push({ key: "dep+", label: "New dependencies", items: d.addedDependencies, tone: "warning" });
   const noClick = d.first ? d.safeActions : d.addedSafeActions;

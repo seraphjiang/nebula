@@ -85,6 +85,9 @@ type Options struct {
 	// the calling tenant and user; a "no" answers 404 exactly like an unknown extension.
 	Enabled         func(ctx context.Context, extID string) (bool, error)
 	AllowPrivateNet bool // tests only: allow http.fetch to loopback/private addresses
+	// Ceilings are the operator's upper bounds for server.limits of a manifest (wasm.max_*). The zero value means the defaults (256 MB,
+	// 30 s, 32 calls, 4096 KB). LoadManifest refuses a manifest above them with a plain message (R143-04).
+	Ceilings manifest.ServerCeilings
 }
 
 // Host owns the compile cache and the loaded extensions.
@@ -146,6 +149,10 @@ func (h *Host) LoadManifest(ctx context.Context, m *manifest.Manifest, dir strin
 	if rel, err := filepath.Rel(dir, p); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, fmt.Errorf("%s: server.wasm escapes the extension directory", m.ID)
 	}
+	ceil := h.opt.Ceilings.WithDefaults()
+	if err := ceil.Check(m.ID, m.Server); err != nil {
+		return nil, err
+	}
 	wasm, err := os.ReadFile(p)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", m.ID, err)
@@ -154,6 +161,20 @@ func (h *Host) LoadManifest(ctx context.Context, m *manifest.Manifest, dir strin
 		Timeout: time.Duration(m.Server.Limits.TimeoutMs) * time.Millisecond}
 	if mb := m.Server.Limits.MemoryMb; mb > 0 {
 		l.MemoryPages = uint32(min(mb, 4095)) * 16
+	}
+	// what a manifest leaves unset takes the default, but never more than the operator's ceiling
+	d := DefaultLimits()
+	if l.MemoryPages == 0 {
+		l.MemoryPages = uint32(min(int(d.MemoryPages), ceil.MemoryMb*16))
+	}
+	if l.Timeout == 0 {
+		l.Timeout = min(d.Timeout, time.Duration(ceil.TimeoutMs)*time.Millisecond)
+	}
+	if l.MaxConcurrent == 0 {
+		l.MaxConcurrent = min(d.MaxConcurrent, ceil.MaxConcurrent)
+	}
+	if l.MaxResponseBytes == 0 {
+		l.MaxResponseBytes = min(d.MaxResponseBytes, ceil.MaxResponseKb<<10)
 	}
 	return h.Load(ctx, m.ID, m.Permissions, wasm, l)
 }

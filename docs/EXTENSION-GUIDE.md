@@ -191,6 +191,8 @@ Some work cannot live in the browser (a background computation, an outbound call
 "server": { "wasm": "server/ext.wasm", "limits": { "memoryMb": 32, "timeoutMs": 2000 } }
 ```
 
+The server refuses a manifest whose limits are above its ceilings at install (by default 256 MB of memory, 30 s per call, 32 calls at once and 4096 KB per response; the operator sets `wasm.max_memory_mb`, `wasm.max_timeout`, `wasm.max_concurrent` and `wasm.max_response_kb`). Ask for what the extension needs: the message names the limit that is too high, and nothing is lowered for you. Outbound calls from the part (`http.fetch`) go through the same network guard as every connector: a name that resolves to a private, loopback, metadata or transition address (NAT64, 6to4) is refused when it is dialled, and redirects are never followed.
+
 `extensions/hello-ext/server/` is the smallest real one (Go, `GOOS=wasip1`; `server/build.sh` builds `ext.wasm`; it echoes a body, counts in storage and shows the host refusing an unlisted host). The sandbox rules are in [docs/ISOLATION.md](ISOLATION.md) and the wasm host in `core/server/wasmhost`.
 
 ## 7. Build, sign, install

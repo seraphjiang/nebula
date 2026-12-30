@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"nebula.dev/nebula/core/server/audit"
 	"net/http"
 	"net/url"
 	"os"
@@ -148,6 +149,12 @@ func init() {
 			cfg.Admit = func(ctx context.Context, tenantID, tokenID string, tokens int) (func(), error) {
 				return guard.Admit(ctx, tenantID, tokenID, (tokens+999)/1000)
 			}
+			cfg.AuditMirror = agentAuditMirror(func() *audit.Log {
+				if env.Services == nil {
+					return nil
+				}
+				return env.Services.Audit
+			})
 			svc, err := agent.New(env.DBDir, cfg)
 			if err != nil {
 				return httpapi.Module{}, nil, err

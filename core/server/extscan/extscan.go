@@ -26,6 +26,7 @@ import (
 
 	"nebula.dev/nebula/core/secscan"
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -72,8 +73,11 @@ type Config struct {
 	Allowlist *secscan.Allowlist
 	// Audit records scan events (optional).
 	Audit func(ctx context.Context, action, target, outcome string, detail map[string]any)
-	Log   func(msg string, args ...any)
-	Now   func() time.Time
+	// Ceilings are the host's upper bounds for server.limits (wasm.max_*, R143-04); zero values take the defaults. A package above them is
+	// refused at admission whatever the scan mode, with a message that names the limit and the operator setting.
+	Ceilings manifest.ServerCeilings
+	Log      func(msg string, args ...any)
+	Now      func() time.Time
 }
 
 // Service stores scan results and gates admission.
@@ -122,6 +126,21 @@ func (s *Service) Close() error { return s.db.Close() }
 
 // Mode reports the gate mode.
 func (s *Service) Mode() string { return s.mode }
+
+// checkCeilings reads server.limits of the package's manifest and refuses values above the host ceilings.
+func (s *Service) checkCeilings(in Input) error {
+	raw, ok := in.Files["nebula.json"]
+	if !ok {
+		return nil
+	}
+	var m struct {
+		Server *manifest.Server `json:"server"`
+	}
+	if json.Unmarshal(raw, &m) != nil || m.Server == nil {
+		return nil // an unreadable manifest is the manifest validator's to refuse, not this check's
+	}
+	return s.cfg.Ceilings.Check(in.ID, m.Server)
+}
 
 // Input is one package to admit.
 type Input struct {
@@ -176,6 +195,11 @@ func (s *Service) Scan(in Input) Summary {
 // Admit scans a package and, in enforce mode, refuses it when it has an active finding of severity high or above.
 // The summary is returned either way (nil error: admitted). It stores nothing: Record does, once the install is real.
 func (s *Service) Admit(ctx context.Context, in Input) (Summary, error) {
+	if err := s.checkCeilings(in); err != nil {
+		s.audit(ctx, "extension.limits.refused", in.ID+"@"+in.Version, "denied", map[string]any{"reason": err.Error()})
+		return Summary{Status: "skipped", Mode: s.mode}, apierr.Validation(err.Error(), "Server limits above the host ceiling are refused, never clamped. `nebula config` shows wasm.max_memory_mb, wasm.max_timeout, wasm.max_concurrent and wasm.max_response_kb.",
+			apierr.Detail{Path: "nebula.json/server/limits", Issue: "above the host ceiling"})
+	}
 	sum := s.Scan(in)
 	if sum.Status == "fail" && s.mode == ModeEnforce {
 		blocking := []string{}

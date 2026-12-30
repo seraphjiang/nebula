@@ -74,6 +74,10 @@ UPDATE revocations SET signed = 1 WHERE signed = 0;
 `, `
 -- R92-05: the public key an administrator confirmed when staging an update; it joins the trusted set only when the update is approved.
 ALTER TABLE versions ADD COLUMN pending_key TEXT NOT NULL DEFAULT '';
+`, `
+-- X45.0d: the namespaces a trusted key may sign for, comma separated. Empty means the administrator trusted the key for every id (addTrustedKey).
+-- A key added from a center listing is limited to the namespaces the center lists it for.
+ALTER TABLE trust_keys ADD COLUMN namespaces TEXT NOT NULL DEFAULT '';
 `}
 
 type Config struct {
@@ -635,8 +639,9 @@ func (s *Service) AddTrustedKey(ctx context.Context, publicKey, label string, dr
 	if dry {
 		return k, nil
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO trust_keys (tenant, key_id, pubkey, label, added_by, added_at) VALUES (?,?,?,?,?,?)
-		ON CONFLICT(tenant, key_id) DO UPDATE SET label = excluded.label`, p.TenantID, k.KeyID, k.PublicKey, label, p.UserID, k.AddedAt.Format(time.RFC3339Nano)); err != nil {
+	// an administrator's own decision trusts the key for every id, also when it was added from a center listing before (namespaces cleared)
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO trust_keys (tenant, key_id, pubkey, label, added_by, added_at, namespaces) VALUES (?,?,?,?,?,?, '')
+		ON CONFLICT(tenant, key_id) DO UPDATE SET label = excluded.label, namespaces = ''`, p.TenantID, k.KeyID, k.PublicKey, label, p.UserID, k.AddedAt.Format(time.RFC3339Nano)); err != nil {
 		return k, err
 	}
 	return k, s.record(ctx, "store.trust.add", k.KeyID, nil, map[string]any{"label": label})
@@ -644,10 +649,91 @@ func (s *Service) AddTrustedKey(ctx context.Context, publicKey, label string, dr
 
 // addTrustedKeyTx adds a confirmed key to the tenant's trusted set inside the caller's transaction (R92-05): the key is trusted only if the
 // install or the approval it belongs to commits.
-func (s *Service) addTrustedKeyTx(ctx context.Context, tx *sql.Tx, tn, user string, pk sign.PublicKey, label string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO trust_keys (tenant, key_id, pubkey, label, added_by, added_at) VALUES (?,?,?,?,?,?)
-		ON CONFLICT(tenant, key_id) DO UPDATE SET label = excluded.label`, tn, pk.ID.String(), pk.String(), label, user, s.now().UTC().Format(time.RFC3339Nano))
+func (s *Service) addTrustedKeyTx(ctx context.Context, tx *sql.Tx, tn, user string, pk sign.PublicKey, label string, namespaces []string) error {
+	// A key already trusted without limits stays so (the administrator decided that earlier); a limited key gains the new namespaces.
+	var have string
+	switch err := tx.QueryRowContext(ctx, `SELECT namespaces FROM trust_keys WHERE tenant = ? AND key_id = ?`, tn, pk.ID.String()).Scan(&have); {
+	case err == sql.ErrNoRows:
+		have = strings.Join(namespaces, ",")
+	case err != nil:
+		return err
+	case have != "":
+		have = strings.Join(unionStrings(strings.Split(have, ","), namespaces), ",")
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO trust_keys (tenant, key_id, pubkey, label, added_by, added_at, namespaces) VALUES (?,?,?,?,?,?,?)
+		ON CONFLICT(tenant, key_id) DO UPDATE SET label = excluded.label, namespaces = excluded.namespaces`, tn, pk.ID.String(), pk.String(), label, user, s.now().UTC().Format(time.RFC3339Nano), have)
 	return err
+}
+
+func unionStrings(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range append(append([]string{}, a...), b...) {
+		if x != "" && !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// nsAllows reports whether id is inside one of the namespaces: an entry ending in a dot is a prefix, any other entry is one exact id.
+func nsAllows(namespaces []string, id string) bool {
+	for _, n := range namespaces {
+		if (strings.HasSuffix(n, ".") && strings.HasPrefix(id, n) && len(id) > len(n)) || n == id {
+			return true
+		}
+	}
+	return false
+}
+
+// centerNamespaces are the namespaces a trusted center key is limited to: the ones the center lists it for within this source's grants; when
+// the listing cannot be read again (the key is being approved later), the one extension it was confirmed for.
+func (s *Service) centerNamespaces(ctx context.Context, src extsrc.Source, id string, pk sign.PublicKey) []string {
+	if cs, ok := src.(*extsrc.CenterSource); ok {
+		if ns, err := cs.NamespacesOfKey(ctx, pk.ID.String()); err == nil && len(ns) > 0 && nsAllows(ns, id) {
+			return ns
+		}
+	}
+	return []string{id}
+}
+
+// guardIdentity is the one rule between a package's id and who vouches for it (S-004, X45.0d), run on every store path that takes a package
+// (verify) and at upload:
+//  1. the reserved ids (nebula., core.) install only from an operator source or when the signer is a first-party release key; a tenant's
+//     uploads, a tenant's registries, a center and a key the administrator trusted can never put a first-party id on a workspace;
+//  2. a trusted key that was added from a center listing signs only inside the namespaces the center lists it for.
+//
+// confirmed are keys the administrator named for this install: they are center-listed for this id by construction.
+func (s *Service) guardIdentity(ctx context.Context, tn, srcName, id, signer string, confirmed []sign.PublicKey) error {
+	if manifest.IsReservedID(id) {
+		first := false
+		if kid, err := sign.ParseKeyID(signer); err == nil && signer != "" && s.firstPartyKeyring().Has(kid) {
+			first = true
+		}
+		if !first && s.sourceTrust(ctx, srcName) != extdeps.TrustOperator {
+			return apierr.Forbidden("reserved_namespace", id+" is a reserved first-party id and cannot be installed from "+srcName,
+				"Ids that start with nebula. or core. belong to the project's own extensions; choose an id of your own, such as yourcompany.name.")
+		}
+		return nil
+	}
+	if signer == "" {
+		return nil
+	}
+	for _, k := range confirmed {
+		if strings.EqualFold(k.ID.String(), signer) {
+			return nil
+		}
+	}
+	var ns string
+	if err := s.db.QueryRowContext(ctx, `SELECT namespaces FROM trust_keys WHERE tenant = ? AND key_id = ?`, tn, strings.ToUpper(signer)).Scan(&ns); err != nil || ns == "" {
+		return nil // not a stored key, or one the administrator trusted for everything
+	}
+	if !nsAllows(strings.Split(ns, ","), id) {
+		return apierr.Forbidden("signer_outside_namespace", "the key that signed "+id+" was trusted only for "+strings.ReplaceAll(ns, ",", ", ")+", which does not include this extension",
+			"Trust the publisher's key for every extension with addTrustedKey if you really mean that, or install this extension from its own publisher.")
+	}
+	return nil
 }
 
 // centerSignerKey returns the publisher key a center lists for the namespace of id, for a key id the administrator named in the install
@@ -794,6 +880,9 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	}
 	if pk.Manifest.ID != id || pk.Manifest.Version != version {
 		return nil, apierr.Validation(fmt.Sprintf("package contains %s@%s but the registry listed %s@%s", pk.Manifest.ID, pk.Manifest.Version, id, version), "The registry entry does not match the package.")
+	}
+	if err := s.guardIdentity(ctx, tn, src.Name(), id, trust.Signer, extra); err != nil {
+		return nil, err
 	}
 	if rv, why := s.revokedSigner(id, version, trust.Signer); rv { // revoked by a key pinned for it, and this copy is signed by that key (R44-03)
 		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked: "+why, "Choose another version.")
@@ -1020,7 +1109,7 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 			return err
 		}
 		for _, pk := range confirmed { // R92-05: the confirmed key joins the trusted set in the same transaction as the version
-			if err := s.addTrustedKeyTx(ctx, tx, p.TenantID, p.UserID, pk, "center "+r.Name()); err != nil {
+			if err := s.addTrustedKeyTx(ctx, tx, p.TenantID, p.UserID, pk, "center "+r.Name(), s.centerNamespaces(ctx, r, id, pk)); err != nil {
 				return err
 			}
 		}
@@ -1245,7 +1334,13 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 			if perr != nil {
 				return perr
 			}
-			if err := s.addTrustedKeyTx(ctx, tx, p.TenantID, p.UserID, pk, "center "+pend.registry); err != nil {
+			var ns []string
+			if cs, serr := s.src(ctx, pend.registry); serr == nil {
+				ns = s.centerNamespaces(ctx, cs, id, pk)
+			} else {
+				ns = []string{id}
+			}
+			if err := s.addTrustedKeyTx(ctx, tx, p.TenantID, p.UserID, pk, "center "+pend.registry, ns); err != nil {
 				return err
 			}
 			approvedKey = pk.ID.String()

@@ -70,11 +70,21 @@ type AuditEvent struct {
 	Outcome      string // ok, denied, error
 	Error        string
 	Source       string // "automation" when the call came from a scripted UI command, "" otherwise
+	// QueryHash (first 12 hex digits of sha256) and QueryLen describe the full query text, so an audit row can tie to a query without
+	// holding the text, which may carry secrets or personal data. Set by the service.
+	QueryHash string
+	QueryLen  int
 }
 
 // Auditor receives audit events. Record must not block for long and must not fail the request.
 type Auditor interface {
 	Record(ctx context.Context, e AuditEvent)
+}
+
+// StrictAuditor is implemented by an Auditor that can refuse: create, update and delete call RecordStrict before the change commits and
+// do not make it when it fails (R142-01), the same rule as the other audited admin writes. Query and denial rows use Record and are never dropped.
+type StrictAuditor interface {
+	RecordStrict(ctx context.Context, e AuditEvent) error
 }
 
 type allowKey struct{}
@@ -405,16 +415,40 @@ func (s *Service) audit(ctx context.Context, e AuditEvent) {
 	if s.cfg.Auditor == nil {
 		return
 	}
+	s.stamp(ctx, &e)
+	s.cfg.Auditor.Record(ctx, e)
+}
+
+func (s *Service) stamp(ctx context.Context, e *AuditEvent) {
 	p, _ := tenant.PrincipalFrom(ctx)
 	e.Tenant, e.User, e.Time = p.TenantID, p.UserID, time.Now().UTC()
 	e.Source = tenant.SourceFrom(ctx)
 	if isShadow(ctx) {
 		e.Source = "shadow"
 	}
+	if e.Query != "" {
+		h := sha256.Sum256([]byte(e.Query))
+		e.QueryHash, e.QueryLen = hex.EncodeToString(h[:6]), len(e.Query)
+	}
 	if len(e.Query) > 2048 {
 		e.Query = e.Query[:2048] + "...(truncated)"
 	}
-	s.cfg.Auditor.Record(ctx, e)
+}
+
+// auditStrict records a change that must not happen unrecorded. An auditor that cannot refuse (a log only) never fails it.
+func (s *Service) auditStrict(ctx context.Context, e AuditEvent) error {
+	sa, ok := s.cfg.Auditor.(StrictAuditor)
+	if !ok {
+		s.audit(ctx, e)
+		return nil
+	}
+	s.stamp(ctx, &e)
+	if err := sa.RecordStrict(ctx, e); err != nil {
+		s.cfg.Log.Error("datasource audit write failed; the change was refused", "action", e.Action, "err", err)
+		return apierr.New(http.StatusServiceUnavailable, "audit_unavailable", "the change was not made because it could not be recorded in the audit log",
+			"Retry shortly; if it persists the audit store needs attention.")
+	}
+	return nil
 }
 
 func notAllowed(id string) error {
@@ -532,6 +566,10 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 	_, err = tx.ExecContext(ctx, `INSERT INTO datasources (tenant, id, name, type, config, created_at, is_default) VALUES (?,?,?,?,?,?,?)`,
 		p.TenantID, ds.ID, ds.Name, ds.Type, string(cfg), ds.CreatedAt.Format(time.RFC3339), b2i(ds.Default))
 	if err == nil {
+		if aerr := s.auditStrict(ctx, AuditEvent{Action: "create", DatasourceID: ds.ID, Type: ds.Type, Outcome: "ok"}); aerr != nil {
+			_ = s.cfg.Secrets.Delete(ctx, secretName(ds.ID))
+			return nil, aerr
+		}
 		err = tx.Commit()
 	}
 	if err != nil {
@@ -541,7 +579,6 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 		}
 		return nil, err
 	}
-	s.audit(ctx, AuditEvent{Action: "create", DatasourceID: ds.ID, Type: ds.Type, Outcome: "ok"})
 	s.log.Info("datasource created", "tenant", p.TenantID, "id", ds.ID, "type", ds.Type)
 	return ds, nil
 }
@@ -644,6 +681,9 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 		}
 		return nil, err
 	}
+	if err := s.auditStrict(ctx, AuditEvent{Action: "update", DatasourceID: id, Type: cur.Type, Outcome: "ok"}); err != nil {
+		return nil, err
+	}
 	switch {
 	case dropped && len(sec) == 0:
 		if err := s.cfg.Secrets.Delete(ctx, secretName(id)); err != nil && !errors.Is(err, vault.ErrNotFound) {
@@ -658,7 +698,6 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 		return nil, err
 	}
 	s.healthForget(p.TenantID, id, false)
-	s.audit(ctx, AuditEvent{Action: "update", DatasourceID: id, Type: cur.Type, Outcome: "ok"})
 	return &next, nil
 }
 
@@ -839,6 +878,9 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 			return err
 		}
 	}
+	if err := s.auditStrict(ctx, AuditEvent{Action: "delete", DatasourceID: id, Type: typ, Outcome: "ok"}); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -846,7 +888,6 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	s.healthForget(tn, id, true)
-	s.audit(ctx, AuditEvent{Action: "delete", DatasourceID: id, Type: typ, Outcome: "ok"})
 	return nil
 }
 

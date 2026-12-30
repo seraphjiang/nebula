@@ -5,6 +5,7 @@ import (
 	"flag"
 	"io"
 	"path/filepath"
+	"time"
 
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/datasource"
@@ -30,6 +31,16 @@ func init() {
 			Description: "Run sandboxed server-side (WASM) extensions found in the extensions directory."},
 		config.Key{Name: "wasm.extensions_dir", Type: config.String, Flag: "wasm-extensions", DefaultDoc: "<server.home>/extensions",
 			Description: "Directory scanned for extensions with a server entry."},
+		// Host ceilings for what a manifest may ask for in server.limits (R143-04). A manifest above one is refused at install and at load with a
+		// plain message; nothing is clamped silently. The schema's own maximums (4095 MB, 10 min, 256 calls, 64 MB) bound every ceiling.
+		config.Key{Name: "wasm.max_memory_mb", Type: config.Int, Default: 256, Min: ptr(int64(1)), Max: ptr(int64(4095)),
+			Description: "Most memory (MB) a server extension's manifest may ask for in server.limits.memoryMb. Applies at restart and to installs."},
+		config.Key{Name: "wasm.max_timeout", Type: config.Duration, Default: 30 * time.Second, Min: ptr(int64(1)), Max: ptr(int64(600)),
+			Description: "Longest time per call a server extension's manifest may ask for in server.limits.timeoutMs."},
+		config.Key{Name: "wasm.max_concurrent", Type: config.Int, Default: 32, Min: ptr(int64(1)), Max: ptr(int64(256)),
+			Description: "Most calls in flight per extension a manifest may ask for in server.limits.maxConcurrent."},
+		config.Key{Name: "wasm.max_response_kb", Type: config.Int, Default: 4096, Min: ptr(int64(1)), Max: ptr(int64(65536)),
+			Description: "Largest response (KB) a manifest may ask for in server.limits.maxResponseKb."},
 	)
 	RegisterServeModule(ServeModule{Name: "wasmhost", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
@@ -46,7 +57,7 @@ func init() {
 			}
 			// Datasource queries run as the calling principal through the datasource service (scopes, token
 			// allowlist, tenant, budgets and audit all apply); events go to the in-process bus, tenant scoped.
-			opt := wasmhost.Options{KV: kv, Logger: env.Log, CacheDir: cache}
+			opt := wasmhost.Options{KV: kv, Logger: env.Log, CacheDir: cache, Ceilings: wasmCeilings(env.Config)}
 			if env.Services != nil {
 				if env.Services.Datasources != nil {
 					opt.Datasources = datasource.HostQuerier{S: env.Services.Datasources}
@@ -81,4 +92,10 @@ func init() {
 			return h.Module(), wasmCloser{h, kv}, nil
 		}
 	}})
+}
+
+// wasmCeilings reads the operator's server limit ceilings (wasm.max_*); extstore admission uses the same values.
+func wasmCeilings(c *config.Config) manifest.ServerCeilings {
+	return manifest.ServerCeilings{MemoryMb: int(c.Int("wasm.max_memory_mb")), TimeoutMs: int(c.Duration("wasm.max_timeout") / time.Millisecond),
+		MaxConcurrent: int(c.Int("wasm.max_concurrent")), MaxResponseKb: int(c.Int("wasm.max_response_kb"))}.WithDefaults()
 }

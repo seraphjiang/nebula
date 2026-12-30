@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/connector"
 	_ "nebula.dev/nebula/core/server/connector/static" // demo connector, registers itself
@@ -112,7 +113,12 @@ func init() {
 				env.Log.Info("vault master key rotated", "dataKeysRewrapped", n)
 			}
 			dcfg := datasource.Config{
-				Registry: connector.Default, Secrets: v, Auditor: logAuditor{env.Log}, Log: env.Log,
+				Registry: connector.Default, Secrets: v, Auditor: newAuditLogAuditor(env.Log, func() *audit.Log {
+					if env.Services == nil {
+						return nil
+					}
+					return env.Services.Audit
+				}), Log: env.Log,
 				HardCap: int(cf.Int("datasource.query_max_rows")), Timeout: cf.Duration("datasource.query_timeout"),
 				Limits: datasourceLimits(cf),
 				Guard:  datasource.NewGuard(guardLimits(cf)),

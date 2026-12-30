@@ -21,7 +21,11 @@ type Config struct {
 	// SessionRetention is how long a conversation (its messages and approvals) is kept after its last activity; zero or less keeps it. Read on every
 	// sweep, so a hot configuration change applies. Nil keeps conversations (tests).
 	SessionRetention func() time.Duration
-	Provider         Provider // nil: sendAgentMessage answers 503 until one is configured
+	// AuditMirror, when set, is called for the security-relevant audit rows (model egress, provider key changes, approvals, MCP server
+	// changes, MCP proxy calls) so they also reach the platform audit log. It must not be given anything secret: the detail maps hold
+	// digests, names and counts only.
+	AuditMirror func(ctx context.Context, tenantID, userID, sessionID, kind string, detail map[string]any) error
+	Provider    Provider // nil: sendAgentMessage answers 503 until one is configured
 	// Resolver, when set, picks the provider per tenant from configuration and takes precedence over Provider.
 	Resolver *Resolver
 	// Admit reserves budget for one model call (the cost guard). tokens is a pre-call estimate; the returned
@@ -117,7 +121,7 @@ func New(dir string, cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &db{sql: sdb}
+	d := &db{sql: sdb, mirror: cfg.AuditMirror}
 	if err := d.expireStale(context.Background(), cfg.Now()); err != nil {
 		sdb.Close()
 		return nil, err

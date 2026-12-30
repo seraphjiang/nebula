@@ -258,6 +258,10 @@ log:
 | `viz.sandbox_shell_origin` | string | `(empty)` | `NEBULA_VIZ_SANDBOX_SHELL_ORIGIN` |  |  | The origin of the shell page (scheme://host[:port]); the only origin allowed to put the sandbox frame in a frame (frame-ancestors). Required with viz.sandbox_origin. |
 | `wasm.enabled` | bool | `false` |  | `--wasm` |  | Run sandboxed server-side (WASM) extensions found in the extensions directory. |
 | `wasm.extensions_dir` | string | `<server.home>/extensions` |  | `--wasm-extensions` |  | Directory scanned for extensions with a server entry. |
+| `wasm.max_concurrent` | int | `32` |  |  |  | Most calls in flight per extension a manifest may ask for in server.limits.maxConcurrent. |
+| `wasm.max_memory_mb` | int | `256` |  |  |  | Most memory (MB) a server extension's manifest may ask for in server.limits.memoryMb. Applies at restart and to installs. |
+| `wasm.max_response_kb` | int | `4096` |  |  |  | Largest response (KB) a manifest may ask for in server.limits.maxResponseKb. |
+| `wasm.max_timeout` | duration | `30s` |  |  |  | Longest time per call a server extension's manifest may ask for in server.limits.timeoutMs. |
 | `workflow.enabled` | bool | `true` | `NEBULA_WORKFLOW_ENABLED` |  | hot | Whether workflows can be started. Off refuses every start with a plain message; stored definitions and past runs stay readable. |
 | `workflow.executor` | string | `process` | `NEBULA_WORKFLOW_EXECUTOR` |  |  | Where workflow steps run: process (default; a separate worker process per run that holds only the run credential, is killed on cancel or timeout and dies with the server) or inproc (goroutines inside the server: weaker, for development and small query-only setups). Read at startup. |
 | `workflow.heartbeat_ms` | int | `2000` | `NEBULA_WORKFLOW_HEARTBEAT_MS` |  | hot | Milliseconds between the heartbeats of a running workflow; a run that misses three is failed as lost. |

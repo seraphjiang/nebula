@@ -341,6 +341,25 @@ func (c *CenterSource) SignerKey(ctx context.Context, id, keyID string) (sign.Pu
 	return pk, nil
 }
 
+// NamespacesOfKey returns the namespaces (within this source's grants) the center's signed index lists keyID for.
+func (c *CenterSource) NamespacesOfKey(ctx context.Context, keyID string) ([]string, error) {
+	idx, err := c.c.Index(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for ns, keys := range idx.Namespaces {
+		for _, k := range keys {
+			if strings.EqualFold(k, keyID) && c.granted(ns+"x") {
+				out = append(out, ns)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // ListedSigners returns the public keys the center lists for the namespace of id (parsed from its signed index; malformed entries are skipped).
 func (c *CenterSource) ListedSigners(ctx context.Context, id string) ([]sign.PublicKey, error) {
 	if !c.granted(id) {

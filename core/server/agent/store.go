@@ -93,7 +93,17 @@ func Migrations() []string { return migrations }
 
 var errNotFound = errors.New("agent: not found")
 
-type db struct{ sql *sql.DB }
+type db struct {
+	sql *sql.DB
+	// mirror, when set, receives the security-relevant rows (see mirroredKinds) after they are stored, so a tenant administrator reads them
+	// in the platform audit log (R142-02). Its error fails an auditErr caller (model_egress), never an audit caller that ignores the result.
+	mirror func(ctx context.Context, tenantID, userID, sessionID, kind string, detail map[string]any) error
+}
+
+// mirroredKinds are the agent audit kinds copied to the platform audit log. model_call, tool_call, session_created and run_cancel_requested
+// stay in agent.db only: they happen on every step of every run and carry no change of trust.
+var mirroredKinds = map[string]bool{"model_egress": true, "provider_key_set": true, "provider_key_deleted": true, "approval_requested": true,
+	"approval_resolved": true, "approval_expired": true, "approval_cancelled": true, "session_deleted": true, "mcp_server_put": true, "mcp_server_delete": true, AuditMcpProxy: true}
 
 func newRandID(prefix string) string {
 	b := make([]byte, 12)
@@ -224,7 +234,13 @@ func (d *db) auditErr(ctx context.Context, now time.Time, tenantID, userID, sess
 		t, tenantID, userID, sessionID, kind, string(b), prev, hex.EncodeToString(sum[:])); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if d.mirror != nil && mirroredKinds[kind] {
+		return d.mirror(ctx, tenantID, userID, sessionID, kind, detail)
+	}
+	return nil
 }
 
 // AuditEntry is one audit row (exported for tests and the future audit viewer).
