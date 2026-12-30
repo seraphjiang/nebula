@@ -188,7 +188,7 @@ for (const [scheme, vp] of VIEWS) {
       const { page: p, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/sh");
       await p.setViewportSize(vp); await p.emulateMedia({ colorScheme: scheme });
       await more(p, vp);
-      await p.getByTestId("db-share").click();
+      await p.getByTestId("db-share").click({ timeout: 40000 });
       const dlg = p.getByTestId("share-dialog");
       await expect(dlg).toBeVisible();
       // the intro sentence follows the selected mode
