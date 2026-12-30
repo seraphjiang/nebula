@@ -73,6 +73,13 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
     if (!alive()) return { status: "failed", changes: [], scope: "all", words, reason: "superseded" }; // a newer question replaced this one while it was getting ready: it asks nothing
     if (!ds) return { status: "nosource", changes: [], scope: "all", words: w };
     const b = ds.type as Backend, pick = prefer?.source || cfg.source, source = pick && validSource(b, pick) ? pick : LOGS[b];
+    // X25.p19-7: an OpenSearch log index that does not exist answered 404 on every load (a console error nobody can act on). The listing of index names is asked first (it answers 200 with nothing), and a source that is not there is "no change lines", not a query. A listing that fails changes nothing: the query is asked as before.
+    if (b === "opensearch") {
+      try {
+        const l = await ctx.api.fetch(`/v1/datasources/${encodeURIComponent(ds.id)}/schema?kind=sources&limit=5&prefix=${encodeURIComponent(source.replace(/\*.*$/, ""))}`);
+        if (l.ok) { const items = ((await l.json()) as { items?: { name: string }[]; truncated?: boolean }); if (!(items.items ?? []).length && !items.truncated) return { datasource: ds.id, source, words: w, service, status: "none", changes: [], scope: "all" }; }
+      } catch { /* ask the question instead */ }
+    }
     const ask = async (svc?: string): Promise<Change[] | string> => {
       if (!alive()) return "superseded";
       const req = changesReq(b, source, w, svc);

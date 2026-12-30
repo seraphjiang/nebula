@@ -23,7 +23,7 @@ test("the all-clear is said only when every group is scheduled", async () => {
   const l = F.alertLine(await F.alertState(mk([ok, { ...ok, id: "g2", schedule: { state: "not_scheduled" } }], [])));
   assert.match(l.text, /^No alerts are firing in what is checked\. Not checked: no job runs this group\./);
   assert.match(F.alertLine(await F.alertState(mk([ok, { id: "g3", state: "pending_review", hash: "h2" }], []))).text, /waits for its first approval/);
-  assert.match(F.alertLine(await F.alertState(mk([]))).text, /no alert group yet/);
+  assert.match(F.alertLine(await F.alertState(mk([]))).text, /no alert group is shared with you yet/);
   assert.match(F.alertLine(await F.alertState(mk([{ ...ok, state: "paused" }]))).text, /^Paused: this group is not checked until the pause ends, and then it resumes by itself\.$/);
 });
 test("firing is said first, with what is not checked", async () => {

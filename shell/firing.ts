@@ -35,7 +35,7 @@ export function alertLine(s: AlertState): { text: string; tone: "danger" | "warn
   if (s.firing > 0 && unread) return { text: `At least ${s.firing} ${s.firing === 1 ? "alert is" : "alerts are"} firing; ${s.failed ? "the list could not be read" : "the list was cut short"}`, tone: "danger", link };
   if (s.firing > 0) return { text: `${s.firing} ${s.firing === 1 ? "alert is" : "alerts are"} firing${s.waiting ? `; ${gr(s.waiting)} wait${s.waiting === 1 ? "s" : ""} for approval` : ""}${s.idle ? `; the count of ${gr(s.idle)} is not being updated` : ""}${s.unchecked ? `; ${rl(s.unchecked)} could not be checked` : ""}`, tone: "danger", link };
   const more = s.lines.length > 1 ? ` ${s.lines.length - 1} more group${s.lines.length === 2 ? " is" : "s are"} not checked either.` : "";
-  if (!s.checked) return { text: s.groups ? (s.lines[0] ?? "Nothing is being checked.") + more : "Nothing is being checked: there is no alert group yet", tone: "warning", link };
+  if (!s.checked) return { text: s.groups ? (s.lines[0] ?? "Nothing is being checked.") + more : "Nothing is known to be checked: no alert group is shared with you yet", tone: "warning", link };
   if (s.unchecked) return { text: `${rl(s.unchecked)} could not be checked, so nothing is known to be clear`, tone: "warning", link: "alerting" };
   if (s.failed) return { text: `Could not check what is firing${s.reason ? ": " + s.reason : ""}`, tone: "warning", link };
   if (s.truncated) return { text: "Not all firing alerts could be listed", tone: "warning", link };
