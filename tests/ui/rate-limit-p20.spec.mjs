@@ -80,4 +80,21 @@ test.describe("rate limits, pass 20", () => {
     for (const a of ["tabindex", "role", "aria-label"]) await expect(box).not.toHaveAttribute(a, /.*/);
     await context.close();
   });
+
+  // R142-03: the container narrows without a window resize (a side panel, a split pane): the overflow check follows the element
+  test("R142-03: the tab stop follows the container width, not only the window", async ({ browser }) => {
+    const { page, context, go } = await open(browser, "/sample-data");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const text = Array.from({ length: 4 }, (_, i) => `Line ${i + 1} of a message that is long enough to need a few lines.`).join(" ");
+    await page.route(/\/v1\/sampledata\//, (r) => r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ code: "bad_request", message: text }) }));
+    await go();
+    const box = page.getByRole("alert").locator(".nbd-error-detail");
+    await expect(box).toContainText("Line 1 of");
+    await expect(box).not.toHaveAttribute("tabindex", /.*/); // wide: it fits
+    await box.evaluate((e) => { e.style.width = "140px"; e.style.maxWidth = "140px"; }); // only the element narrows; no window resize
+    await expect(box).toHaveAttribute("tabindex", "0");
+    await box.evaluate((e) => { e.style.width = ""; e.style.maxWidth = ""; });
+    await expect(box).not.toHaveAttribute("tabindex", /.*/);
+    await context.close();
+  });
 });

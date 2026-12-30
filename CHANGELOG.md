@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Error details (R142-03): the focusable scroll state of a long error text follows its container (a folded side panel, a split pane), not only the window.
 - Error details (R141-01, R141-02): a long error text that scrolls is a named, focusable group with the kit focus ring whatever it is made of, and the failed-request scan catches errors mutated by hand, rewrapped catches and same-file request wrappers.
 - Failed loads (R140-01 to R140-04): the shell screens' Try again keeps a still label and name while it counts down, only a 429 turns it off, a long error message scrolls in a capped box, and the failed-request scan catches more ways to throw a response.
 - Failed requests (R139-01): the guard that keeps requests on failedRequest now reads the code with the TypeScript parser (any payload name, any ok test, aliases, custom error classes, Promise.reject) and covers the shell screens; a rate refusal on a shell screen shows Try again with a countdown.

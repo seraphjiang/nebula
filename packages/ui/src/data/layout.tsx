@@ -84,7 +84,7 @@ export function ErrorState(p: { title: string; message?: string; hint?: string; 
   const [wait, setWait] = useState(n);
   useEffect(() => { setWait(n); }, [n, p.message]);
   const detail = useRef<HTMLSpanElement>(null), [scrolls, setScrolls] = useState(false);
-  useEffect(() => { const el = detail.current; if (!el) { setScrolls(false); return; } const f = () => setScrolls(el.scrollHeight > el.clientHeight + 1); f(); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); });
+  useEffect(() => { const el = detail.current; if (!el) { setScrolls(false); return; } const f = () => setScrolls(el.scrollHeight > el.clientHeight + 1); f(); if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(f); ro.observe(el); return () => ro.disconnect(); } window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }); // the box resizes with its container (a folded side panel, a split pane), not only with the window
   useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(t); }, [wait]);
   return (
     <div ref={ref} class={cx("nbd-error", p.compact && "nbd-error-compact")} role="alert">
