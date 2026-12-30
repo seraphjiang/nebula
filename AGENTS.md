@@ -226,6 +226,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 |---|---|
 | Agent task brief and rules | `docs/AGENT-BRIEF.md` |
 | Plan, requirements, backlog | `docs/PLAN.md`, `docs/REQUIREMENTS.md`, `docs/BACKLOG.md` |
+| How the team and the method work (roles, lanes, ratchets, review, deploy; to copy into another project) | `docs/ENGINEERING-PRACTICE.md` |
 | Public contracts | `docs/INTERFACES.md`, `api/openapi.yaml`, `schema/extension.manifest.schema.json` |
 | Config and flags | `docs/CONFIG.md` (generated), `docs/FLAGS.md` |
 | Tests, CI, perf | `docs/TESTING.md`, `docs/DEV-AND-TEST.md`, `docs/CI.md`, `docs/PERF.md` |
