@@ -37,5 +37,5 @@
     "loadAverage": 18.5,
     "measuredOn": "2026-12-30"
   },
-  "_floors": "floorMs 2000: 2.4x the worst loaded warm sample (835). firstBootFloorMs 3000: 2.1x the worst loaded first boot (1432)."
+  "_floors": "floorMs 2000: 2.4x the worst loaded warm sample (835). firstBootFloorMs 3000: 2.2x the worst loaded first boot (1346)."
 }

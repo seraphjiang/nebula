@@ -24,7 +24,7 @@ curl -s -c cookies.txt -X POST http://localhost:8210/auth/login -H 'content-type
 ```
 
 ```
-{"csrfToken":"eUQHZYYuLMacpA4av4X6hrKnfx4bHqALnBullJejh3E","expiresAt":"2026-12-31T04:53:46.010881784Z","roles":["admin"],"scopes":["admin"],"user":{"id":"u_dd24255ac3d0c140","tenant":"default","username":"admin"}}
+{"csrfToken":"<csrf-token>","expiresAt":"2026-12-31T04:53:46.010881784Z","roles":["admin"],"scopes":["admin"],"user":{"id":"u_dd24255ac3d0c140","tenant":"default","username":"admin"}}
 ```
 
 A request that carries the session cookie and changes something must also send the CSRF token in the `X-CSRF-Token` header. Use the same host name for the cookie jar and the requests (`localhost` against `127.0.0.1` sends no cookie). `GET /v1/auth/me` returns who you are.
@@ -38,7 +38,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://localhost:8210/v1
 ```
 
 ```
-{"id":"tk_712437535e4c6d8f","token":"nbl_gZfKBd40McgS6XgVMC5_VtP6XyuR_58KRTKD6ZiHnPc","label":"scripts","scopes":["query","read","write"],"datasources":["ds_486e064479db5f03"],"createdAt":"2026-12-30T04:53:54.534940491Z","expiresAt":"2026-12-30T05:53:54.534940491Z","revoked":false,"owner":"u_dd24255ac3d0c140"}
+{"id":"tk_712437535e4c6d8f","token":"nbl_<43 characters, shown once>","label":"scripts","scopes":["query","read","write"],"datasources":["ds_486e064479db5f03"],"createdAt":"2026-12-30T04:53:54.534940491Z","expiresAt":"2026-12-30T05:53:54.534940491Z","revoked":false,"owner":"u_dd24255ac3d0c140"}
 ```
 
 - `scopes`: any of `read`, `write`, `admin`, `query`, `agent`, `run`, and never more than you have yourself.

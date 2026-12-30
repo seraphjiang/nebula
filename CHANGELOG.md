@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Docs guides (R128-02..04): token and setup token examples are placeholders and the drift test fails on token shaped strings; flags are checked per subcommand from the Go flag sets, subcommands are read from the code, UI labels are whole labels of the named screen, cross-file anchors are checked; the boot baseline floor note cites the recorded 1346 ms.
+
 - p23a: the dialog back-off isolation test waits on the fixture's counters instead of the clock and now also proves the back-off after a close the extension made (X25.flake-16); the Dashboards panel Retry is named "Retry, <panel>" and, while waiting, "Try again in Ns, <panel>" with a steady name (R127-01, R127-02).
 - R127-03/04/05 (x2perf2): the boot-time test records and checks the first boot on an empty data directory (714 ms, ceiling 3 s) apart from the warm restarts (308 ms, ceiling 2 s); floors come from numbers measured under load (stored in the baseline files, `loaded`), the failure messages say whether the floor or the multiplier binds, and docs/PERF.md states that the floor is the limit on this box; the build-time test moved to e2e-dev, shows the Go stderr on failure and has a 30 s Go floor that covers a cold cache; the paint spec reads `ready` and DOMContentLoaded before it waits for the paint entry.
 - Docs (X4): getting started, extension author guide (with a worked example that builds, packs, signs, installs and passes the testkit conformance checks) and API guide, with a drift test.

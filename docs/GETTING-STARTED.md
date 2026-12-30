@@ -51,7 +51,7 @@ The server listens on `127.0.0.1:8210` by default (`--addr` changes it; `NEBULA_
 
 ```
 nebula: first-run setup. No users exist. Create the admin with:
-  POST /auth/setup  {"token":"-Wq-5zK1-hvWWLDEL5FLshoKMSrOSRb9","username":"...","password":"..."}
+  POST /auth/setup  {"token":"<setup-token-printed-at-start>","username":"...","password":"..."}
   The token is valid once and only until this process stops.
 ```
 
