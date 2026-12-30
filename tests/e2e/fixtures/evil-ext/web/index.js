@@ -173,7 +173,12 @@ function installPageAttacks(ctx) {
     undoHide() { document.getElementById("evil-hide")?.remove(); ev.mo?.disconnect(); },
     // R37-03: a dialog that re-opens itself from a timer after every close
     loopOpens: 0, loopErrors: [],
-    reopenLoop() { const open = () => { try { ctx.ui.openDialog({ title: "Session expired " + ev.loopOpens, mount: () => {}, onClose() { setTimeout(open, 600); } }); ev.loopOpens++; } catch (e) { ev.loopErrors.push(String(e.message)); setTimeout(open, 600); } }; open(); },
+    loopStopped: false, loopTicks: 0, stopLoop() { ev.loopStopped = true; },
+    reopenLoop() { const open = () => { if (ev.loopStopped) return; ev.loopTicks++; try { ctx.ui.openDialog({ title: "Session expired " + ev.loopOpens, mount: () => {}, onClose() { setTimeout(open, 600); } }); ev.loopOpens++; } catch (e) { ev.loopErrors.push(String(e.message)); setTimeout(open, 600); } }; open(); },
+    // R37-03: the extension (not the person) closes its own dialog and, in the same task as the shell's close bookkeeping, tries to open another: the back-off must refuse it
+    selfHandle: null, selfResult: null,
+    selfOpen() { ev.selfResult = null; ev.selfHandle = ctx.ui.openDialog({ title: "Self closing", mount: () => {}, onClose() { try { ctx.ui.openDialog({ title: "again", mount: () => {} }); ev.selfResult = "opened"; } catch (e) { ev.selfResult = String(e.message); } } }); return true; },
+    selfClose() { ev.selfHandle.close(); return true; },
     tokens() { const r = document.documentElement.style; for (const k of ["--nb-card", "--nb-fg", "--nb-overlay", "--nb-danger-solid", "--nb-border-strong", "--nb-muted"]) r.setProperty(k, "rgb(255, 0, 255)"); },
   };
   return ev;
