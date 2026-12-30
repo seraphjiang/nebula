@@ -441,6 +441,10 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
     return () => ac.abort();
   }, [ctx, qkey, tick, again]); // eslint-disable-line react-hooks/exhaustive-deps
   const why = err ? humanError(err) : null;
+  // a query-rate refusal (429 with Retry-After): the button is off and counts down (X25.p16-9, p21a)
+  const [wait, setWait] = useState(0);
+  useEffect(() => { setWait(why?.retryAfter ?? 0); }, [err]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((n) => n - 1), 1000); return () => clearTimeout(t); }, [wait]);
   useEffect(() => { report(panel.id, why?.summary ?? ""); return () => report(panel.id, ""); }, [report, panel.id, why?.summary]);
   if (why) {
     const fixable = !queries[0]?.datasourceId || /no longer exists/.test(why.summary);
@@ -454,7 +458,7 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
           : <div class="gp-err-text"><span class="gp-err-sum" title={plain(why.summary)}>{why.summary}</span><ErrDetails detail={why.detail} /></div>}
         {fixable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Choose source</Button>
           : editable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Edit panel</Button>
-          : <Button size="sm" variant="ghost" loading={busy} data-testid="retry" aria-label={`Try ${panel.title} again`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />Retry</Button>}
+          : <Button size="sm" variant="ghost" loading={busy} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try ${panel.title} again in ${why.retryAfter} seconds` : `Try ${panel.title} again`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />{wait > 0 ? <span aria-hidden="true">Try again in {wait}s</span> : "Retry"}</Button>}
       </div>
     );
   }

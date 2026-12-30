@@ -40,6 +40,43 @@ test.describe("Traces (fake OpenSearch)", () => {
   test.beforeAll(async () => { fake = await startFakeTraces(); env = await boot(); ds = (await env.api("POST", "/v1/datasources", { name: "fake-traces", type: "opensearch", config: { baseUrl: fake.url } })).id; });
   test.afterAll(async () => { await env?.srv.stop(); await fake?.stop(); });
 
+  test("p21a: a query-rate refusal (429, Retry-After 3) shows Try again in Ns and enables itself; without the header it is a plain Try again", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    const refuse = (hdr) => page.route(/\/v1\/query$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers: hdr, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
+    await refuse({ "Retry-After": "3" });
+    await page.getByTestId("search").click();
+    const retry = page.getByTestId("retry");
+    await expect(retry).toBeDisabled();
+    await expect(retry).toContainText(/Try again in [123]s/);
+    await expect(retry).toBeEnabled({ timeout: 8000 });
+    await expect(retry).toHaveText(/^\s*Try again\s*$/);
+    await page.unroute(/\/v1\/query$/);
+    await refuse({});
+    await retry.click();
+    const again = page.getByTestId("retry");
+    await expect(page.getByTestId("search-error")).toBeVisible();
+    await expect(again).toBeEnabled();
+    await expect(again).toHaveText(/^\s*Try again\s*$/);
+    // R125-02: a 503 that carries Retry-After is not a query-rate refusal: Try again stays on
+    await page.unroute(/\/v1\/query$/);
+    await page.route(/\/v1\/query$/, (r) => r.fulfill({ status: 503, contentType: "application/json", headers: { "Retry-After": "30" }, body: JSON.stringify({ code: "unavailable", message: "down" }) }));
+    await again.click();
+    await expect(page.getByTestId("search-error")).toBeVisible();
+    await expect(page.getByTestId("retry")).toBeEnabled();
+    await expect(page.getByTestId("retry")).toHaveText(/^\s*Try again\s*$/);
+    // R125-01: while the wait ticks the alert holds no live text that changes (the label is aria-hidden, the name is set once)
+    await page.unroute(/\/v1\/query$/);
+    await refuse({ "Retry-After": "4" });
+    await page.getByTestId("retry").click();
+    const rt = page.getByTestId("retry");
+    await expect(rt).toHaveAttribute("aria-label", "Try again in 4 seconds");
+    await expect(rt.getByTestId("retry-wait")).toHaveAttribute("aria-hidden", "true");
+    await expect(rt).toHaveAttribute("aria-label", "Try again in 4 seconds"); // unchanged after ticks
+    await expect(rt).toBeEnabled({ timeout: 8000 });
+    await expect(rt).not.toHaveAttribute("aria-label", /.+/);
+    await context.close();
+  });
+
   test("search: list with duration bars, filters narrow it, a bad filter never reaches the server", async ({ browser, a11y }) => {
     const { page, context } = await open(browser, env.srv);
     // X24.3: the list opens on the latest traces by itself (last hour), no form to fill in first

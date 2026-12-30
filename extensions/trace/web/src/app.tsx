@@ -45,7 +45,7 @@ function Pivot({ href, label, go, testId }: { href: string; label: string; go: (
 function Results({ x, st, onService }: { x: TraceStore; st: State; onService?: (service: string) => void }) {
   const r = st.search;
   if (r.phase === "idle") return <ChartPanel title="Traces" loading skeletonHeight={200} testId="loading" />;
-  if (r.phase === "error") return <FriendlyError title="The search failed" error={r.error} testId="search-error" onRetry={() => void x.search()} retrying={false} />;
+  if (r.phase === "error") return <FriendlyError title="The search failed" error={r.error} retryAfter={r.retryAfter} testId="search-error" onRetry={() => void x.search()} retrying={false} />;
   if (r.phase === "loading" && !r.rows.length) return <ChartPanel title="Traces" loading skeletonHeight={200} testId="loading" />;
   if (!r.rows.length) {
     const any = st.form.service || st.form.operation || st.form.minMs || st.form.maxMs || st.form.tags || st.form.status !== "any";
@@ -171,7 +171,7 @@ function Sources({ x, st, b }: { x: TraceStore; st: State; b: Backend }) {
 function Services({ x, st, onTraces }: { x: TraceStore; st: State; onTraces: (service: string) => void }) {
   useEffect(() => { void x.loadRed(); }, [st.dsId, st.range.from, st.range.to]);
   const r = st.red;
-  if (r.phase === "error") return <FriendlyError title="Could not load service metrics" error={r.error} testId="red-error" onRetry={() => void x.loadRed()} />;
+  if (r.phase === "error") return <FriendlyError title="Could not load service metrics" error={r.error} retryAfter={r.retryAfter} testId="red-error" onRetry={() => void x.loadRed()} />;
   if (r.phase !== "ok") return <ChartPanel title="Services" loading skeletonHeight={160} />;
   if (!r.rows.length) return <EmptyState icon="inbox" title="No server spans in this range" description="Widen the time range, or check that the trace source holds server spans." />;
   const max = Math.max(...r.rows.map((s) => s.p95), 0.001);
@@ -199,7 +199,7 @@ function Services({ x, st, onTraces }: { x: TraceStore; st: State; onTraces: (se
 function Dependencies({ x, st }: { x: TraceStore; st: State }) {
   useEffect(() => { void x.loadDeps(); }, [st.dsId, st.range.from, st.range.to]);
   const d = st.deps;
-  if (d.phase === "error") return <FriendlyError title="Could not load dependencies" error={d.error} testId="deps-error" onRetry={() => void x.loadDeps()} />;
+  if (d.phase === "error") return <FriendlyError title="Could not load dependencies" error={d.error} retryAfter={d.retryAfter} testId="deps-error" onRetry={() => void x.loadDeps()} />;
   if (d.phase !== "ok") return <ChartPanel title="Dependencies" loading skeletonHeight={160} />;
   if (!d.edges.length) return <EmptyState icon="inbox" title="No calls between services found" description={`Looked at the latest ${d.sampled} spans in this range.`} />;
   return (
@@ -280,7 +280,7 @@ function Logs({ x, st }: { x: TraceStore; st: State }) {
         <label class="tr-check"><input type="checkbox" data-testid="logs-span-only" checked={l.spanOnly} onChange={(e) => void x.loadLogs((e.currentTarget as HTMLInputElement).checked)} /> Only the selected span</label>
         {l.link && <a class="tr-link" data-testid="logs-explorer" href={l.link} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openExternal(l.link); }}>Open in Explorer</a>}
       </div>
-      {l.phase === "error" ? <FriendlyError compact title="Could not load logs" error={l.error} testId="logs-error" onRetry={() => void x.loadLogs(l.spanOnly)} />
+      {l.phase === "error" ? <FriendlyError compact title="Could not load logs" error={l.error} retryAfter={l.retryAfter} testId="logs-error" onRetry={() => void x.loadLogs(l.spanOnly)} />
         : l.phase === "loading" && !l.rows.length ? <Skeleton lines={3} />
         : !l.rows.length ? <p class="nb-hint" data-testid="logs-empty">No log lines carry this trace id.</p>
         : <table class="tr-table" data-testid="logs-table"><caption class="nb-sr">Log lines of the trace</caption><thead><tr><th scope="col">Time</th><th scope="col">Service</th><th scope="col">Level</th><th scope="col">Message</th></tr></thead>
@@ -311,7 +311,7 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
       {hasChip ? <JourneyStrip path="/traces/x" navigate={(p) => x.navigate(p)} related={[]} part="back" />
         : <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="chevron-left" size={14} /> Traces</a></p>}
       {t.phase === "loading" || t.phase === "idle" ? <ChartPanel title="Trace" loading skeletonHeight={240} testId="trace-loading" />
-        : t.phase === "error" ? <FriendlyError title="This trace could not be shown" error={t.error} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
+        : t.phase === "error" ? <FriendlyError title="This trace could not be shown" error={t.error} retryAfter={t.retryAfter} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
         : info && (
           <>
             <header class="tr-head">

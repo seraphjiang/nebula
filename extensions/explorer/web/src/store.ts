@@ -1,5 +1,6 @@
 // The Explorer's state and behaviour, separate from its view: the page, the commands (agent actions) and the tests all drive this.
 // It lives as long as the extension is active, so leaving the page and coming back keeps the query and the result.
+import { retryAfterOf, failedRequest } from "../../../_shared/src/plain";
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { takePivot, tracesLink, type MetricNames } from "../../../_shared/src/links";
 import { metricNames } from "../../../_shared/src/metric-names";
@@ -60,7 +61,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     const r = await ctx.api.fetch(path, { method, signal, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
     let j: Json | undefined;
     try { j = (await r.json()) as Json; } catch { /* not json */ }
-    if (!r.ok) throw Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { code: String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+    if (!r.ok) throw failedRequest(r, j);
     return j as T;
   };
 
@@ -269,7 +270,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       } catch (e) {
         if (ac.signal.aborted) return;
         const err = e as { code?: string; message?: string; hint?: string; retryAfter?: number };
-        set({ status: "error", retryAfter: err.retryAfter ?? 0, error: e instanceof Error ? e.message : String(e), errorHint: err.hint ?? "", errKind: err.code === "forbidden" || /^http_40[13]$/.test(err.code ?? "") ? "denied" : downError(err) ? "datasource" : "query", out: null, hist: null });
+        set({ status: "error", retryAfter: retryAfterOf(e), error: e instanceof Error ? e.message : String(e), errorHint: err.hint ?? "", errKind: err.code === "forbidden" || /^http_40[13]$/.test(err.code ?? "") ? "denied" : downError(err) ? "datasource" : "query", out: null, hist: null });
       }
     },
 

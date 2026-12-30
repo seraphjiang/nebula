@@ -1448,3 +1448,11 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] X25.p16-6 / p17-9: the phone top bar shows the page title.
 - [ ] X25.p17-4: not done on purpose. The job record cannot say a group is paused and Jobs has no alerts:read (adding it would be a grant); nothing is guessed.
 - [x] X25.p17-7: first-run card with the three steps, primary button on step 1 (8% to 13% at 1440, 30% to 36% at 390).
+
+## Pass 21 / p21a (UI)
+
+- [x] Retry countdown for Trace (search, services, dependencies, trace, logs) and Dashboards (panel Retry). Finding: Explorer, Metrics and Trace call the API through `ctx.api.fetch`, not `ctx.data`, so the p20a wiring never received Retry-After; they now throw `failedRequest` (status and Retry-After kept). Browser tests: Explorer, Metrics, Trace, Dashboards (429 with Retry-After 3 counts down; without the header it is plain).
+- [x] R125-01 ErrorState and the Dashboards panel Retry: the ticking label is aria-hidden, the accessible name is set once ("Try again in N seconds"); unit test that the announced text does not change across ticks.
+- [x] R125-02 `humanError().retryAfter` is the 429-only value on every sentence path (`retryAfterOf`); the stores use it; a 503 with Retry-After leaves Try again on (unit tests and a Trace browser test).
+- [x] R125-03 tests/unit/font.test.mjs: a non-literal weight fails with "non-literal weight" text.
+- Query errors with a Retry still not wired (not query-rate surfaces, no countdown): Search, Datasources, Sample data and Dashboards list loads (storage and list calls, `FriendlyError` with plain Try again); Dashboards Add panel preview (no Retry button); Workflows run history and Help topic load.

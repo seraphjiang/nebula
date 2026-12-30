@@ -107,6 +107,14 @@ export function weightsIn(text) {
   return out;
 }
 const badWeight = (v) => { if (/^(inherit|normal|bold|initial|unset|revert|var\(.*|\$\{.*)$/.test(v) || /^400 700$/.test(v)) return false; const n = Number(v); return !(n >= 400 && n <= 700); };
+// R125-03: a weight that is not a literal (`fontWeight: w`, `String(w)`) cannot be range-checked; say that instead of a bare NaN
+export const badWeightText = (v) => (Number.isNaN(Number(v)) ? `${v} (non-literal weight: use a literal 400 to 700, or a keyword the guard allows, so it can be checked)` : v);
+test("a non-literal weight fails with a message that says so (R125-03)", () => {
+  const found = weightsIn("const s = { fontWeight: w };");
+  assert.ok(found.some(badWeight), "a non-literal weight still fails closed");
+  assert.match(badWeightText(found.find(badWeight)), /non-literal weight/);
+  assert.equal(badWeightText("800"), "800");
+});
 
 test("the weight guard knows every spelling (R124-02): each of these is caught, the allowed ones are not", () => {
   const caught = ['.a { font-weight: 800 }', '<text font-weight="800">', 'const s = { fontWeight: 900 }', '<b fontWeight={800}/>', '<b fontWeight="300"/>', 'el.setAttribute("font-weight", "900")', "el.style.setProperty('font-weight', '100')",
@@ -132,7 +140,7 @@ test("shell.css declares the weight range the font has, and no source file asks 
     const p = join(d, e.name);
     if (e.isDirectory()) { walk(p); continue; }
     if (!/\.(css|tsx?|mjs|js|html|svg)$/.test(e.name) || /(^|\/)web\/index\.(js|css)$/.test(p) || p.endsWith(".min.js")) continue;
-    for (const v of weightsIn(readFileSync(p, "utf8"))) if (badWeight(v)) bad.push(`${p.slice(root.length + 1)}: ${v}`);
+    for (const v of weightsIn(readFileSync(p, "utf8"))) if (badWeight(v)) bad.push(`${p.slice(root.length + 1)}: ${badWeightText(v)}`);
   } };
   for (const d of ["shell", "packages/ui/src", "extensions"]) walk(resolve(root, d));
   assert.deepEqual(bad, [], "font-weight outside the font's axis (400..700)");

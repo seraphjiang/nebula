@@ -1,5 +1,6 @@
 // The Metrics page's state and behaviour, separate from the view: the page, the commands (agent actions) and the tests all drive this.
 // It lives as long as the extension is active, so leaving the page and coming back keeps the queries and results.
+import { retryAfterOf } from "../../../_shared/src/plain";
 import type { ExtensionContext } from "@nebula/sdk";
 import { pivot, type Hop } from "../../../_shared/src/journey";
 import { RANGE_FIELDS, registerFields, relRange, track } from "../../../_shared/src/telemetry";
@@ -257,7 +258,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
         try {
           const r = await runPromql(ctx, { datasource: d.id, expr: q.text, mode: s.mode, range, step: s.step, signal: ac.signal });
           return { id: q.id, ok: true as const, res: { series: seriesOf(q.id, r.frames, multi), ms: r.ms, warnings: r.warnings, executed: r.executed, truncated: r.truncated } };
-        } catch (e) { return { id: q.id, ok: false as const, err: errMessage(e), ra: (e as { retryAfter?: number }).retryAfter ?? 0 }; }
+        } catch (e) { return { id: q.id, ok: false as const, err: errMessage(e), ra: retryAfterOf(e) }; }
       }));
       if (ac.signal.aborted) return;
       const results: Record<string, QResult> = {}, errors: Record<string, string> = {};
