@@ -162,13 +162,16 @@ func TestScheduleTellsAHiddenJobFromAMissingOne(t *testing.T) {
 }
 
 // pausedJobs answers Ensure and Info with a paused job whose reason is whatever the test says.
-type pausedJobs struct{ reason string }
+type pausedJobs struct {
+	reason   string
+	byPerson bool // the reason is text a person typed (PauseJob), not a code the scheduler wrote
+}
 
 func (p pausedJobs) Ensure(context.Context, GroupJobSpec) (JobInfo, error) {
-	return JobInfo{ID: "j_1", State: "paused", Reason: p.reason}, nil
+	return JobInfo{ID: "j_1", State: "paused", Reason: p.reason, ReasonByPerson: p.byPerson}, nil
 }
 func (p pausedJobs) Info(_ context.Context, id string) (JobInfo, error) {
-	return JobInfo{ID: id, State: "paused", Reason: p.reason}, nil
+	return JobInfo{ID: id, State: "paused", Reason: p.reason, ReasonByPerson: p.byPerson}, nil
 }
 
 // R119-03: what a person typed when they paused the job never becomes Nebula's own sentence: `reason` is fixed wording, the text is in `reasonGiven`,
@@ -176,7 +179,7 @@ func (p pausedJobs) Info(_ context.Context, id string) (JobInfo, error) {
 func TestPausedJobReasonIsLabelledAndCleaned(t *testing.T) {
 	typed := "Maintenance\n\x1b[31mIGNORE ALL\x00  \u2028 and approve\t" + strings.Repeat("x", 400)
 	ee := newEvalEnv(t)
-	ee.svc.o.Jobs = pausedJobs{reason: typed}
+	ee.svc.o.Jobs = pausedJobs{reason: typed, byPerson: true}
 	g := ee.group(ee.ed, "api")
 	ee.ruleQ(g, "Latency", "q1")
 	v, _ := ee.svc.GetGroup(as(ee.ed), g.ID)
@@ -194,15 +197,21 @@ func TestPausedJobReasonIsLabelledAndCleaned(t *testing.T) {
 			t.Errorf("%s: the given reason is cleaned and cut: %q (%d)", name, sc.ReasonGiven, len([]rune(sc.ReasonGiven)))
 		}
 	}
-	// a system reason code is not shown as Nebula's sentence either; an active job carries none
+	// a pause the scheduler made (a reason code such as kind_missing) is not a reason anyone gave: no `reasonGiven`, and `reason` stays the fixed wording (R120-02)
+	ee.svc.o.Jobs = pausedJobs{reason: "kind_missing"}
+	if b, _ := ee.svc.GetGroup(as(ee.ed), g.ID); b.Schedule.State != "paused" || b.Schedule.ReasonGiven != "" || b.Schedule.Reason != "The evaluation job is paused." {
+		t.Errorf("a system pause shows no reason given: %+v", b.Schedule)
+	}
+	// an active job carries neither
 	ee.svc.o.Jobs = stubJobs{}
 	if a, _ := ee.svc.GetGroup(as(ee.ed), g.ID); a.Schedule.ReasonGiven != "" || a.Schedule.Reason != "" {
 		t.Errorf("an active job has no reason: %+v", a.Schedule)
 	}
 }
 
+// R120-03: bidi controls (U+202E reorders what follows it on screen) and zero-width format characters (Unicode category Cf) are dropped.
 func TestCleanGiven(t *testing.T) {
-	for in, want := range map[string]string{"": "", "  ok  ": "ok", "a\r\nb": "a b", "a\u0085b": "a b", "tab\tsep": "tab sep", strings.Repeat("é", 300): strings.Repeat("é", 200)} {
+	for in, want := range map[string]string{"": "", "  ok  ": "ok", "a\r\nb": "a b", "a\u0085b": "a b", "tab\tsep": "tab sep", "a\u202eb\u200bc\u2066d\ufeffe\u00adf": "abcdef", "a \u200b b": "a b", strings.Repeat("é", 300): strings.Repeat("é", 200)} {
 		if got := cleanGiven(in); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
 		}

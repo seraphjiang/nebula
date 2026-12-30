@@ -5998,6 +5998,7 @@ components:
         policy: { type: object }
         version: { type: integer }
         stateUntil: { type: string, format: date-time, description: When a pause ends. }
+        statePausedBy: { type: string, description: The person who paused the job (their user id). Absent for a pause the scheduler made, whose stateReason is a code. }
         expiresAt: { type: string, format: date-time }
         nextRun: { type: string, format: date-time, description: The next occurrence of the schedules (absent when the job does not run, or has none). }
         workflowChanged: { type: boolean, description: "A workflow job that waits for approval: the workflow was edited or may run longer since the job was made. hash and policy.timeoutMs are then the values approval checks now" }

@@ -514,6 +514,38 @@ func TestMissingKindPausesJob(t *testing.T) {
 	if g, _ := e.s.db.getJob(context.Background(), "A", j.ID); g.State != StatePaused || g.StateReason != "kind_missing" {
 		t.Fatalf("%+v", g)
 	}
+	// R120-02: a pause the scheduler made is not "by a person": its reason is a code, and Status says so
+	if st, err := e.s.Status(a, j.ID); err != nil || st.State != StatePaused || st.ByPerson {
+		t.Fatalf("a system pause: %+v %v", st, err)
+	}
+}
+
+// R120-02: only PauseJob records who paused; the mark goes when the state moves on, so a later system pause does not inherit it.
+func TestStatusSaysWhetherAPersonPausedTheJob(t *testing.T) {
+	e := newEnv(t)
+	a := e.person("A", "alice", "editor")
+	j := e.heartbeat(a, "0 3 * * *")
+	if st, _ := e.s.Status(a, j.ID); st.ByPerson {
+		t.Fatalf("an active job: %+v", st)
+	}
+	if _, err := e.s.PauseJob(a, j.ID, e.now().Add(time.Hour), "maintenance"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := e.s.Status(a, j.ID); st.State != StatePaused || st.Reason != "maintenance" || !st.ByPerson {
+		t.Fatalf("paused by a person: %+v", st)
+	}
+	if _, err := e.s.ResumeJob(a, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := e.s.db.getJob(context.Background(), "A", j.ID); g.StatePausedBy != "" {
+		t.Fatalf("the mark outlived the pause: %q", g.StatePausedBy)
+	}
+	e.s.o.Handlers = map[string]Handler{}
+	e.run(a, j.ID, "k")
+	e.drain()
+	if st, _ := e.s.Status(a, j.ID); st.State != StatePaused || st.Reason != "kind_missing" || st.ByPerson {
+		t.Fatalf("a later system pause is not by a person: %+v", st)
+	}
 }
 
 func TestScheduledRunsRespectIdentityBudget(t *testing.T) {

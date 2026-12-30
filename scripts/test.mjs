@@ -20,6 +20,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifest, closure, resolveIds, selectChanged, schedule, verdict, junit, table, retryPlan, loadAwareCapacity, failingNames } from "./test-runner/lib.mjs";
+import { requireEsbuild } from "./lib/esbuild-check.mjs";
 import { serialUnits, groupUnits, compare, shardCompleteness } from "./test-runner/coverage.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -73,6 +74,8 @@ if (opts.list) {
   console.log(opts.json ? JSON.stringify(ids) : ids.join("\n"));
   process.exit(0);
 }
+
+if (!opts.parity) requireEsbuild(); // X25.incident-esbuild: a missing or wrong native esbuild fails here, fast and plain, not as a wall of failures in a group
 
 if (opts.parity) {
   const serial = serialUnits(root);

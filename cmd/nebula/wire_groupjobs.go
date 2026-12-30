@@ -118,11 +118,11 @@ func statusInfo(st *scheduler.JobStatus) (alerting.JobInfo, error) {
 	if st.Kind != scheduler.KindAlertEvaluate {
 		return alerting.JobInfo{}, alerting.ErrJobGone
 	}
-	return alerting.JobInfo{ID: st.ID, State: st.State, Reason: st.Reason}, nil
+	return alerting.JobInfo{ID: st.ID, State: st.State, Reason: st.Reason, ReasonByPerson: st.ByPerson}, nil
 }
 
 func infoOf(j *scheduler.Job) alerting.JobInfo {
-	in := alerting.JobInfo{ID: j.ID, State: j.State, Reason: strings.TrimSpace(j.StateReason), Identity: j.Identity.ID}
+	in := alerting.JobInfo{ID: j.ID, State: j.State, Reason: strings.TrimSpace(j.StateReason), ReasonByPerson: j.State == scheduler.StatePaused && j.StatePausedBy != "", Identity: j.Identity.ID}
 	if len(j.Schedules) == 1 && j.Schedules[0].Type == scheduler.TypeInterval {
 		in.Every = time.Duration(j.Schedules[0].EverySec) * time.Second
 	}

@@ -2,7 +2,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync, rmSync, mkdirSync, mkdtempSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { buildShell, buildExt, root, KIT_SPECIFIERS } from "../../scripts/build.mjs";
 
 // Own build outputs (shell and extension variants): nothing here rewrites dist/shell or extensions/*/web that other groups read (docs/TEST-RUNNER.md).
@@ -73,11 +73,16 @@ test("no first party extension bundle carries its own preact or kit copy", async
   const o = join(dist, "all");
   for (const d of exts) {
     const out = join(o, d);
-    await buildExt("extensions/" + d, root, { outDir: out });
+    const built = await buildExt("extensions/" + d, root, { outDir: out, metafile: true });
+    // what the bundle was made from: nothing of the kit, the shell's kit sources or Preact may be among the inputs (a relative import of packages/ui/src, a copied kit file,
+    // a dependency that brings its own preact). Inputs are read from esbuild's metafile, not guessed from strings in the output.
+    assert.ok(built.inputs.some((p) => p.startsWith(join(root, "extensions", d) + sep)), `${d}: the metafile lists the extension's own files`);
+    for (const p of built.inputs) {
+      const rel = relative(root, p).split(sep).join("/");
+      assert.ok(!(rel.startsWith("packages/ui/") || rel.startsWith("shell/kit/") || /(^|\/)node_modules\/preact(\/|$)/.test(rel)), `${d} bundles ${rel}; it must import preact and @nebula/ui through the import map`);
+    }
     const js = readFileSync(join(out, "index.js"), "utf8");
     const bare = [...js.matchAll(/^(?:import|export)\s*(?:[^"'`;\n]*?from\s*)?"([^"]+)"/gm)].map((m) => m[1]);
     for (const b of bare) assert.ok(allowed.has(b), `${d} imports ${b}, which the import map does not supply`);
-    // markers of Preact's core and of the kit's private state: inlined only when the bundle holds its own copy
-    for (const marker of ["debounceRendering", "__PREACT_DEVTOOLS__", "nb-kit-private"]) assert.ok(!js.includes(marker), `${d} carries its own copy (${marker}); it must import preact and @nebula/ui through the import map`);
   }
 });

@@ -16,7 +16,15 @@ func TestStatusInfoReadsOnlyTheGroupsOwnKindOfJob(t *testing.T) {
 		}
 	}
 	in, err := statusInfo(&scheduler.JobStatus{ID: "j_1", Kind: scheduler.KindAlertEvaluate, State: "paused", Reason: "maintenance"})
-	if err != nil || in.ID != "j_1" || in.State != "paused" || in.Reason != "maintenance" || in.Identity != "" {
+	if err != nil || in.ID != "j_1" || in.State != "paused" || in.Reason != "maintenance" || in.Identity != "" || in.ReasonByPerson {
 		t.Errorf("an evaluation job: %+v %v", in, err)
+	}
+}
+
+// R120-02: whether the reason is a person's own words travels from the scheduler's status to the alerting job info.
+func TestStatusInfoCarriesWhetherAPersonPaused(t *testing.T) {
+	in, err := statusInfo(&scheduler.JobStatus{ID: "j_1", Kind: scheduler.KindAlertEvaluate, State: "paused", Reason: "maintenance", ByPerson: true})
+	if err != nil || !in.ReasonByPerson {
+		t.Errorf("a pause by a person: %+v %v", in, err)
 	}
 }

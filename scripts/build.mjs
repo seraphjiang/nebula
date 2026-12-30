@@ -4,6 +4,7 @@
 //   node scripts/build.mjs ext <dir> [--bundle-kit] -> <dir>/web/index.js (+ type check is separate: tsc-ext); the kit is shared unless --bundle-kit;
 //                                             --with-fallback also writes web/index.bundled.js (self contained, for manifest web.bundledEntry)
 import { build } from "esbuild";
+import { requireEsbuild } from "./lib/esbuild-check.mjs";
 import { writeFileSync, cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync, copyFileSync } from "node:fs";
 import { join, dirname, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -133,9 +134,10 @@ export async function buildExt(dir, rootDir = root, opts = {}) {
   const own = join(d, "web/src/style.css");
   if (!opts.outDir && prebuilt(rootDir) && existsSync(join(wd, "index.js")) && (!existsSync(own) || existsSync(join(wd, "index.css")))) return sizes(wd).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
   mkdirSync(wd, { recursive: true });
-  await build({
+  const built = await build({
     ...common, entryPoints: [entry], outfile: join(wd, "index.js"), external: bundleKit ? ["@nebula/sdk"] : ["@nebula/sdk", ...KIT_SPECIFIERS],
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
+    metafile: opts.metafile === true,
     ...(bundleKit ? { alias: kitAlias(rootDir) } : {}),
   });
   // A self contained twin the shell falls back to when the shared kit is out of the manifest's engines.ui range (manifest web.bundledEntry).
@@ -148,11 +150,14 @@ export async function buildExt(dir, rootDir = root, opts = {}) {
     const ownCss = readFileSync(own, "utf8"), shared = [...ownCss.matchAll(/^\/?\*?\s*@shared\s+([\w.-]+\.css)\s*\*?\/?\s*$/gm)].map((m) => readFileSync(join(rootDir, "extensions/_shared", m[1]), "utf8"));
     writeFileSync(join(wd, "index.css"), [readFileSync(join(rootDir, "extensions/_shared/viz.css"), "utf8"), ...shared, ownCss].join("\n"));
   }
-  return sizes(wd).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
+  const out = sizes(wd).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
+  if (opts.metafile) out.inputs = Object.keys(built.metafile.inputs).map((p) => resolve(p)); // every file esbuild read for the bundle, absolute (opts.metafile, for the shared kit test)
+  return out;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [cmd, arg, ...flags] = process.argv.slice(2);
+  requireEsbuild(); // X25.incident-esbuild: before any work, a missing or wrong native binary stops here with the plain message
   try {
     const r = cmd === "shell" ? await buildShell() : cmd === "package" ? await buildPackage(arg) : cmd === "ext" ? await buildExt(arg, root, { bundleKit: flags.includes("--bundle-kit"), withFallback: flags.includes("--with-fallback") }) : null;
     if (!r) throw new Error("usage: build.mjs shell | package <name> | ext <dir> [--bundle-kit | --with-fallback]");

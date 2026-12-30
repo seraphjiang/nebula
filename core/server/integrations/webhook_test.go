@@ -323,3 +323,20 @@ func TestDeliveryIDIsNeverRedactedButTheDataIs(t *testing.T) {
 		t.Errorf("harmless data survives: %v", env.Data)
 	}
 }
+
+// R120-05: an event name is capped at 100 characters, as a subscribed pattern is, so a long name is neither stored in the queue nor matched by a catch all hook.
+func TestEmitForCapsTheEventName(t *testing.T) {
+	e := newEnv(t)
+	rc := newReceiver(t, 200)
+	e.want(putHook(e, "admin-a", "ops", rc.URL, "*"), 200, "")
+	ctx := ctxFor("A", "adm", "admin")
+	if n := e.svc.EmitFor(ctx, "A", "a."+strings.Repeat("b", 98), nil); n != 1 { // 100 characters
+		t.Fatalf("an event of 100 characters is delivered, queued %d", n)
+	}
+	if n := e.svc.EmitFor(ctx, "A", "a."+strings.Repeat("b", 99), nil); n != 0 { // 101
+		t.Fatalf("an event of 101 characters is refused, queued %d", n)
+	}
+	if e.svc.RunDue(ctx) != 1 {
+		t.Error("only the short event was queued")
+	}
+}

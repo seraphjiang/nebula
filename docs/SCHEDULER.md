@@ -38,7 +38,7 @@ Job {
   identity      { type: "service", id } | { type: "creator", delegationId } | none (kinds that need no data access)
   binding       { hash, ceiling{scopes,datasources}, approvedBy, approvedAt, expiresAt, lastReviewedAt }
   policy        { retry{max, backoff}, concurrency, missed, timeoutMs, notifyOnFailure[] }
-  state         active | paused | pending_review | expired | disabled     + stateReason, stateUntil   (disabled = ended, terminal: nothing leaves it, no approval, resume, pause, sweep or late background decision (`setJob` keeps it); not counted against the job limit, R97-01, R99-01)
+  state         active | paused | pending_review | expired | disabled     + stateReason, stateUntil, statePausedBy   (disabled = ended, terminal: nothing leaves it, no approval, resume, pause, sweep or late background decision (`setJob` keeps it); not counted against the job limit, R97-01, R99-01)
   owner, createdBy, createdAt, version (optimistic, If-Match)
 }
 Run {

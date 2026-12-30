@@ -264,7 +264,7 @@ func (s *Service) PauseJob(ctx context.Context, id string, until time.Time, reas
 	}
 	s.setJob(ctx, j, func(x *Job) {
 		if x.State == StateActive {
-			x.State, x.StateReason, x.StateUntil = StatePaused, reason, until
+			x.State, x.StateReason, x.StateUntil, x.StatePausedBy = StatePaused, reason, until, p.UserID
 		}
 	})
 	s.cancelWaiting(ctx, j, "job_paused")
