@@ -236,7 +236,7 @@ test("no HTML sinks, no storage of secrets, administrator-only navigation, the a
   const man = JSON.parse(readFileSync(join(root, "extensions/access/nebula.json"), "utf8"));
   assert.equal(man.id, "nebula.access"); assert.equal(man.coreExtension, true);
   assert.ok(man.permissions.includes("access:admin"));
-  assert.deepEqual([...man.permissions].sort(), ["access:admin", "alerts:read", "help:viewer"], "alerts:read to list groups; approving is gated by access:admin alone, so no alerts:write");
+  assert.deepEqual([...man.permissions].sort(), ["access:admin", "access:share", "alerts:read", "help:viewer"], "alerts:read to list groups; approving is gated by access:admin alone, so no alerts:write; access:share (X25.p18-1) is only for lending a service identity to a person or group from its panel, and the server still needs the signed-in owner of the identity (use right) for every grant");
   const nav = man.contributes.nav[0];
   assert.equal(nav.adminOnly, true); assert.equal(nav.pageDensity, "dense"); assert.equal(nav.route, "/access");
   const shell = readFileSync(join(root, "shell/app.ts"), "utf8");

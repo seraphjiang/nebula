@@ -287,7 +287,7 @@ test.describe("Traces (fake OpenSearch)", () => {
     await page.getByTestId("search").click();
     const retry = page.getByTestId("retry");
     await expect(retry).toBeDisabled();
-    await expect(retry).toContainText(/Try again in [123]s/);
+    await expect(page.getByTestId("retry-wait")).toContainText(/Available in [123]s/);
     await expect(retry).toBeEnabled({ timeout: 8000 });
     await expect(retry).toHaveText(/^\s*Try again\s*$/);
     await page.unroute(/\/v1\/query$/);
@@ -306,13 +306,20 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(page.getByTestId("retry")).toHaveText(/^\s*Try again\s*$/);
     // R125-01: while the wait ticks the alert holds no live text that changes (the label is aria-hidden, the name is set once)
     await page.unroute(/\/v1\/query$/);
-    await refuse({ "Retry-After": "4" });
+    await refuse({ "Retry-After": "8" });
     await page.getByTestId("retry").click();
     const rt = page.getByTestId("retry");
-    await expect(rt).toHaveAttribute("aria-label", "Try again in 4 seconds");
-    await expect(rt.getByTestId("retry-wait")).toHaveAttribute("aria-hidden", "true");
-    await expect(rt).toHaveAttribute("aria-label", "Try again in 4 seconds"); // unchanged after ticks
-    await expect(rt).toBeEnabled({ timeout: 8000 });
+    await expect(rt).toHaveAttribute("aria-label", "Try again, available in about 8 seconds");
+    await expect(page.getByTestId("retry-wait")).toHaveAttribute("aria-hidden", "true");
+    // label in name across at least two ticks (R128-01): the visible text of the button never changes, the name starts with it, the name is set once
+    const snap = () => rt.evaluate((b) => ({ name: b.getAttribute("aria-label"), text: b.textContent.trim(), tick: b.parentElement.querySelector("[data-testid=retry-wait]")?.textContent ?? "" }));
+    const s1 = await snap();
+    await expect.poll(async () => (await snap()).tick, { timeout: 5000 }).not.toBe(s1.tick);
+    const s2 = await snap();
+    await expect.poll(async () => (await snap()).tick || "gone", { timeout: 5000 }).not.toBe(s2.tick);
+    for (const s of [s1, s2]) { expect(s.name, "the name exists while waiting").toBeTruthy(); expect(s.name.startsWith(s.text), `name "${s.name}" starts with the visible text "${s.text}"`).toBe(true); }
+    expect(s2.name).toBe(s1.name);
+    await expect(rt).toBeEnabled({ timeout: 14000 });
     await expect(rt).not.toHaveAttribute("aria-label", /.+/);
     await context.close();
   });

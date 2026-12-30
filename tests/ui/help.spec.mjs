@@ -49,6 +49,17 @@ const open = async (browser, path, width = 1440, theme = "light") => {
   return r;
 };
 
+test.describe("Help landmarks", () => {
+  test("X25.p18-8: the Help page has one main landmark, the shell's, not a second one inside it", async ({ browser }) => {
+    const { page, context } = await open(browser, "/help");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.locator(".hp-main")).toBeVisible();
+    expect(await page.locator("main, [role=main]").count(), "one main landmark").toBe(1);
+    expect(await page.locator(".hp-main").evaluate((e) => e.tagName.toLowerCase()), "the article column is not a main").not.toBe("main");
+    await context.close();
+  });
+});
+
 test.describe("Help extension", () => {
   for (const width of [1440, 390]) {
     test(`each page has a Help link that opens its topic and section (${width} px)`, async ({ browser }) => {

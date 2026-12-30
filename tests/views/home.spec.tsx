@@ -113,3 +113,14 @@ test("R40-03: Home follows nextCursor so counts pass 100, and shows N+ when it s
   assert.match(stat(m2)[0] ?? "", /^1000\+installed$/);
   m2.unmount();
 });
+
+test("X25.p18-8: Install an app is ticked by an app that reads data, not by Access, Jobs or Alerting being there", async () => {
+  win.localStorage.clear();
+  const only = [{ title: "Access", route: "/access", icon: "shield" }, { title: "Jobs", route: "/jobs", icon: "clock" }, { title: "Alerting", route: "/alerting", icon: "bell" }];
+  const none = await mountShadow(<Home items={only} name="Una" navigate={() => {}} api={fakeApi({ "GET /v1/datasources": { items: [] }, "GET /v1/datasources/health": { items: [] }, "GET /v1/extensions": { items: [] } })} isAdmin hasQuery />);
+  assert.equal(none.q('[data-testid="step-ext"]').getAttribute("data-done"), "false", "no data app: not ticked");
+  none.unmount();
+  const some = await mountShadow(<Home items={[...only, apps[0]]} name="Una" navigate={() => {}} api={api()} isAdmin hasQuery />);
+  assert.equal(some.q('[data-testid="step-ext"]').getAttribute("data-done"), "true", "Explorer is installed: ticked");
+  some.unmount();
+});

@@ -366,3 +366,27 @@ test("p21a: failedRequest carries status and the capped, numeric Retry-After; th
   assert.equal(P.humanError(P.failedRequest(r(503, "30"), { message: "down" })).retryAfter, undefined);
   assert.equal(P.humanError(P.failedRequest(r(429, "3"), j)).retryAfter, 3);
 });
+
+// X25.p18-1: a missing right to use the group's service identity is said as that, naming the identity; it is never "ask a workspace administrator" (they may be one)
+test("X25.p18-1: identity_use_missing says which identity and who to ask, from the server's canApprove or from the 403 on the identity", async () => {
+  const A = await import(pathToFileURL(outA).href);
+  const g = { ...base, id: "ag_1", rules: ["r1"], identity: "si_1" };
+  const want = /^This group runs as alert-eval, which you may not use yet\. Ask its owner to share it with you\.$/;
+  assert.match(A.cannotApprove({ ...g, canApprove: { ok: false, reason: "identity_use_missing" } }, "alert-eval"), want);
+  assert.match(A.cannotApprove({ ...g, canApprove: { allowed: false, code: "identity_use_missing" } }, "alert-eval"), want);
+  assert.doesNotMatch(A.cannotApprove({ ...g, canApprove: { ok: false, reason: "identity_use_missing" } }, "alert-eval"), /administrator/i);
+  // the other reasons keep their own sentences, and a server that says yes (or nothing) offers the button
+  assert.match(A.cannotApprove({ ...g, canApprove: { ok: false, reason: "read_only" } }), /look at this group but not change it/);
+  assert.match(A.cannotApprove({ ...g, hiddenRules: 1, canApprove: { ok: false, reason: "rules_not_readable" } }), /not shared with you/);
+  assert.equal(A.cannotApprove({ ...g, canApprove: true }), "");
+  assert.equal(A.cannotApprove({ ...g, canApprove: { ok: true } }), "");
+  assert.equal(A.cannotApprove(g), "");
+  // the refusal itself (an older server): 403 forbidden_resource whose hint names the identity, or the new code
+  const hint = { code: "forbidden_resource", status: 403, hint: "Ask the owner of the identity for access." };
+  assert.match(A.said(hint, "alert-eval").text, want);
+  assert.equal(A.said(hint, "alert-eval").final, true, "the button stays off");
+  assert.match(A.said({ code: "identity_use_missing", status: 403 }, "alert-eval").text, want);
+  assert.match(A.said(hint).text, /^This group runs as a service identity, which you may not use yet/, "an identity the person cannot read is not named by id");
+  // a plain forbidden_resource (no identity in the hint) is still the group sentence
+  assert.match(A.said({ code: "forbidden_resource", status: 403 }).text, /look at this group but not change it/);
+});

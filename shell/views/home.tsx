@@ -21,6 +21,8 @@ export const toHealth = (it: HealthItem): Health => {
 
 const EXT_PAGES = 10; // pages of 100 extensions Home reads before it shows "N+"
 const SHELL_PREFIXES = ["/admin", "/me", "/settings"];
+// X25.p18-8: "Install an app" is about the apps that read data (the step text names them); Access, Jobs or Alerting being there does not tick it
+const DATA_APPS = ["/explorer", "/metrics", "/traces", "/dashboards"];
 export const isAppRoute = (r: string) => !SHELL_PREFIXES.some((c) => r === c || r.startsWith(c + "/"));
 const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || "");
 /** "Welcome back, Una": a plain greeting (the time of day is wrong half the time for a team across time zones), first name or the part of an address before the @. */
@@ -112,7 +114,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const usedPalette = (() => { try { return readRecents().length > 0; } catch { return false; } })();
   const steps = [
     { id: "ds", done: (ds?.length ?? 0) > 0, title: "Connect a data source", text: "Point Nebula at OpenSearch, Prometheus or ClickHouse. Credentials are encrypted at rest.", to: "/admin/datasources", cta: "Add data source", admin: true },
-    { id: "ext", done: apps.length > 0, title: "Install an app", text: "Explorer, Metrics and Traces are extensions. Approve them under Extensions.", to: "/admin/extensions", cta: "Open extensions", admin: true },
+    { id: "ext", done: apps.some((i) => DATA_APPS.some((r) => i.route === r || i.route.startsWith(r + "/"))), title: "Install an app", text: "Explorer, Metrics and Traces are extensions. Approve them under Extensions.", to: "/admin/extensions", cta: "Open extensions", admin: true },
     { id: "run", done: visits.some((v) => isAppRoute(v.route)), title: "Open an app and run a query", text: "Pick an app on the left. Queries run against your default data source.", to: apps[0]?.route ?? "/", cta: apps[0] ? `Open ${apps[0].title}` : "", admin: false },
     ...(p.items.some((i) => i.route === "/alerting") ? [{ id: "al", done: (alerts?.groups ?? 0) > 0, title: "Set up alerts", text: "Make a group of rules and approve it; Alerting then tells you when something fails.", to: "/alerting", cta: "Open Alerting", admin: true }] : []), // X25.p17-8
     { id: "k", done: usedPalette, title: "Try the command palette", text: `Press ${mac() ? "⌘" : "Ctrl"} K to jump anywhere or run any command.`, to: "", cta: "Open palette", admin: false },

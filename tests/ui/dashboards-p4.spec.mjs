@@ -229,25 +229,25 @@ test("p21a: a panel refused for query rate (429, Retry-After 3) counts down on i
     await page.reload();
     const retry = page.locator('[data-panel="p"]').getByTestId("retry");
     await expect(retry).toBeDisabled({ timeout: 20000 });
-    await expect(retry).toContainText(/Try again in [123]s/);
-    const first = await page.evaluate(() => window.__retrySeen[0]);
+        const first = await page.evaluate(() => window.__retrySeen[0]);
     expect(first.disabled, "disabled on the first render after the error").toBe(true);
-    // label in name (R127-01/02): name and visible text were recorded together at the moment the button first existed (one callback, no tick between); both must be there
-    expect(first.name, "the wait name exists").toBeTruthy();
-    expect(first.text.trim(), "the visible text exists").toMatch(/^Try again in \d+s$/);
-    expect(first.name).toContain(first.text.trim());
-    expect(first.name).toMatch(/, Cpu$/);
-    // the name is stable while the visible label ticks (it sits in role=alert): read at two moments with a tick between them
-    const read = () => retry.evaluate((b) => ({ name: b.getAttribute("aria-label"), text: b.textContent.trim() }));
+    // label in name across at least two ticks (R127-01/02, R128-01): the visible text of the button is "Retry" for the whole wait, the name starts with it and is set once;
+    // the countdown is a separate aria-hidden note beside it. Name, text and note are read in one evaluate each time, so a tick cannot fall between them.
+    const read = () => retry.evaluate((b) => ({ name: b.getAttribute("aria-label"), text: b.textContent.trim(), tick: b.parentElement.querySelector("[data-testid=retry-wait]")?.textContent ?? "" }));
     const r1 = await read();
-    await expect.poll(async () => (await read()).text, { timeout: 5000 }).not.toBe(r1.text);
-    expect((await read()).name, "the name did not change with the tick").toBe(r1.name);
+    expect(r1.name, "the name exists while waiting").toBeTruthy();
+    expect(r1.tick).toMatch(/^Available in \d+s$/);
+    await expect.poll(async () => (await read()).tick, { timeout: 5000 }).not.toBe(r1.tick);
+    const r2 = await read();
+    for (const r of [r1, r2]) { expect(r.text).toBe("Retry"); expect(r.name.startsWith(r.text), `name "${r.name}" starts with "${r.text}"`).toBe(true); expect(r.name).toMatch(/^Retry, Cpu, available in about \d+ seconds$/); }
+    expect(r2.name, "the name did not change with the tick").toBe(r1.name);
+    await expect.poll(async () => (await read()).tick || "gone", { timeout: 5000 }).not.toBe(r2.tick);
     await expect(retry).toBeEnabled({ timeout: 8000 });
     await expect(retry).toContainText("Retry");
     const idle = await retry.evaluate((b) => ({ name: b.getAttribute("aria-label"), text: b.textContent.trim() }));
     expect(idle.name, "the idle name exists").toBeTruthy();
     expect(idle.text).toBe("Retry");
-    expect(idle.name).toContain(idle.text); // label in name: "Retry, Cpu"
+    expect(idle.name.startsWith(idle.text)).toBe(true); // label in name: "Retry, Cpu"
     expect(idle.name).toMatch(/, Cpu$/);
     await page.unroute(/\/v1\/datasources\/[^/]+\/query$/);
     await refuse({});

@@ -460,7 +460,7 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
           : <div class="gp-err-text"><span class="gp-err-sum" title={plain(why.summary)}>{why.summary}</span><ErrDetails detail={why.detail} /></div>}
         {fixable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Choose source</Button>
           : editable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Edit panel</Button>
-          : <Button size="sm" variant="ghost" loading={busy} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try again in ${why.retryAfter}s, ${panel.title}` : `Retry, ${panel.title}`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />{wait > 0 ? <span aria-hidden="true">Try again in {wait}s</span> : "Retry"}</Button>}
+          : <><Button size="sm" variant="ghost" loading={busy} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Retry, ${panel.title}, available in about ${why.retryAfter} seconds` : `Retry, ${panel.title}`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />Retry</Button>{wait > 0 && <span class="gp-err-wait" aria-hidden="true" data-testid="retry-wait">Available in {wait}s</span>}</>}
       </div>
     );
   }

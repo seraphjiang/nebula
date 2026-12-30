@@ -101,6 +101,23 @@ test.describe("Alerting", () => {
     expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "datasource:clickhouse", "datasource:opensearch", "datasource:prometheus", "help:viewer", "kv"]);
   });
 
+  test("X25.p18-4: a viewer who sees an alert but no group is not told there is no group, and is not sent to Rules", async ({ browser }, testInfo) => {
+    const o = await open(browser, "/alerting", { who: "editor" });
+    const json = (body) => (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    await o.page.route(/\/v1\/alerting\/groups$/, json({ items: [] }));
+    await o.page.route(/\/v1\/alerting\/rules(\?.*)?$/, json({ items: [{ id: "ar_seen", group: "ag_not_shared", name: "Checkout down", expr: { kind: "query", datasource: "d", query: "up" }, condition: { op: "lt", value: 1, reduce: "last" }, for: "5m", severity: "critical", state: "active" }] }));
+    await o.page.route(/\/v1\/alerting\/rules\/ar_seen\/instances$/, json({ items: [{ rule: "ar_seen", fingerprint: "00000000000000b1", state: "firing", since: new Date(Date.now() - 20 * 60000).toISOString() }] }));
+    await go(o, "/alerting");
+    const cov = o.page.getByTestId("coverage");
+    await expect(cov).toContainText("You can see these alerts, but not the rule groups behind them");
+    await expect(cov).toContainText("not shared with you");
+    await expect(cov).not.toContainText("No rule group exists");
+    await expect(o.page.getByTestId("coverage-rules")).toHaveCount(0);
+    await expect(o.page.getByTestId("al-row")).toHaveCount(1);
+    await testInfo.attach("p18-4-viewer.png", { body: await o.page.screenshot(), contentType: "image/png" });
+    await o.context.close();
+  });
+
   test("X25.p12-01: the Alerts tab does not say nothing is firing while a group waits for approval or none exists", async ({ browser }, testInfo) => {
     const o = await open(browser);
     await go(o, "/alerting");
@@ -538,7 +555,7 @@ test.describe("Alerting", () => {
         const o = await open(browser, "/alerting", { url: s2.url });
         await go(o, "/alerting", s2.url);
         if (expectOk === "read") {
-          await expect(o.page.getByTestId("read-only")).toContainText("Changing rules, acknowledging and muting need more rights");
+          await expect(o.page.getByTestId("read-only")).toContainText("acknowledging, muting and editing rules are switched off for Alerting");
           await o.page.getByRole("tab", { name: "Rules" }).click();
           await expect(o.page.getByTestId("rule-new")).toHaveCount(0);
           await o.page.getByRole("tab", { name: "Silences" }).click();

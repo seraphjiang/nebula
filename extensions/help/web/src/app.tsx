@@ -100,7 +100,7 @@ export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: 
   const fold = narrow && !!topic && !searching; // topic first, the list behind "Topics"
   const { docs, err, retry } = useDocs(topics, searching ? "all" : topic?.id);
   const env: LinkEnv = useMemo(() => ({ base: nav.base, go: nav.go, helpHref: (t, s) => topicPath(t, s, route.from) }), [nav, route.from]);
-  const article = useRef<HTMLElement>(null);
+  const article = useRef<HTMLDivElement>(null);
   const doc = topic ? docs.get(topic.id) : undefined;
 
   // A deep link (?s=section) scrolls to the section and puts focus on its heading once the text is there.
@@ -144,7 +144,7 @@ export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: 
           </ul>
           )}
         </nav>
-        <main class="hp-main" ref={article} aria-live="polite">
+        <div class="hp-main" ref={article} aria-live="polite">
           {topics.length === 0 ? <EmptyState icon="info" title="No help yet" description="No installed extension has added help pages." />
             : searching ? (
               <section aria-label="Search results" data-testid="help-results">
@@ -180,7 +180,7 @@ export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: 
                   : !doc ? <Skeleton /> : doc.sections.map((s) => <section key={s.id || "intro"} class="hp-sec"><Blocks blocks={s.blocks} env={env} anchor={(id) => topicPath(topic.id, id, route.from)} /></section>)}
               </article>
             )}
-        </main>
+        </div>
       </div>
     </div>
   );

@@ -4,6 +4,8 @@
 import type { ExtensionContext } from "@nebula/sdk";
 import { actorOf, emptyDirectory, plainError, svcPlainError, type SvcBinding, type SvcIdentity, type Actor, type AccType, type Binding, type Datasource, type Directory, type Group, type Person, type Plain, type Role, type Step, type Template } from "./model";
 
+/** What the server says about one identity's sharing: what the caller may do, who else may use it (only a caller who may share sees the list). */
+export interface IdentityUse { ownedByMe: boolean; workspace: boolean; mine: string[]; grants?: { kind: "user" | "group" | "everyone"; id: string; name?: string; level: string }[] }
 export interface Ui { mode: "person" | "resource"; pick: { kind: "user" | "group"; id: string } | null; group: string; identity: string }
 export interface State { ui: Ui; loading: boolean; error: Plain | null; dir: Directory; actor: Actor; busy: boolean; loaded: boolean; truncated: boolean; identities: SvcIdentity[]; svc: { createBlocked: string; credentials: boolean } }
 type Json = Record<string, unknown>;
@@ -107,6 +109,15 @@ export function createStore(ctx: ExtensionContext) {
     /** The workflows or jobs a person may bind an identity to, for a picker (P11-10); an empty list leaves the page with the free text box. */
     async bindableSubjects(kind: "workflow" | "job"): Promise<{ id: string; name: string }[]> {
       try { return (await items<{ id: string; name?: string }>(kind === "workflow" ? "/v1/workflows" : "/v1/jobs")).map((x) => ({ id: x.id, name: x.name || x.id })); } catch { return []; }
+    },
+    /** X25.p18-1: who may use a service identity (the `use` right, docs/SERVICE-IDENTITIES.md 4), through the same access calls as every shared object. Never for everyone. */
+    async identityUse(id: string): Promise<IdentityUse> { try { return await call<IdentityUse>("GET", `/v1/resources/core.serviceidentity/${encodeURIComponent(id)}/access`); } catch (e) { throw svcPlainError(e); } },
+    async grantUse(id: string, kind: "user" | "group", principal: string): Promise<IdentityUse> {
+      const u = `/v1/resources/core.serviceidentity/${encodeURIComponent(id)}/grants`, b = { kind, principal, level: "use" };
+      try { await call("PUT", u, b, true); return await call<IdentityUse>("PUT", u, b); } catch (e) { throw svcPlainError(e); }
+    },
+    async revokeUse(id: string, kind: "user" | "group", principal: string): Promise<IdentityUse> {
+      try { return await call<IdentityUse>("DELETE", `/v1/resources/core.serviceidentity/${encodeURIComponent(id)}/grants?kind=${kind}&principal=${encodeURIComponent(principal)}`); } catch (e) { throw svcPlainError(e); }
     },
     async identityBinding(kind: "workflow" | "job", subject: string): Promise<SvcBinding | null> {
       try { return await call<SvcBinding>("GET", `/v1/service-identity-bindings/${kind}/${encodeURIComponent(subject)}`); } catch (e) { if ((e as { status?: number }).status === 404) return null; throw svcPlainError(e); }
