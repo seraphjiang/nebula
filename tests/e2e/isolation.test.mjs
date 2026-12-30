@@ -666,11 +666,23 @@ test("a dialog that re-opens itself from a timer backs off and then stops; openi
     await page.evaluate(() => window.__evil.reopenLoop());
     await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
     await page.keyboard.press("Escape");
-    await sleep(1500); // several timer ticks
+    // wait on the loop's own counters, not on the clock: it must have ticked again after the close (a refused try is logged) and several more times
+    await page.waitForFunction(() => window.__evil.loopErrors.length >= 3, null, { timeout: 15000 });
     assert.equal(await page.locator("[data-nebula-dialog]").count(), 0, "no dialog trap");
     const st = await page.evaluate(() => ({ opens: window.__evil.loopOpens, errors: window.__evil.loopErrors }));
     assert.equal(st.opens, 1, JSON.stringify(st));
     assert.match(st.errors.join("|"), /needs a new click or key press/, JSON.stringify(st));
+    // the timer must not keep running into the next part (it would take the gesture and the one-a-second slot from the person's own opens)
+    await page.evaluate(() => window.__evil.stopLoop());
+    // the back-off for a close the person did not make (R37-03): the extension closes its own dialog and tries again from the close handler, in the same task: refused
+    await page.keyboard.press("Shift");
+    await page.evaluate(() => window.__evil.selfOpen());
+    await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
+    await page.evaluate(() => window.__evil.selfClose());
+    await page.waitForFunction(() => window.__evil.selfResult !== null, null, { timeout: 15000 });
+    assert.match(await page.evaluate(() => window.__evil.selfResult), /closed a moment ago/, "a close the extension made backs off");
+    await page.waitForSelector("[data-nebula-dialog]", { state: "detached" });
+    await sleep(1100); // only a lower bound: the extension's own close above started a 0.5 s back-off and the one-a-second slot must be free (a longer wait is always safe)
     // R38-02: the person's own closes never lock the dialog: ten times open (own click), close with the close button or Escape, open again
     for (let i = 0; i < 10; i++) {
       await page.keyboard.press("Shift");

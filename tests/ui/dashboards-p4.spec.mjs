@@ -232,10 +232,23 @@ test("p21a: a panel refused for query rate (429, Retry-After 3) counts down on i
     await expect(retry).toContainText(/Try again in [123]s/);
     const first = await page.evaluate(() => window.__retrySeen[0]);
     expect(first.disabled, "disabled on the first render after the error").toBe(true);
-    // label in name: the accessible name contains the visible text, then the panel title
-    for (const sec of [3, 2, 1]) { const nm = await retry.getAttribute("aria-label"), vis = (await retry.innerText()).trim(); if (nm) { expect(nm).toContain(vis); expect(nm).toMatch(/, Cpu$/); break; } void sec; }
+    // label in name (R127-01/02): name and visible text were recorded together at the moment the button first existed (one callback, no tick between); both must be there
+    expect(first.name, "the wait name exists").toBeTruthy();
+    expect(first.text.trim(), "the visible text exists").toMatch(/^Try again in \d+s$/);
+    expect(first.name).toContain(first.text.trim());
+    expect(first.name).toMatch(/, Cpu$/);
+    // the name is stable while the visible label ticks (it sits in role=alert): read at two moments with a tick between them
+    const read = () => retry.evaluate((b) => ({ name: b.getAttribute("aria-label"), text: b.textContent.trim() }));
+    const r1 = await read();
+    await expect.poll(async () => (await read()).text, { timeout: 5000 }).not.toBe(r1.text);
+    expect((await read()).name, "the name did not change with the tick").toBe(r1.name);
     await expect(retry).toBeEnabled({ timeout: 8000 });
     await expect(retry).toContainText("Retry");
+    const idle = await retry.evaluate((b) => ({ name: b.getAttribute("aria-label"), text: b.textContent.trim() }));
+    expect(idle.name, "the idle name exists").toBeTruthy();
+    expect(idle.text).toBe("Retry");
+    expect(idle.name).toContain(idle.text); // label in name: "Retry, Cpu"
+    expect(idle.name).toMatch(/, Cpu$/);
     await page.unroute(/\/v1\/datasources\/[^/]+\/query$/);
     await refuse({});
     await retry.click();
