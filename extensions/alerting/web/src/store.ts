@@ -46,7 +46,8 @@ export function createApi(ctx: ExtensionContext) {
       const base = { admin: isAdmin(ctx.user) };
       if (!a) return { read: false, write: false, silence: false, ...base };
       const has = (p: string) => ctx.permissions?.includes(p) === true;
-      if (ctx.permissions) { const w = has("alerts:write"); return { read: has("alerts:read") || w, write: w, silence: has("alerts:silence"), ...base }; }
+      // X25.p17-2: the extension holds alerts:write, but a person whose own scopes lack write (a viewer) is not offered what the server refuses
+      if (ctx.permissions) { const w = has("alerts:write") && (!ctx.user.scopes || ctx.user.scopes.some((s) => s === "write" || s === "admin")); return { read: has("alerts:read") || w, write: w, silence: has("alerts:silence"), ...base }; }
       const [r, w, s] = await Promise.all([
         a.groups().then(() => true, (x) => !refused(x)),
         a.ack("ar_aaaaaaaaaaaaaaaaaaaaaaaaaa", "0000000000000000").then(() => true, (x) => !refused(x)),
@@ -59,6 +60,8 @@ export function createApi(ctx: ExtensionContext) {
     identities: () => items<Identity>("/v1/service-identities"),
     /** X25.p14-7: when the job that checks a group last ran (its last finished run); null when the person may not read jobs or none has run. */
     lastChecked: async (jobId: string): Promise<string | null> => { try { const j = await call<{ lastRun?: { state?: string; finishedAt?: string; startedAt?: string; scheduledFor?: string } }>("GET", "/v1/jobs/" + encodeURIComponent(jobId)); return lastCheckedOf(j.lastRun); } catch { return null; } },
+    /** X25.p17-2: may this person read the job? A sentence only sends them to Jobs when they can (a hidden or missing job answers 403 or 404; any other failure counts as visible). */
+    jobSeen: async (jobId: string): Promise<boolean> => { try { await call("GET", "/v1/jobs/" + encodeURIComponent(jobId)); return true; } catch (x) { const e = x as { status?: number; message?: string }; return !(e.status === 403 || e.status === 404 || /\b(403|404)\b|not found|forbidden/i.test(String(e.message ?? ""))); } },
     /** Dry run first: the server checks the name, interval and identity and nothing is stored. */
     checkGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups?dryRun=true`, g),
     createGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups`, g),

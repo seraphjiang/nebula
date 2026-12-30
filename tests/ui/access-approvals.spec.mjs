@@ -139,6 +139,8 @@ test.describe("Access: approvals of alert groups", () => {
     await expect(o.page.getByRole("dialog")).toContainText('Approve "Checkout health"?');
     await o.page.getByTestId("approve-confirm").click();
     await expect(o.page.getByTestId("approve-done")).toContainText("is approved");
+    await expect(o.page.getByTestId("approve-done")).toBeFocused(); // X25.p17-11: focus lands on the answer
+    await expect(o.page.getByRole("dialog")).toHaveCount(0);
     expect(sent).toEqual({ hash });
     await expect(o.page.locator(`[data-testid=approval][data-id="${groups.first.id}"]`)).toHaveCount(0);
     expect((await api("GET", "/v1/alerting/groups/" + groups.first.id)).json.state).toBe("active");
@@ -156,6 +158,7 @@ test.describe("Access: approvals of alert groups", () => {
     else { await expect(row).toContainText("needs to be approved again"); await expect(row).not.toContainText("keeps being checked"); }
     await o.page.getByTestId(`approve-${groups.first.id}`).click();
     await expect(o.page.getByTestId("approve-facts")).toContainText("approved before: 1m");
+    await expect(o.page.getByRole("dialog")).not.toContainText("none of these rules is checked"); // X25.p17-6: only a first approval says it
     await o.context.close();
   });
 

@@ -175,7 +175,7 @@ test("X25.p16-9: a query rate refusal reads plainly, with no token or header", a
   assert.ok(!/header|Retry-After/i.test(t));
   // R117-05: each cause its own words, the generic line only for what has no known cause
   const say = (m) => P.humanError(new Error(m)).summary;
-  assert.match(say("this token exceeded its query rate of 120 per minute"), /^This access token ran too many queries/);
+  assert.match(say("this token exceeded its query rate of 120 per minute"), /^Too many queries from you in the last minute/);
   assert.match(say("this tenant exceeded its query rate of 600 per minute"), /^Too many queries from this workspace/);
   assert.match(say("this tenant exceeded its query cost budget of 9 units per minute"), /^This workspace used up its query budget/);
   assert.match(say("upstream_rate_limited: AWS throttled the request (ThrottlingException)"), /^The service behind this data source is limiting requests/);
@@ -255,22 +255,53 @@ test("R119-03: 'Reason given' follows the fixed sentence for a paused job on Rul
   const typed = "Maintenance <b>window</b> until Friday";
   const group = { ...base, name: "Service health", state: "active", approvedHash: "h", rules: ["r1"], schedule: { state: "paused", reason: "The job is paused until 2026-12-30 12:00 UTC.", reasonGiven: typed } };
   const line = G.groupLine(group, "Service health").text;
-  assert.match(line, /is paused\. Resume it on the Jobs page\. Reason given: Maintenance <b>window<\/b> until Friday$/);
+  assert.match(line, /is paused\. Resume it on the Jobs page\. Reason given: Maintenance <b>window<\/b> until Friday\.$/);
   assert.equal(M.groupState(group.state, group.schedule, group, "Service health").text, line, "Rules");
   assert.ok(F.alertLine(await F.alertState(mk([group]))).text.includes("Reason given: " + typed), "Home");
   assert.ok(A.approvedText({ ...group, id: "ag_1", hash: "h", interval: "1m", identity: "si", approvedHash: "h" }).includes("Reason given: " + typed), "the approval answer");
-  assert.equal(G.groupLine({ ...group, schedule: { ...group.schedule, reasonGiven: "x".repeat(300) } }).text.split("Reason given: ")[1].length, 200, "capped");
+  assert.equal(G.groupLine({ ...group, schedule: { ...group.schedule, reasonGiven: "x".repeat(300) } }).text.split("Reason given: ")[1].length, 201, "capped at 200 characters, then a full stop");
   // R120-03: cut by code points (an emoji at the boundary stays whole), the server drops bidi and zero width marks
   const emoji = G.groupLine({ ...group, schedule: { ...group.schedule, reasonGiven: "x".repeat(199) + "\u{1F600}tail" } }).text.split("Reason given: ")[1];
-  assert.equal(emoji, "x".repeat(199) + "\u{1F600}", "no split surrogate pair");
+  assert.equal(emoji, "x".repeat(199) + "\u{1F600}.", "no split surrogate pair");
   // R120-02: the paused line reads once, on every screen, with the reason after it
   const fixed = { state: "paused", reason: "The evaluation job is paused.", reasonGiven: typed };
   const once = G.groupLine({ ...group, schedule: fixed }, "Service health").text;
-  assert.equal(once, "Not checked: the job that checks Service health is paused. Resume it on the Jobs page. Reason given: " + typed);
+  assert.equal(once, "Not checked: the job that checks Service health is paused. Resume it on the Jobs page. Reason given: " + typed + ".");
   assert.equal((once.match(/paused/g) ?? []).length, 1, "paused is said once");
   assert.equal(M.groupState(group.state, fixed, group, "Service health").text, once, "Rules and Alerts");
   assert.ok(F.alertLine(await F.alertState(mk([{ ...group, name: "Service health", schedule: fixed }]))).text.includes(once), "Home");
   assert.equal(A.approvedText({ ...group, name: "Service health", id: "ag_1", hash: "h", interval: "1m", identity: "si", approvedHash: "h", schedule: fixed }), `"Service health" is approved. ` + once, "Approvals");
   assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "paused" } }).text, /Reason given/, "absent when the server sent none");
   assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "waiting", reasonGiven: typed } }).text, /Reason given/, "only a paused job shows it");
+});
+
+// X25.p17-16: one case per problem code the install path can show (core/server/extdeps/resolver.go plus the HTTP refusals): a complete sentence, no operation name, no code word.
+test("X25.p17-16: problemText turns every install problem code into complete sentences without an operation name", async () => {
+  const { problemText } = await import(pathToFileURL(outT).href);
+  const codes = ["missing_dependency", "version_out_of_range", "missing_point", "dependency_cycle", "policy_conflict", "has_dependents", "already_installed", "not_installed", "point_conflict", "point_owner_not_dependency", "invalid_contribution", "too_many_contributions", "ambiguous_source", "untrusted_source", "graph_too_large", "lookup_timeout", "not_found", "conflict", "forbidden"];
+  for (const code of codes) {
+    for (const hint of ["Call installExtension with withDependencies first", "Use searchStore to find installable extensions", "Ask an administrator"]) {
+      const t = problemText({ message: `acme.tool cannot be installed because of ${code.replace(/_/g, " ")} with acme.base`, hint });
+      assert.match(t, /^[A-Z0-9a-z].*[.!?]$/, `${code}: ${t}`);
+      assert.ok(!/\b[a-z]+[A-Z][A-Za-z]+\b/.test(t), `${code} leaks an operation name: ${t}`);
+      assert.ok(!t.includes(code) || !code.includes("_"), `${code} leaks the code word: ${t}`);
+    }
+  }
+  assert.equal(problemText({ message: "no newer version of acme.tool is available", hint: "Use searchStore to look." }), "No newer version of acme.tool is available. Search the Store to look.");
+});
+
+// X25.p17-4: a pause by a person shows its reason on every surface, ending in a full stop; X25.p17-3: a change waiting beside a paused job is a paused job.
+test("X25.p17-3/p17-4: a group paused by a person says why everywhere; a paused job with a waiting change is jobpaused", async () => {
+  const G = await import(pathToFileURL(outG).href);
+  const g = { ...base, name: "Service health", state: "paused", approvedHash: "h", rules: ["r1"], pausedUntil: "2999-01-01T12:00:00Z", pauseReason: "Maintenance window for the demo" };
+  const line = G.groupLine(g, "Service health").text;
+  assert.equal(line, "Paused until 2999-01-01 12:00 UTC: Service health is not checked until then, and then it resumes by itself. Reason given: Maintenance window for the demo.");
+  assert.equal(M.groupState(g.state, g.schedule, g, "Service health").text, line, "Rules and Alerts");
+  assert.ok(F.alertLine(await F.alertState(mk([g]))).text.includes(line), "Home");
+  assert.equal(G.groupLine({ ...g, pauseReason: undefined }, "Service health").text.includes("Reason given"), false);
+  const changedPaused = { ...base, state: "active", approvedHash: "old", schedule: { state: "paused" } };
+  assert.equal(G.groupKind(changedPaused), "jobpaused");
+  assert.equal(M.coverage([changedPaused], [rule]).kind, "jobpaused", "the banner is about the paused job, not 'a group waits for approval'");
+  assert.equal(M.coverage([{ ...changedPaused, schedule: { state: "waiting" } }], [rule]).kind, "jobwaits");
+  assert.equal(M.coverage([{ ...changedPaused, state: "paused" }], [rule]).kind, "paused");
 });

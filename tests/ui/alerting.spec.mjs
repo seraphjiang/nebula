@@ -219,6 +219,14 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("!");
     await expect(o.page.getByTestId("nav-alerting-firing")).toHaveAttribute("title", /waits for its first approval/);
     await checkA11y(o.page, testInfo);
+    // X25.p17-8: before any group exists there is no "!" on the entry, and Getting started has an alerting step
+    await o.page.route(/\/v1\/alerting\/groups(\?.*)?$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await o.page.goto(srv.url + "/");
+    await o.page.waitForSelector("html[data-ready]");
+    await o.page.waitForTimeout(800);
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveCount(0);
+    await expect(o.page.getByText("Set up alerts").first()).toBeVisible();
+    await o.page.unroute(/\/v1\/alerting\/groups(\?.*)?$/);
     await o.page.route(/\/v1\/alerting\/groups(\?.*)?$/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "forbidden", message: "no" }) }));
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
@@ -276,7 +284,7 @@ test.describe("Alerting", () => {
     await expect(g).toContainText("Every 1m, runs as alert-eval"); // X25.p12-05: a name, not an si_ id
     expect(await g.innerText()).not.toMatch(/si_/);
     await expect(o.page.getByTestId("rule-row")).toContainText("Checkout is down");
-    await expect(o.page.getByTestId("rule-row")).toContainText("Alert when the last value is below 1, for 5m");
+    await expect(o.page.getByTestId("rule-row")).toContainText("Alert when the last value is below 1, held for 5m before it fires");
     await expect(o.page.getByTestId("rule-row")).toContainText("Critical".toLowerCase());
     // approving is not done here: an administrator is sent to Access, with the group in the address, and told why
     await expect(o.page.getByTestId("approve-why")).toContainText("Approving is decided in Access");
@@ -400,6 +408,7 @@ test.describe("Alerting", () => {
     await go(o, "/alerting/rules");
     await expect(o.page.getByTestId("group")).toBeVisible();
     await expect(o.page.getByTestId("last-checked")).toHaveCount(0);
+    await o.page.route(/\/v1\/jobs\/job_x$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "job_x" }) }));
     groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "paused", jobId: "job_x", reasonGiven: "Maintenance <b>window</b>" } })];
     await go(o, "/alerting");
     await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "jobpaused");
@@ -409,6 +418,19 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("coverage-resume")).toBeVisible();
     await expect(o.page.getByTestId("alerts-summary")).toContainText("Nothing is being checked yet.");
     await checkA11y(o.page, testInfo);
+    // X25.p17-3: a change that waits while the job is paused is a paused job, not "a group waits for approval"
+    await go(o, "/alerting");
+    groups = [grp({ approvedHash: "old-hash", hash: "new-hash", schedule: { state: "paused", jobId: "job_x" } })];
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "jobpaused");
+    await expect(o.page.getByTestId("coverage")).not.toContainText("waits for approval");
+    // X25.p17-2: a person who cannot read the job is not sent to Jobs
+    await o.page.route(/\/v1\/jobs\/job_h$/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "not_found", message: "not found" }) }));
+    groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "paused", jobId: "job_h" } })];
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "jobpaused");
+    await expect(o.page.getByTestId("coverage-text")).not.toContainText("Jobs page");
+    await expect(o.page.getByTestId("coverage-resume")).toHaveCount(0);
     // R118-01: a job the person cannot see is not "nothing is checked" and sends nobody to Jobs
     groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "unknown", jobId: "job_x", reason: "You cannot read the job that checks this group, so it is not known here whether it runs." } })];
     await go(o, "/alerting");

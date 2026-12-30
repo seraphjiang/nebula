@@ -31,7 +31,7 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
   const diff = (now: string, before?: string) => (before && before !== now ? <span class="ac-note"> (approved before: {identityLabel(names, before)})</span> : null);
   const diffText = (now: string, before?: string) => (before && before !== now ? <span class="ac-note"> (approved before: {before})</span> : null);
   return (
-    <Dialog open onClose={onClose} title={`Approve "${group.name}"?`} description="Approval is for exactly what you see here. If the group changes first, nothing is approved. Until you approve, none of these rules is checked."
+    <Dialog open onClose={onClose} title={`Approve "${group.name}"?`} description={"Approval is for exactly what you see here. If the group changes first, nothing is approved." + (group.approvedHash ? "" : " Until you approve, none of these rules is checked.")}
       actions={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button loading={busy} onClick={() => void go()} disabled={!!blocked || !rules} data-testid="approve-confirm">Approve group</Button></>}>
       <dl class="ac-facts" data-testid="approve-facts">
         <div><dt>Runs as</dt><dd>{identityLabel(names, group.identity)}{diff(group.identity, a?.identity)}</dd></div>
@@ -58,6 +58,8 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
   const [done, setDone] = useState("");
   const [loading, setLoading] = useState(false);
   const opened = useRef(false);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (done) doneRef.current?.focus(); }, [done]); // X25.p17-11: the dialog closed, so focus goes to the answer, not to the document
   const load = async () => {
     setLoading(true);
     try { const g = await api.groups(); setGroups(g); setErr(""); if (focus && !opened.current) { opened.current = true; const f = g.find((x) => x.id === focus && waiting(x)); if (f) setOpen(f); } }
@@ -68,7 +70,7 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
   return (
     <div class="ac-stack" data-testid="tab-approvals">
       <div class="ac-leadrow"><p class="ac-lead">Some things run on their own, as a service identity, and a person has to say yes first. Alert rule groups wait here.</p><HelpLink topic="access" section="approvals" /></div>
-      {done && <p class="ac-ok" role="status" data-testid="approve-done">{done}</p>}
+      {done && <p class="ac-ok" role="status" tabIndex={-1} ref={doneRef} data-testid="approve-done">{done}</p>}
       {err ? <ErrorState title="Could not load alert groups" message={err} onRetry={() => void load()} retrying={loading} testId="approvals-error" />
         : !groups ? <div data-testid="loading"><Skeleton lines={3} /></div>
         : !list.length ? <div data-testid="approvals-empty"><EmptyState icon="check" title="Nothing is waiting for approval" description="New alert groups, and groups whose identity, interval or queries changed, appear here until a person approves them." /></div>
