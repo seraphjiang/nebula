@@ -121,7 +121,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 
 ## Cross-cutting
 - [x] X1 CI config, Docker image, release build with embedded shell Done: Dockerfile (25 MB, nonroot, healthcheck, verified in Docker), compose, Makefile reproducible dist + checksums, CI workflow (never run on GitHub), binary smoke test
-- [ ] X2 Performance budgets (build time, bundle size, boot time)
+- [x] X2 Performance budgets (build time, bundle size, boot time): bundle size already had ratchets; x2perf added the boot-time budget (tests/perf/boot-time.test.mjs), the build-time ratchet (tests/perf/build-time.test.mjs) and first paint in the vanilla suite (tests/vanilla/paint.spec.mjs); docs/PERF.md "Performance budgets". Left: a cold Go build budget in CI and a boot budget on a large database.
 - [~] X3 Silo deployment recipe for AWS (Terraform/CDK sketch), control plane stub Done: docs/AWS.md and deploy/aws/silo.yaml (cfn-lint clean, never deployed). Todo: Postgres store, KMS adapter, control plane
 - [ ] X4 Docs: getting started, extension author guide, API guide
 - [ ] X5 `nebula ext` CLI (new, dev, build, validate, pack, sign, publish)

@@ -1,0 +1,14 @@
+{
+  "_comment": "X2 boot-time baseline (tests/perf/boot-time.test.mjs): median ms from spawn to /healthz 200 over 5 restarts of the real binary with --wasm and the core extensions in the registry. The test fails above max(3 x medianMs, 3000). Re-record with NEBULA_PERF_RECORD=1 and say why in the commit.",
+  "medianMs": 306,
+  "samplesMs": [
+    309,
+    307,
+    306,
+    306,
+    306
+  ],
+  "measuredOn": "2026-12-30",
+  "headroom": 3,
+  "floorMs": 3000
+}

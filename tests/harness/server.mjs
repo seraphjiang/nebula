@@ -80,7 +80,7 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
     const url = `http://127.0.0.1:${port}${basePath}`;
     const extra = typeof args === "function" ? args({ port, url, origin: `http://127.0.0.1:${port}` }) : args; // a function when flags need the URL (OIDC redirect)
     const full = ["serve", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--db", join(dir, "nebula.db"), "--allow-unsigned", ...(basePath ? ["--base-path", basePath] : []), ...extra];
-    let log = "", out = "";
+    let log = "", out = "", bootMs = 0;
     // isolateEnv: the child gets a short allowlist of the parent's environment instead of all of it (a server that a hostile client may reach must not hold the parent's secrets)
     const base = isolateEnv ? Object.fromEntries(["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : process.env;
     /** Start the process (again): `tm` is the test mode of this run. */
@@ -89,12 +89,13 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
       for (const [k, v] of Object.entries(over)) if (v === null) delete childEnv[k]; // null drops a variable for this run
       childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the harness binds 127.0.0.1 only; needed with a base path or proxy auth (R49-03b)
       if (tm) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
+      const t0 = performance.now(); // X2: boot time is spawn until /healthz answers
       p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
       if (onSpawn && p.pid) onSpawn(p.pid); // the caller records the pid at once (a caller that is stopped while the server boots can still stop it)
       p.stdout.on("data", (d) => (out += d)); // the auth module prints its one-time setup token here
       p.stderr.on("data", (d) => (log += d));
       for (let i = 0; ; i++) {
-        try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
+        try { if ((await fetch(url + "/healthz")).ok) { bootMs = performance.now() - t0; break; } } catch { /* not up yet */ }
         // up to 60 s (it was 15): a cold start takes 10 s or more when nine browser groups share the box (the parallel runner); a server that is up answers at once
         if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log.slice(-2000));
         await new Promise((r) => setTimeout(r, 100));
@@ -102,7 +103,7 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
     };
     await launch(testMode);
     return {
-      url, dir, extDir, get pid() { return p.pid; }, logs: () => log, stdout: () => out,
+      url, dir, extDir, get pid() { return p.pid; }, /** milliseconds from spawn to the first /healthz 200 of the latest start (poll step 100 ms at most) */ get bootMs() { return bootMs; }, logs: () => log, stdout: () => out,
       /** Stop the process and start it again on the same data directory and port, with the given test mode (a restart tests that state survives). `env` overrides variables for the new run; a null value drops one. */
       restart: async ({ testMode: tm = testMode, env: over = {} } = {}) => { await end(p); await launch(tm, over); },
       stop: async () => { await end(p); rmSync(dir, { recursive: true, force: true }); },
