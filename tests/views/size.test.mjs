@@ -24,7 +24,7 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // X19.1 (datasource management moved to extensions/datasources): lazy screens 47.6 -> 41.0 KB gzip measured (budget 42), total 96.1 -> 89.4 KB (budget 91).
 // Combined with X15 dependency dialogs and the M3.4 tokens tab: lazy 41.0 -> 43.7 KB gzip measured (budget 44), total 89.4 -> 93.6 KB (budget 94).
 // X21 UX pass (docs/UX-AUDIT.md): kit stylesheet +0.7 KB gzip is embedded in login and every lazy chunk, and the new Home (checklist, health, recent pages) is a lazy chunk:
-// login 29.5 -> 30.4 KB, lazy +2.8 KB, initial app +0.3 KB (density command and menu entry). The bundled UI font (fonts/inter-latin.woff2, 48 KB, never on the JS critical path,
+// login 29.5 -> 30.4 KB, lazy +2.8 KB, initial app +0.3 KB (density command and menu entry). The bundled UI font (fonts/inter-latin.woff2, 48 KB (28 KB after X2.shell-diet), never on the JS critical path,
 // preloaded) is not counted in the total: it does not compress and is cached for a year. Measured after merging main: initial 20.1, login 30.0, lazy 47.7, total 103.3 KB (total includes the
 // palette entry, 5 KB, and the Home chunk). Budgets: initial 20.5, login 31, lazy 50, total 108 KB.
 // Shell UX pass (nav groups, Home strip, agent composer and suggestions, palette snapping, kit link/chat/icon additions): the kit stylesheet and four icons
