@@ -16,6 +16,9 @@ type execAdapter struct{ s *Service }
 func (a execAdapter) Datasource(ctx context.Context, id string) (query.DatasourceInfo, error) {
 	d, err := a.s.Get(ctx, id)
 	if err != nil {
+		if id != "" && !a.s.allowed(ctx, id) { // hidden by the allowlist: a plain 404 for the caller, a denied row for the administrator (R146-01)
+			a.s.auditHidden(ctx, id)
+		}
 		return query.DatasourceInfo{}, err
 	}
 	return query.DatasourceInfo{ID: d.ID, Type: d.Type, Languages: d.QueryLanguages}, nil

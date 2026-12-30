@@ -175,6 +175,9 @@ type Service struct {
 	// runQuery is the server path of POST /v1/query (X42.2a). Nil means the router of this service (legacy); the query engine
 	// facade installs itself here and decides by its mode. Read at every call, so a hot reloaded mode takes effect at once.
 	runQuery atomic.Pointer[QueryRunner]
+
+	// hidden bounds the audit rows of refusals on the language path (R146-01): one principal's probing of datasource ids cannot flood the log.
+	hidden hiddenDenials
 }
 
 // QueryRunner runs one language query for the POST /v1/query handler.
@@ -449,6 +452,63 @@ func (s *Service) auditStrict(ctx context.Context, e AuditEvent) error {
 			"Retry shortly; if it persists the audit store needs attention.")
 	}
 	return nil
+}
+
+// hiddenDenials counts refusals per principal and minute. The first hiddenDenialRows of a minute each get a row; the rest are counted and
+// the first refusal of the next minute carries the number, so a denial is never dropped without a trace.
+type hiddenDenials struct {
+	mu sync.Mutex
+	m  map[string]*hiddenWindow
+}
+
+type hiddenWindow struct {
+	start      time.Time
+	rows       int
+	suppressed int
+}
+
+const hiddenDenialRows = 20
+
+// take reports whether this refusal gets its own row and how many earlier ones of the previous window were left out.
+func (h *hiddenDenials) take(key string, now time.Time) (write bool, carried int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.m == nil {
+		h.m = map[string]*hiddenWindow{}
+	}
+	w := h.m[key]
+	if w == nil || now.Sub(w.start) >= time.Minute {
+		if len(h.m) > 10000 {
+			h.m = map[string]*hiddenWindow{}
+		}
+		if w != nil {
+			carried = w.suppressed
+		}
+		w = &hiddenWindow{start: now}
+		h.m[key] = w
+	}
+	if w.rows >= hiddenDenialRows {
+		w.suppressed++
+		return false, 0
+	}
+	w.rows++
+	return true, carried
+}
+
+// auditHidden records a refusal on a path that answers 404 for a datasource the caller's token or role may not use (R146-01): the same row as the
+// native route's denial (`datasource.query.denied`), no query text. The caller still sees a plain 404, so nothing says the datasource exists.
+func (s *Service) auditHidden(ctx context.Context, id string) {
+	p, _ := tenant.PrincipalFrom(ctx)
+	key := p.TenantID + "|" + p.TokenID + "|" + p.UserID
+	write, carried := s.hidden.take(key, time.Now())
+	if !write {
+		return
+	}
+	msg := "not in token allowlist"
+	if carried > 0 {
+		msg += " (" + strconv.Itoa(carried) + " more refusals in the minute before were not listed)"
+	}
+	s.audit(ctx, AuditEvent{Action: "query", DatasourceID: id, Outcome: "denied", Error: msg})
 }
 
 func notAllowed(id string) error {

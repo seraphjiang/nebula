@@ -189,3 +189,56 @@ func TestAgentAuditRowsReachTheAuditLog(t *testing.T) {
 		t.Error("no agent.provider_key_deleted row")
 	}
 }
+
+// R146-01: a token whose allowlist excludes a datasource gets 404 on the language path (POST /v1/query and the MCP tool) and leaves the same
+// denied row as the native route, for the administrator of its tenant only, with the token id and no query text.
+func TestHiddenDatasourceOnTheLanguagePathLeavesADeniedRow(t *testing.T) {
+	s := startAuthzServer(t)
+	adminA, adminB := s.Login("admin", "ta"), s.Login("admin", "tb")
+	mk := func(name string) string {
+		r := s.Do("POST", "/v1/datasources", adminA, map[string]any{"name": name, "type": "static", "config": map[string]any{}})
+		s.mustStatus(t, "create", r, 201)
+		id, _ := r.JSON["id"].(string)
+		return id
+	}
+	hidden, visible := mk("hidden-ds"), mk("visible-ds")
+	tr := s.Do("POST", "/v1/tokens", adminA, map[string]any{"scopes": []string{"read", "query"}, "label": "lang", "datasources": []string{visible}})
+	s.mustStatus(t, "token", tr, 201)
+	tok, _ := tr.JSON["token"].(string)
+	const secretText = "source = hidden | where marker = 'LANG-SECRET-MARK'"
+	s.mustStatus(t, "language query", s.Do("POST", "/v1/query", tok, map[string]any{"language": "ppl", "datasource": hidden, "text": secretText}), 404)
+	mcp := s.Do("POST", "/mcp", tok, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+		"params": map[string]any{"name": "runQuery", "arguments": map[string]any{"language": "ppl", "datasource": hidden, "text": secretText}}})
+	if mcp.Status != 200 || !strings.Contains(string(mcp.Raw), "isError") && !strings.Contains(string(mcp.Raw), "error") {
+		t.Fatalf("mcp runQuery with a hidden datasource: %d %s", mcp.Status, mcp.Raw)
+	}
+	denied := 0
+	ar := s.Do("GET", "/v1/audit?limit=200&action=datasource.query.denied", adminA, nil)
+	s.mustStatus(t, "audit", ar, 200)
+	for _, it := range items(ar) {
+		d, _ := it["detail"].(map[string]any)
+		if it["outcome"] == "denied" && it["target"] == hidden {
+			denied++
+			if d["tokenId"] == nil || d["tokenId"] == "" || d["authMethod"] != "token" {
+				t.Errorf("denied row detail: %v", d)
+			}
+		}
+	}
+	if denied != 2 {
+		t.Errorf("%d denied rows for the language path, want 2 (REST and MCP): %s", denied, ar.Raw)
+	}
+	if strings.Contains(string(ar.Raw), "LANG-SECRET-MARK") {
+		t.Error("the audit log carries query text")
+	}
+	if r := s.Do("GET", "/v1/audit?limit=200", adminB, nil); r.Status == 200 && strings.Contains(string(r.Raw), hidden) {
+		t.Errorf("another tenant sees the row: %s", r.Raw)
+	}
+	// the visible datasource is not a denial
+	s.mustStatus(t, "visible datasource answers", s.Do("POST", "/v1/query", tok, map[string]any{"language": "ppl", "datasource": visible, "text": "source = x"}), 200, 400, 422, 502, 503)
+	ar = s.Do("GET", "/v1/audit?limit=200&action=datasource.query.denied", adminA, nil)
+	for _, it := range items(ar) {
+		if it["target"] == visible {
+			t.Errorf("a refusal was recorded for the datasource the token may use: %v", it)
+		}
+	}
+}

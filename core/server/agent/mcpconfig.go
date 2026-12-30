@@ -131,10 +131,12 @@ func (s *Service) putServer(ctx context.Context, r *httpapi.Request) (any, error
 	if r.DryRun {
 		return m, nil
 	}
+	if err := s.auditStrict(ctx, tid, uid, "", "mcp_server_put", map[string]any{"name": name, "url": m.URL, "approval": m.Approval, "enabled": m.Enabled, "proxyTools": m.ProxyTools}); err != nil {
+		return nil, err // R146-02: no row, no change
+	}
 	if err := s.db.putServer(ctx, tid, m); err != nil {
 		return nil, err
 	}
-	s.db.audit(ctx, s.cfg.Now(), tid, uid, "", "mcp_server_put", map[string]any{"name": name, "url": m.URL, "approval": m.Approval, "enabled": m.Enabled, "proxyTools": m.ProxyTools})
 	return m, nil
 }
 
@@ -143,13 +145,22 @@ func (s *Service) deleteServer(ctx context.Context, r *httpapi.Request) (any, er
 	if err != nil {
 		return nil, apierr.Unauthorized("missing credentials")
 	}
-	ok, err := s.db.deleteServer(ctx, tid, r.Path["name"])
+	servers, err := s.db.listServers(ctx, tid)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
+	found := false
+	for _, m := range servers {
+		found = found || m.Name == r.Path["name"]
+	}
+	if !found {
 		return nil, apierr.NotFound("no such MCP server", "List servers with listAgentMcpServers.")
 	}
-	s.db.audit(ctx, s.cfg.Now(), tid, uid, "", "mcp_server_delete", map[string]any{"name": r.Path["name"]})
+	if err := s.auditStrict(ctx, tid, uid, "", "mcp_server_delete", map[string]any{"name": r.Path["name"]}); err != nil {
+		return nil, err // R146-02: no row, no change
+	}
+	if _, err := s.db.deleteServer(ctx, tid, r.Path["name"]); err != nil {
+		return nil, err
+	}
 	return nil, nil
 }
