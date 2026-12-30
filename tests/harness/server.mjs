@@ -36,6 +36,27 @@ async function buildLock(id) {
   }
 }
 
+/**
+ * Copy an extension directory into the server's registry and check the copy is whole: nebula.json parses and the web entry it names exists.
+ * The server scans that directory once at start and skips a directory without a readable nebula.json without a word (manifest.Scan), so a copy
+ * taken while something else rewrote the source tree (a merge, a rebuild on a loaded box) made `install nebula.x` fail later with 404 "not in any
+ * registry" (flake-22). A bad copy is redone; a source that stays bad is an error that names the file.
+ */
+export async function copyComplete(src, dst, attempts = 20) {
+  let why = "";
+  for (let i = 0; i < attempts; i++) {
+    cpSync(src, dst, { recursive: true, force: true });
+    try {
+      const m = JSON.parse(readFileSync(join(dst, "nebula.json"), "utf8"));
+      const entry = m.web && m.web.entry;
+      if (entry && !existsSync(join(dst, entry))) throw new Error("web entry " + entry + " is missing");
+      return;
+    } catch (e) { why = e.message; }
+    await new Promise((r) => setTimeout(r, 100 * (i + 1)));
+  }
+  throw new Error(`the copy of ${src} stayed incomplete: ${why}`);
+}
+
 /** Build the shell (embedded into the binary) and the binary. NEBULA_BIN skips the build and uses that binary. `signal` (an AbortSignal) stops the Go build when aborted:
  * the build runs as an asynchronous child, so a caller that is told to stop (a SIGTERM) can stop it instead of waiting for it (R121-02). */
 export async function buildBinary(dir, { signal } = {}) {
@@ -67,12 +88,13 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
   try {
     const extDir = join(dir, "extensions");
     mkdirSync(extDir, { recursive: true });
-    for (const id of [...new Set([...(core ? coreExtensions() : []), ...extensions])]) {
+    const ids = [...new Set([...(core ? coreExtensions() : []), ...extensions])];
+    for (const id of ids) {
       // Specs run in parallel workers and several build the same extension in the source tree: build and copy under a lock, so nobody copies a half written bundle.
       const release = await buildLock(id);
       try {
         await buildExt(`extensions/${id}`, root);
-        cpSync(join(root, "extensions", id), join(extDir, id), { recursive: true });
+        await copyComplete(join(root, "extensions", id), join(extDir, id));
       } finally { release(); }
     }
     for (const f of fixtures) cpSync(f, join(extDir, basename(f)), { recursive: true });
@@ -100,6 +122,9 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
         if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log.slice(-2000));
         await new Promise((r) => setTimeout(r, 100));
       }
+      // an extension the harness copied that the server skipped at its scan will never be installable: say so now, not as a 404 later (flake-22)
+      const skipped = (log + out).split("\n").filter((l) => /extension skipped/.test(l) && ids.some((id) => l.includes(join(extDir, id))));
+      if (skipped.length) { await end(p); throw new Error("the server skipped an extension at start: " + skipped.join("; ")); }
     };
     await launch(testMode);
     return {
