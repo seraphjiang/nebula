@@ -1,6 +1,6 @@
 // X25.p16-2: one sentence per alert group state, used identically on Approvals, Alerts, Rules, Home and Jobs. Pure: no UI, no network.
 // Whether a group is checked is decided here and nowhere else: only an active group whose evaluation job is active checks anything.
-export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string }; pausedUntil?: string }
+export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string }; pausedUntil?: string; pauseReason?: string }
 export type GroupKind = "never" | "review" | "changed" | "running" | "jobwaits" | "jobpaused" | "unscheduled" | "unknown" | "paused" | "denied";
 
 export function groupKind(g: GroupLike): GroupKind {
@@ -31,7 +31,7 @@ export function groupLine(g: GroupLike, name?: string, opts: { onJobs?: boolean;
   const k = groupKind(g), who = name ? name : "this group", job = name ? `the job that checks ${name}` : "the job that checks this group";
   const reason = (g.schedule?.reason ?? "").trim();
   // the pause text a person typed (the server cleans it and caps it at 200): plain text after Nebula's own fixed sentence
-  const given = g.schedule?.reasonGiven ? ` Reason given: ${Array.from(g.schedule.reasonGiven).slice(0, 200).join("")}` : "";
+  const given = said(g.schedule?.reasonGiven);
   const why = reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : "";
   switch (k) {
     case "never": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} waits for its first approval. Approve it in Access.${why}`, checks: false, link: "approvals" };
@@ -42,7 +42,7 @@ export function groupLine(g: GroupLike, name?: string, opts: { onJobs?: boolean;
     case "jobpaused": return { kind: k, label: "Approved, checks paused", tone: "warning", text: `Not checked: ${job} is paused.${opts.onJobs ? "" : " Resume it on the Jobs page."}${given}`, checks: false, link: "jobs" };
     case "unknown": return { kind: k, label: "Not confirmed", tone: "warning", text: `You cannot see whether ${who} is being checked.`, checks: false, link: "jobs" };
     case "unscheduled": return { kind: k, label: "Approved, not scheduled", tone: "warning", text: `Not checked: no job runs ${who}.${reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : ""}`, checks: false, link: "jobs" };
-    case "paused": return { kind: k, label: "Paused", tone: "warning", text: pausedText(g, who, opts.now), checks: false, link: "rules" };
+    case "paused": return { kind: k, label: "Paused", tone: "warning", text: pausedText(g, who, opts.now) + said(g.pauseReason), checks: false, link: "rules" };
     case "denied": return { kind: k, label: "Not approved", tone: "danger", text: `Not checked: the approval of ${who} was refused.`, checks: false, link: "approvals" };
   }
 }
@@ -52,3 +52,5 @@ function pausedText(g: GroupLike, who: string, now = Date.now()): string {
   const t = g.pausedUntil ? Date.parse(g.pausedUntil) : NaN, at = Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
   return !at ? `Paused: ${who} is not checked until the pause ends, and then it resumes by itself.` : t > now ? `Paused until ${at}: ${who} is not checked until then, and then it resumes by itself.` : `The pause on ${who} ended at ${at}; it resumes by itself.`;
 }
+/** X25.p17-4: what a person typed when pausing, after Nebula's sentence: plain text, cut by code points, ending in a full stop. */
+const said = (t?: string): string => (t ? " Reason given: " + Array.from(t).slice(0, 200).join("").replace(/([^.!?])$/, "$1.") : "");

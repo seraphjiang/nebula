@@ -15,7 +15,7 @@ const RULES: [RegExp, string][] = [
   [/no data source is selected/i, "No data source is chosen for this panel."],
   [/failed to fetch|networkerror|network error|load failed|econnrefused/i, "Could not reach Nebula. Check your connection and try again."],
   // R117-05: each cause its own words (the server's messages: guard.go, the connectors, the MCP proxy); the generic line is last
-  [/this token exceeded its query rate/i, "This access token ran too many queries in the last minute. Wait a few seconds and try again."],
+  [/this token exceeded its query rate/i, "Too many queries from you in the last minute. Wait a few seconds and try again."],
   [/this (tenant|workspace) exceeded its query cost budget/i, "This workspace used up its query budget for the last minute. Wait a few seconds, or make the query cheaper."],
   [/this (tenant|workspace) exceeded its query rate/i, "Too many queries from this workspace in the last minute. Wait a few seconds and try again."],
   [/upstream_rate_limited|aws throttled|datadog rate limit|upstream.*(rate limit|throttl)/i, "The service behind this data source is limiting requests. Wait a little and try again."],

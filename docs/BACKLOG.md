@@ -1384,3 +1384,16 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] X25.p17-3 (major): Alerts banner "A group waits for approval, so nothing is being checked" is wrong for a paused group or a paused/waiting job.
 - [ ] X25.p17-5 (major): second admin is offered "Review and approve"; dialog lists 1 query while the card says 2 rules; Approve fails "Only an administrator can change access" (real answer forbidden_resource).
 - [ ] X25.p17-4/6/7/8/9/10/11/12/13/14/15/16 (minor and nits): group pause reason only on Rules, job pause says "paused" twice, Jobs row says Active for a paused group; approve dialog contradiction; alerting first-run steps outside card; Home fresh install orange "!"; phone top bar title (= p16-6); query-rate error wording and Retry wait (= p16-9); focus lost after Approve group; no setup-person browser test and no problemText per-code test; nits per the doc.
+
+### Pass 17, UI lane (branch p17b)
+- [x] X25.p17-3: the Alerts banner counts as waiting only a group that really waits for a person; a change beside a paused job is "the checks are paused", a paused group "every group is paused", a job waiting for approval has its own headline.
+- [~] X25.p17-2: Alerting no longer says "Resume it on the Jobs page" or offers Open Jobs / Resume for a job the person cannot read (GET /v1/jobs/<id> answers 403 or 404), and a person whose own scopes lack write is not offered Pause, New group or New rule. Left: Approvals and Home still print the Jobs sentence without that check.
+- [~] X25.p17-4: a pause by a person shows "Reason given: ..." on Rules, Alerts, Approvals and Home, every reason ends in a full stop. Left: the Jobs row of a paused group still says Active (Jobs cannot read the group).
+- [x] X25.p17-6: the approve dialog says "none of these rules is checked" only for a first approval.
+- [x] X25.p17-8: no "!" badge before any group exists; Getting started has "Set up alerts" when Alerting is on.
+- [x] X25.p17-11: focus goes to the approval answer after Approve group (test: toBeFocused).
+- [~] X25.p17-10 / X25.p16-9: the sentence for a signed-in person reads "Too many queries from you in the last minute". Left: the Retry wait (the API client does not carry Retry-After to the page; needs an SDK change).
+- [~] X25.p17-12: the rule line reads "held for 5m before it fires". Left: Check rule still runs no query.
+- [x] X25.p17-13: one "New service identity" button on the empty list; the only data source is ticked.
+- [x] X25.p17-16: a problemText test per install problem code (tests/unit/firing.test.mjs). Left: a browser walk of the setup person on a non-test server.
+- Not touched: X25.p17-1 and p17-5 (server half), X25.p17-7, p17-9 (= p16-6), p17-14, p17-15.

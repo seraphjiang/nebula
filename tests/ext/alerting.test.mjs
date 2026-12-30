@@ -28,9 +28,9 @@ test("every state has a plain label and unknown ones stay readable", () => {
 });
 
 test("a rule reads as a sentence and a group needs approval when it is not the approved one", () => {
-  assert.equal(M.conditionText({ condition: { op: "gt", value: 5, reduce: "avg", window: "5m" }, for: "10m" }), "Alert when the average is above 5 over 5m, for 10m");
+  assert.equal(M.conditionText({ condition: { op: "gt", value: 5, reduce: "avg", window: "5m" }, for: "10m" }), "Alert when the average is above 5 over 5m, held for 10m before it fires");
   assert.equal(M.conditionText({ condition: { op: "absent" } }), "Alert when the query returns no series at all");
-  assert.equal(M.conditionText({ condition: { op: "gt", reduce: "last" }, for: "5m" }), "Alert when the last value is above 0, for 5m"); // X25.p12-03: the server leaves a zero threshold out of the JSON
+  assert.equal(M.conditionText({ condition: { op: "gt", reduce: "last" }, for: "5m" }), "Alert when the last value is above 0, held for 5m before it fires"); // X25.p12-03: the server leaves a zero threshold out of the JSON
   assert.equal(M.needsApproval({ state: "pending_review", hash: "a" }), true);
   assert.equal(M.needsApproval({ state: "active", hash: "b", approvedHash: "a" }), true);
   assert.equal(M.needsApproval({ state: "active", hash: "a", approvedHash: "a" }), false);
@@ -261,4 +261,12 @@ test("R118-01: coverage files every schedule state under its own kind, and unkno
   assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } }), g({ id: "ag_2", schedule: { state: "unknown" } })], r).kind, "unscheduled");
   assert.equal(M.groupState("active", { state: "unknown" }, g(), "g").text, "You cannot see whether g is being checked.");
   assert.equal(M.coverage([g({ schedule: { state: "unknown" } }), g({ id: "ag_2", schedule: { state: "scheduled" } })], [{ ...r[0], group: "ag_2" }]).kind, "ok", "another group that checks keeps the page ok");
+});
+
+test("X25.p17-2: a person whose own scopes lack write is not offered what the server refuses, whatever the extension holds", async () => {
+  const mk = (scopes) => { const f = fakeCtx(() => ({})); f.ctx.permissions = ["alerts:read", "alerts:write", "alerts:silence"]; f.ctx.user = { id: "u", roles: ["viewer"], scopes }; return f.ctx; };
+  assert.equal((await S.createApi(mk(["read", "query"])).can()).write, false, "a viewer");
+  assert.equal((await S.createApi(mk(["read", "write"])).can()).write, true, "an editor");
+  assert.equal((await S.createApi(mk(["admin"])).can()).write, true, "an administrator");
+  assert.equal((await S.createApi(mk(undefined)).can()).write, true, "a host that does not send scopes keeps the old rule");
 });

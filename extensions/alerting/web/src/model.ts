@@ -2,7 +2,7 @@
 // sent, and what a server or host refusal means for a person. No DOM, no network. Shapes follow api/openapi.yaml (AlertGroup, AlertRule, AlertInstance...).
 
 export type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
-import { groupKind, groupLine, checks as kindChecks } from "../../../_shared/src/group-state";
+import { groupKind, groupLine, checks as kindChecks, needsPerson } from "../../../_shared/src/group-state";
 export { groupKind, groupLine };
 export interface Group {
   id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; version?: number;
@@ -40,8 +40,8 @@ export const whyNotChecked = (state: string | undefined, expr?: { kind?: string;
 export const ATTENTION = new Set(["firing", "pending", "nodata", "error", "resolving"]);
 
 /** X25.p16-2: the label and sentence of a group come from the one shared table (extensions/_shared/src/group-state.ts), the same on every screen. */
-export const groupState = (s?: string, schedule?: Group["schedule"], h?: { hash?: string; approvedHash?: string; pausedUntil?: string }, name?: string) => {
-  const l = groupLine({ state: s, schedule, ...h }, name);
+export const groupState = (s?: string, schedule?: Group["schedule"], h?: { hash?: string; approvedHash?: string; pausedUntil?: string; pauseReason?: string }, name?: string, opts?: { onJobs?: boolean }) => {
+  const l = groupLine({ state: s, schedule, ...h }, name, opts);
   return { label: l.label, tone: l.tone as Tone, text: l.text };
 };
 
@@ -63,10 +63,10 @@ const REDUCE: Record<string, string> = { last: "the last value", avg: "the avera
 /** A rule as one sentence: "Alert when the average is above 5 over 5m, for 10m". */
 export function conditionText(r: Pick<Rule, "condition" | "for">): string {
   const c = r.condition ?? {};
-  if (c.op === "absent") return "Alert when the query returns no series at all" + (r.for ? `, for ${r.for}` : "");
-  if (c.op === "outside_band") return "Alert when the value leaves its normal band" + (r.for ? `, for ${r.for}` : "");
+  if (c.op === "absent") return "Alert when the query returns no series at all" + (r.for ? `, held for ${r.for} before it fires` : "");
+  if (c.op === "outside_band") return "Alert when the value leaves its normal band" + (r.for ? `, held for ${r.for} before it fires` : "");
   const op = OPS[c.op ?? ""]; if (!op) return "Condition not shown here";
-  return `Alert when ${REDUCE[c.reduce ?? "last"] ?? "the value"} ${op} ${c.value ?? 0}${c.window ? ` over ${c.window}` : ""}${r.for ? `, for ${r.for}` : ""}`;
+  return `Alert when ${REDUCE[c.reduce ?? "last"] ?? "the value"} ${op} ${c.value ?? 0}${c.window ? ` over ${c.window}` : ""}${r.for ? `, held for ${r.for} before it fires` : ""}`;
 }
 export const queryText = (r: Pick<Rule, "expr">): string => r.expr?.kind === "savedQuery" ? `Saved query ${r.expr.id ?? ""}`.trim() : (r.expr?.query ?? "");
 
@@ -173,7 +173,7 @@ export interface Coverage { kind: "none" | "waiting" | "paused" | "jobpaused" | 
 /** Does anything check this group right now? Only an active group with a live job: in review (never approved, or sent back), paused, ended or replaced groups check nothing (X25.p15-2). */
 export const groupChecks = (g: Group): boolean => kindChecks(groupKind(g));
 export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instance, "rule" | "state">[] = []): Coverage {
-  const waiting = groups.filter((g) => needsApproval(g));
+  const waiting = groups.filter((g) => needsPerson(groupKind(g))); // X25.p17-3: a paused group or job with a change waiting is paused first; only a group that really waits for a person is counted here
   const running = groups.filter(groupChecks);
   const bad = new Set(instances.filter((i) => i.state === "error").map((i) => i.rule));
   const live = rules.filter((r) => running.some((g) => g.id === r.group) && r.state !== "draft" && r.state !== "paused");

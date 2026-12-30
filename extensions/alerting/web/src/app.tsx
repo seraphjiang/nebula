@@ -23,7 +23,7 @@ const nameOf = (rules: Rule[], id: string) => rules.find((r) => r.id === id)?.na
 
 // ---------- one hook: everything the page shows, reloaded on a timer ----------
 
-interface Data { groups: Group[]; rules: Rule[]; instances: Instance[]; silences: Silence[] }
+interface Data { groups: Group[]; rules: Rule[]; instances: Instance[]; silences: Silence[]; /** X25.p17-2: ids of jobs this person may not read: no sentence sends them to Jobs for those */ hidden: Set<string> }
 function useData(api: Api, can: Can) {
   const [d, setD] = useState<Data | null>(null);
   const [err, setErr] = useState<Said | null>(null);
@@ -32,7 +32,9 @@ function useData(api: Api, can: Can) {
     if (!quiet) { setLoading(true); setErr(null); }
     try {
       const [groups, rules, silences] = await Promise.all([api.groups(), api.rules(), api.silences()]);
-      setD({ groups, rules, silences, instances: await api.instances(rules) }); setErr(null);
+      const ids = [...new Set(groups.filter((g) => g.schedule?.jobId && g.schedule.state !== "scheduled").map((g) => g.schedule!.jobId!))];
+      const seen = await Promise.all(ids.map((i) => api.jobSeen(i)));
+      setD({ groups, rules, silences, instances: await api.instances(rules), hidden: new Set(ids.filter((_, i) => !seen[i])) }); setErr(null);
     } catch (e) { if (!quiet || !d) setErr(said(e)); } finally { setLoading(false); }
   };
   useEffect(() => { if (!can.read) return; void load(); const t = setInterval(() => void load(true), 30000); return () => clearInterval(t); }, [can.read]);
@@ -104,7 +106,8 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
   const cov = coverage(data.groups, data.rules, data.instances);
   const stopped = new Set(data.groups.filter((g) => !groupChecks(g)).map((g) => g.id)); // X25.p15-3: rows of a group nothing checks are from its last check
   const aff = data.groups.find((g) => groupKind(g) === cov.kind) ?? data.groups.find((g) => ["jobwaits", "jobpaused", "unscheduled", "unknown"].includes(groupKind(g))); // X25.p16-2: the shared sentence of the group a job does not check
-  const affLine = aff ? groupLine(aff, aff.name) : null;
+  const noJobs = (g?: Group) => !!g?.schedule?.jobId && data.hidden.has(g.schedule.jobId);
+  const affLine = aff ? groupLine(aff, aff.name, { onJobs: noJobs(aff) }) : null;
   const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "failing" ? "Nothing is firing among the rules that could be checked." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : cov.kind === "unknown" ? "You cannot see whether the groups are being checked." : "Nothing is being checked yet.";
   if (cov.kind === "none" && !data.instances.length) return ( // X25.p16-5: the first screen says it once, with the three first steps, and offers no filter for a list that is empty
     <div class="al-stack" data-testid="tab-alerts">
@@ -123,10 +126,10 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
     <div class="al-stack" data-testid="tab-alerts">
       {(cov.kind !== "ok" || cov.failing > 0) && (
         <div data-testid="coverage" data-kind={cov.kind}>
-          <Alert tone="warning" title={cov.kind === "none" ? "No rule group exists, so nothing is being checked" : cov.kind === "waiting" ? `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval, so nothing is being checked` : cov.kind === "partial" ? (keepsRunning(cov.waiting, cov.failingGroups) ? `${cov.waiting.length === 1 ? "A change waits" : cov.waiting.length + " changes wait"} for approval; the approved version keeps running` : `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval; its rules are not checked yet`) : cov.kind === "paused" ? "Every group is paused, so nothing is being checked" : cov.kind === "jobpaused" ? "The checks are paused, so nothing is being checked and the alerts shown may be out of date" : cov.kind === "unknown" ? "You cannot see whether a group is being checked" : cov.kind === "unscheduled" || cov.kind === "jobwaits" ? "A group is approved but nothing checks it yet, so nothing is being checked" : cov.kind === "failing" ? `${cov.failing === 1 ? "A rule" : cov.failing + " rules"} could not be checked` : "No rule is being checked yet"}
+          <Alert tone="warning" title={cov.kind === "none" ? "No rule group exists, so nothing is being checked" : cov.kind === "waiting" ? `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval, so nothing is being checked` : cov.kind === "partial" ? (keepsRunning(cov.waiting, cov.failingGroups) ? `${cov.waiting.length === 1 ? "A change waits" : cov.waiting.length + " changes wait"} for approval; the approved version keeps running` : `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval; its rules are not checked yet`) : cov.kind === "paused" ? "Every group is paused, so nothing is being checked until the pause ends" : cov.kind === "jobpaused" ? "The checks are paused, so nothing is being checked and the alerts shown may be out of date" : cov.kind === "unknown" ? "You cannot see whether a group is being checked" : cov.kind === "jobwaits" ? "The job that checks a group waits for approval, so nothing is being checked" : cov.kind === "unscheduled" ? "A group is approved but nothing checks it yet, so nothing is being checked" : cov.kind === "failing" ? `${cov.failing === 1 ? "A rule" : cov.failing + " rules"} could not be checked` : "No rule is being checked yet"}
             actions={cov.kind === "none" || cov.kind === "empty" ? <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">{cov.kind === "none" ? "Create a group on the Rules tab" : "Go to Rules"}</Button>
-              : cov.kind === "jobpaused" ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-resume">Resume on the Jobs page</Button>
-              : cov.kind === "jobwaits" || cov.kind === "unscheduled" ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-jobs">Open Jobs</Button>
+              : cov.kind === "jobpaused" && !noJobs(aff) ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-resume">Resume on the Jobs page</Button>
+              : (cov.kind === "jobwaits" || cov.kind === "unscheduled") && !noJobs(aff) ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-jobs">Open Jobs</Button>
               : cov.waiting.length ? (can.admin ? <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(cov.waiting[0].id)}`)} data-testid="coverage-approve">Review and approve in Access</Button> : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">See the groups</Button>) : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">Go to Rules</Button>}>
             <span data-testid="coverage-text">{cov.failing > 0 && cov.kind !== "failing" ? `${cov.failing === 1 ? "One rule" : cov.failing + " rules"} could not be checked; see the rows below. ` : ""}{cov.kind === "none" ? "Alert rules live in groups, and a group has to be approved before it runs. Create a group, add a rule, then have an administrator approve it." : cov.waiting.length ? `${cov.waiting.map((g) => groupLine(g, g.name).text).slice(0, 3).join(" ")}${cov.waiting.length > 3 ? ` ${cov.waiting.length - 3} more groups wait too.` : ""} ${can.admin ? "" : "Only an administrator can approve: ask one."}`: cov.kind === "paused" ? "Resume a group on the Rules tab to start checking again." : cov.kind === "jobpaused" || cov.kind === "unscheduled" || cov.kind === "jobwaits" || cov.kind === "unknown" ? (affLine?.text ?? "")  : cov.kind === "failing" ? "The query failed or was refused. The rows below say what to check; what they show is from the last check that worked." : "Add a rule to a group on the Rules tab. Rules in drafts are never checked."}</span>
           </Alert>
@@ -281,7 +284,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
       {msg && <p class="al-ok" role="status" data-testid="rule-done">{msg}</p>}
       <Err e={err} id="rules-error" />
       {!data.groups.length ? <div data-testid="rules-empty"><EmptyState icon="alert-triangle" title="No rule groups yet" description={can.write ? "A group holds rules that are checked together on one schedule, as one service identity. Create the first one with New group." : "A group holds rules that are checked together on one schedule. A person with the right to change alerts creates it."} /></div> : data.groups.map((g) => {
-        const gs = groupState(g.state, g.schedule, g, g.name), rs = data.rules.filter((r) => r.group === g.id), need = needsApproval(g);
+        const gs = groupState(g.state, g.schedule, g, g.name, { onJobs: !!g.schedule?.jobId && data.hidden.has(g.schedule.jobId) }), rs = data.rules.filter((r) => r.group === g.id), need = needsApproval(g);
         return (
           <section class="al-group" key={g.id} data-testid="group" data-id={g.id} data-state={g.state} aria-label={`Group ${g.name}`}>
             <div class="al-ghead">
@@ -291,7 +294,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
                 {can.write && groupChecks(g) && <Button size="sm" variant="outline" onClick={() => setPause(g)} aria-label={`Pause ${g.name}`} data-testid={`pause-${g.id}`}>Pause</Button>}
                 {can.write && g.state === "paused" && <Button size="sm" variant="outline" onClick={() => void resume(g)} aria-label={`Resume ${g.name}`} data-testid={`resume-${g.id}`}>Resume</Button>}</div>
             </div>
-            <p class="al-note" data-testid="group-text">{g.state === "paused" ? `Paused ${g.pausedUntil ? until(g.pausedUntil) === "now" ? "(ending)" : "until " + stamp(g.pausedUntil) : ""}${g.pauseReason ? `: ${g.pauseReason}` : ""}.` : gs.text}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}</p>
+            <p class="al-note" data-testid="group-text">{gs.text}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}</p>
             {g.schedule?.state === "scheduled" && g.schedule.jobId && last[g.schedule.jobId] && <p class="al-note" data-testid="last-checked">Last checked {stamp(last[g.schedule.jobId])}.</p>}
             {need && can.admin && <p class="al-note" data-testid="approve-why">Approving is decided in Access, not here: it sets who the checks run as and lets the queries run on their own, so it needs you signed in as an administrator.</p>}
             {!rs.length ? <p class="al-note" data-testid="group-empty">No rules in this group yet.</p> : (

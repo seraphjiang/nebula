@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- UX pass 17, UI lane (X25.p17-2, 3, 4, 6, 8, 10 wording, 11, 12, 13, 16): the Alerts banner names the real state (paused job, paused group, job waiting); no Jobs links for a job the person cannot read, and no Pause, New group or New rule for a person without write; a pause reason shows on every screen; the approve dialog no longer contradicts itself and puts focus on the answer; no "!" badge before any group exists and an alerting step in Getting started; a test per install problem code. Shell gzip +116 B.
+
 - R120-02, R120-03 UI: the paused line says "paused" once, with "Reason given: ..." after it, and the reason given is cut by code points. Shell gzip -2 B.
 
 - Pass 120 backend items (r120a): R120-01 the shared kit test reads esbuild's metafile and fails if any bundle input lies under `packages/ui/`, `shell/kit/` or `node_modules/preact` (the dead string markers are gone; `buildExt` takes `opts.metafile`). R120-02 `schedule.reasonGiven` is set only when a person paused the job: the scheduler records who paused (`statePausedBy`, set by PauseJob only, cleared when the state moves on, in the job's `GET` answer) and `Status` says `ByPerson`, so a system pause such as `kind_missing` shows no "Reason given" (no UI change needed: the UI already shows the line only when the field is present). R120-03 `cleanGiven` drops Unicode format characters (bidi controls such as U+202E, zero width). R120-04 the setup-person drill handles SIGINT and SIGTERM (stops its server, removes its directories, exit 130) and its test checks the drill log holds no secret. R120-05 `EmitFor` refuses an event name over 100 characters.
