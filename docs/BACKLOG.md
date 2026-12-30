@@ -1405,3 +1405,4 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] X25.p17-16: a problemText test per install problem code (tests/unit/firing.test.mjs). Left: a browser walk of the setup person on a non-test server.
 - Not touched: X25.p17-1 and p17-5 (server half), X25.p17-7, p17-9 (= p16-6), p17-14, p17-15.
 - [ ] X25.p17-leftovers (from p17b): Retry wait on the query-rate error needs the API client to carry Retry-After (SDK change); p17-4 Jobs row for a paused group still says Active (Jobs cannot read the group); p17-2 Approvals/Home still print Jobs sentences without the visibility check; p17-7 alerting first-run strip; p17-9/p16-6 phone top bar title; p17-14/15 axe moderate on Help; browser walk of the setup person on a non-test server.
+- [x] X25.flake-14: cloudwatch TestLogsCallerCancellation slept a fixed 50 ms for StopQuery and failed on a loaded full run; now polls up to 5 s.

@@ -400,12 +400,21 @@ func TestLogsCallerCancellation(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("want context.Canceled, got %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.requests[len(f.requests)-1] != logsTarget+"StopQuery" {
-		t.Fatalf("StopQuery not sent on cancel: %v", f.requests)
+	// StopQuery goes out after the cancel; wait for it (up to 5 s) instead of a fixed 50 ms that a loaded machine misses (X25.flake-14).
+	var last string
+	var all []string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		f.mu.Lock()
+		all = append([]string(nil), f.requests...)
+		f.mu.Unlock()
+		if len(all) > 0 {
+			last = all[len(all)-1]
+		}
+		if last == logsTarget+"StopQuery" {
+			return
+		}
 	}
+	t.Fatalf("StopQuery not sent on cancel: %v", all)
 }
 
 func TestLogsRowCapAndValidation(t *testing.T) {
