@@ -334,3 +334,14 @@ test("X25.p17-2: canReadJob and canWriteJob decide whether a sentence sends a pe
   assert.match(A.said({ code: "forbidden_resource", status: 403 }).text, /look at this group but not change it/);
   assert.doesNotMatch(A.said({ code: "forbidden_resource", status: 403 }).text, /administrator can/i, "no 'only an administrator' for an administrator");
 });
+
+// X25.p16-9: the wait the server asked for travels with the error, only for a 429.
+test("X25.p16-9: humanError carries retryAfter for a 429 and for nothing else", async () => {
+  const P = await import(pathToFileURL(outD).href);
+  const e = (status, retryAfter, msg = "this tenant exceeded its query rate of 600 per minute") => Object.assign(new Error(msg), { status, retryAfter });
+  assert.equal(P.humanError(e(429, 20)).retryAfter, 20);
+  assert.equal(P.humanError(e(429, undefined)).retryAfter, undefined);
+  assert.equal(P.humanError(e(429, 0)).retryAfter, undefined, "0 means no wait");
+  assert.equal(P.humanError(e(500, 20, "internal error")).retryAfter, undefined);
+  assert.equal(P.humanError(new Error("this tenant exceeded its query rate")).retryAfter, undefined, "an error without a status");
+});

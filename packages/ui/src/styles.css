@@ -458,8 +458,8 @@
   .nb-page-title { font-size: 22px; }
   .nb-crumbs li:not(:last-child) { display: none; }
 }
-/* P9-12: on a phone the top bar has no room for the title (it showed "Workfl..."); the page heading below it carries the name */
-@media (max-width: 480px) { .nb-crumbs { display: none; } }
+/* X25.p17-9: on a phone the bar names the page again (P9-12 had hidden it for lack of room): tighter spacing gives it the room the buttons leave, and a long name ends in an ellipsis */
+@media (max-width: 480px) { .nb-topbar { padding: 0 8px; gap: 4px; } .nb-topbar-grow { display: none; } .nb-crumbs { flex: 1 1 0; min-width: 0; } .nb-crumbs li { display: block; min-width: 0; } .nb-crumbs [aria-current="page"] { display: block; overflow: hidden; text-overflow: ellipsis; } }
 
 /* Chat, tool calls, approvals */
 .nb-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--nb-bg); color: var(--nb-fg); }

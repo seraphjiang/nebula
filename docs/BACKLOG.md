@@ -1442,3 +1442,9 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R124-03 (minor): Help axe test wait is ineffective (document.getAnimations ignores subtree and closed shadow roots); emulate reduced motion in help.spec.mjs and trace.spec.mjs:151 (the kit sets --nb-dur-1..3 to 0 under it) and drop the useless wait.
 - [x] R124-01 (nit): scripts/subset-font.sh: `o.glyph_names = False; o.drop_tables += ["STAT"]` is commented out by a `#` on the name_IDs line; fix it (rebuild font, update baselines) or state that STAT is kept and assert it in the test; pip install with hashes.
 - [x] R124-02 (nit): font-weight guard misses font-weight="800" attributes, JSX fontWeight={800}, setAttribute("font-weight", ...) and canvas ctx.font "900 12px Inter"; extend and add mutation cases.
+## Pass 20 / p20a (UI)
+
+- [x] X25.p16-9 / p17-10: Retry-After through the SDK to ErrorState (disabled with a countdown); wired in Explorer and Metrics. Open: Trace and Dashboards hold plain strings or many catch sites and are not wired.
+- [x] X25.p16-6 / p17-9: the phone top bar shows the page title.
+- [ ] X25.p17-4: not done on purpose. The job record cannot say a group is paused and Jobs has no alerts:read (adding it would be a grant); nothing is guessed.
+- [x] X25.p17-7: first-run card with the three steps, primary button on step 1 (8% to 13% at 1440, 30% to 36% at 390).

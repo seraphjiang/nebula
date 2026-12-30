@@ -462,7 +462,7 @@ function renderCrumbs(items = allNav()) {
   trail.forEach((c, i) => {
     const li = el("li");
     const last = i === trail.length - 1;
-    if (last) { const s = el("span", undefined, c.label); s.setAttribute("aria-current", "page"); li.append(s); }
+    if (last) { const s = el("span", undefined, c.label); s.setAttribute("aria-current", "page"); s.title = c.label; li.append(s); }
     else if (c.route) {
       const a = el("a", undefined, c.label);
       a.href = base + c.route;

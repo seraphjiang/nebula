@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 // X30.1: the help icon (for the Help top bar button) pushes dist/index.js to 22358 B gzip measured (about 35 B of it the icon); budget 22 KB.
 // X25.54 (lane C): the 40 px touch rules for switches, checkboxes, the chat input and palette rows on a phone: ui.css 10961 B gzip measured, budget 10.8 KB.
 // X39 (observability density: the --nb-obs-* token set in three blocks, .nb-tiles, the dense page margins; index.js embeds the stylesheet): ui.css 11001 to 12263 B gzip measured, index.js 22404 to 23707 B; budgets about 3% above.
-const BUDGET = { "dist/index.js": 24 * 1024, "dist/ui.css": 12.4 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.6 * 1024, "dist/viz.js": 13.2 * 1024 /* X25.48: panel tools menu (fixed placement, click-away) and the compact fallback replace the two toolbar buttons */ };
+const BUDGET = { "dist/index.js": 24 * 1024, "dist/ui.css": 12.4 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.9 * 1024 /* X25.p16-9 (ErrorState retry countdown): data.js 11,954 B gzip measured, budget 11.6 -> 11.9 KB */, "dist/viz.js": 13.2 * 1024 /* X25.48: panel tools menu (fixed placement, click-away) and the compact fallback replace the two toolbar buttons */ };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {

@@ -22,7 +22,7 @@ export interface State {
   loading: boolean; ready: boolean; setupError: string;
   datasources: Ds[]; languages: { id: string; label: string; datasourceTypes: string[] }[];
   dsId: string; lang: string; text: string; range: Range; timeField: string; maxRows: number; order: Order;
-  status: "idle" | "running" | "ok" | "error"; error: string; errorHint: string; out: Outcome | null; hist: Hist | null; histNote: string;
+  status: "idle" | "running" | "ok" | "error"; error: string; errorHint: string; /** seconds the server asked to wait before asking again (a 429) */ retryAfter: number; out: Outcome | null; hist: Hist | null; histNote: string;
   analysis: Analysis | null; saved: SavedItem[]; notice: string; expanded: number[]; savedScope: "user" | "tenant";
   // X24.2: what the person typed is a search, PPL or SQL (inferred, or forced from the mode label); `compiled` is what runs.
   mode: Mode; forced: Mode | null; compiled: Compiled; source: string;
@@ -37,7 +37,7 @@ export interface State {
 type Json = Record<string, unknown>;
 const initial: State = {
   loading: true, ready: false, setupError: "", datasources: [], languages: [], dsId: "", lang: "ppl", text: "", range: DEFAULT_RANGE, timeField: DEFAULT_TIME_FIELD, maxRows: 500, order: "newest",
-  status: "idle", error: "", errorHint: "", out: null, hist: null, histNote: "", analysis: null, saved: [], notice: "", expanded: [], savedScope: "user",
+  status: "idle", error: "", errorHint: "", retryAfter: 0, out: null, hist: null, histNote: "", analysis: null, saved: [], notice: "", expanded: [], savedScope: "user",
   mode: "search", forced: null, compiled: { text: "", lang: "ppl", notes: [] }, source: "", linked: true, override: null,
   view: "events", columns: null, recent: [], histOpen: true, bannerOpen: false, widened: null, alt: null, errKind: "query", typos: [], fieldNames: [],
 };
@@ -268,8 +268,8 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
         }
       } catch (e) {
         if (ac.signal.aborted) return;
-        const err = e as { code?: string; message?: string; hint?: string };
-        set({ status: "error", error: e instanceof Error ? e.message : String(e), errorHint: err.hint ?? "", errKind: err.code === "forbidden" || /^http_40[13]$/.test(err.code ?? "") ? "denied" : downError(err) ? "datasource" : "query", out: null, hist: null });
+        const err = e as { code?: string; message?: string; hint?: string; retryAfter?: number };
+        set({ status: "error", retryAfter: err.retryAfter ?? 0, error: e instanceof Error ? e.message : String(e), errorHint: err.hint ?? "", errKind: err.code === "forbidden" || /^http_40[13]$/.test(err.code ?? "") ? "denied" : downError(err) ? "datasource" : "query", out: null, hist: null });
       }
     },
 

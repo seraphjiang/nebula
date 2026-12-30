@@ -7,7 +7,7 @@ export function plain(text: string | undefined): string {
   return sentences.filter((t) => !/^\s*(GET|POST|PUT|PATCH|DELETE) \//.test(t)).join(" ").trim();
 }
 
-export interface Human { /** One sentence a person can act on. */ summary: string; /** The original text, only when it differs from the summary (API paths, ids, JSON); shown behind a "Details" disclosure. */ detail: string }
+export interface Human { /** seconds to wait before asking again, from the server's Retry-After (at most 60); only for a 429 */ retryAfter?: number; /** One sentence a person can act on. */ summary: string; /** The original text, only when it differs from the summary (API paths, ids, JSON); shown behind a "Details" disclosure. */ detail: string }
 
 const RULES: [RegExp, string][] = [
   [/not_implemented|not implemented yet|\b501\b/i, "This is not available on this server yet. Ask your administrator."],
@@ -33,7 +33,8 @@ const RULES: [RegExp, string][] = [
 export function humanError(e: unknown): Human {
   const raw = (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e ?? "")).trim();
   if (!raw) return { summary: "Something went wrong. Try again.", detail: "" };
-  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw };
+  const ra = (e as { status?: number; retryAfter?: number } | undefined)?.retryAfter;
+  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw, ...((e as { status?: number })?.status === 429 && ra ? { retryAfter: ra } : {}) };
   // a query the data source refused: its own words ("1:1: parse error: unexpected ...") are what the person needs
   const rej = /^bad_request:\s*(?:bad_data:\s*)?(.+?)(?:\s*\(upstream status \d+\))?(?:\s+Check the datasource settings.*)?$/s.exec(raw);
   if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].replace(/(:\s*){2,}/g, ": ").replace(/^[:\s]+/, "").trim()}` /* X25.p15-9: an empty field left ": :" in the connector's text */, detail: raw };

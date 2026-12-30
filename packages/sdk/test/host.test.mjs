@@ -558,3 +558,29 @@ test("integrations and webhooks writes are guarded by access:admin in ctx.api", 
   }
   assert.equal(H.isAccessAdminWrite("/v1/integrationsx", "PUT"), false);
 });
+
+// X25.p16-9, p17-10: the wait the server asks for reaches the page.
+test("parseRetryAfter: absent, zero, huge (capped at 60 s) and non numeric", () => {
+  assert.equal(H.parseRetryAfter(null), undefined);
+  assert.equal(H.parseRetryAfter(undefined), undefined);
+  assert.equal(H.parseRetryAfter(""), undefined);
+  assert.equal(H.parseRetryAfter("0"), 0);
+  assert.equal(H.parseRetryAfter("20"), 20);
+  assert.equal(H.parseRetryAfter(" 7 "), 7);
+  assert.equal(H.parseRetryAfter("86400"), 60, "a day is capped at a minute");
+  assert.equal(H.parseRetryAfter("99999999999999999999"), 60);
+  assert.equal(H.parseRetryAfter("soon"), undefined);
+  assert.equal(H.parseRetryAfter("Wed, 21 Oct 2026 07:28:00 GMT"), undefined, "an HTTP date is ignored");
+  assert.equal(H.parseRetryAfter("-5"), undefined);
+  assert.equal(H.parseRetryAfter("1.5"), undefined);
+});
+test("a 429 with Retry-After reaches the caller as error.retryAfter; without the header it is undefined", async () => {
+  const mkRes = (status, body, headers) => ({ ok: false, status, headers: new Headers(headers), json: async () => body });
+  let h = { "Retry-After": "20" };
+  const { hc } = mk({ grantedPermissions: ["datasource:static"], fetchImpl: async (u) => (/\/query/.test(u) ? mkRes(429, { code: "rate_limited", message: "this tenant exceeded its query rate" }, h) : { ok: true, status: 200, headers: new Headers(), json: async () => ({ id: "s1", name: "S", type: "static" }) }) });
+  const e1 = await hc.ctx.data.query("s1", { query: {}, timeRange: { from: "now-15m", to: "now" } }).catch((e) => e);
+  assert.equal(e1.status, 429); assert.equal(e1.retryAfter, 20);
+  h = {};
+  const e2 = await hc.ctx.data.query("s1", { query: {}, timeRange: { from: "now-15m", to: "now" } }).catch((e) => e);
+  assert.equal(e2.retryAfter, undefined);
+});

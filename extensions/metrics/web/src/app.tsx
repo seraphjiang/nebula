@@ -82,7 +82,7 @@ function MetricBrowser({ x, st }: { x: Metrics; st: State }) {
 // ---------- results ----------
 function Results({ x, st }: { x: Metrics; st: State }) {
   if (st.status === "running" && !Object.keys(st.results).length) return <ChartPanel title="Chart" loading skeletonHeight={240} testId="loading" />;
-  if (st.status === "error") { const h = humanError(st.error), sentence = parseErrorSentence(st.error) || h.summary; return <ErrorState title="The query failed" message={(<>{sentence}<ErrDetails detail={st.error} /></>) as never} testId="error" onRetry={() => void x.run()} />; }
+  if (st.status === "error") { const h = humanError(st.error), sentence = parseErrorSentence(st.error) || h.summary; return <ErrorState title="The query failed" message={(<>{sentence}<ErrDetails detail={st.error} /></>) as never} testId="error" retryAfter={st.retryAfter} onRetry={() => void x.run()} />; }
   if (st.status === "idle") return <EmptyState icon="search" title={st.qmode === "builder" ? "Ready to draw" : "Run a query to see a chart"} description={st.qmode === "builder" ? "Press Run to draw this metric." : "Type PromQL above, or switch to the builder, then run it."} actions={<><span class="sc-run-hint"><KeyHint keys={["Mod", "Enter"]} />&nbsp;to run</span></>} />;
   const series = x.allSeries();
   const warns = st.queries.flatMap((q) => st.results[q.id]?.warnings ?? []);

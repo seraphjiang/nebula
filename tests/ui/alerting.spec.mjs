@@ -130,6 +130,11 @@ test.describe("Alerting", () => {
     // X25.p16-5: one sentence and the three first steps; no filter and no second "nothing is checked" line on an empty first screen
     await expect(n.page.getByTestId("coverage")).toContainText("there is no rule group");
     await expect(n.page.getByTestId("coverage-text").locator("li")).toHaveCount(3);
+    // X25.p17-7: the steps are inside the card, each with its own button, and the first step is the first button
+    await expect(n.page.getByTestId("coverage").getByTestId("coverage-text")).toBeVisible();
+    await expect(n.page.getByTestId("coverage").getByRole("button").first()).toHaveText("Make an identity in Access");
+    await expect(n.page.getByTestId("coverage").getByRole("button")).toHaveCount(3);
+    await shot(n.page, testInfo, "alerting-first-run-1440.png");
     await expect(n.page.getByTestId("alerts-filter")).toHaveCount(0);
     await expect(n.page.getByTestId("alerts-summary")).toHaveCount(0);
     await expect(n.page.getByText(/nothing is (being )?checked/i)).toHaveCount(1);
