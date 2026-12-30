@@ -78,3 +78,20 @@ Package `core/server/integrations`, routes `/v1/integrations*` and `/v1/webhooks
 - Request headers: `X-Nebula-Event`, `X-Nebula-Delivery`, `X-Nebula-Timestamp` (unix seconds) and, with a secret, `X-Nebula-Signature: v1=<hex HMAC-SHA256(secret, timestamp + "." + body)>`. Every attempt has a fresh timestamp and signature. A receiver verifies the signature and rejects timestamps outside its window (`integrations.Verify` is the reference, window 5 minutes recommended).
 - Retries: 5xx, 408, 429, timeouts and connection errors are retried up to 5 attempts in total with the schedule 10 s, 1 min, 5 min, 30 min (the last repeats), then `dead`. Other 4xx, any 3xx (redirects are never followed) and a refusal by the network policy are final (`failed`). Response bodies are read to 4 KiB at most and discarded.
 - Delivery log `GET /v1/webhooks/{name}/deliveries`: status, attempts, HTTP status class result, body size and a digest that is HMAC-SHA256 under a per workspace random key (not an unkeyed hash), never the body or the secret. The stored body is deleted when a delivery is final; finished rows are kept 30 days.
+
+## Audit of datasource changes, queries and agent security events (R142-01, R142-02)
+
+These events are rows of the platform audit log (`GET /v1/audit`: hash chained, append only, filtered to the caller's tenant, admin only), next to the structured log lines, which stay.
+
+| Action | When | Failure rule |
+|---|---|---|
+| `datasource.create`, `datasource.update`, `datasource.delete` | the change | the row is written before the change commits; if it cannot be written the change is refused (503 `audit_unavailable`) |
+| `datasource.query` | every query call (outcome `ok`, or `failed` for an invalid query or a run error) | best effort, logged loudly if lost |
+| `datasource.query.denied` | token allowlist denial, cost guard or rate denial | never dropped on purpose; the row is written before the 403 or 429 is returned |
+| `datasource.test` | the connection test | as a query row |
+| `queryengine.query` | every request through the query engine (modes `engine` and `shadow` of `POST /v1/query`) | as a query row |
+| `agent.model_egress`, `agent.provider_key_set`, `agent.provider_key_deleted`, `agent.approval_*`, `agent.mcp_server_put`, `agent.mcp_server_delete`, `agent.mcp_proxy` | the event | copied from agent.db when the row is written; `model_egress` still fails closed (no row, no call) |
+
+A row carries the actor, tenant, datasource id and type, source (`rest`, `mcp`, `agent`, `automation`), the authentication method and token id when a token was used, the row count, duration and result. It never carries the query text (a query may hold a secret or personal data) but only `queryHash` (first 12 hex digits of its sha256) and `queryLen`, never a credential or a provider key (only the vault secret name), and MCP server URLs are cut to scheme, host and path. Shadow runs, health refreshes and the agent's `model_call`, `tool_call` and `session_created` rows are not copied (they would multiply the volume without a change of trust; agent.db keeps them).
+
+Volume: one row per query call, bounded by the per tenant and per token rate budget of the cost guard (`datasource.guard.*`); a dashboard refresh writes one row per panel query, and a request through the query engine adds one `queryengine.query` row. They are ordinary audit rows and follow audit retention. Nothing is backfilled: rows before this change exist only in the log.
