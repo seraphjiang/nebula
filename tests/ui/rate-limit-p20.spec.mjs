@@ -49,4 +49,21 @@ test.describe("rate limits, pass 20", () => {
     await expect(page.getByRole("tab", { name: /^All\b/ }).or(page.getByRole("button", { name: /^All\b/ })).first()).not.toContainText(/\d/);
     await context.close();
   });
+
+  // R140-04: a long server message in an error is capped in height and scrolls (and can be reached by keyboard), at 1440 and 390
+  for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    test(`R140-04: a very long error message stays inside a capped, scrollable box (${vp.width})`, async ({ browser }, info) => {
+      const { page, context, go } = await open(browser, "/sample-data");
+      await page.setViewportSize(vp);
+      const long = Array.from({ length: 160 }, (_, i) => `The data source answered line ${i + 1} of a very long message.`).join(" ");
+      await page.route(/\/v1\/sampledata\//, (r) => r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ code: "bad_request", message: long }) }));
+      await go();
+      const box = page.getByRole("alert").locator(".nbd-error-detail");
+      await expect(box).toBeVisible();
+      const m = await box.evaluate((e) => ({ h: e.getBoundingClientRect().height, sh: e.scrollHeight, ov: getComputedStyle(e).overflowY, ti: e.getAttribute("tabindex") }));
+      expect(m.h).toBeLessThanOrEqual(181); expect(m.sh).toBeGreaterThan(m.h); expect(m.ov).toBe("auto");
+      if (process.env.P41_SHOTS) await page.screenshot({ path: `${process.env.P41_SHOTS}/r140-04-${vp.width}.png` });
+      await context.close();
+    });
+  }
 });

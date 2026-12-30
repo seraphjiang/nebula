@@ -7,7 +7,7 @@ export class ApiError extends Error {
   get unauthenticated() { return this.status === 401; }
 }
 
-/** Retry-After as whole seconds: digits only, at most 60 (a date, a decimal or junk is no wait). Same rule as retryAfterSeconds in the extensions. */
+/** Retry-After as whole seconds: digits only, at most 60 (a date, a decimal or junk is no wait). Same rule as retryAfterSeconds in the extensions; only a 429 carries it (R140-02). */
 const waitOf = (v: string | null | undefined): number => (v != null && /^\s*\d+\s*$/.test(v) ? Math.min(60, parseInt(v, 10)) : 0);
 
 export interface ApiDeps {
@@ -55,7 +55,7 @@ export function createApi(d: ApiDeps): Api {
     if (text) { try { data = JSON.parse(text); } catch { /* not JSON */ } }
     if (!res.ok) {
       const e = (data ?? {}) as { code?: string; message?: string; hint?: string };
-      const err = new ApiError(res.status, e.code ?? "http_" + res.status, e.message ?? "Request failed (HTTP " + res.status + ").", e.hint, waitOf(res.headers?.get("Retry-After")));
+      const err = new ApiError(res.status, e.code ?? "http_" + res.status, e.message ?? "Request failed (HTTP " + res.status + ").", e.hint, res.status === 429 ? waitOf(res.headers?.get("Retry-After")) : 0);
       if (res.status === 401) d.onUnauthorized?.();
       throw err;
     }

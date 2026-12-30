@@ -54,5 +54,22 @@ test("R139-01: a rate refusal while loading shows Try again that counts down, wi
   assert.equal(m.text().split("Too many requests.").length, 2, "the sentence once");
   const retry = m.q<HTMLButtonElement>('[data-testid="retry"]');
   assert.equal(retry.disabled, true, "Try again waits");
-  assert.match(m.text(), /Try again in [1-5]s/);
+  assert.match(m.text(), /Available in [1-5]s/);
+  // R140-01: the accessible name and the alert's own text do not change while the countdown runs (a role=alert region would be read again every second)
+  const alertText = () => [...m.q('[role="alert"]').childNodes].filter((c) => !(c as Element).querySelector?.('[aria-hidden="true"]') && (c as Element).getAttribute?.("aria-hidden") !== "true").map((c) => c.textContent).join("|");
+  const name = () => retry.getAttribute("aria-label"), before = [alertText(), name(), retry.textContent];
+  await new Promise((r) => setTimeout(r, 1150)); await settle();
+  assert.match(m.text(), /Available in [1-4]s/, "the visible note counts");
+  assert.deepEqual([alertText(), name(), retry.textContent], before, "static text, name and label while counting");
+  assert.equal(retry.textContent, "Try again");
+});
+
+test("R140-02: a Retry-After on a 503 or 404 does not turn Try again off; only a 429 does", async () => {
+  for (const status of [503, 404]) {
+    const api = fakeApi({ "GET /v1/extensions": () => { throw new ApiError(status, "x", "Not now.", undefined, 0); } });
+    const m = await mountShadow(<MyExtensions api={api} isAdmin={false} reload={() => {}} />);
+    await settle();
+    assert.equal(m.q<HTMLButtonElement>('[data-testid="retry"]').disabled, false, String(status));
+    assert.doesNotMatch(m.text(), /Available in/);
+  }
 });

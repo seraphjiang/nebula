@@ -87,7 +87,7 @@ export function ErrorState(p: { title: string; message?: string; hint?: string; 
   return (
     <div ref={ref} class={cx("nbd-error", p.compact && "nbd-error-compact")} role="alert">
       <EmptyState tone="danger" icon="alert-circle" title={p.title}
-        description={<>{p.message && <span class="nbd-error-detail" data-testid={p.testId}>{p.message}</span>}{p.hint && <span class="nbd-error-hint">{p.hint}</span>}</>}
+        description={<>{p.message && <span class="nbd-error-detail" data-testid={p.testId} tabIndex={p.message.length > 300 ? 0 : undefined}>{p.message}</span>}{p.hint && <span class="nbd-error-hint">{p.hint}</span>}</>}
         actions={<>{p.onRetry && <><Button size="sm" variant="outline" loading={p.retrying} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try again, available in about ${n} seconds` : undefined} onClick={p.onRetry}><Icon name="refresh" size={14} />Try again</Button>{wait > 0 && <span class="nbd-error-wait" aria-hidden="true" data-testid="retry-wait">Available in {wait}s</span>}</>}{p.actions}</>} />
     </div>
   );

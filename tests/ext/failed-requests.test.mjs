@@ -33,19 +33,26 @@ export function scan(f, src) {
     if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer) for (const el of n.name.elements) if (CLIENT_PROPS.has((el.propertyName ?? el.name).text) && ts.isIdentifier(el.name)) clients.add(el.name.text);
     if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && isClientRef(n.right)) clients.add(n.left.text);
   }
-  const isRequestCall = (n) => ts.isCallExpression(n) && isClientRef(n.expression);
-  const typedResponse = (t) => !!t && /\bResponse\b/.test(t.getText(sf));
-  if (!all.some((n) => isRequestCall(n) || (ts.isParameter(n) && typedResponse(n.type)))) return [];
-  // what came from a response: the result of a request, its json()/text(), a Response parameter, the parameter of a .then callback on such a value
   const isFn = (n) => ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n);
   const scopeOf = (n) => { for (let p = n.parent; p; p = p.parent) if (isFn(p) || ts.isSourceFile(p)) return p; return sf; };
+  // R140-03: a function imported from another module may hand back a Response: its result counts as one when the file reads it like a Response (.ok, .status, .headers, .json(), .text())
+  const imported = new Set(); for (const n of all) if (ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly) { const c = n.importClause; if (c?.name) imported.add(c.name.text); if (c?.namedBindings && ts.isNamedImports(c.namedBindings)) for (const e of c.namedBindings.elements) if (!e.isTypeOnly) imported.add(e.name.text); }
+  const RESP_MEMBER = /^(ok|status|statusText|headers)$/;
+  const readLikeResponse = (id, scope) => all.some((x) => ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === id && (RESP_MEMBER.test(x.name.text) || (/^(json|text)$/.test(x.name.text) && ts.isCallExpression(x.parent) && x.parent.expression === x)) && scopeOf(x) === scope);
+  const importedCall = (e) => { while (e && (ts.isAwaitExpression(e) || ts.isParenthesizedExpression(e))) e = e.expression; return !!e && ts.isCallExpression(e) && ts.isIdentifier(e.expression) && imported.has(e.expression.text); };
+  const isRequestCall = (n) => ts.isCallExpression(n) && isClientRef(n.expression);
+  const typedResponse = (t) => !!t && /\bResponse\b/.test(t.getText(sf));
+  const wrapped = all.some((n) => ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name) && importedCall(n.initializer) && readLikeResponse(n.name.text, scopeOf(n)));
+  if (!wrapped && !all.some((n) => isRequestCall(n) || (ts.isParameter(n) && typedResponse(n.type)))) return [];
+  // what came from a response: the result of a request, its json()/text(), a Response parameter, the parameter of a .then callback on such a value
   const tainted = new Map(); // name -> the functions (or the file) it is a response value in: names are per function, so a loop variable elsewhere is not a response
   const taint = (name, scope) => { if (!tainted.has(name)) tainted.set(name, new Set()); tainted.get(name).add(scope); };
-  const isTainted = (id) => { const sc = tainted.get(id.text); if (!sc) return false; for (let p = id.parent; p; p = p.parent) if (sc.has(p)) return true; return false; };
-  const mentions = (n) => { let hit = false; const v = (x) => { if (hit) return; if (isRequestCall(x) || (ts.isIdentifier(x) && isTainted(x))) hit = true; else if (!isFn(x)) ts.forEachChild(x, v); else if (x === n) ts.forEachChild(x, v); }; v(n); return hit; };
+  const isTainted = (id) => { const sc = tainted.get(id.text); if (!sc) return false; for (let p = id.parent; p; p = p.parent) { if (ts.isCatchClause(p) && p.variableDeclaration && ts.isIdentifier(p.variableDeclaration.name) && p.variableDeclaration.name.text === id.text) return false; if (sc.has(p)) return true; } return false; }; // a caught error is not a response
+  const mentions = (n) => { let hit = false; const v = (x) => { if (hit) return; if (isRequestCall(x) || (ts.isIdentifier(x) && isTainted(x))) hit = true; else if (!isFn(x)) ts.forEachChild(x, v); }; v(n); return hit; };
   const bind = (name, scope) => { if (ts.isIdentifier(name)) taint(name.text, scope); else for (const el of name.elements) if (ts.isBindingElement(el)) bind(el.name, scope); };
   for (let pass = 0; pass < 4; pass++) for (const n of all) {
     if (ts.isVariableDeclaration(n) && ((n.initializer && mentions(n.initializer)) || typedResponse(n.type))) bind(n.name, scopeOf(n));
+    if (ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name) && importedCall(n.initializer) && readLikeResponse(n.name.text, scopeOf(n))) taint(n.name.text, scopeOf(n));
     if (ts.isParameter(n) && typedResponse(n.type)) bind(n.name, scopeOf(n));
     if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && mentions(n.right)) taint(n.left.text, scopeOf(n));
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && /^(then|catch|finally)$/.test(n.expression.name.text) && mentions(n.expression.expression))
@@ -56,16 +63,19 @@ export function scan(f, src) {
   // the failure itself: the response, its status or headers, its body read as text or json, or the server's message, hint, code or error on a response value
   const fromFailure = (n) => { let hit = false; const v = (x) => { if (hit) return; if (ts.isIdentifier(x) && isTainted(x) && x.parent && !ts.isPropertyAccessExpression(x.parent)) hit = true; else if (isRequestCall(x)) hit = true;
     else if (ts.isPropertyAccessExpression(x) && ((/^(status|statusText|ok|headers|text|json)$/.test(x.name.text) && mentions(x.expression)) || (/^(message|hint|code|error)$/.test(x.name.text) && mentions(x.expression)))) hit = true; else if (!isFn(x) || x === n) ts.forEachChild(x, v); }; v(n); return hit; };
-  const isErrNew = (n) => ts.isNewExpression(n) && ts.isIdentifier(n.expression) && /Error$/.test(n.expression.text);
+  const madeError = (e) => ts.isIdentifier(e) && all.some((d) => ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.name.text === e.text && !!d.initializer && (isErrNew(d.initializer) || /\bfailedRequest\(/.test(d.initializer.getText(sf)))); // a stored error is judged where it is built
+  const isErrNew = (n) => ts.isNewExpression(n) && ts.isIdentifier(n.expression) && /(?:Error|^DOMException)$/.test(n.expression.text);
   for (const n of all) {
     if (isErrNew(n)) {
       const args = n.arguments ?? [];
       if (args.every(FIXED_NODE) || !args.some(fromFailure)) continue; // a fixed sentence, or nothing of the failure itself (a value read from a good answer may be named in a message)
       if (n.expression.text === "ApiError" && helper) continue; // the shell's own error type, which carries the wait itself
       say(n, `an error built from a response by hand: new ${n.expression.text}(${args.map((a) => a.getText(sf)).join(", ").slice(0, 60)})`);
+    } else if (ts.isThrowStatement(n) && n.expression && !isErrNew(n.expression) && !madeError(n.expression) && !/\bfailedRequest\(/.test(n.expression.getText(sf)) && fromFailure(n.expression)) {
+      say(n, `a response is thrown by hand: throw ${n.expression.getText(sf).slice(0, 50)}`);
     } else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
       const o = calleeName(n.expression.expression), m = n.expression.name.text;
-      if (o === "Object" && m === "assign" && n.arguments.length > 1 && n.arguments.slice(1).some(mentions) && (isErrNew(n.arguments[0]) || ts.isIdentifier(n.arguments[0]))) say(n, "Object.assign puts a response on an error by hand");
+      if (o === "Object" && m === "assign" && n.arguments.length > 1 && !(ts.isCallExpression(n.arguments[0]) && calleeName(n.arguments[0].expression) === "failedRequest") && n.arguments.slice(1).some(mentions)) say(n, "Object.assign puts a response on an error by hand");
       if (o === "Promise" && m === "reject" && n.arguments.some(mentions)) say(n, "Promise.reject throws a response body");
     }
   }
@@ -104,6 +114,12 @@ test("R139-01: the parsed scan catches every way round that pass 139 listed, and
     "a destructured alias": 'export async function a(ctx) { const { fetch: go } = ctx.api; const q = await go("/v1/x"); if (!q.ok) throw new Error(`HTTP ${q.status}`); }\n',
     "deps.http": 'export async function h(deps) { const q = await deps.http("/v1/x"); if (!q.ok) throw new Error(await q.text()); }\n',
     "a Response parameter": 'export async function p(q: Response) { if (!q.ok) throw new Error(`HTTP ${q.status}`); }\n',
+    "throw await r.json()": head('  if (!r.ok) throw await r.json();'),
+    "throw r": head('  if (!r.ok) throw r;'),
+    "a thrown object literal": head('  const j = await r.json();\n  if (!r.ok) throw { status: r.status, message: j.message, hint: j.hint };'),
+    "Object.assign({}, ...)": head('  const j = await r.json();\n  if (!r.ok) throw Object.assign({}, { message: j.message, status: r.status });'),
+    "new DOMException": head('  if (!r.ok) throw new DOMException(await r.text());'),
+    "a Response from an imported wrapper": 'import { get } from "./http";\nexport async function w() { const r = await get("/v1/x"); if (!r.ok) throw new Error(`HTTP ${r.status}`); }\n',
     "a view client": 'export async function v(f) { const res = await fetch("/v1/x"); const e = await res.json(); if (!res.ok) throw new ApiError(res.status, e.code, e.message); }\n',
   };
   for (const [name, src] of Object.entries(bypasses)) assert.ok(scan("shell/views/zz.ts", src).length > 0, name + " must fail the scan");
@@ -113,6 +129,9 @@ test("R139-01: the parsed scan catches every way round that pass 139 listed, and
     fixed: head('  if (!r.ok) throw new Error("Could not load.");'),
     "a value of a good answer": head('  const j = await r.json();\n  if (!j.id) throw new Error(`unknown datasource ${j.id}`);'),
     "ApiError with the wait": 'const waitOf = (v) => 0;\nexport async function v(f) { const res = await fetch("/v1/x"); const e = await res.json(); if (!res.ok) throw new ApiError(res.status, e.code, e.message, e.hint, waitOf(res.headers.get("Retry-After"))); }\n',
+    "a caught error rethrown": head('  try { await r.json(); } catch (e) { throw e; }'),
+    "the helper error extended": head('  const j = await r.json();\n  if (!r.ok) throw Object.assign(failedRequest(r, j), { details: j.details });'),
+    "an imported helper used on data": 'import { plain } from "./model";\nexport async function w(e) { const p = plain(e); throw { ...p, text: p.text + "." }; }\n',
     "no request in the file": 'export const m = (j) => { if (!j.ok) throw new Error(j.message); };\n',
   };
   for (const [name, src] of Object.entries(fine)) assert.deepEqual(scan("shell/views/zz.ts", src), [], name);

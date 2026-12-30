@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Failed loads (R140-01 to R140-04): the shell screens' Try again keeps a still label and name while it counts down, only a 429 turns it off, a long error message scrolls in a capped box, and the failed-request scan catches more ways to throw a response.
 - Failed requests (R139-01): the guard that keeps requests on failedRequest now reads the code with the TypeScript parser (any payload name, any ok test, aliases, custom error classes, Promise.reject) and covers the shell screens; a rate refusal on a shell screen shows Try again with a countdown.
 - Pass 20 (X25.p20-1 to p20-5): Sample data, Feedback and the Share dialog speak the shared 429 sentence with a countdown (no repeated server hint, no counts for a list that did not load, Try again in Share); chips, tabs, nav items and icon buttons no longer fade colours at rest; failed-load sentences are normal text and Center shows them once.
 - Failed requests (R138-01 to R138-03): the scan that keeps extensions on `failedRequest` reads whole blocks, any variable name and any error shape; Try again in the kit clamps the wait it is given to 1 to 60 whole seconds; a failure without a message reads "Request failed (404)." again.

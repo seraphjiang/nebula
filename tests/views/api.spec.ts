@@ -83,3 +83,10 @@ test("R139-01: a refusal carries the wait of Retry-After as whole seconds, digit
   assert.equal(await wait("-3"), 0);
   assert.equal(await wait(null), 0);
 });
+
+test("R140-02: only a 429 carries the wait; a 503 or 404 with Retry-After has none", async () => {
+  for (const status of [503, 404, 500]) {
+    const fetchImpl = (async () => new Response(JSON.stringify({ code: "x", message: "no" }), { status, headers: { "Retry-After": "30" } })) as unknown as typeof fetch;
+    try { await createApi({ base: "", headers: () => ({}), fetchImpl }).get("/v1/x"); assert.fail("must reject"); } catch (e) { assert.equal((e as ApiError).retryAfter, 0, String(status)); }
+  }
+});

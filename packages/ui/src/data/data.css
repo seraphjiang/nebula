@@ -70,7 +70,7 @@
 .nbd-error .nb-empty { padding: 28px 20px; }
 .nbd-error-compact .nb-empty { padding: 16px 16px; }
 .nbd-error-hint { display: block; max-width: 60ch; }
-.nbd-error-detail { display: block; margin: 4px auto 0; max-width: 60ch; font-size: var(--nb-text-sm); line-height: 1.5; overflow-wrap: anywhere; color: var(--nb-fg); }
+.nbd-error-detail { display: block; margin: 4px auto 0; max-width: 60ch; font-size: var(--nb-text-sm); line-height: 1.5; overflow-wrap: anywhere; color: var(--nb-fg); max-height: 180px; overflow-y: auto; }
 /* row menu and status dot */
 .nbd-menu-wrap { display: inline-flex; }
 .nbd-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: var(--nb-control-h-sm); height: var(--nb-control-h-sm); padding: 0; border: 1px solid transparent; border-radius: var(--nb-radius); background: transparent; color: var(--nb-muted-fg); cursor: pointer; }
