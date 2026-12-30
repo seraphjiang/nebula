@@ -4023,7 +4023,8 @@ components:
           properties:
             state: { enum: [scheduled, paused, waiting, not_scheduled, unknown], description: "scheduled: an active job runs it. paused: the job is paused. waiting: the job awaits approval. not_scheduled: no job, nothing is checked. unknown: the caller has no right to read the job (or it could not be read), so it is not known whether it runs; this is never shown as not_scheduled." }
             jobId: { type: string }
-            reason: { type: string }
+            reason: { type: string, description: "Nebula's own wording for the state; never text a person typed" }
+            reasonGiven: { type: string, maxLength: 200, description: "The reason the person who paused the job typed, cleaned and cut to 200 characters. Show it labelled (Reason given), never as Nebula's own sentence." }
             nextRun: { type: string, format: date-time }
         version: { type: integer }
         createdBy: { type: string }
