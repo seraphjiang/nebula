@@ -1663,3 +1663,50 @@ None against pass 19.
 2. Segmented buttons do not fade colour at the scheme switch (X25.p20-4).
 3. Failed-load sentences are set as text, once per page (X25.p20-5).
 4. Zero serious axe, console clean apart from the Traces fake-Prometheus 502, ratchet holds, first-run at least 12% at 1440.
+
+## Pass 21 (2026-12-30)
+
+### Method and limits
+
+Build: current main 5fe6073a (b08be8b9 plus p50a and the R147-01 migration), merged into this worktree and built here, run as my own real server with the center switched on (test mode off, auth on, fake data). It is not the live site. One browser context at a time (the machine was running a test batch); no test group was run. Walked at 1440 light, 1440 dark and 390 light (80 loads of 20 routes by the sweep). Not reached: the store.version_blocked notice, which needs a registry that offers a version this build cannot take, and the ErrorState tab stop beyond one check (on a rate-limited Jobs page the disabled Try again is skipped by Tab and focus goes on to the help button and the nav, as it should while the button is off). Not reviewed: what remove-person does on the server; the page side is below.
+
+### Metrics against pass 20
+
+| Measure | Pass 20 | Pass 21 |
+|---|---|---|
+| Median content ratio (74 screens) | 38% | 38%, no screen moved 3 points |
+| Jobs / Alerting / Center first-run at 1440 | 13% / 13% / 17% | unchanged |
+| Task steps, median (75 runs) | 2 | 2, none changed (find, configure, correlate rows identical) |
+| Task time, median | 343 ms | 351 ms |
+| Smallest target at 390 / at 1440 | 40 px / 18 px | 40 px / 18 px |
+| Sweep, 80 loads | 0 axe, no sideways scroll | 0 axe, no sideways scroll |
+| Console | Traces 502 (fake Prometheus) | clean (no Traces source on this server) |
+| Density ratchet | pass | pass (exit 0) |
+| Task failures | 1 (load flake) | 0 |
+
+### Findings (ranked)
+
+| Id | Severity | Rank | Where | What a user experiences | Evidence |
+|---|---|---|---|---|---|
+| X25.p21-1 | **major** | 1 | Extensions > Trust, "Trust key" | The field says "Public key (contents of the .pub file)", but it is a one-line text input. Pasting the two-line .pub file that `nebula ext keygen` wrote joins the lines and the server refuses it: "publicKey is not a minisign public key Pass the contents of the publisher's .pub file or its base64 line." (a code word, no full stop, and it blames the thing the person did as the label told them). The same text works through the API. Only the second line alone gets through. | shots/p21-01-trust-paste-refused.jpg, video/p21-trust-key-paste-refused.webm |
+| X25.p21-2 | minor | 2 | Center > Review, right after Publish | The moment a version is published, its detail swaps to "No comparison is available." and "No scan result." (and stays so until the page is reopened from the list, which then shows the diff and the "1 medium" scan again). The reviewer who just published reads that nothing was compared or scanned. | shots/p21-04-center-after-publish.jpg, video/p21-center-publish-loses-diff.webm |
+| X25.p21-3 | minor | 3 | Center review diff, "New things it contributes" | The new rows are printed as code: "datasourceType:acme-db", "queryLanguage:acmeql" (and for points "points:<id> <hash>"); no sentence says what a data source type or a query language lets the extension do, unlike the permission rows beside them ("Call api.acme.example over the network"). Egress hosts ("Notifications now go to") and raised server limits ("Higher limits for its server part") read well; I could not get detectors or limits into a package without a server part. | shots/p21-03-center-review-contrib.jpg |
+| X25.p21-4 | minor | 4 | Center > Review, diff of a queued version | The diff is fixed when the version is submitted: after 1.0.0 was published, queued 1.2.0 still said "First version of this extension: it needs a full read" and listed help:viewer as a new permission although 1.0.0 already had it. A reviewer is told the wrong baseline. | shots/p21-03-center-review-contrib.jpg |
+| X25.p21-5 | minor (gap) | 5 | Access (no page) | Remove a person is API only and the gap is real: no Access page, Settings page or admin page offers it (checked people, users, groups, Settings). An administrator who must remove someone has to call DELETE /v1/auth/users/{id}. Needs a "Remove person" action on the Access person row with the step-up and the plain reason the API asks for. | no screen to capture; checked by walking /access, /access/groups, /settings and the controls on each |
+| X25.p21-6 | nit | 6 | Center review | An administrator who is also the submitting publisher sees Approve, then after confirming learns "You cannot review your own submission. Another administrator has to approve it." The buttons stay on; it would be kinder to say it before the click, as Approvals now does for `use`. | /tmp only (text from the walk) |
+
+### What held up
+
+The Trusted keys table has the new column and says what it means: "Every extension (you trusted this key yourself)", no sideways scroll at 390, readable in dark (shots/p21-02-trust-light-1440.jpg). The review diff shows the egress and contribution rows with the standard care banner and tone. The pass 20 rate-limit findings are closed: Sample data now shares the sentence and the countdown (Available in 11 s down to Try again), Feedback no longer prints the Retry-After hint, and the Share dialog opens with a Try again countdown on a 429 and says "Nebula had a problem answering. Try again in a moment." on a 500 (no promise of details). The second administrator approve path still works.
+
+### Regressions
+
+None against pass 20.
+
+### Raised bar for pass 22
+
+1. The Trust field takes a pasted .pub file (two lines) and its error says what to do without a code word (X25.p21-1).
+2. A just published version keeps its diff and scan on screen (X25.p21-2); the diff compares against what is published now (X25.p21-4).
+3. Contribution rows read as sentences (X25.p21-3).
+4. Remove person is on the Access person row (X25.p21-5).
+5. Zero serious axe, clean console, ratchet holds.
