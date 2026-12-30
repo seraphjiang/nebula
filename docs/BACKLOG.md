@@ -1384,3 +1384,8 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] X25.p17-3 (major): Alerts banner "A group waits for approval, so nothing is being checked" is wrong for a paused group or a paused/waiting job.
 - [ ] X25.p17-5 (major): second admin is offered "Review and approve"; dialog lists 1 query while the card says 2 rules; Approve fails "Only an administrator can change access" (real answer forbidden_resource).
 - [ ] X25.p17-4/6/7/8/9/10/11/12/13/14/15/16 (minor and nits): group pause reason only on Rules, job pause says "paused" twice, Jobs row says Active for a paused group; approve dialog contradiction; alerting first-run steps outside card; Home fresh install orange "!"; phone top bar title (= p16-6); query-rate error wording and Retry wait (= p16-9); focus lost after Approve group; no setup-person browser test and no problemText per-code test; nits per the doc.
+
+## Reviewer pass 121 (accepted nits)
+- [ ] R121-01: esbuild preflight also requires the node_modules/esbuild JS package version to equal the lockfile's (not just the platform binary).
+- [ ] R121-02: setup-person drill: make buildBinary interruptible (kill during the Go build), and stopAll must confirm a recorded pid is still its own child before signalling; the signal test should not depend on pgrep//proc where avoidable.
+- [ ] R121-03: cleanGiven drops the field when no letter or digit remains (Hangul fillers, Braille blank, non-ASCII spaces), so the page never shows "Reason given:" with nothing after it.
