@@ -187,8 +187,14 @@ func (s *authzServer) Setup(username, password string) []string {
 	tok := out[i+len(`"token":"`):]
 	tok = tok[:strings.Index(tok, `"`)]
 	s.mustStatus(s.t, "first run setup", s.Do("POST", "/auth/setup", "", map[string]string{"token": tok, "username": username, "password": password}), 201)
+	return s.SignIn(username, password)
+}
+
+// SignIn logs a local user in on a server from startRealServer and returns the session cookie and CSRF token as headers for Do.
+func (s *authzServer) SignIn(username, password string) []string {
+	s.t.Helper()
 	lg := s.Do("POST", "/auth/login", "", map[string]string{"username": username, "password": password})
-	s.mustStatus(s.t, "first administrator login", lg, 200)
+	s.mustStatus(s.t, "login "+username, lg, 200)
 	csrf, _ := lg.JSON["csrfToken"].(string)
 	for _, c := range lg.Header.Values("Set-Cookie") {
 		if strings.HasPrefix(c, "nebula_session=") {
@@ -197,4 +203,11 @@ func (s *authzServer) Setup(username, password string) []string {
 	}
 	s.t.Fatalf("no session cookie: %v", lg.Header)
 	return nil
+}
+
+// AddUser makes another local user with the given roles, as the administrator whose session headers are by, and returns that user's session headers.
+func (s *authzServer) AddUser(by []string, username, password string, roles ...string) []string {
+	s.t.Helper()
+	s.mustStatus(s.t, "create "+username, s.Do("POST", "/v1/auth/users", "", map[string]any{"username": username, "password": password, "roles": roles}, by...), 201)
+	return s.SignIn(username, password)
 }

@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // X25.p16-1 on a real server: no dev mode, no test mode, real sign-in, the first administrator holds only the `admin` role, and the operator set the
 // interim level to `open` (NEBULA_SERVICEIDENTITY_LEVEL=open, the level at which identities and group approval work without step-up, which does not
@@ -108,5 +111,52 @@ func TestRealServerApprovalResolvesADataSourceNameOrID(t *testing.T) {
 		if ap := do("POST", "/v1/alerting/groups/"+gid+"/approve", map[string]any{"hash": hash}); ap.Status != c.want {
 			t.Errorf("rule on %q: approve answered %d (%s), want %d", c.ref, ap.Status, ap.Raw, c.want)
 		}
+	}
+}
+
+// X25.p18-1 / X25.p24-edge on a real server: the first administrator makes a group shared with every administrator that runs as an identity only they own. A second
+// administrator reads the group and every rule but may not use the identity: the group view says so, approving (dry run too) is refused naming the missing right,
+// nothing is scheduled, and no rule or query text is in the refusal. The identity's owner grants use with the documented call and the same approval then works.
+func TestRealServerSecondAdministratorNeedsUseOfTheIdentity(t *testing.T) {
+	s := startRealServer(t, "NEBULA_SERVICEIDENTITY_LEVEL=open")
+	root := s.Setup("root", "Setup-person-pass-2026-xyz!")
+	second := s.AddUser(root, "second", "Second-admin-pass-2026-xyz!", "admin")
+	as := func(h []string) func(m, p string, b any) authzResp {
+		return func(m, p string, b any) authzResp { return s.Do(m, p, "", b, h...) }
+	}
+	do, do2 := as(root), as(second)
+	dsr := do("POST", "/v1/datasources", map[string]any{"name": "alert-ds", "type": "static", "config": map[string]any{}})
+	s.mustStatus(t, "datasource", dsr, 201)
+	dsID, _ := dsr.JSON["id"].(string)
+	idr := do("POST", "/v1/service-identities", map[string]any{"name": "alert-eval", "purpose": "evaluate alerts", "purposeKind": "alert", "scopes": []string{"query"}, "datasources": []string{dsID}})
+	s.mustStatus(t, "identity", idr, 200)
+	id, _ := idr.JSON["id"].(string)
+	gr := do("POST", "/v1/alerting/groups", map[string]any{"name": "Core checks", "interval": "1m", "identity": id, "shared": true})
+	s.mustStatus(t, "shared group", gr, 200)
+	gid, _ := gr.JSON["id"].(string)
+	s.mustStatus(t, "shared rule", do("POST", "/v1/alerting/rules", map[string]any{"group": gid, "name": "Secret rule name", "shared": true, "expr": map[string]any{"kind": "query", "datasource": dsID, "query": "secret_query_text"}, "condition": map[string]any{"op": "gt", "value": 1, "reduce": "last"}, "severity": "critical"}), 200)
+
+	g := do2("GET", "/v1/alerting/groups/"+gid, nil)
+	s.mustStatus(t, "the second administrator reads the shared group", g, 200)
+	hash, _ := g.JSON["hash"].(string)
+	if ap, _ := g.JSON["approve"].(map[string]any); ap == nil || ap["can"] != false || ap["reason"] != "identity_use_missing" {
+		t.Fatalf("the view says approving is not possible and why: %s", g.Raw)
+	}
+	for _, path := range []string{"/v1/alerting/groups/" + gid + "/approve?dryRun=true", "/v1/alerting/groups/" + gid + "/approve"} {
+		ap := do2("POST", path, map[string]any{"hash": hash})
+		if ap.Status != 403 || ap.JSON["code"] != "forbidden_resource" || !strings.Contains(string(ap.Raw), `"serviceIdentity"`) {
+			t.Errorf("%s: want 403 naming the missing use: %d %s", path, ap.Status, ap.Raw)
+		}
+		if strings.Contains(string(ap.Raw), "Secret rule name") || strings.Contains(string(ap.Raw), "secret_query_text") {
+			t.Errorf("%s: the refusal leaks rule text: %s", path, ap.Raw)
+		}
+	}
+	if js := items(do("GET", "/v1/jobs", nil)); len(js) != 0 {
+		t.Fatalf("nothing is scheduled by a refused approval: %v", js)
+	}
+	// the owner grants use, and the same approval works
+	s.mustStatus(t, "grant use", do("PUT", "/v1/resources/core.serviceidentity/"+id+"/grants", map[string]any{"kind": "user", "principal": "second", "level": "use"}), 200)
+	if ap := do2("POST", "/v1/alerting/groups/"+gid+"/approve", map[string]any{"hash": hash}); ap.Status != 200 {
+		t.Fatalf("approve after the grant: %d %s", ap.Status, ap.Raw)
 	}
 }

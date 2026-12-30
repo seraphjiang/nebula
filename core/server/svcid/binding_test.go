@@ -636,3 +636,34 @@ func TestStandingGivesTheNameOnlyToWhoCanSeeIt(t *testing.T) {
 		t.Error("use was granted")
 	}
 }
+
+// X25.p24-edge: a person who holds `use` but not `read` on an identity can have approval work checked against it (CanQuery), and use does not become read for anything
+// else; a person without use is refused, and a missing identity answers like an unseen one.
+func TestCanQueryNeedsUseNotRead(t *testing.T) {
+	e, a, x := openEnv(t)
+	dsID := x.Datasources.Slice()[0]
+	user := tenant.Principal{AuthMethod: tenant.AuthSession, TenantID: "A", UserID: "uma", Roles: []string{"editor"}, Scopes: []string{"read", "write"}}
+	e.people.set(user)
+	e.w.Person("A", "uma", nil, "read", "write")
+	if _, err := e.svc.CanQuery(as(user), user, x.ID, dsID); err == nil {
+		t.Fatal("no grant: refused")
+	}
+	if err := e.w.Share(authz.FromTenant(a), authz.Ref{Tenant: "A", Type: authz.ServiceIdentityType, ID: x.ID}, authz.KindUser, "uma", authz.Use); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Get(as(user), x.ID); err == nil {
+		t.Fatal("use alone must not let the person read the identity")
+	}
+	if ok, err := e.svc.CanQuery(as(user), user, x.ID, dsID); err != nil || !ok {
+		t.Errorf("use without read answers the query check: %v %v", ok, err)
+	}
+	if ok, err := e.svc.CanQuery(as(user), user, x.ID, "other-ds"); err != nil || ok {
+		t.Errorf("a data source the identity does not hold: %v %v", ok, err)
+	}
+	if _, err := e.svc.CanQuery(as(user), user, "si_nope", ""); err == nil {
+		t.Error("an unknown identity")
+	}
+	if _, err := e.svc.Lookup(as(user), user, x.ID); err != nil {
+		t.Errorf("lookup after use: %v", err)
+	}
+}

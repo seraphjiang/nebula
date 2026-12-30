@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"slices"
 	"sync"
 	"time"
 
@@ -111,15 +110,11 @@ func init() {
 				}
 				return id, err
 			}
-			o.IdentityCanQuery = func(ctx context.Context, _ tenant.Principal, id, ds string) (bool, error) {
+			o.IdentityCanQuery = func(ctx context.Context, p tenant.Principal, id, ds string) (bool, error) {
 				if currentSvcid == nil {
 					return false, apierr.New(503, "unavailable", "service identities are not available on this server", "Ask an operator.")
 				}
-				x, err := currentSvcid.Get(ctx, id)
-				if err != nil {
-					return false, err
-				}
-				return slices.Contains(x.Scopes, "query") && (ds == "" || x.Datasources.Has(ds)), nil
+				return currentSvcid.CanQuery(ctx, p, id, ds)
 			}
 			svc, err := alerting.Open(env.DBDir, o)
 			if err != nil {
