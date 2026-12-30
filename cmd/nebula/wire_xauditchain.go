@@ -215,7 +215,6 @@ type auditWatch struct {
 
 // verify runs a check (tail rows, 0 for all), keeps the state, writes the audit event and raises the alarm on a break.
 func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) audit.Result {
-	was := w.al.State().State
 	r, broke, err := w.al.CheckAndRecord(ctx, w.al.Options(tail))
 	if err != nil {
 		w.log.Error("audit chain check could not run", "trigger", trigger, "err", err)
@@ -227,11 +226,7 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 	}
 	_ = w.al.Record(ctx, audit.Entry{Action: "audit.verify", Target: "audit", Outcome: out, Tenant: audit.SystemTenant, Actor: "system",
 		Detail: map[string]any{"trigger": trigger, "state": r.State, "rows": r.Rows, "full": r.Full, "headSeq": r.HeadSeq, "firstBadSeq": r.BadSeq, "kind": r.Kind, "checkpoints": r.Marks, "anchor": r.Anchor}})
-	if was == audit.StateBroken && r.State == audit.StateOK && currentNotify != nil { // the condition ended: the notices in the inbox say so (p22-5)
-		for _, tn := range w.al.Tenants(ctx) {
-			currentNotify.ResolveNotices(ctx, tn, "audit.chain_broken")
-		}
-	}
+	w.resolveOpen(ctx)
 	if r.State == audit.StateBroken {
 		w.log.Error("AUDIT LOG INTEGRITY CHECK FAILED: the audit log was changed outside the server or its end was removed. Run `nebula audit verify` on the server and treat this as a security incident.",
 			"trigger", trigger, "kind", r.Kind, "firstBadSeq", r.BadSeq, "reason", r.Reason)
@@ -243,6 +238,29 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 		w.notify()
 	}
 	return r
+}
+
+// resolveOpen marks the notices in the inbox resolved whose condition no longer holds (R157-03): the chain notice when the last check came back
+// sound, the row key notice when the row key reads. It looks at the state, not at a change of it inside this process, so it also closes the
+// notices of an earlier process (stop, restore or reseal, start). It is idempotent, and does nothing until the notification service exists:
+// the loop calls it again.
+func (w *auditWatch) resolveOpen(ctx context.Context) {
+	if currentNotify == nil {
+		return
+	}
+	st := w.al.State().State
+	keyOK := w.al.RowKeyError() == nil
+	if st != audit.StateOK && keyOK {
+		return
+	}
+	for _, tn := range w.al.Tenants(ctx) {
+		if st == audit.StateOK {
+			currentNotify.ResolveNotices(ctx, tn, "audit.chain_broken")
+		}
+		if keyOK {
+			currentNotify.ResolveNotices(ctx, tn, "audit.row_key_unreadable")
+		}
+	}
 }
 
 // notify tells the administrators of every workspace once per break, as soon as the notification service exists.
@@ -272,14 +290,16 @@ func (w *auditWatch) notify() {
 }
 
 func (w *auditWatch) loop(ctx context.Context) {
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTimer(2 * time.Second) // the first look is early: a break found at start and a notice of an earlier process are handled at once
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			t.Reset(30 * time.Second)
 		}
+		w.resolveOpen(ctx)
 		w.notify() // a break found at start waits here for the notification service
 		iv := w.cfg.Duration("audit.verify_interval")
 		w.mu.Lock()

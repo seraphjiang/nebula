@@ -208,7 +208,7 @@ func TestStepUpHasItsOwnCounterAndLock(t *testing.T) {
 	}
 	var until2, fails int64
 	_ = e.s.db.QueryRow(`SELECT locked_until, failures FROM stepup_failures`).Scan(&until2, &fails)
-	if until2 != until1 || fails != 5 {
+	if until2 != until1 || fails < 5 { // refused attempts are counted past the limit only to tell them from the allowed ones (R157-01)
 		t.Fatalf("the lock moved: %d -> %d, failures %d", until1, until2, fails)
 	}
 	if r := e.do("GET", "/v1/auth/me", nil, admin.opts()...); r.Status != 200 {
@@ -275,12 +275,12 @@ func TestStepUpFailureWhileLockedDoesNotMoveTheLock(t *testing.T) {
 	_ = admin
 	id := e.userID("root")
 	for i := 0; i < 5; i++ {
-		e.s.stepUpFailed(context.Background(), "acme", id)
+		_, _ = e.s.stepUpReserve(context.Background(), "acme", id)
 	}
 	var until1 int64
 	_ = e.s.db.QueryRow(`SELECT locked_until FROM stepup_failures`).Scan(&until1)
 	e.clk.Add(90 * time.Second)
-	e.s.stepUpFailed(context.Background(), "acme", id) // the raced attempt
+	_, _ = e.s.stepUpReserve(context.Background(), "acme", id) // the raced attempt
 	var until2 int64
 	_ = e.s.db.QueryRow(`SELECT locked_until FROM stepup_failures`).Scan(&until2)
 	if until1 == 0 || until1 != until2 {

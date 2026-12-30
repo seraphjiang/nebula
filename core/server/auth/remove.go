@@ -30,7 +30,8 @@ func (s *Service) ConfirmPassword(ctx context.Context, p tenant.Principal, passw
 	}
 	// Its own counter and lock (p22-1): five wrong confirmation passwords lock the confirmation, for a shorter time, and nothing else. They never
 	// touch the sign-in counter, so someone who holds only a stolen session cannot lock the administrator out of signing in.
-	if err := s.stepUpLocked(ctx, p.TenantID, p.UserID); err != nil {
+	left, err := s.stepUpReserve(ctx, p.TenantID, p.UserID) // the try is taken before the hash is checked (R157-01)
+	if err != nil {
 		var le lockedError
 		if errors.As(err, &le) { // 429 `locked` with the wait; nothing that helps guessing (R152-01)
 			e := apierr.New(http.StatusTooManyRequests, "locked", "too many wrong passwords for this confirmation; try again later", "Wait, or sign in again later. Signing in is not affected.")
@@ -40,7 +41,6 @@ func (s *Service) ConfirmPassword(ctx context.Context, p tenant.Principal, passw
 		return err
 	}
 	if !s.verify(password, u.pwHash) || u.Disabled {
-		left := s.stepUpFailed(ctx, p.TenantID, p.UserID)
 		e := apierr.Forbidden("step_up_required", "confirm your identity again with your own current password", "Enter your password and try again.")
 		e.TriesLeft = &left
 		return e

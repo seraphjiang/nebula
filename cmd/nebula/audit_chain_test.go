@@ -859,3 +859,106 @@ func TestAuditVerifyRouteNeverAnswers429(t *testing.T) {
 		t.Fatalf("a viewer: %d", x.Status)
 	}
 }
+
+// noticeStates reads the admin inbox: kind -> "open" or "resolved", and the unread count.
+func (c *chainSite) noticeStates(root []string) (map[string]string, float64) {
+	c.t.Helper()
+	r := c.s.Do("GET", "/v1/notices", "", nil, root...)
+	c.s.mustStatus(c.t, "notices", r, 200)
+	out := map[string]string{}
+	for _, it := range items(r) {
+		k, _ := it["kind"].(string)
+		if it["resolved"] == true {
+			out[k] = "resolved"
+		} else {
+			out[k] = "open"
+		}
+	}
+	u, _ := r.JSON["unread"].(float64)
+	return out, u
+}
+
+// waitNotice waits for the inbox to show kind in the wanted state (the server looks a moment after start).
+func (c *chainSite) waitNotice(kind, want string) map[string]string {
+	c.t.Helper()
+	var st map[string]string
+	root := c.s.SignIn("root", chainPass) // once: sign-ins are rate limited per address
+	for i := 0; i < 80; i++ {
+		st, _ = c.noticeStates(root)
+		if st[kind] == want {
+			return st
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	c.t.Fatalf("notice %s: want %s, have %v", kind, want, st)
+	return st
+}
+
+// R157-03: the fix flow is stop, repair, start. The new process has no memory of the break, so the notices must be closed from the state of the
+// check, for the chain notice and for the unreadable row key notice, and a later incident opens a fresh unread notice (R157-02 over a restart).
+func TestAuditNoticesResolveAfterARestart(t *testing.T) {
+	c := newChainSite(t)
+	var orig string
+	var seq int64
+	if rd, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "audit.db")+"?mode=ro&_pragma=busy_timeout(5000)"); err != nil {
+		t.Fatal(err)
+	} else {
+		_ = rd.QueryRow(`SELECT seq, target FROM audit_events WHERE seq=(SELECT MAX(seq)-1 FROM audit_events)`).Scan(&seq, &orig)
+		rd.Close()
+	}
+	c.restartAfter(func(db *sql.DB) {
+		if _, err := db.Exec(`UPDATE audit_events SET target='forged' WHERE seq=?`, seq); err != nil {
+			t.Fatal(err)
+		}
+	})
+	c.start()
+	c.waitNotice("audit.chain_broken", "open")
+	// repair the row and restart: a process with no earlier state closes the notice
+	c.s.StopClean()
+	c.cutTo(func(db *sql.DB) {
+		if _, err := db.Exec(`UPDATE audit_events SET target=? WHERE seq=?`, orig, seq); err != nil {
+			t.Fatal(err)
+		}
+	})
+	c.start()
+	if c.healthz() != "ok" {
+		t.Fatalf("the repaired site is %s", c.healthz())
+	}
+	c.waitNotice("audit.chain_broken", "resolved")
+	// the same kind of break again: the notice is open and unread again
+	c.s.StopClean()
+	c.cutTo(func(db *sql.DB) {
+		if _, err := db.Exec(`UPDATE audit_events SET target='forged-again' WHERE seq=?`, seq); err != nil {
+			t.Fatal(err)
+		}
+	})
+	c.start()
+	c.waitNotice("audit.chain_broken", "open")
+	if _, unread := c.noticeStates(c.s.SignIn("root", chainPass)); unread < 1 {
+		t.Fatalf("a repeated break raised no unread notice")
+	}
+	c.s.StopClean()
+	c.cutTo(func(db *sql.DB) {
+		_, _ = db.Exec(`UPDATE audit_events SET target=? WHERE seq=?`, orig, seq)
+	})
+
+	// the row key: unreadable, then readable again after a restart
+	good := copyVault(t, c.dir)
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "vault.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE secrets SET sealed=zeroblob(64) WHERE tenant='_system' AND name='audit/row-key'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	c.start()
+	c.waitNotice("audit.row_key_unreadable", "open")
+	c.s.StopClean()
+	restoreVault(t, c.dir, good)
+	c.start()
+	c.waitNotice("audit.row_key_unreadable", "resolved")
+	if c.healthz() != "ok" {
+		t.Fatalf("after the key is back: %s", c.healthz())
+	}
+}
