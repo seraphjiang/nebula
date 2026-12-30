@@ -1,7 +1,7 @@
 {
-  "_comment": "X2 build-time baseline (tests/perf/build-time.test.mjs), milliseconds, the median of 3 on the 16 vCPU box. shellMs: buildShell into a scratch dir (esbuild). goMs: go build -ldflags '-s -w' ./cmd/nebula with a warm cache. goColdMs: the same with a fresh GOCACHE (recorded by hand, not run by the test). Ceiling: max(2 x baseline, 10 s shell / 60 s go). Re-record with NEBULA_PERF_RECORD=1 and say why in the commit.",
-  "shellMs": 383,
-  "goMs": 1625,
+  "_comment": "X2 build-time baseline (tests/perf/build-time.test.mjs), milliseconds, the median of 3. shellMs: buildShell into a scratch dir (esbuild). goMs: go build -ldflags '-s -w' ./cmd/nebula with a warm cache. goColdMs: the same with a fresh GOCACHE (recorded by hand, not run by the test). `loaded`: the same measured while the box ran 24 busy processes (load average like the full run's 12 to 20). Ceiling of each: max(2 x baseline, floorMs); the floors are set from the loaded numbers (about 3 x the loaded median), so the floor binds on this box. Re-record with NEBULA_PERF_RECORD=1 and say why in the commit.",
+  "shellMs": 72,
+  "goMs": 826,
   "goColdMs": 26187,
   "handTimedMs": {
     "npm run build:ext": 2090,
@@ -10,7 +10,35 @@
   "measuredOn": "2026-12-30",
   "factor": 2,
   "floorMs": {
-    "shellMs": 10000,
-    "goMs": 60000
-  }
+    "shellMs": 1500,
+    "goMs": 30000
+  },
+  "shellSamplesMs": [
+    99,
+    72,
+    66
+  ],
+  "goSamplesMs": [
+    775,
+    853,
+    826
+  ],
+  "loadAverage": 14.2,
+  "loaded": {
+    "shellMs": 284,
+    "goMs": 2783,
+    "shellSamplesMs": [
+      363,
+      284,
+      259
+    ],
+    "goSamplesMs": [
+      4118,
+      2783,
+      2319
+    ],
+    "loadAverage": 24.3,
+    "measuredOn": "2026-12-30"
+  },
+  "_floors": "shellMs 1500: 4x the worst loaded sample (363). goMs 30000: the cold-cache Go build takes 26 s here, and a CI job may build with a cold cache, so the floor covers it; a warm build under load took at most 4.1 s."
 }

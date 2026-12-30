@@ -1467,8 +1467,8 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] X25.flake-16: tests/e2e/isolation.test.mjs "a dialog that re-opens itself from a timer backs off and then stops (R37-03)" failed once in a loaded full run (batch 77), passed alone; timer-based, make it wait on state not on wall clock.
 
 ## Reviewer pass 127 (all accepted)
-- [ ] R127-03 (minor): perf ceilings bind only at the floors (boot 3 s, shell build 10 s, Go build 60 s = ~10x, 26x, 37x baselines, not the 3x/2x the titles claim); record the dropped first boot (empty data dir: migrations, extension install) with its own ceiling or state plainly that the floor is the limit; tighten floors to what a loaded machine really needs, and make titles/docs say the truth.
+- [x] R127-03 (minor, x2perf2): perf ceilings bind only at the floors (boot 3 s, shell build 10 s, Go build 60 s = ~10x, 26x, 37x baselines, not the 3x/2x the titles claim); record the dropped first boot (empty data dir: migrations, extension install) with its own ceiling or state plainly that the floor is the limit; tighten floors to what a loaded machine really needs, and make titles/docs say the truth.
 - [ ] R127-01 (nit): dashboards idle Retry button name "Try <panel> again" does not contain the visible "Retry"; the name also changes every second inside role="alert" (label-in-name vs R125-01 steady name).
 - [ ] R127-02 (nit): the label-in-name test reads name and text in two awaits (a tick can fail it) and can pass vacuously if the name is null; read both in one evaluate and assert non-null.
-- [ ] R127-04 (nit): build-time test runs in the quick unit group (3 shell builds + 3 Go builds) and stdio:"ignore" hides compile errors; move to a slower group or trim, and show stderr on failure.
-- [ ] R127-05 (nit): paint spec reads `ready` after the FCP wait loop; a late paint can inflate it by up to 5 s; read each timing at its own moment.
+- [x] R127-04 (nit, x2perf2): build-time test runs in the quick unit group (3 shell builds + 3 Go builds) and stdio:"ignore" hides compile errors; move to a slower group or trim, and show stderr on failure.
+- [x] R127-05 (nit, x2perf2): paint spec reads `ready` after the FCP wait loop; a late paint can inflate it by up to 5 s; read each timing at its own moment.

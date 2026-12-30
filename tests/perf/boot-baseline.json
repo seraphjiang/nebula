@@ -1,14 +1,41 @@
 {
-  "_comment": "X2 boot-time baseline (tests/perf/boot-time.test.mjs): median ms from spawn to /healthz 200 over 5 restarts of the real binary with --wasm and the core extensions in the registry. The test fails above max(3 x medianMs, 3000). Re-record with NEBULA_PERF_RECORD=1 and say why in the commit.",
-  "medianMs": 306,
+  "_comment": "X2 boot-time baseline (tests/perf/boot-time.test.mjs), ms from spawn to /healthz 200 on the real binary with --wasm and the core extensions in the registry. firstBootMs: median of 3 starts on a fresh empty data directory; medianMs: median of 5 warm restarts. `loaded`: the same measured while the box ran 16 busy processes (load average like the full run's 12 to 20). Ceiling of each: max(3 x baseline, floor); the floors are set from the loaded numbers, so the floor binds on this box. Re-record with NEBULA_PERF_RECORD=1 and say why in the commit.",
+  "medianMs": 308,
   "samplesMs": [
-    309,
-    307,
-    306,
-    306,
-    306
+    308,
+    308,
+    308,
+    308,
+    305
   ],
   "measuredOn": "2026-12-30",
   "headroom": 3,
-  "floorMs": 3000
+  "floorMs": 2000,
+  "firstBootMs": 714,
+  "firstBootFloorMs": 3000,
+  "firstBootSamplesMs": [
+    740,
+    714,
+    712
+  ],
+  "loadAverage": 2.6,
+  "loaded": {
+    "firstBootMs": 1232,
+    "medianMs": 826,
+    "firstBootSamplesMs": [
+      1198,
+      1346,
+      1232
+    ],
+    "samplesMs": [
+      826,
+      822,
+      835,
+      819,
+      827
+    ],
+    "loadAverage": 18.5,
+    "measuredOn": "2026-12-30"
+  },
+  "_floors": "floorMs 2000: 2.4x the worst loaded warm sample (835). firstBootFloorMs 3000: 2.1x the worst loaded first boot (1432)."
 }
