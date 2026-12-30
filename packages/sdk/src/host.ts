@@ -20,8 +20,10 @@ import type { JourneyApi, JourneyService } from "./journey";
 
 /** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
 export class NebulaApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public hint?: string) { super(message); this.name = "NebulaApiError"; }
+  constructor(public status: number, public code: string, message: string, public hint?: string, /** seconds to wait before asking again (Retry-After, at most 60), when the server said */ public retryAfter?: number) { super(message); this.name = "NebulaApiError"; }
 }
+/** X25.p16-9: the Retry-After header as whole seconds: absent or not a number (an HTTP date too) is ignored, a huge wait is capped at 60 s. */
+export const parseRetryAfter = (v: string | null | undefined): number | undefined => (v != null && /^\s*\d+\s*$/.test(v) ? Math.min(60, parseInt(v, 10)) : undefined);
 
 export interface AuditEntry { at: number; extension: string; kind: "tool" | "action" | "contextProvider" | "renderer" | "slashCommand" | "view" | "point"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
 /** The agent part of a manifest's `contributes`: what an extension declared. */
@@ -430,7 +432,7 @@ export function createHostContext(d: HostDeps): HostContext {
     if (r.status === 204) return undefined;
     let j: any = undefined; // eslint-disable-line @typescript-eslint/no-explicit-any
     try { j = await r.json(); } catch { /* not JSON */ }
-    if (!r.ok) throw new NebulaApiError(r.status, j?.code ?? "http_" + r.status, j?.message ?? `request failed (${r.status})`, j?.hint);
+    if (!r.ok) throw new NebulaApiError(r.status, j?.code ?? "http_" + r.status, j?.message ?? `request failed (${r.status})`, j?.hint, parseRetryAfter(r.headers?.get("Retry-After")));
     return j as T;
   };
   const enc = encodeURIComponent;

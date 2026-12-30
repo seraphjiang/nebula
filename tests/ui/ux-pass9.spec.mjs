@@ -59,17 +59,27 @@ test("P9-11: Share offers the group names and shows a group by its name", async 
   await context.close();
 });
 
-test("P9-12 and P9-13: on a phone the closed drawer casts no shadow and the top bar has no clipped title", async ({ browser }) => {
-  const { page, context } = await open(browser, "/dashboards", 390);
-  const d = await page.evaluate(() => {
-    const s = document.querySelector(".nb-sidebar"), c = document.querySelector(".nb-crumbs");
-    return { shadow: getComputedStyle(s).boxShadow, crumbs: getComputedStyle(c).display, open: document.querySelector(".nb-app").dataset.navOpen };
-  });
-  expect(d.open).not.toBe("true");
-  expect(d.shadow).toBe("none");
-  expect(d.crumbs).toBe("none");
-  await expect(page.locator("h1").first()).toBeVisible();
-  await context.close();
+test("P9-12 and P9-13, X25.p17-9: on a phone the closed drawer casts no shadow and the top bar names the page, ending in an ellipsis when it is long", async ({ browser }, testInfo) => {
+  for (const [path, name] of [["/dashboards", "Dashboards"], ["/jobs", "Jobs"]]) {
+    const { page, context } = await open(browser, path, 390);
+    const d = await page.evaluate(() => {
+      const s = document.querySelector(".nb-sidebar"), c = document.querySelector(".nb-crumbs"), t = c.querySelector("[aria-current=page]"), bar = document.querySelector(".nb-topbar");
+      return { shadow: getComputedStyle(s).boxShadow, crumbs: getComputedStyle(c).display, open: document.querySelector(".nb-app").dataset.navOpen, text: t.textContent, title: t.title, barScroll: bar.scrollWidth <= bar.clientWidth + 1, width: c.getBoundingClientRect().width, ellipsis: getComputedStyle(t).textOverflow };
+    });
+    expect(d.open).not.toBe("true");
+    expect(d.shadow).toBe("none");
+    expect(d.crumbs).not.toBe("none");
+    expect(d.text).toBe(name); expect(d.title).toBe(name);
+    expect(d.barScroll).toBe(true);
+    expect(d.width).toBeGreaterThan(60); expect(d.ellipsis).toBe("ellipsis");
+    await expect(page.locator("h1").first()).toBeVisible();
+    // evidence: the bar as it was (the title hidden) and as it is
+    await page.addStyleTag({ content: ".nb-crumbs{display:none !important}" });
+    await testInfo.attach(`topbar-before-${name}-390.png`, { body: await page.screenshot({ clip: { x: 0, y: 0, width: 390, height: 120 } }), contentType: "image/png" });
+    await page.addStyleTag({ content: ".nb-crumbs{display:block !important}" });
+    await testInfo.attach(`topbar-after-${name}-390.png`, { body: await page.screenshot({ clip: { x: 0, y: 0, width: 390, height: 120 } }), contentType: "image/png" });
+    await context.close();
+  }
 });
 
 test("P9-15: Sign out is a labelled button with an icon, and the sign-in page says what happened", async ({ browser }) => {

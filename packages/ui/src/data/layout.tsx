@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import { Button, cx } from "../primitives.js";
 import { EmptyState, Icon, Kbd, Skeleton } from "../components.js";
 import { SplitPane } from "../split.js";
@@ -76,13 +77,17 @@ export function Workbench(p: { id: string; sidebar: ComponentChildren; children?
 }
 
 /** A failed load or query: what happened in plain words (the server's message stays visible, it is what you need), and a way to try again. */
-export function ErrorState(p: { title: string; message?: string; hint?: string; onRetry?: () => void; retrying?: boolean; testId?: string; compact?: boolean; actions?: ComponentChildren }) {
+/** `retryAfter`: seconds the server asked to wait (Retry-After); Try again is off and counts down until the wait ends (X25.p16-9). */
+export function ErrorState(p: { title: string; message?: string; hint?: string; onRetry?: () => void; retrying?: boolean; retryAfter?: number; testId?: string; compact?: boolean; actions?: ComponentChildren }) {
   const ref = useDataStyles<HTMLDivElement>();
+  const [wait, setWait] = useState(p.retryAfter ?? 0);
+  useEffect(() => { setWait(p.retryAfter ?? 0); }, [p.retryAfter, p.message]);
+  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(t); }, [wait]);
   return (
     <div ref={ref} class={cx("nbd-error", p.compact && "nbd-error-compact")} role="alert">
       <EmptyState tone="danger" icon="alert-circle" title={p.title}
         description={<>{p.message && <span class="nbd-error-detail" data-testid={p.testId}>{p.message}</span>}{p.hint && <span class="nbd-error-hint">{p.hint}</span>}</>}
-        actions={<>{p.onRetry && <Button size="sm" variant="outline" loading={p.retrying} data-testid="retry" onClick={p.onRetry}><Icon name="refresh" size={14} />Try again</Button>}{p.actions}</>} />
+        actions={<>{p.onRetry && <Button size="sm" variant="outline" loading={p.retrying} disabled={wait > 0} data-testid="retry" onClick={p.onRetry}><Icon name="refresh" size={14} />{wait > 0 ? `Try again in ${wait}s` : "Try again"}</Button>}{p.actions}</>} />
     </div>
   );
 }

@@ -188,10 +188,10 @@ function Results({ x, st, go }: { x: Explorer; st: State; go: (p: string) => voi
     const message = (<>{summary}<ErrDetails detail={detail} /></>) as never;
     const toSources = <Button size="sm" variant="outline" data-testid="test-connection" onClick={() => go("/settings/datasources")}>Open data sources</Button>;
     if (st.errKind === "datasource") return (
-      <ErrorState title={`${x.ds()?.name ?? "The data source"} did not answer`} message={message} hint="Your search is kept." testId="error-datasource" onRetry={() => void x.run()}
+      <ErrorState title={`${x.ds()?.name ?? "The data source"} did not answer`} message={message} hint="Your search is kept." testId="error-datasource" retryAfter={st.retryAfter} onRetry={() => void x.run()}
         actions={<>{toSources}{st.datasources.length > 1 && <Button size="sm" variant="ghost" data-testid="switch-datasource" onClick={() => (document.activeElement as HTMLElement | null)?.blur()}>Switch data source above</Button>}</>} />
     );
-    return <ErrorState title={st.errKind === "denied" ? "You cannot run this search" : refused ? "The data source refused this search" : "The search failed"} message={message} hint={refused ? "Your search is kept." : undefined} testId="error" onRetry={refused ? undefined : () => void x.run()} actions={refused ? toSources : undefined} />;
+    return <ErrorState title={st.errKind === "denied" ? "You cannot run this search" : refused ? "The data source refused this search" : "The search failed"} message={message} hint={refused ? "Your search is kept." : undefined} testId="error" retryAfter={st.retryAfter} onRetry={refused ? undefined : () => void x.run()} actions={refused ? toSources : undefined} />;
   }
   if (!st.out) return <ChartPanel title="Events" loading skeletonHeight={180} testId="loading" />;
   const frames = st.out.frames;

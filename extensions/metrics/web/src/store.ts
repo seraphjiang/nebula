@@ -22,7 +22,7 @@ export interface State {
   loading: boolean; ready: boolean; setupError: string;
   datasources: Ds[]; dsId: string; queries: Q[]; active: string; cursor: number;
   mode: Mode; range: Range; step: string; unit: string; kind: Kind;
-  status: "idle" | "running" | "ok" | "error"; error: string; errors: Record<string, string>; results: Record<string, QResult>;
+  status: "idle" | "running" | "ok" | "error"; error: string; /** seconds the server asked to wait before asking again (a 429), the longest of the failed queries */ retryAfter: number; errors: Record<string, string>; results: Record<string, QResult>;
   analyses: Record<string, Analysis | null>; metrics: string[]; labels: string[]; namesNote: string;
   values: { label: string; metric?: string; prefix: string; items: string[] } | null;
   saved: (Saved & { scope: "user" | "tenant" })[]; savedScope: "user" | "tenant"; notice: string; zoomStack: Range[]; runAt: number;
@@ -33,7 +33,7 @@ export interface State {
 }
 const initial: State = {
   loading: true, ready: false, setupError: "", datasources: [], dsId: "", queries: [{ id: "A", text: "" }], active: "A", cursor: 0,
-  mode: "range", range: DEFAULT_RANGE, step: "", unit: "", kind: "line", status: "idle", error: "", errors: {}, results: {}, analyses: {}, metrics: [], labels: [], namesNote: "", values: null,
+  mode: "range", range: DEFAULT_RANGE, step: "", unit: "", kind: "line", status: "idle", error: "", retryAfter: 0, errors: {}, results: {}, analyses: {}, metrics: [], labels: [], namesNote: "", values: null,
   saved: [], savedScope: "user", notice: "", zoomStack: [], runAt: 0,
   qmode: "builder", builder: emptyBuilder(), linked: true, override: null, widened: null, bannerOpen: false,
 };
@@ -257,13 +257,13 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
         try {
           const r = await runPromql(ctx, { datasource: d.id, expr: q.text, mode: s.mode, range, step: s.step, signal: ac.signal });
           return { id: q.id, ok: true as const, res: { series: seriesOf(q.id, r.frames, multi), ms: r.ms, warnings: r.warnings, executed: r.executed, truncated: r.truncated } };
-        } catch (e) { return { id: q.id, ok: false as const, err: errMessage(e) }; }
+        } catch (e) { return { id: q.id, ok: false as const, err: errMessage(e), ra: (e as { retryAfter?: number }).retryAfter ?? 0 }; }
       }));
       if (ac.signal.aborted) return;
       const results: Record<string, QResult> = {}, errors: Record<string, string> = {};
       for (const r of settled) { if (r.ok) results[r.id] = r.res; else errors[r.id] = r.err; }
       const failed = Object.entries(errors);
-      set({ results, errors, status: failed.length === settled.length ? "error" : "ok", error: failed.map(([id, m]) => (multi ? `${id}: ${m}` : m)).join(" | "), runAt: Date.now() });
+      set({ results, errors, retryAfter: Math.max(0, ...settled.map((r) => (r.ok ? 0 : r.ra))), status: failed.length === settled.length ? "error" : "ok", error: failed.map(([id, m]) => (multi ? `${id}: ${m}` : m)).join(" | "), runAt: Date.now() });
       // an empty first result on a short range: widen once to 24 hours, say so, and keep the way back
       const rr = rangeMs(range);
       if (widenNow && !failed.length && !api.allSeries().length && !s.override && rr && rr.to - rr.from < DAY) { scope.widen(range); return api.run(); }

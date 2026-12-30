@@ -5,6 +5,16 @@
 .al-stack { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 12px); min-width: 0; padding-top: 10px; }
 .al-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .al-note { margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); max-width: 70ch; overflow-wrap: anywhere; }
+.al-first { display: grid; gap: var(--nb-space-3, 12px); padding: var(--nb-space-5, 24px); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg, 12px); background: var(--nb-surface, transparent); }
+.al-first-h { margin: 0; font-size: var(--nb-text-xl); font-weight: 650; }
+.al-first-lead { margin: 0; color: var(--nb-muted-fg); }
+.al-first .al-steps { list-style: none; counter-reset: s; margin: 0; padding: 0; max-width: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--nb-space-4, 16px); }
+.al-step { counter-increment: s; display: grid; align-content: start; gap: 8px; padding: var(--nb-space-4, 16px); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-md, 8px); }
+.al-step h3 { margin: 0; font-size: var(--nb-text-md); }
+.al-step h3::before { content: counter(s) ". "; color: var(--nb-muted-fg); }
+.al-step p { margin: 0; color: var(--nb-fg); font-size: var(--nb-text-sm); }
+.al-step .nb-btn, .al-step button { justify-self: start; }
+@media (max-width: 760px) { .al-first .al-steps { grid-template-columns: 1fr; } }
 .al-steps { margin: 0 auto; padding: 0 0 0 1.4em; max-width: 60ch; display: grid; gap: var(--nb-space-2, 6px); color: var(--nb-fg); font-size: var(--nb-text-sm); }
 .al-ok { margin: 0; color: var(--nb-success-fg, var(--nb-fg)); font-size: var(--nb-text-sm); }
 .al-err { margin: 0; color: var(--nb-danger); font-size: var(--nb-text-sm); overflow-wrap: anywhere; }

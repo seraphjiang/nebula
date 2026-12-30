@@ -1437,3 +1437,10 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R123-01 (nit, p19a; TestRuleDryRunRefusesWhatTheRealCallRefuses, mutation `&& !req.DryRun` fails it): pin the rule dry-run create check with a test (editor with write on a workspace group sends shared:true as a dry run; mutation `&& !req.DryRun` must fail).
 - [x] R123-02 (nit, p19a; the shared group-state sentence, test in tests/unit/firing.test.mjs): UI says something when `schedule.reasonDropped` is true ("A reason was given but it has no readable text.").
 - [x] R123-03, R123-04 (lane font1): `scripts/subset-font.sh` records the upstream Inter 4.001 release (v4.1 zip sha256) and the pinned Fontsource source file, keeps name IDs 0, 5, 13, 14; `tests/unit/font.test.mjs` decodes the woff2 (wght 400-700, features, names, cmap inside the css unicode-range) and fails on any font-weight outside 400-700 in shell, packages/ui and extensions. The "48 KB" mentions in build.mjs and DESIGN.md are fixed. Shell gzip 284,610 -> 284,890 B (name table), vanilla wire budget 141,300 -> 141,600.
+
+## Pass 20 / p20a (UI)
+
+- [x] X25.p16-9 / p17-10: Retry-After through the SDK to ErrorState (disabled with a countdown); wired in Explorer and Metrics. Open: Trace and Dashboards hold plain strings or many catch sites and are not wired.
+- [x] X25.p16-6 / p17-9: the phone top bar shows the page title.
+- [ ] X25.p17-4: not done on purpose. The job record cannot say a group is paused and Jobs has no alerts:read (adding it would be a grant); nothing is guessed.
+- [x] X25.p17-7: first-run card with the three steps, primary button on step 1 (8% to 13% at 1440, 30% to 36% at 390).

@@ -142,3 +142,22 @@ test("RowMenu: opens from the button, arrows move, Enter selects and closes, Esc
   assert.match(m.q('[data-testid="dot"]').textContent ?? "", /Healthy/);
   m.unmount();
 });
+
+test("ErrorState with retryAfter: Try again is off with a visible countdown and turns itself on when the wait ends (X25.p16-9)", async () => {
+  let n = 0;
+  const m = await mountShadow(<ErrorState title="The query failed" message="too many" retryAfter={2} onRetry={() => { n++; }} />);
+  const btn = () => m.q('[data-testid="retry"]') as HTMLButtonElement;
+  assert.equal(btn().disabled, true);
+  assert.match(btn().textContent ?? "", /Try again in 2s/);
+  await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+  assert.match(btn().textContent ?? "", /Try again in 1s/);
+  await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+  assert.equal(btn().disabled, false);
+  assert.equal((btn().textContent ?? "").trim(), "Try again");
+  await click(btn());
+  assert.equal(n, 1);
+  m.unmount();
+  const none = await mountShadow(<ErrorState title="x" onRetry={() => undefined} />);
+  assert.equal((none.q('[data-testid="retry"]') as HTMLButtonElement).disabled, false, "no wait asked: on at once");
+  none.unmount();
+});

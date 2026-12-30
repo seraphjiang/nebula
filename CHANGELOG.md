@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- p20a (UI): a query-rate refusal carries Retry-After (capped at 60 s, ignored when absent or not a number) from the SDK host error to the page; Explorer and Metrics show Try again disabled with "Try again in Ns" until the wait ends. The phone top bar shows the current page title (ellipsis, full title in the title attribute). The Alerting first-run card holds the three steps with the primary button on step 1 (first-run content 8% to 13% at 1440, 30% to 36% at 390). Jobs does not say a group is paused: the job record cannot say it and Jobs has no alerts:read, so nothing is guessed.
 - R123-01, R123-02 (p19a): a test pins the rule dry-run create check (an editor with write on a workspace group is refused `shared: true` as a dry run and for real, and nothing is stored); the shared group-state sentence says "A reason was given but it has no readable text." when `schedule.reasonDropped` is true (a paused job whose typed reason had nothing readable left).
 - Shell font (R123-03, R123-04): the subset keeps the font's copyright, version and licence name entries (+296 B), the script records the upstream Inter 4.001 release hash, and the unit test decodes the woff2 (axis, features, names, cmap) and fails on any font-weight outside 400-700.
 

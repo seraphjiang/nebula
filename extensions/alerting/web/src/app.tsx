@@ -113,15 +113,21 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
   const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "failing" ? "Nothing is firing among the rules that could be checked." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : cov.kind === "unknown" ? "You cannot see whether the groups are being checked." : "Nothing is being checked yet.";
   if (cov.kind === "none" && !data.instances.length) return ( // X25.p16-5: the first screen says it once, with the three first steps, and offers no filter for a list that is empty
     <div class="al-stack" data-testid="tab-alerts">
-      <div data-testid="coverage" data-kind="none">
-        <EmptyState icon="alert-triangle" title="No alerts to watch yet" description="Nothing is being checked because there is no rule group. Three steps set it up:"
-          actions={<Button size="sm" onClick={() => toTab("rules")} data-testid="coverage-rules">Create a group on the Rules tab</Button>} />
+      <section class="al-first" data-testid="coverage" data-kind="none" aria-labelledby="al-first-h">
+        <h2 id="al-first-h" class="al-first-h">No alerts to watch yet</h2>
+        <p class="al-first-lead">Nothing is being checked because there is no rule group. Three steps set it up, one after the other.</p>
         <ol class="al-steps" data-testid="coverage-text">
-          <li>{can.admin ? <>Make a service identity for alerts that may run queries. <Button variant="ghost" size="sm" onClick={() => go("/access/identities")} data-testid="coverage-identity">Open Access</Button></> : "Ask an administrator for a service identity for alerts that may run queries."}</li>
-          <li>Make a rule group that runs as it, then add a rule to the group.</li>
-          <li>{can.admin ? "Approve the group in Access." : "An administrator approves the group in Access."}</li>
+          <li class="al-step"><h3>Make a service identity</h3>
+            <p>{can.admin ? "The checks run as a service identity made for alerts, with the right to run queries on the data sources the rules read. It is made in Access." : "Ask an administrator for a service identity for alerts that may run queries."}</p>
+            {can.admin && <Button size="sm" onClick={() => go("/access/identities")} data-testid="coverage-identity">Make an identity in Access</Button>}</li>
+          <li class="al-step"><h3>Make a group and a rule</h3>
+            <p>Make a rule group that runs as that identity, then add a rule to it: a query, a limit, and how long it must hold before it fires.</p>
+            <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">Go to the Rules tab</Button></li>
+          <li class="al-step"><h3>Approve the group</h3>
+            <p>{can.admin ? "Approving lets the queries run on their own. It is decided in Access, with the exact queries in front of you." : "An administrator approves the group in Access, with the exact queries in front of them."}</p>
+            {can.admin && <Button size="sm" variant="outline" onClick={() => go("/access/approvals")} data-testid="coverage-approvals">Open Approvals</Button>}</li>
         </ol>
-      </div>
+      </section>
     </div>
   );
   return (
