@@ -132,17 +132,32 @@ func (s *Service) CreateRule(ctx context.Context, req RuleRequest) (*RuleView, e
 	}
 	now := s.o.Now().UTC()
 	row := &RuleRow{Tenant: p.TenantID, Body: r, State: state, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now}
+	ref := authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType, ID: r.ID}
+	workspace := false
+	owner, found, _ := s.o.Authz.Exists(ctx, authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: g.ID})
+	groupIsWorkspace := found && owner == ""
+	if req.Shared != nil && *req.Shared {
+		// R122-02: a workspace rule inside a private group would let another administrator read its query by id while the group stays hidden; the group is the unit of
+		// review, so a rule can be a workspace object only in a workspace group
+		if !groupIsWorkspace {
+			return nil, apierr.Validation("a shared rule belongs in a shared group", "Make the group shared first, or leave the rule private.", apierr.Detail{Path: "shared", Issue: "group_not_shared"})
+		}
+		workspace = true
+	} else if req.Shared == nil && groupIsWorkspace {
+		workspace = s.o.Authz.Can(ctx, authz.FromTenant(p), authz.CreateShared, authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType}).Allow
+	}
+	// R122-04: a dry run answers what the real call would, including the right to create: create_shared for a workspace object, create otherwise
+	act := authz.Create
+	if workspace {
+		act = authz.CreateShared
+	}
+	if d := s.o.Authz.Can(ctx, authz.FromTenant(p), act, authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType}); !d.Allow {
+		return nil, denialFor(d, authz.AlertRuleType, act)
+	}
 	if req.DryRun {
 		return viewRule(row), nil
 	}
-	ref := authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType, ID: r.ID}
-	workspace := false
-	if req.Shared != nil {
-		workspace = *req.Shared
-	} else if owner, found, _ := s.o.Authz.Exists(ctx, authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: g.ID}); found && owner == "" {
-		workspace = s.o.Authz.Can(ctx, authz.FromTenant(p), authz.CreateShared, authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType}).Allow
-	}
-	err = s.auditThen(ctx, audit.Entry{Action: "alerting.rule.create", Target: "rule/" + r.ID, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"group": g.ID, "name": r.Name, "state": state, "hash": r.BindingHash()}}, func() error {
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.rule.create", Target: "rule/" + r.ID, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"group": g.ID, "name": r.Name, "state": state, "hash": r.BindingHash(), "workspace": workspace}}, func() error {
 		if err := s.o.Authz.Create(ctx, authz.FromTenant(p), ref, authz.CreateOpts{Workspace: workspace}); err != nil {
 			return err
 		}

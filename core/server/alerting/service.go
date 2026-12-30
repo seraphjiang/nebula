@@ -114,8 +114,10 @@ type Schedule struct {
 	Reason string `json:"reason,omitempty"` // fixed wording, never typed by a person
 	// ReasonGiven is the free text the person who paused the job typed (cleaned and cut to 200 characters). It is a separate field so a client labels it
 	// ("Reason given") and never reads it as Nebula's own sentence (R119-03).
-	ReasonGiven string     `json:"reasonGiven,omitempty"`
-	Next        *time.Time `json:"nextRun,omitempty"`
+	ReasonGiven string `json:"reasonGiven,omitempty"`
+	// ReasonDropped is true when the person who paused the job typed a reason that has no letter or digit left after cleaning, so reasonGiven is absent on purpose.
+	ReasonDropped bool       `json:"reasonDropped,omitempty"`
+	Next          *time.Time `json:"nextRun,omitempty"`
 	// CanReadJob and CanWriteJob say what the caller may do with the evaluation job (JobID) itself: the Jobs page lists it for a person who can read it, and only a
 	// person who can write it may pause, resume or approve it there. Both are false when there is no job or the caller has no standing on it (X25.p17-2).
 	CanReadJob  bool `json:"canReadJob"`
@@ -593,7 +595,9 @@ func scheduleFromJob(ji JobInfo) *Schedule {
 	case "paused":
 		sc.State, sc.Reason = "paused", "The evaluation job is paused."
 		if ji.ReasonByPerson {
-			sc.ReasonGiven = cleanGiven(ji.Reason)
+			if sc.ReasonGiven = cleanGiven(ji.Reason); sc.ReasonGiven == "" && strings.TrimSpace(ji.Reason) != "" {
+				sc.ReasonDropped = true // a reason was typed but nothing readable is left of it (symbols or blanks only): a page can say so instead of showing nothing (R122-06)
+			}
 		}
 	case "pending_review":
 		sc.State, sc.Reason = "waiting", "The evaluation job waits for an approval. Approve the group again, or approve the job in Jobs."
@@ -746,13 +750,21 @@ func (s *Service) CreateGroup(ctx context.Context, req GroupRequest) (*GroupView
 	if err := s.bindOK(ctx, p, body.Identity); err != nil {
 		return nil, err
 	}
+	// R122-04: a dry run answers what the real call would, including the right to create (create_shared for a workspace group)
+	act := authz.Create
+	if req.Shared {
+		act = authz.CreateShared
+	}
+	if d := s.o.Authz.Can(ctx, authz.FromTenant(p), act, authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType}); !d.Allow {
+		return nil, denialFor(d, authz.AlertGroupType, act)
+	}
 	now := s.o.Now().UTC()
 	g := &GroupRow{ID: newID("ag_"), Tenant: p.TenantID, Body: body, State: "pending_review", Version: 1, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now}
 	if req.DryRun {
 		return s.viewGroup(ctx, g)
 	}
 	ref := authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: g.ID}
-	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.create", Target: "group/" + g.ID, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"name": body.Name, "identity": body.Identity, "interval": body.Interval}}, func() error {
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.create", Target: "group/" + g.ID, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"name": body.Name, "identity": body.Identity, "interval": body.Interval, "workspace": req.Shared}}, func() error {
 		if err := s.o.Authz.Create(ctx, authz.FromTenant(p), ref, authz.CreateOpts{Workspace: req.Shared}); err != nil {
 			return err
 		}
@@ -1062,6 +1074,9 @@ func (s *Service) readsAll(ctx context.Context, p tenant.Principal, rs []*RuleRo
 	}
 	n := 0
 	for _, r := range rs {
+		if r.State == "draft" || r.State == "denied" { // an approval covers neither (approvable and the approving transaction skip them), so a private draft must not block it (R122-01)
+			continue
+		}
 		if !readable[r.Body.ID] {
 			n++
 		}

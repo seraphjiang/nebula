@@ -521,6 +521,24 @@ func TestMissingKindPausesJob(t *testing.T) {
 }
 
 // R120-02: only PauseJob records who paused; the mark goes when the state moves on, so a later system pause does not inherit it.
+// R122-05: the reason of a job pause follows the same input rule as the reason of a group pause: no control, zero width or direction characters, no markup, no link.
+func TestPauseReasonIsPlainText(t *testing.T) {
+	e := newEnv(t)
+	a := e.person("A", "alice", "editor")
+	j := e.heartbeat(a, "0 3 * * *")
+	for name, reason := range map[string]string{"markup": "<b>bold</b>", "a link": "see https://example.test/x", "a control": "line\nbreak", "a direction mark": "ok\u202eevil", "a zero width": "a\u200bb", "a backtick": "`x`"} {
+		if _, err := e.s.PauseJob(a, j.ID, e.now().Add(time.Hour), reason); err == nil {
+			t.Errorf("%s accepted as a pause reason: %q", name, reason)
+		}
+	}
+	if st, _ := e.s.Status(a, j.ID); st.State != StateActive {
+		t.Fatalf("a refused pause changed the job: %+v", st)
+	}
+	if _, err := e.s.PauseJob(a, j.ID, e.now().Add(time.Hour), "Planned maintenance: window 02:00-03:00"); err != nil {
+		t.Errorf("plain text is accepted: %v", err)
+	}
+}
+
 func TestStatusSaysWhetherAPersonPausedTheJob(t *testing.T) {
 	e := newEnv(t)
 	a := e.person("A", "alice", "editor")

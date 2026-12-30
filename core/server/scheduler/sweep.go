@@ -7,6 +7,7 @@ import (
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/notify"
 )
 
 // startEngine rebuilds the queue from the stored rows and starts the dispatcher and the sweeper (X35.2c). Rows left `running` by a
@@ -249,6 +250,9 @@ func (s *Service) PauseJob(ctx context.Context, id string, until time.Time, reas
 	}
 	if n := len([]rune(reason)); n < 1 || n > 200 {
 		return nil, validationErr("reason", "1 to 200 characters")
+	}
+	if err := notify.PlainText(reason, 1, 200); err != nil { // the same input rule as the reason of a group pause (R122-05): no control, zero width or direction characters, no markup, no link
+		return nil, validationErr("reason", err.Error())
 	}
 	now := s.o.Now()
 	lim := s.limits(ctx, p.TenantID)

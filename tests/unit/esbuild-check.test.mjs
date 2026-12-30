@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { checkEsbuild, esbuildMessage, expectedEsbuildVersion } from "../../scripts/lib/esbuild-check.mjs";
+import { checkEsbuild, describeEsbuild, esbuildMessage, expectedEsbuildVersion } from "../../scripts/lib/esbuild-check.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const own = mkdtempSync(join(tmpdir(), "nebula-esbuild-check-")); // removed below, the only thing this test deletes
@@ -50,6 +50,10 @@ test("the esbuild JavaScript package version must equal the lockfile's too", () 
   const env = { PATH: process.env.PATH, ESBUILD_BINARY_PATH: fake("good-bin", "echo " + want) };
   assert.equal(checkEsbuild({ root: fakeRoot("r-ok"), env }).ok, true, "binary and package both at the lockfile's version");
   assert.equal(checkEsbuild({ root: fakeRoot("r-pkg-old", { pkg: "0.1.0" }), env }).ok, false, "a JavaScript package of another version");
+  const bad = checkEsbuild({ root: fakeRoot("r-pkg-only", { pkg: "0.1.0" }), env });
+  assert.ok(bad.binaryOk && !bad.pkgOk, "only the package is wrong");
+  assert.match(describeEsbuild(bad), /JavaScript package \(node_modules\/esbuild\) is missing or the wrong version \(expected \d/, "R122-06: the message names the package, not the native binary");
+  assert.doesNotMatch(esbuildMessage(bad.expected, true), /native binary/);
   assert.equal(checkEsbuild({ root: fakeRoot("r-pkg-none", { pkg: null }), env }).ok, false, "no JavaScript package");
   assert.equal(checkEsbuild({ root: fakeRoot("r-lock-new", { lock: "9.9.9" }), env }).ok, false, "a lockfile that asks for another version");
 });

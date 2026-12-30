@@ -24,23 +24,30 @@ export function esbuildPackageVersion(root = here) {
   try { return JSON.parse(readFileSync(join(root, "node_modules", "esbuild", "package.json"), "utf8")).version ?? ""; } catch { return ""; }
 }
 
-/** @returns {{ ok: boolean, expected: string, found?: string, pkg?: string, binary: string }} */
+/** @returns {{ ok: boolean, binaryOk: boolean, pkgOk: boolean, expected: string, found?: string, pkg?: string, binary: string }} */
 export function checkEsbuild({ root = here, env = process.env, expected = expectedEsbuildVersion(root) } = {}) {
   const binary = esbuildBinaryPath(root, env);
   const pkg = esbuildPackageVersion(root);
-  if (!expected || !existsSync(binary) || pkg !== expected) return { ok: false, expected, pkg, binary };
-  const r = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 10000, env: { PATH: env.PATH ?? "" } });
-  const found = r.status === 0 ? String(r.stdout).trim() : "";
-  return { ok: found === expected, expected, found, pkg, binary };
+  const pkgOk = !!expected && pkg === expected;
+  let found = "";
+  if (expected && existsSync(binary)) {
+    const r = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 10000, env: { PATH: env.PATH ?? "" } });
+    found = r.status === 0 ? String(r.stdout).trim() : "";
+  }
+  const binaryOk = !!expected && found === expected;
+  return { ok: binaryOk && pkgOk, binaryOk, pkgOk, expected, found, pkg, binary };
 }
 
-export const esbuildMessage = (expected) => `esbuild's native binary is missing or the wrong version (expected ${expected || "the version in package-lock.json"}). Run npm ci.`;
+export const esbuildMessage = (expected, pkgOnly = false) => `esbuild's ${pkgOnly ? "JavaScript package (node_modules/esbuild)" : "native binary"} is missing or the wrong version (expected ${expected || "the version in package-lock.json"}). Run npm ci.`;
+
+/** The message for a failed check: names the JavaScript package when it alone is wrong (R122-06), the native binary otherwise. */
+export const describeEsbuild = (r) => esbuildMessage(r.expected, r.binaryOk && !r.pkgOk);
 
 /** Exit 1 at once, with the plain message, when the check fails. */
 export function requireEsbuild(opts = {}) {
   const r = checkEsbuild(opts);
   if (!r.ok) {
-    console.error(esbuildMessage(r.expected));
+    console.error(describeEsbuild(r)); // the package alone is wrong: say so (R122-06)
     process.exit(1);
   }
 }

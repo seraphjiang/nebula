@@ -1420,3 +1420,11 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] R122-04 (nit): dry run skips the Create/CreateShared check (shared:true dry run passes for an editor); create audit rows do not mark workspace objects.
 - [ ] R122-05 (nit): the job pause reason takes only a length rule; run it through the same notify.PlainText rule as the group pause reason.
 - [ ] R122-06 (nit): esbuild preflight message for a JS-package mismatch should not say "native binary"; emoji-only or punctuation-only pause reasons are dropped silently (say so or keep).
+
+## Pass 122 (p18a)
+- [x] R122-02 (leak): `shared: true` on a rule needs a workspace group (`group_not_shared`); negative test: another administrator gets not_found for the rule by id, in ListRules and in instances (core/server/alerting/p18_test.go).
+- [x] R122-01: readsAll counts only rules an approval covers (not draft or denied); test with a write grantee's hidden draft.
+- [x] R122-03: decided to keep the ids in `rules` and document why (docs/ALERTING.md); the count and the hash depend on them and the id opens nothing.
+- [x] R122-04: dry run runs the same Create/CreateShared check; create audit rows carry `workspace`.
+- [x] R122-05: PauseJob reason goes through notify.PlainText(1, 200); test in core/server/scheduler/engine_test.go.
+- [x] R122-06: preflight message names the JavaScript package when only it is wrong; `schedule.reasonDropped` is set when a typed reason has nothing readable left (UI line: "A reason was given but it has no readable text." is left to the UI lane, mind the shell gzip cap).
