@@ -4,6 +4,7 @@ import { useMemo, useState } from "preact/hooks";
 import { Badge, Button, Dialog, EmptyState, Input, Select, Table } from "@nebula/ui";
 import { ApiError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
+import { LoadError } from "./loaderror";
 
 export interface TokenInfo { id: string; label?: string; scopes: string[]; datasources?: string[]; createdAt?: string; expiresAt: string; revoked?: boolean; lastUsedAt?: string; replacedBy?: string; canRevoke?: boolean; owner?: string }
 interface Created extends TokenInfo { token: string }
@@ -84,7 +85,7 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
     <div data-testid="settings-tokens">
       <p>Tokens let scripts, the CLI and MCP clients call Nebula as you, with fewer rights. They expire, can be rotated or revoked at any time, and never exceed what you can do.</p>
       {msg && <Alert tone="info">{msg}</Alert>}
-      {list.error && <Alert>{list.error}</Alert>}
+      {list.error && <LoadError a={list} />}
       <div class="nbv-row">
         <Button data-testid="token-new" onClick={() => setDlg({ kind: "new" })}>New token</Button>
         {p.isAdmin && <label class="nbv-check"><input type="checkbox" data-testid="token-all" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} /> Show everyone's tokens</label>}

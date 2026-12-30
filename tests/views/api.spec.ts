@@ -69,3 +69,17 @@ test("readCookie finds the CSRF cookie among others and decodes it", () => {
   assert.equal(readCookie("xnebula_csrf=1", "nebula_csrf"), "");
   assert.equal(readCookie("", "nebula_csrf"), "");
 });
+
+test("R139-01: a refusal carries the wait of Retry-After as whole seconds, digits only, at most 60", async () => {
+  const wait = async (h: string | null) => {
+    const fetchImpl = (async () => new Response(JSON.stringify({ code: "rate_limited", message: "slow down" }), { status: 429, headers: h === null ? {} : { "Retry-After": h } })) as unknown as typeof fetch;
+    try { await createApi({ base: "", headers: () => ({}), fetchImpl }).get("/v1/x"); } catch (e) { return (e as ApiError).retryAfter; }
+    return -1;
+  };
+  assert.equal(await wait("7"), 7);
+  assert.equal(await wait("3600"), 60);
+  assert.equal(await wait("Wed, 21 Oct 2026 07:28:00 GMT"), 0);
+  assert.equal(await wait("1.5"), 0);
+  assert.equal(await wait("-3"), 0);
+  assert.equal(await wait(null), 0);
+});

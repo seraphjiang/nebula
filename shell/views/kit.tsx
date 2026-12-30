@@ -2,20 +2,20 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Alert as UiAlert, Badge, Button, Icon, Skeleton } from "@nebula/ui";
-import { describeError } from "./api";
+import { ApiError, describeError } from "./api";
 import { describePermission } from "./logic";
 
-export interface Async<T> { data?: T; error?: string; loading: boolean; reload(): void; set(v: T): void }
+export interface Async<T> { data?: T; error?: string; retryAfter?: number; loading: boolean; reload(): void; set(v: T): void }
 /** Runs `fn` on mount and whenever `deps` change; a stale result never overwrites a newer one. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): Async<T> {
-  const [st, setSt] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  const [st, setSt] = useState<{ data?: T; error?: string; retryAfter?: number; loading: boolean }>({ loading: true });
   const [n, setN] = useState(0);
   const seq = useRef(0);
   useEffect(() => {
     const my = ++seq.current;
     setSt((s) => ({ ...s, loading: true, error: undefined }));
     fn().then((data) => { if (my === seq.current) setSt({ data, loading: false }); },
-      (e) => { if (my === seq.current) setSt({ error: describeError(e), loading: false }); });
+      (e) => { if (my === seq.current) setSt({ error: describeError(e), retryAfter: e instanceof ApiError ? e.retryAfter : 0, loading: false }); });
     return () => { seq.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, n]);

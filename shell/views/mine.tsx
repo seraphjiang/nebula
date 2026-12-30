@@ -5,6 +5,7 @@ import { useMemo, useState } from "preact/hooks";
 import { Alert as UiAlert, Badge, Button, Card, EmptyState, PageHeader, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Fold, Loading, useAsync, useNarrow } from "./kit";
+import { LoadError } from "./loaderror";
 import type { Ext } from "./types";
 import { bundleGroups, canToggle, isEnabled, myExtensions, signedBadge } from "./logic";
 import { uiOps } from "./commands";
@@ -30,7 +31,7 @@ function Mine(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean;
     <div class="nbv" data-view="my-extensions">
       <PageHeader title="My extensions" description="Extensions your administrator approved. Turn on the ones you want." actions={<ShellHelpLink help={p.help} topic="extensions" section="mine" />} />
       {changed && <UiAlert tone="info" actions={<Button size="sm" onClick={p.reload}>Reload now</Button>}>Your changes apply after the page reloads.</UiAlert>}
-      {list.error ? <Alert>{list.error}</Alert> : list.loading && !list.data ? <Loading rows={5} /> : (list.data ?? []).length === 0 ? (
+      {list.error ? <LoadError a={list} /> : list.loading && !list.data ? <Loading rows={5} /> : (list.data ?? []).length === 0 ? (
         <EmptyState icon="puzzle" title="No extensions yet"
           description={p.isAdmin ? "No extensions have been approved for you yet. Install and approve some under Extensions." : "No extensions have been approved for you yet. Ask an administrator."} />
       ) : (

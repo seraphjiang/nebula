@@ -6,49 +6,68 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const walk = (d) => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? (n === "node_modules" || n === "dist" ? [] : walk(p)) : /\.tsx?$/.test(n) ? [p] : []; });
-const dirs = [...readdirSync(join(root, "extensions")).map((e) => join(root, "extensions", e, "web/src")), join(root, "extensions/_shared/src")]
+const dirs = [...readdirSync(join(root, "extensions")).map((e) => join(root, "extensions", e, "web/src")), join(root, "extensions/_shared/src"), join(root, "shell/views")]
   .filter((d) => { try { return statSync(d).isDirectory(); } catch { return false; } });
 const files = dirs.flatMap((d) => walk(d).map((f) => ({ f: f.replace(root + "/", ""), src: readFileSync(f, "utf8") })));
 // the developer tools show the raw path, status and code on purpose (they are for people who read API errors); plain.ts is where failedRequest itself is made
 const EXEMPT = ["extensions/devtools/", "extensions/_shared/src/plain.ts"];
 
-/** The text between the parenthesis that opens at `open` and its match (quotes and template strings are skipped). */
-function parens(src, open) {
-  let d = 0, q = "";
-  for (let i = open; i < src.length; i++) {
-    const c = src[i];
-    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
-    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
-    if (c === "(") d++; else if (c === ")" && --d === 0) return src.slice(open + 1, i);
-  }
-  return src.slice(open + 1);
-}
-/** The statement or block that follows `if (!X.ok)`: a brace block, or everything up to the next `;`. */
-function afterNotOk(src, from) {
-  let i = from; while (/\s/.test(src[i] ?? "")) i++;
-  if (src[i] === "{") { let d = 0; for (let k = i; k < src.length; k++) { if (src[k] === "{") d++; else if (src[k] === "}" && --d === 0) return src.slice(i, k + 1); } return src.slice(i); }
-  const e = src.indexOf(";", i); return src.slice(i, e < 0 ? undefined : e + 1);
-}
-const FIXED = /^\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`$]*`)\s*$/; // a fixed sentence: no variable in it
-const SERVER_TEXT = /\b\w+\??\.(?:status|statusText)\b|\b(?:j|x|e|err|body|data|res|resp|response)\??\.(?:message|hint|code|error)\b/; // an error text built from a response
-/** What a source file does by hand that failedRequest does: any name for the response, the block on the next line, any shape of the error. */
+const FIXED_NODE = (n) => ts.isStringLiteralLike(n) || (ts.isParenthesizedExpression(n) && FIXED_NODE(n.expression)); // a fixed sentence: no variable in it (a template with no substitution is a string literal)
+const CLIENT_PROPS = new Set(["fetch", "fetchApi", "http"]);
+/** R139-01: a parsed scan, not a pattern. In a file that makes a request (fetch, ctx.api.fetch, fetchApi, deps.http, or an alias of one of them), every error built from the
+ * response (any `new XError(...)`, `Object.assign(new Error(...), ...)`, `Promise.reject(...)`) must go through failedRequest, whatever the payload is called and however the ok test reads. */
 export function scan(f, src) {
   if (EXEMPT.some((x) => f.includes(x))) return [];
-  const calls = /\b(?:api\.fetch|fetchApi|\bfetch)\(/.test(src);
-  if (!calls) return [];
-  const out = [];
-  const ok = /failedRequest\(|retryAfterSeconds\(/;
-  const errors = (text) => [...text.matchAll(/new\s+(Api)?Error\s*\(/g)].map((m) => ({ api: !!m[1], arg: parens(text, m.index + m[0].length - 1) })).filter((e) => !FIXED.test(e.arg)); // a fixed sentence is allowed anywhere
-  for (const m of src.matchAll(/!\s*(\w+)\.ok\b\s*\)?/g)) {
-    const body = afterNotOk(src, m.index + m[0].length);
-    if (errors(body).some((e) => !(e.api && ok.test(src))) && !ok.test(body)) out.push(`${f}: a failed response (${m[1]}.ok) becomes an error by hand`);
+  const sf = ts.createSourceFile(f, src, ts.ScriptTarget.Latest, true, f.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const clients = new Set(["fetch", "fetchApi"]); // names that are a request function
+  const calleeName = (e) => (ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : ts.isNonNullExpression(e) ? calleeName(e.expression) : ts.isParenthesizedExpression(e) ? calleeName(e.expression) : "");
+  const isClientRef = (e) => (e ? CLIENT_PROPS.has(calleeName(e)) || (ts.isIdentifier(e) && clients.has(e.text)) || (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "bind" && isClientRef(e.expression.expression)) : false);
+  const all = []; const visit = (n) => { all.push(n); ts.forEachChild(n, visit); }; visit(sf);
+  // aliases: const go = ctx.api.fetch; const { fetch: go } = ctx.api; let go; go = fetch
+  for (let pass = 0; pass < 3; pass++) for (const n of all) {
+    if (ts.isVariableDeclaration(n) && n.initializer && isClientRef(n.initializer) && ts.isIdentifier(n.name)) clients.add(n.name.text);
+    if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer) for (const el of n.name.elements) if (CLIENT_PROPS.has((el.propertyName ?? el.name).text) && ts.isIdentifier(el.name)) clients.add(el.name.text);
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && isClientRef(n.right)) clients.add(n.left.text);
   }
-  for (const m of src.matchAll(/new\s+(Api)?Error\s*\(/g)) {
-    const arg = parens(src, m.index + m[0].length - 1);
-    if (!FIXED.test(arg) && SERVER_TEXT.test(arg) && !(m[1] && ok.test(src))) out.push(`${f}: an error text built from a response: new Error(${arg.slice(0, 60)})`);
+  const isRequestCall = (n) => ts.isCallExpression(n) && isClientRef(n.expression);
+  const typedResponse = (t) => !!t && /\bResponse\b/.test(t.getText(sf));
+  if (!all.some((n) => isRequestCall(n) || (ts.isParameter(n) && typedResponse(n.type)))) return [];
+  // what came from a response: the result of a request, its json()/text(), a Response parameter, the parameter of a .then callback on such a value
+  const isFn = (n) => ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n);
+  const scopeOf = (n) => { for (let p = n.parent; p; p = p.parent) if (isFn(p) || ts.isSourceFile(p)) return p; return sf; };
+  const tainted = new Map(); // name -> the functions (or the file) it is a response value in: names are per function, so a loop variable elsewhere is not a response
+  const taint = (name, scope) => { if (!tainted.has(name)) tainted.set(name, new Set()); tainted.get(name).add(scope); };
+  const isTainted = (id) => { const sc = tainted.get(id.text); if (!sc) return false; for (let p = id.parent; p; p = p.parent) if (sc.has(p)) return true; return false; };
+  const mentions = (n) => { let hit = false; const v = (x) => { if (hit) return; if (isRequestCall(x) || (ts.isIdentifier(x) && isTainted(x))) hit = true; else if (!isFn(x)) ts.forEachChild(x, v); else if (x === n) ts.forEachChild(x, v); }; v(n); return hit; };
+  const bind = (name, scope) => { if (ts.isIdentifier(name)) taint(name.text, scope); else for (const el of name.elements) if (ts.isBindingElement(el)) bind(el.name, scope); };
+  for (let pass = 0; pass < 4; pass++) for (const n of all) {
+    if (ts.isVariableDeclaration(n) && ((n.initializer && mentions(n.initializer)) || typedResponse(n.type))) bind(n.name, scopeOf(n));
+    if (ts.isParameter(n) && typedResponse(n.type)) bind(n.name, scopeOf(n));
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && mentions(n.right)) taint(n.left.text, scopeOf(n));
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && /^(then|catch|finally)$/.test(n.expression.name.text) && mentions(n.expression.expression))
+      for (const a of n.arguments) if (ts.isArrowFunction(a) || ts.isFunctionExpression(a)) for (const p of a.parameters) bind(p.name, a);
+  }
+  const helper = /\b(?:failedRequest|retryAfterSeconds|waitOf)\(/.test(src);
+  const out = []; const say = (n, what) => out.push(`${f}:${ts.getLineAndCharacterOfPosition(sf, n.getStart(sf)).line + 1}: ${what}`);
+  // the failure itself: the response, its status or headers, its body read as text or json, or the server's message, hint, code or error on a response value
+  const fromFailure = (n) => { let hit = false; const v = (x) => { if (hit) return; if (ts.isIdentifier(x) && isTainted(x) && x.parent && !ts.isPropertyAccessExpression(x.parent)) hit = true; else if (isRequestCall(x)) hit = true;
+    else if (ts.isPropertyAccessExpression(x) && ((/^(status|statusText|ok|headers|text|json)$/.test(x.name.text) && mentions(x.expression)) || (/^(message|hint|code|error)$/.test(x.name.text) && mentions(x.expression)))) hit = true; else if (!isFn(x) || x === n) ts.forEachChild(x, v); }; v(n); return hit; };
+  const isErrNew = (n) => ts.isNewExpression(n) && ts.isIdentifier(n.expression) && /Error$/.test(n.expression.text);
+  for (const n of all) {
+    if (isErrNew(n)) {
+      const args = n.arguments ?? [];
+      if (args.every(FIXED_NODE) || !args.some(fromFailure)) continue; // a fixed sentence, or nothing of the failure itself (a value read from a good answer may be named in a message)
+      if (n.expression.text === "ApiError" && helper) continue; // the shell's own error type, which carries the wait itself
+      say(n, `an error built from a response by hand: new ${n.expression.text}(${args.map((a) => a.getText(sf)).join(", ").slice(0, 60)})`);
+    } else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
+      const o = calleeName(n.expression.expression), m = n.expression.name.text;
+      if (o === "Object" && m === "assign" && n.arguments.length > 1 && n.arguments.slice(1).some(mentions) && (isErrNew(n.arguments[0]) || ts.isIdentifier(n.arguments[0]))) say(n, "Object.assign puts a response on an error by hand");
+      if (o === "Promise" && m === "reject" && n.arguments.some(mentions)) say(n, "Promise.reject throws a response body");
+    }
   }
   return out;
 }
@@ -67,6 +86,37 @@ test("the scan catches the ways round it: another variable name, the throw on th
   const fine = 'async function e(ctx) { const r = await ctx.api.fetch("/v1/x"); const j = await r.json(); if (!r.ok) throw failedRequest(r, j); if (!j) throw new Error("This page has nothing to show."); throw new Error(`unknown datasource ${j.id}`); }\n';
   assert.deepEqual(scan("extensions/zz/web/src/e.ts", fine), []);
   assert.deepEqual(scan("extensions/devtools/web/src/app.tsx", bypassA), [], "the developer tools are the one named exemption");
+});
+
+test("R139-01: the parsed scan catches every way round that pass 139 listed, and what the old patterns missed", () => {
+  const head = (body) => `export async function z(ctx, deps) {\n  const r = await ctx.api.fetch("/v1/x");\n${body}\n}\n`;
+  const bypasses = {
+    "another payload name": head('  const payload = await r.json();\n  if (r.status >= 400) throw new Error(payload.message);'),
+    "r.ok === false": head('  if (r.ok === false) throw new Error(String(await r.text()));'),
+    "!(r.ok)": head('  if (!(r.ok)) throw new Error(String(await r.text()));'),
+    "!r?.ok": head('  if (!r?.ok) throw new Error(String(await r.text()));'),
+    "a fixed sentence with the response on it": head('  const j = await r.json();\n  if (!r.ok) throw Object.assign(new Error("Could not load."), { status: r.status, hint: j.hint, code: j.code });'),
+    "a custom error class": head('  const j = await r.json();\n  if (!r.ok) throw new HttpError(r.status, j.message);'),
+    "Promise.reject of the body": head('  if (!r.ok) return Promise.reject(await r.json());'),
+    "a message built in a variable first": head('  const j = await r.json();\n  const msg = j.message ?? "x";\n  if (!r.ok) throw new Error(msg);'),
+    "a .then callback": 'export function t(ctx) { return ctx.api.fetch("/v1/x").then(async (q) => { const b = await q.json(); if (!q.ok) throw new Error(b.message); return b; }); }\n',
+    "an alias of ctx.api.fetch": 'export async function a(ctx) { const go = ctx.api.fetch; const q = await go("/v1/x"); if (!q.ok) throw new Error(`HTTP ${q.status}`); }\n',
+    "a destructured alias": 'export async function a(ctx) { const { fetch: go } = ctx.api; const q = await go("/v1/x"); if (!q.ok) throw new Error(`HTTP ${q.status}`); }\n',
+    "deps.http": 'export async function h(deps) { const q = await deps.http("/v1/x"); if (!q.ok) throw new Error(await q.text()); }\n',
+    "a Response parameter": 'export async function p(q: Response) { if (!q.ok) throw new Error(`HTTP ${q.status}`); }\n',
+    "a view client": 'export async function v(f) { const res = await fetch("/v1/x"); const e = await res.json(); if (!res.ok) throw new ApiError(res.status, e.code, e.message); }\n',
+  };
+  for (const [name, src] of Object.entries(bypasses)) assert.ok(scan("shell/views/zz.ts", src).length > 0, name + " must fail the scan");
+  // allowed: a helper, a fixed sentence, a value read from a good answer, a class that carries the wait itself
+  const fine = {
+    helper: head('  if (!r.ok) throw failedRequest(r, await r.json());'),
+    fixed: head('  if (!r.ok) throw new Error("Could not load.");'),
+    "a value of a good answer": head('  const j = await r.json();\n  if (!j.id) throw new Error(`unknown datasource ${j.id}`);'),
+    "ApiError with the wait": 'const waitOf = (v) => 0;\nexport async function v(f) { const res = await fetch("/v1/x"); const e = await res.json(); if (!res.ok) throw new ApiError(res.status, e.code, e.message, e.hint, waitOf(res.headers.get("Retry-After"))); }\n',
+    "no request in the file": 'export const m = (j) => { if (!j.ok) throw new Error(j.message); };\n',
+  };
+  for (const [name, src] of Object.entries(fine)) assert.deepEqual(scan("shell/views/zz.ts", src), [], name);
+  assert.ok(files.some(({ f }) => f === "shell/views/api.ts"), "shell/views is in the scanned set");
 });
 
 test("every extension that reads a failed response goes through failedRequest or carries the wait itself", () => {

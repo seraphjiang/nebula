@@ -46,3 +46,13 @@ test("empty state differs for admins and users", async () => {
   assert.match(a.text(), /Install and approve some/);
   a.unmount();
 });
+
+test("R139-01: a rate refusal while loading shows Try again that counts down, with the sentence once", async () => {
+  const api = fakeApi({ "GET /v1/extensions": () => { throw new ApiError(429, "rate_limited", "Too many requests.", undefined, 5); } });
+  const m = await mountShadow(<MyExtensions api={api} isAdmin={false} reload={() => {}} />);
+  await settle();
+  assert.equal(m.text().split("Too many requests.").length, 2, "the sentence once");
+  const retry = m.q<HTMLButtonElement>('[data-testid="retry"]');
+  assert.equal(retry.disabled, true, "Try again waits");
+  assert.match(m.text(), /Try again in [1-5]s/);
+});

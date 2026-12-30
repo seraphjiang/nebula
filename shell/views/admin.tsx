@@ -5,6 +5,7 @@ import { RowMenu } from "@nebula/ui/data";
 import { Alert as UiAlert, Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Fold, Loading, NoClickActions, PermList, useAsync, useNarrow } from "./kit";
+import { LoadError } from "./loaderror";
 import { scanModeNotice, scanSentence } from "./scan";
 import { bundleGroups, formatTime, isFirstPartyId, needsAction, permDiff, safeActionsOf, signedBadge, stateBadge, storeCategories } from "./logic";
 import type { HelpApi } from "@nebula/sdk";
@@ -160,7 +161,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
     );
   };
   if (list.loading && !list.data) return <Loading />;
-  if (list.error) return <Alert>{list.error}</Alert>;
+  if (list.error) return <LoadError a={list} />;
   const all = list.data ?? [];
   const needle = filter.trim().toLowerCase();
   const rows = all.filter((r) => (!needle || `${label(r.e)} ${r.e.id} ${r.e.publisher ?? ""}`.toLowerCase().includes(needle))
@@ -308,7 +309,7 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
           .map(([k, v, sub]) => <li key={k}><span class="nbv-k">{k}</span><span class="nbv-v">{v}</span><span class="nbv-s">{sub}</span></li>)}
       </ul>
       {allUnsigned && <p class="nbv-note" data-testid="store-unsigned-note"><span class="nb-dot" data-tone="warning" aria-hidden="true" />None of these extensions is signed by a trusted publisher. Installing one asks you to confirm.</p>}
-      {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <Loading /> : (res.data ?? []).length === 0 ? <EmptyState icon="search" title="No extensions match" description="Try another search or choose All categories." /> : (
+      {res.error ? <LoadError a={res} /> : res.loading && !res.data ? <Loading /> : (res.data ?? []).length === 0 ? <EmptyState icon="search" title="No extensions match" description="Try another search or choose All categories." /> : (
         <div class="nbv-cols"><div class="nbv-main">
         {!showInstalled && res.data!.every((x) => x.installed) ? <p class="nbv-note" data-testid="store-all-installed">Everything this search finds is already installed.</p> : <div class="nbv-wrap nbv-cards"><Table caption="Store">
           <thead><tr><th scope="col">Extension</th>{hasCats && <th scope="col">Categories</th>}<th scope="col">Permissions</th><th scope="col"><span class="nb-sr">Install</span></th></tr></thead>
@@ -350,7 +351,7 @@ function RevocationsTab(p: { o: Ops }) {
           if (await act.run(async () => { r = await p.o.refreshRevocations(); })) { toast({ title: `Checked ${r!.registries} registries, ${r!.revoked.length} new revocations`, variant: "success" }); rev.reload(); }
         }}>Check registries now</Button></div>
       {act.error && <Alert>{act.error}</Alert>}
-      {rev.error ? <Alert>{rev.error}</Alert> : rev.loading && !rev.data ? <Loading /> : (rev.data ?? []).length === 0 ? <EmptyState icon="check-circle" title="No revocations" description="No registry has revoked any version you use." /> : (
+      {rev.error ? <LoadError a={rev} /> : rev.loading && !rev.data ? <Loading /> : (rev.data ?? []).length === 0 ? <EmptyState icon="check-circle" title="No revocations" description="No registry has revoked any version you use." /> : (
         <div class="nbv-wrap"><Table caption="Revocations">
           <thead><tr><th scope="col">Extension</th><th scope="col">Version</th><th scope="col">Registry</th><th scope="col">Reason</th></tr></thead>
           <tbody>{rev.data!.map((r) => <tr key={r.registry + r.id + r.version}><td>{r.id}</td><td>{r.version === "*" ? "all versions" : r.version}</td><td>{r.registry}</td><td>{r.reason ?? ""}</td></tr>)}</tbody>
@@ -376,7 +377,7 @@ function AuditTab(p: { o: Ops }) {
         <Input label="Target" value={f.target} onInput={set("target")} />
         <Button type="submit">Filter</Button>
       </form>
-      {first.error ? <Alert>{first.error}</Alert> : first.loading && !first.data ? <Loading /> : items.length === 0 ? <EmptyState icon="clock" title="No events" description="Nothing matches these filters yet." /> : (
+      {first.error ? <LoadError a={first} /> : first.loading && !first.data ? <Loading /> : items.length === 0 ? <EmptyState icon="clock" title="No events" description="Nothing matches these filters yet." /> : (
         <div class="nbv-wrap"><Table caption="Audit log, newest first">
           <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Outcome</th><th scope="col">Detail</th></tr></thead>
           <tbody>{items.map((a) => (
@@ -405,7 +406,7 @@ function SettingsTab(p: { o: Ops }) {
   const act = useAction();
   const { toast } = useToast();
   const [key, setKey] = useState(""), [lbl, setLbl] = useState("");
-  if (pol.error) return <Alert>{pol.error}</Alert>;
+  if (pol.error) return <LoadError a={pol} />;
   if (!pol.data) return <Loading />;
   const d = pol.data;
   const notice = scanModeNotice(d.scanMode);

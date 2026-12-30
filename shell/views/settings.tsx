@@ -9,6 +9,7 @@ import { ApiError, type Api } from "./api";
 import type { HelpApi } from "@nebula/sdk";
 import { ShellHelpLink } from "./helplink";
 import { Alert, Loading, useAsync } from "./kit";
+import { LoadError } from "./loaderror";
 import { ops } from "./ops";
 import { getCommands } from "../automation/instance";
 
@@ -94,7 +95,7 @@ function AgentProvider(p: Props) {
       setKey(""); setMsg(remove ? "The stored key was removed." : "The key was stored. It is never shown again."); hold.current++; prov.reload();
     } catch (e) { setErr(e instanceof ApiError ? e.message + (e.hint ? " " + e.hint : "") : String(e)); } finally { setBusy(false); }
   };
-  if (prov.error) return <div data-testid="settings-agent"><Alert>{prov.error}</Alert></div>;
+  if (prov.error) return <div data-testid="settings-agent"><LoadError a={prov} /></div>;
   if (prov.loading && prov.data === undefined) return <Loading rows={2} />;
   if (!prov.data) return <div data-testid="settings-agent"><EmptyState icon="sparkles" title="The assistant is not available on this server" description="This build does not include the model provider settings. Nothing here needs your attention." /></div>;
   const d = prov.data;
@@ -145,7 +146,7 @@ function FromExtensions(p: Props) {
 /** The API tokens section is its own lazy chunk (tokens.tsx), loaded only when it is opened. */
 function TokensTab(p: Props) {
   const m = useAsync(() => import("./tokens"), []);
-  if (m.error) return <Alert>{m.error}</Alert>;
+  if (m.error) return <LoadError a={m} />;
   if (!m.data) return <Loading rows={2} />;
   const T = m.data.Tokens;
   return <T api={p.api} scopes={p.user.scopes ?? []} isAdmin />;
