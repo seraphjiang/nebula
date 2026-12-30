@@ -257,6 +257,20 @@ func (s *Service) Lookup(ctx context.Context, p tenant.Principal, id string) (*I
 	return x, nil
 }
 
+// CanQuery says whether an identity may run a query on a data source at all ("" for none): it holds the `query` scope and the data source. Asked on behalf of a person
+// who approves work that runs as the identity, so it follows the rule of RequireUse then Lookup: `use` is checked first and is all that is needed, `read` is not
+// (X25.p24-edge). Use never implies read for anything else; a person without use gets the same refusal as everywhere else.
+func (s *Service) CanQuery(ctx context.Context, p tenant.Principal, id, ds string) (bool, error) {
+	if err := s.RequireUse(ctx, p, id); err != nil {
+		return false, err
+	}
+	x, err := s.Lookup(ctx, p, id)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(x.Scopes, "query") && (ds == "" || x.Datasources.Has(ds)), nil
+}
+
 func (s *Service) need(ctx context.Context, p tenant.Principal, action, id string) error {
 	if s.o.Authz == nil {
 		return apierr.Internal() // fail closed: no engine, no access
