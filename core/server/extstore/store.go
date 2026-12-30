@@ -78,11 +78,20 @@ ALTER TABLE versions ADD COLUMN pending_key TEXT NOT NULL DEFAULT '';
 -- X45.0d: the namespaces a trusted key may sign for, comma separated. Empty means the administrator trusted the key for every id (addTrustedKey).
 -- A key added from a center listing is limited to the namespaces the center lists it for.
 ALTER TABLE trust_keys ADD COLUMN namespaces TEXT NOT NULL DEFAULT '';
+`, `
+-- R145-01: revocations read from a tenant's own sources (a center or registry the tenant subscribed to). They bind only that tenant.
+-- Sticky like the platform table: a row goes away only by a withdrawal from the same source.
+CREATE TABLE tenant_revocations (
+  tenant TEXT NOT NULL, registry TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, reason TEXT NOT NULL, seen_at TEXT NOT NULL,
+  PRIMARY KEY (tenant, registry, ext_id, version));
 `}
 
 type Config struct {
-	DBDir string // directory for the module SQLite files; empty means in-memory
-	Dir   string // where verified packages are extracted (shared, content addressed). Required.
+	// Notice tells the administrators of a tenant about an event of the store (a version blocked by the tenant's own source). Nil sends
+	// nothing; the audit row and the revocations list carry the facts either way. It must never block and never carries a reason.
+	Notice func(ctx context.Context, tenant, key, template string, vars map[string]any)
+	DBDir  string // directory for the module SQLite files; empty means in-memory
+	Dir    string // where verified packages are extracted (shared, content addressed). Required.
 	// DefaultAllowUnsigned is the tenant policy before an admin sets one (dev mode only). It needs Dev: a production start with
 	// it set is refused (S-019), so a development configuration cannot reach a production binary by accident.
 	DefaultAllowUnsigned bool
@@ -154,6 +163,8 @@ type Service struct {
 	mu      sync.RWMutex
 	revoked map[string]string            // "id@version" or "id@*" -> reason
 	scoped  map[string]map[string]string // "id@version" or "id@*" -> signer key id -> reason (R44-03)
+	tenRev  map[string]map[string]string // tenant -> "id@version" or "id@*" -> reason, from the tenant's own sources (R145-01)
+	rejSeen map[string]bool              // tenant revocation entries already logged as outside the grants (once per process)
 
 	checks []func(ctx context.Context, m *manifest.Manifest) error
 
@@ -887,6 +898,9 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	if rv, why := s.revokedSigner(id, version, trust.Signer); rv { // revoked by a key pinned for it, and this copy is signed by that key (R44-03)
 		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked: "+why, "Choose another version.")
 	}
+	if why, rv := s.tenantRevoked(tn, id, version); rv { // revoked by a source this tenant subscribed to (R145-01)
+		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked by one of your sources: "+why, "Choose another version.")
+	}
 	v := &verified{pkg: pk, signer: trust.Signer, rots: dl.Rotations, trust: trust, archive: dl.Archive, sig: dl.Signature}
 	if s.cfg.Scanner != nil && s.cfg.Scanner.Mode() != extscan.ModeOff {
 		sum, err := s.cfg.Scanner.Admit(ctx, extscan.Input{ID: id, Version: version, Digest: pk.Digest, Files: pk.Files})
@@ -970,6 +984,9 @@ func (s *Service) info(ctx context.Context, r *row, granted []string, id string)
 		return nil
 	}
 	rv, _ := s.revokedSigner(id, r.version, r.signer)
+	if _, tr := s.tenantRevokedCtx(ctx, id, r.version); tr {
+		rv = true
+	}
 	via := ""
 	if r.status == "pending" {
 		pr, _ := tenant.PrincipalFrom(ctx)
@@ -1285,6 +1302,9 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		if rv, why := s.revokedSigner(id, pend.version, pend.signer); rv {
 			return apierr.Forbidden("revoked", id+"@"+pend.version+" is revoked: "+why, "Stage a different version.")
 		}
+		if why, rv := s.tenantRevokedCtx(ctx, id, pend.version); rv {
+			return apierr.Forbidden("revoked", id+"@"+pend.version+" is revoked by one of your sources: "+why, "Stage a different version.")
+		}
 		if bad := missing(req.GrantPermissions, pend.perms); len(bad) > 0 {
 			return apierr.Validation("cannot grant permissions the version does not request: "+strings.Join(bad, ", "), "")
 		}
@@ -1406,6 +1426,9 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 		target = id + "@" + prev.version
 		if rv, why := s.revokedSigner(id, prev.version, prev.signer); rv {
 			return apierr.Forbidden("revoked", target+" is revoked: "+why, "")
+		}
+		if why, rv := s.tenantRevokedCtx(ctx, id, prev.version); rv {
+			return apierr.Forbidden("revoked", target+" is revoked by one of your sources: "+why, "")
 		}
 		if pm, merr := manifest.Load(prev.dir); merr == nil {
 			if err := s.runChecks(ctx, pm); err != nil {

@@ -67,7 +67,7 @@ func newCenterSource(env Env, name string, settings json.RawMessage) (Source, er
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return nil, fmt.Errorf("%w: url must be an http(s) URL", ErrInvalid)
 	}
-	if u.Scheme == "http" && env.Scope != ScopePlatform {
+	if u.Scheme == "http" && env.Scope != ScopePlatform && !env.AllowInsecureTenantCenter {
 		return nil, fmt.Errorf("%w: a tenant center subscription must use https", ErrInvalid)
 	}
 	grants := cleanNamespaces(s.Namespaces)

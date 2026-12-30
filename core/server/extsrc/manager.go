@@ -185,6 +185,27 @@ func (m *Manager) Resolve(ctx context.Context, name string) (Source, error) {
 	return nil, fmt.Errorf("%w: registry %s", ErrNotFound, name)
 }
 
+// TenantSources builds (or returns the cached) sources a tenant configured. A source that cannot be built is reported in errs by
+// name and skipped, so one bad setting never hides the others.
+func (m *Manager) TenantSources(ctx context.Context, tn string) (out []Source, errs []string, err error) {
+	if m.configs == nil {
+		return nil, nil, nil
+	}
+	cfgs, err := m.configs.ListTenantSources(ctx, tn)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, c := range cfgs {
+		s, serr := m.tenantSource(tn, c)
+		if serr != nil {
+			errs = append(errs, c.Name+": "+serr.Error())
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, errs, nil
+}
+
 func (m *Manager) tenantSource(tn string, c Config) (Source, error) {
 	sum := sha256.Sum256(append([]byte(c.Type+"\x00"), c.Settings...))
 	key := tn + "|" + c.Name + "|" + hex.EncodeToString(sum[:8])

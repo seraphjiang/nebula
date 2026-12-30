@@ -179,6 +179,8 @@ var Templates = map[string]Template{
 		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
 	"center.key_revoked": {ID: "center.key_revoked", Class: ClassWorkflow, Title: "A publisher key was revoked", Summary: "A signing key was revoked and what it signed was taken out of use. Open the center to see which versions.",
 		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
+	"store.version_blocked": {ID: "store.version_blocked", Class: ClassWorkflow, Title: "An extension was blocked", Summary: "{{extension}} {{version}} was blocked because a source you subscribed to revoked it. Open the store to see why.",
+		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
 	"test": {ID: "test", Class: ClassTest, Title: "Test notification", Summary: "This is a test message from Nebula. It carries no data.", Vars: map[string]VarSpec{}},
 }
 
