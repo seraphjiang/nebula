@@ -25,6 +25,7 @@ var (
 	ErrEveryoneLimit    = errors.New("authz: sharing with everyone is limited for this type")
 	ErrEveryoneWrite    = errors.New("authz: your administrator does not allow everyone to edit")
 	ErrBadGrant         = errors.New("authz: not a valid grant")
+	ErrOwnerOnly        = errors.New("authz: only the owner can lend or take back this access")
 	ErrLookupLimit      = errors.New("authz: too many people lookups")
 )
 
@@ -107,6 +108,9 @@ func (e *Engine) grant(ctx context.Context, actor Principal, ref Ref, g GrantSpe
 	}
 	if !subset(g.Level, held) {
 		return deny(ErrAboveOwnLevel)
+	}
+	if hasOwnerOnly(td, g.Level) && (res.Owner == "" || res.Owner != actor.ID) { // lending on is the owner's alone (X25.p27a)
+		return deny(ErrOwnerOnly)
 	}
 	switch g.Kind {
 	case KindEveryone:
@@ -203,7 +207,7 @@ func (e *Engine) RevokeByName(ctx context.Context, actor Principal, ref Ref, kin
 }
 
 func (e *Engine) Revoke(ctx context.Context, actor Principal, ref Ref, kind Kind, id string) error {
-	_, _, gs, held, err := e.loadHeld(ctx, actor, Share, ref)
+	td, res, gs, held, err := e.loadHeld(ctx, actor, Share, ref)
 	if err != nil {
 		_ = e.auditChange(ctx, actor, "access.revoke", ref, "denied", map[string]any{"kind": kind})
 		return err
@@ -219,6 +223,10 @@ func (e *Engine) Revoke(ctx context.Context, actor Principal, ref Ref, kind Kind
 		if !subset(l, held) {
 			_ = e.auditChange(ctx, actor, "access.revoke", ref, "denied", map[string]any{"kind": kind, "principal": id, "reason": ErrAboveOwnLevel.Error()})
 			return ErrAboveOwnLevel
+		}
+		if hasOwnerOnly(td, l) && (res.Owner == "" || res.Owner != actor.ID) {
+			_ = e.auditChange(ctx, actor, "access.revoke", ref, "denied", map[string]any{"kind": kind, "principal": id, "reason": ErrOwnerOnly.Error()})
+			return ErrOwnerOnly
 		}
 	}
 	tx, err := e.st.db.BeginTx(ctx, nil)
@@ -241,9 +249,10 @@ func (e *Engine) Revoke(ctx context.Context, actor Principal, ref Ref, kind Kind
 // Access is what the caller may see about an object's access.
 type Access struct {
 	Owned     bool       `json:"ownedByMe"`
-	Workspace bool       `json:"workspace"`        // nobody owns it
-	Mine      []string   `json:"mine"`             // object actions the caller holds
-	Grants    []grantRow `json:"grants,omitempty"` // only for a caller who may share
+	Workspace bool       `json:"workspace"`           // nobody owns it
+	Mine      []string   `json:"mine"`                // object actions the caller holds
+	OwnerOnly []string   `json:"ownerOnly,omitempty"` // of those, the ones only the owner may lend on (the caller was lent them): a page does not offer to hand them on
+	Grants    []grantRow `json:"grants,omitempty"`    // only for a caller who may share
 }
 
 // Describe returns the caller's own access and, when they may share (or administer) the object, its ACL. Needs `visible`.
@@ -256,6 +265,13 @@ func (e *Engine) Describe(ctx context.Context, actor Principal, ref Ref) (*Acces
 	for _, x := range actionsOf(td) {
 		if hasAction(held, x) {
 			a.Mine = append(a.Mine, x)
+		}
+	}
+	if !a.Owned {
+		for _, x := range td.OwnerOnly {
+			if hasAction(held, x) {
+				a.OwnerOnly = append(a.OwnerOnly, x)
+			}
 		}
 	}
 	if hasAction(held, Share) {
@@ -343,4 +359,52 @@ func (e *Engine) RemovePrincipalGrants(ctx context.Context, tenantID string, kin
 		return err
 	}
 	return tx.Commit()
+}
+
+// CheckGroupMember is the escalation check of adding someone to a group (X25.p27a, R129-02): a group may hold owner-only access (the use of a service
+// identity), and whoever is put in it holds that access too, so only the owner of every such object may add a member, exactly as only the owner may
+// grant it. It returns the objects the group lends owner-only access of (for the audit row of the addition) and ErrOwnerOnly when the actor owns
+// none or not all of them. A group that lends nothing of the kind answers nil.
+func (e *Engine) CheckGroupMember(ctx context.Context, tenantID, actorID, groupID string) ([]Ref, error) {
+	rows, err := e.st.db.QueryContext(ctx, `SELECT type, id, level FROM authz_grants WHERE tenant=? AND pkind='group' AND pid=?`, tenantID, groupID)
+	if err != nil {
+		return nil, err
+	}
+	type held struct {
+		ref   Ref
+		level string
+	}
+	var hs []held
+	for rows.Next() {
+		var h held
+		h.ref.Tenant = tenantID
+		if err := rows.Scan(&h.ref.Type, &h.ref.ID, &h.level); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		hs = append(hs, h)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var lent []Ref
+	for _, h := range hs {
+		td, ok := e.types.Get(h.ref.Type)
+		if !ok || !hasOwnerOnly(td, h.level) {
+			continue
+		}
+		res, err := e.st.getResource(ctx, h.ref)
+		if err != nil {
+			return nil, err
+		}
+		if res == nil {
+			continue
+		}
+		if res.Owner == "" || res.Owner != actorID {
+			return nil, ErrOwnerOnly
+		}
+		lent = append(lent, h.ref)
+	}
+	return lent, nil
 }

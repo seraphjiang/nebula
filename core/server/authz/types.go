@@ -205,6 +205,10 @@ type TypeDef struct {
 	// the named scope passes the ceiling of the actions that need the generic one, on this type only (alerting: alerts:read, alerts:write,
 	// alerts:admin, ALERTING 9). It widens nothing by itself: role permissions, ownership and grants still decide.
 	Ceilings map[string]string
+	// OwnerOnly names actions of this type that only the object's owner may hand out: lend (grant or add to a group that holds it) or take back. A person who
+	// was lent such an action holds it for themselves and cannot pass it on, whatever else they hold (an administrator's `share`, for one). A grant of it made
+	// by anyone but the owner (or the system, for adoption) does not count when the object is read (service identities: `use`, X25.p27a).
+	OwnerOnly []string
 }
 
 var typeNameRe = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)

@@ -73,8 +73,9 @@ type dbq interface {
 // raced, and the change hooks).
 type accessState struct {
 	mu     sync.Mutex
-	hooks  []func(ctx context.Context, tenantID string) error          // before a change commits (the engine bumps its epoch); an error refuses the change
-	gone   []func(ctx context.Context, tenantID, groupID string) error // when a local group is deleted or created (grants naming it go); an error refuses the change
+	hooks  []func(ctx context.Context, tenantID string) error                             // before a change commits (the engine bumps its epoch); an error refuses the change
+	gone   []func(ctx context.Context, tenantID, groupID string) error                    // when a local group is deleted or created (grants naming it go); an error refuses the change
+	gate   func(ctx context.Context, tenantID, actorID, groupID string) ([]string, error) // see SetMemberGate
 	hookMu sync.Mutex
 }
 
@@ -92,6 +93,15 @@ func (s *Service) OnGroupRemoved(h func(ctx context.Context, tenantID, groupID s
 	s.acc.hookMu.Lock()
 	defer s.acc.hookMu.Unlock()
 	s.acc.gone = append(s.acc.gone, h)
+}
+
+// SetMemberGate registers the escalation check of adding a person to a group beyond roles: access the group lends that only an owner may hand out (the use of
+// a service identity, X25.p27a). It returns the objects the group lends such access of, which go into the audit row of the addition, and an error to refuse it
+// (an API error: the refusal is audited as denied).
+func (s *Service) SetMemberGate(g func(ctx context.Context, tenantID, actorID, groupID string) ([]string, error)) {
+	s.acc.hookMu.Lock()
+	defer s.acc.hookMu.Unlock()
+	s.acc.gate = g
 }
 
 func (s *Service) changed(ctx context.Context, tenantID string) error {
@@ -681,7 +691,8 @@ func (s *Service) AddMember(ctx context.Context, actor tenant.Principal, groupID
 	if !found {
 		return apierr.New(422, "unknown_principal", "that person cannot be added", "Check the name; only active people of this workspace can be added.")
 	}
-	return s.mutate(ctx, actor, "access.member.add", groupID, map[string]any{"group": groupID, "user": uid}, dry, true, func(tx *sql.Tx) error {
+	detail := map[string]any{"group": groupID, "user": uid}
+	return s.mutate(ctx, actor, "access.member.add", groupID, detail, dry, true, func(tx *sql.Tx) error {
 		var one int
 		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM local_groups WHERE tenant_id=? AND name=?`, actor.TenantID, name).Scan(&one); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -700,6 +711,19 @@ func (s *Service) AddMember(ctx context.Context, actor tenant.Principal, groupID
 		for _, r := range roles[groupID] {
 			if err := holdsRole(actor, tab[r]); err != nil {
 				return err
+			}
+		}
+		// access an owner alone may hand out (service identity use): only that owner may put someone in a group that holds it, and the row says so
+		s.acc.hookMu.Lock()
+		gate := s.acc.gate
+		s.acc.hookMu.Unlock()
+		if gate != nil {
+			lent, err := gate(ctx, actor.TenantID, actor.UserID, groupID)
+			if err != nil {
+				return err
+			}
+			if len(lent) > 0 {
+				detail["lendsUseOf"] = lent
 			}
 		}
 		var n int

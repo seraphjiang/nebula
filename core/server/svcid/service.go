@@ -227,7 +227,44 @@ func denial(d authz.Decision) error {
 // RequireUse is the check of another module that binds work to an identity (the alert rule groups): the person holds `use` on it. It answers
 // a refusal exactly like the identity's own routes do.
 func (s *Service) RequireUse(ctx context.Context, p tenant.Principal, id string) error {
-	return s.need(ctx, p, authz.Use, id)
+	_, err := s.RequireUseProof(ctx, p, id)
+	return err
+}
+
+// UseProof is what RequireUseProof hands back when the person holds `use` on the identity. Lookup needs one, so reading an identity without `read` cannot be
+// done without having passed the use check for that very identity in the same call (R129-05). Its fields are unexported: only this package makes a valid one.
+type UseProof struct{ tenantID, id string }
+
+// RequireUseProof is RequireUse that also returns the proof Lookup takes.
+func (s *Service) RequireUseProof(ctx context.Context, p tenant.Principal, id string) (UseProof, error) {
+	d, err := s.needDecision(ctx, p, authz.Use, id)
+	if err != nil {
+		return UseProof{}, err
+	}
+	// R129-02: `use` that comes only through membership of a group (not as the owner, not by a grant to the person) is marked in the audit log each time it is
+	// used, so the owner can see who acts through a group. If the row cannot be written the use is refused.
+	if g := viaGroupsOnly(d.Via); len(g) > 0 {
+		if s.o.Audit == nil {
+			return UseProof{}, apierr.Internal()
+		}
+		if err := s.o.Audit.Record(ctx, audit.Entry{Action: "serviceidentity.use_via_group", Target: "serviceidentity/" + id, Outcome: "ok", Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"groups": g}}); err != nil {
+			return UseProof{}, apierr.Internal()
+		}
+	}
+	return UseProof{tenantID: p.TenantID, id: id}, nil
+}
+
+// viaGroupsOnly returns the groups a decision came through when no other source (owner, role, a grant to the person) allowed it too.
+func viaGroupsOnly(via []string) []string {
+	var groups []string
+	for _, v := range via {
+		if g, ok := strings.CutPrefix(v, "grant:group:"); ok {
+			groups = append(groups, g)
+			continue
+		}
+		return nil
+	}
+	return groups
 }
 
 // Standing is what a caller holds on one identity, asked without recording a denial (a page asks it for every group it draws): whether they may `use` it, and its
@@ -246,10 +283,14 @@ func (s *Service) Standing(ctx context.Context, p tenant.Principal, id string) (
 	return canUse, name
 }
 
-// Lookup reads an identity for a module that has just passed RequireUse for the same person (it does not check `read` again, so a person who holds `use` but not `read`
-// is not told 404 about an identity they may use). Never call it without that check.
-func (s *Service) Lookup(ctx context.Context, p tenant.Principal, id string) (*Identity, error) {
-	x, err := s.db.get(ctx, p.TenantID, id)
+// Lookup reads an identity for a module that has just passed RequireUseProof for the same person (it does not check `read` again, so a person who holds `use` but
+// not `read` is not told 404 about an identity they may use). The proof is the guard: a zero proof is refused. What such a holder may learn is listed in
+// docs/SERVICE-IDENTITIES.md section 4 (the purpose and state, the query scope and the data sources, through approval answers) and nothing else.
+func (s *Service) Lookup(ctx context.Context, proof UseProof) (*Identity, error) {
+	if proof.id == "" || proof.tenantID == "" {
+		return nil, apierr.Internal() // no proof of use: fail closed
+	}
+	x, err := s.db.get(ctx, proof.tenantID, proof.id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -261,10 +302,11 @@ func (s *Service) Lookup(ctx context.Context, p tenant.Principal, id string) (*I
 // who approves work that runs as the identity, so it follows the rule of RequireUse then Lookup: `use` is checked first and is all that is needed, `read` is not
 // (X25.p24-edge). Use never implies read for anything else; a person without use gets the same refusal as everywhere else.
 func (s *Service) CanQuery(ctx context.Context, p tenant.Principal, id, ds string) (bool, error) {
-	if err := s.RequireUse(ctx, p, id); err != nil {
+	proof, err := s.RequireUseProof(ctx, p, id)
+	if err != nil {
 		return false, err
 	}
-	x, err := s.Lookup(ctx, p, id)
+	x, err := s.Lookup(ctx, proof)
 	if err != nil {
 		return false, err
 	}
@@ -272,8 +314,13 @@ func (s *Service) CanQuery(ctx context.Context, p tenant.Principal, id, ds strin
 }
 
 func (s *Service) need(ctx context.Context, p tenant.Principal, action, id string) error {
+	_, err := s.needDecision(ctx, p, action, id)
+	return err
+}
+
+func (s *Service) needDecision(ctx context.Context, p tenant.Principal, action, id string) (authz.Decision, error) {
 	if s.o.Authz == nil {
-		return apierr.Internal() // fail closed: no engine, no access
+		return authz.Decision{}, apierr.Internal() // fail closed: no engine, no access
 	}
 	ap := authz.FromTenant(p)
 	d := s.o.Authz.Can(ctx, ap, action, s.ref(p.TenantID, id))
@@ -281,9 +328,9 @@ func (s *Service) need(ctx context.Context, p tenant.Principal, action, id strin
 		if s.o.Audit != nil {
 			_ = s.o.Audit.Record(ctx, audit.Entry{Action: "serviceidentity." + action, Target: "serviceidentity/" + id, Outcome: "denied", Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"reason": d.Reason}})
 		}
-		return denial(d)
+		return d, denial(d)
 	}
-	return nil
+	return d, nil
 }
 
 func mapErr(err error) error {

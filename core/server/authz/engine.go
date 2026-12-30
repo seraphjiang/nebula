@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/audit"
@@ -168,6 +169,9 @@ func (e *Engine) held(ctx context.Context, td TypeDef, p Principal, owner string
 	}
 	for _, g := range grants {
 		la := levelActions[g.Level]
+		if len(td.OwnerOnly) > 0 && !lentByOwner(owner, g) { // an owner-only action counts only when the owner (or the system) gave it
+			la = without(la, td.OwnerOnly)
+		}
 		switch {
 		case g.Kind == KindUser && g.ID == p.ID:
 			acts, via = append(acts, la...), append(via, "grant:user")
@@ -180,6 +184,57 @@ func (e *Engine) held(ctx context.Context, td TypeDef, p Principal, owner string
 		}
 	}
 	return union(acts), via
+}
+
+// sourcesOf lists, in the labels of held, only the sources that carry the action.
+func (e *Engine) sourcesOf(ctx context.Context, td TypeDef, p Principal, owner string, grants []grantRow, action string) (via []string) {
+	if hasAction(rolePermActions(td, p, owner, false), action) {
+		via = append(via, "role")
+	}
+	if owner != "" && owner == p.ID {
+		via = append(via, "owner")
+	}
+	for _, g := range grants {
+		la := levelActions[g.Level]
+		if !lentByOwner(owner, g) {
+			la = without(la, td.OwnerOnly)
+		}
+		if !slices.Contains(la, action) {
+			continue
+		}
+		switch {
+		case g.Kind == KindUser && g.ID == p.ID:
+			via = append(via, "grant:user")
+		case g.Kind == KindGroup && slices.Contains(p.Groups, g.ID):
+			via = append(via, "grant:group:"+g.ID)
+		}
+	}
+	return via
+}
+
+// lentByOwner reports whether a grant was made by the object's owner or by the system (adoption). Only such grants carry an owner-only action.
+func lentByOwner(owner string, g grantRow) bool {
+	return owner != "" && g.GrantedBy == owner || strings.HasPrefix(g.GrantedBy, "system:")
+}
+
+func without(actions, drop []string) []string {
+	out := make([]string, 0, len(actions))
+	for _, a := range actions {
+		if !slices.Contains(drop, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// hasOwnerOnly reports whether a level carries an owner-only action of the type.
+func hasOwnerOnly(td TypeDef, level string) bool {
+	for _, a := range levelActions[level] {
+		if slices.Contains(td.OwnerOnly, a) {
+			return true
+		}
+	}
+	return false
 }
 
 func deny(hidden bool, reason string, err error) Decision {
@@ -229,6 +284,11 @@ func (e *Engine) Can(ctx context.Context, p Principal, action string, ref Ref) (
 	}
 	acts, via := e.held(ctx, td, p, res.Owner, gs)
 	if hasAction(acts, action) {
+		if slices.Contains(td.OwnerOnly, action) { // say what carried this action, not what carried the object's other actions (the audit marks use through a group)
+			if only := e.sourcesOf(ctx, td, p, res.Owner, gs, action); len(only) > 0 {
+				via = only
+			}
+		}
 		return Decision{Allow: true, Reason: via[0], Via: via}
 	}
 	return deny(!hasAction(acts, Visible), "no_grant", nil)
