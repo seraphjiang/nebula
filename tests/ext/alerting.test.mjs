@@ -256,6 +256,9 @@ test("R118-01: coverage files every schedule state under its own kind, and unkno
   assert.equal(kind({}), "unknown", "R117-02: no schedule is unknown");
   assert.equal(kind({ state: "paused" }), "paused");
   assert.equal(kind({ state: "pending_review", approvedHash: undefined }), "waiting");
+  // R119-01: a group known not to be checked is not hidden by one that cannot be seen (it has an action); the unknown one is named when nothing else is wrong
+  assert.equal(M.coverage([g({ schedule: { state: "unknown" } }), g({ id: "ag_2", schedule: { state: "not_scheduled" } })], r).kind, "unscheduled");
+  assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } }), g({ id: "ag_2", schedule: { state: "unknown" } })], r).kind, "unscheduled");
   assert.equal(M.groupState("active", { state: "unknown" }, g(), "g").text, "You cannot see whether g is being checked.");
   assert.equal(M.coverage([g({ schedule: { state: "unknown" } }), g({ id: "ag_2", schedule: { state: "scheduled" } })], [{ ...r[0], group: "ag_2" }]).kind, "ok", "another group that checks keeps the page ok");
 });

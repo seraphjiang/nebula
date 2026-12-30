@@ -105,7 +105,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
   const stopped = new Set(data.groups.filter((g) => !groupChecks(g)).map((g) => g.id)); // X25.p15-3: rows of a group nothing checks are from its last check
   const aff = data.groups.find((g) => groupKind(g) === cov.kind) ?? data.groups.find((g) => ["jobwaits", "jobpaused", "unscheduled", "unknown"].includes(groupKind(g))); // X25.p16-2: the shared sentence of the group a job does not check
   const affLine = aff ? groupLine(aff, aff.name) : null;
-  const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "failing" ? "Nothing is firing among the rules that could be checked." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : "Nothing is being checked yet.";
+  const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "failing" ? "Nothing is firing among the rules that could be checked." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : cov.kind === "unknown" ? "You cannot see whether the groups are being checked." : "Nothing is being checked yet.";
   if (cov.kind === "none" && !data.instances.length) return ( // X25.p16-5: the first screen says it once, with the three first steps, and offers no filter for a list that is empty
     <div class="al-stack" data-testid="tab-alerts">
       <div data-testid="coverage" data-kind="none">

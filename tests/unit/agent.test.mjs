@@ -451,6 +451,21 @@ test("reducer: live blocks carry session and turn, history blocks are replayed w
   const h = ST.reduce(t, { type: "snapshot", detail: { id: "sess1", running: false, messages: [{ role: "user", text: "go" }, { role: "assistant", toolCalls: [{ id: "call_a", name: "render_ui", input: { component: "frontend_action", props: { actionId: "x" } } }, { id: "call_b", name: "other", input: {} }] }], pendingApprovals: [] } });
   assert.deepEqual(h.entries.filter((e) => e.type === "ui_block"), [{ type: "ui_block", id: "call_a", scope: "sess1:1", live: false, component: "frontend_action", props: { actionId: "x" } }]);
 });
+test("reducer: while the turn runs, a block that came during a drop is live once; never an older block, a block already shown, or another scope (R119-04)", () => {
+  const calls = [{ id: "call_a", name: "render_ui", input: { component: "frontend_action", props: { actionId: "x" } } }];
+  const snap = (s, running, id = "sess1", extra = []) => ST.reduce(s, { type: "snapshot", detail: { id, running, messages: [{ role: "user", text: "go" }, { role: "assistant", toolCalls: calls }, ...extra], pendingApprovals: [] } });
+  const blocks = (s) => s.entries.filter((e) => e.type === "ui_block");
+  let s = ST.reduce(ST.initialState, { type: "session", id: "sess1" });
+  s = ST.reduce(s, { type: "user_sent", text: "go" });
+  assert.equal(blocks(snap(s, true))[0].live, true, "running, same session and turn, never shown here: may run once");
+  assert.equal(blocks(snap(s, false))[0].live, false, "the turn is over: history only");
+  assert.equal(blocks(snap(s, true, "sess2"))[0].live, false, "another scope: never");
+  const shown = ST.reduce(s, { type: "event", event: { type: "ui_block", id: "call_a", component: "frontend_action", props: { actionId: "x" } } });
+  assert.equal(blocks(snap(shown, true)).at(-1).live, false, "a block this tab already showed is not started again");
+  assert.equal(blocks(snap(snap(s, true), true)).at(-1).live, false, "a second snapshot does not make it live again");
+  const older = ST.reduce(s, { type: "user_sent", text: "next" });
+  assert.equal(blocks(ST.reduce(older, { type: "snapshot", detail: { id: "sess1", running: true, messages: [{ role: "user", text: "go" }, { role: "assistant", toolCalls: calls }, { role: "user", text: "next" }], pendingApprovals: [] } })).length, 0, "blocks before the last user message are not rebuilt");
+});
 test("catalog renders model text as text only and blocks unsafe links", async () => {
   const actions = mkActions().host;
   const r = BL.makeBlockRenderers({ components: new Map() }, actions);
