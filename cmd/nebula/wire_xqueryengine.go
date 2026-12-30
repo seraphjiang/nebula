@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -51,7 +52,7 @@ func init() {
 					return queryengine.Ceilings{MaxRows: int(cf.Int("queryengine.max_rows")), MaxBytes: cf.Int("queryengine.max_bytes"),
 						Timeout: cf.Duration("queryengine.timeout"), MaxConcurrent: int(cf.Int("queryengine.max_concurrent"))}
 				},
-				Auditor: logEngineAuditor{env.Log},
+				Auditor: engineAuditLogAuditor{log: env.Log, next: logEngineAuditor{env.Log}, get: func() *audit.Log { return env.Services.Audit }},
 				Mode:    mode,
 				Log:     env.Log,
 			})
