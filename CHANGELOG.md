@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Audit verify route (p65a, R154-03): `GET /v1/audit/verify` no longer answers 429: one check for the whole instance runs at most every 30 seconds and every workspace gets that result filtered for itself (`cached`, `checkedAt`; `?fresh=1` asks for a new one when it is allowed).
 - Audit log (R156-01): `nebula audit reseal` refuses while a server runs on the data directory (a lock file the server holds) and says "Nothing to reseal" when the sealed head already matches; `nebula audit verify` on data from an older version says to start the new server once; an unreadable audit row key degrades `/healthz`, is reported as `row_key_unreadable` and sends the administrators an inbox notice.
 - Sign-in (p61a): the 429 answers `locked` and `rate_limited` of every sign-in route (JSON, setup, OIDC start, OAuth login form) carry Retry-After with the remaining whole seconds; attempts made while locked do not extend the lock.
 - Removing a person (p22-1): the password confirmation has its own failure counter and a 5 minute lock; five wrong passwords no longer lock the administrator's sign-in. A wrong password answers `triesLeft`; a locked confirmation answers 429 with Retry-After and attempts while locked do not extend it.

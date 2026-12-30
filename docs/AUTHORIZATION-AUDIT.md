@@ -91,7 +91,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | PATCH `/v1/visualizations/{id}` | setVisualizationState | admin | explicit | tool, approval | admin |  |
 | PATCH `/v1/visualization-packs/{id}` | setVisualizationPackState | admin | explicit | tool, approval | admin |  |
 | GET `/v1/audit` | listAuditEvents | admin | explicit | tool | admin | tenant wide |
-| GET `/v1/audit/verify` | verifyAuditChain | admin | explicit | no | admin | tenant wide: the first bad row is named only to the workspace it belongs to, no counts or head of the log; one check at a time, 30 seconds apart (R153-01) |
+| GET `/v1/audit/verify` | verifyAuditChain | admin | explicit | no | admin | tenant wide: the first bad row is named only to the workspace it belongs to, no counts or head of the log; one instance wide check at a time and at most every 30 seconds, cached and filtered per workspace, never 429 (R153-01, R154-03) |
 | GET `/v1/notices` | listNotices | admin | explicit | no | admin | tenant wide: only the caller's workspace; the text holds no address, reason or person name (p22-5) |
 | POST `/v1/notices/{id}/read` | markNoticeRead | admin | explicit | no | admin | tenant wide: a notice of another workspace is 404 |
 | POST `/v1/store/extensions/{id}/install` | installRegistryExtension | admin | explicit | tool, approval | admin |  |

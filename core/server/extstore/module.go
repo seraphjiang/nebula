@@ -112,6 +112,7 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 			return h(audit.WithRequestID(ctx, httpapi.RequestID(ctx)), r)
 		}
 	}
+	ver := newVerifier(al)
 	return httpapi.Module{Name: "extstore", Handlers: map[string]httpapi.Handler{
 		"listAuditEvents": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
 			if _, err := admin(ctx); err != nil {
@@ -134,7 +135,8 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 			if err != nil {
 				return nil, err
 			}
-			return verifyForTenant(ctx, al, p.TenantID)
+			fresh := r.Query.Get("fresh") == "1" || r.Query.Get("fresh") == "true"
+			return ver.answer(ctx, p.TenantID, fresh)
 		}),
 		"installRegistryExtension": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[InstallRequest](r.Body)
@@ -241,12 +243,6 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 	}}
 }
 
-// One check of the whole log at a time, and not more often than every 30 seconds: it reads every row (R153-01).
-var (
-	verifyMu   sync.Mutex
-	verifyLast time.Time
-)
-
 var verifyKinds = map[string]string{
 	"row_changed":        "A row of the audit log was changed after it was written.",
 	"row_missing":        "A row of the audit log was removed or replaced.",
@@ -260,26 +256,108 @@ var verifyKinds = map[string]string{
 	"checkpoint_missing": "The checkpoint file was cut or removed: the rows name a checkpoint it no longer has.",
 }
 
-// verifyForTenant runs the check and answers for one workspace: whether the log is sound and the kind of break, never counts or the head of the
-// log, and the row number and wording only when the first bad row belongs to that workspace.
-func verifyForTenant(ctx context.Context, al *audit.Log, tn string) (any, error) {
-	if !verifyMu.TryLock() {
-		return nil, apierr.RateLimited("a check of the audit log is already running", "Try again in a moment.", 30*time.Second)
-	}
-	defer verifyMu.Unlock()
-	if wait := 30*time.Second - time.Since(verifyLast); wait > 0 {
-		return nil, apierr.RateLimited("the audit log was checked a moment ago", "Try again later; a check reads every row.", wait)
-	}
-	verifyLast = time.Now()
-	res, err := al.Check(ctx, al.Options(0))
+// The verify route (R153-01, R154-03, p65a). A check reads every row, so the instance runs at most one at a time and at most one every
+// verifyMinAge. The raw result is cached (kind, who owns the first bad row, flags, checkedAt; no counts) and every caller gets it filtered for their
+// own workspace: a caller never gets a 429 and a check never blocks an audit write (it reads in chunks). Callers that arrive while a check runs
+// share it. `fresh` asks for a new check: it gets one only when the cached one is older than verifyMinAge (so no workspace can force more than one
+// check per verifyMinAge, and all together not more than the instance runs); otherwise it is answered from the cache (cached: true) and the caller reads checkedAt. A request without
+// `fresh` takes a cached result up to verifyMaxAge old (Home and Settings open on every page view).
+const (
+	verifyMinAge = 30 * time.Second
+	verifyMaxAge = 5 * time.Minute
+)
+
+type verifier struct {
+	al    *audit.Log
+	now   func() time.Time
+	check func(ctx context.Context) (audit.Result, error) // the check; tests replace it
+
+	mu       sync.Mutex
+	have     bool
+	last     audit.Result
+	lastAt   time.Time     // when the cached check finished
+	inflight chan struct{} // closed when the running check is done
+	flight   *verifyFlight // its result
+}
+
+type verifyFlight struct {
+	res audit.Result
+	err error
+}
+
+func newVerifier(al *audit.Log) *verifier {
+	v := &verifier{al: al, now: time.Now}
+	v.check = func(ctx context.Context) (audit.Result, error) { return al.Check(ctx, al.Options(0)) }
+	return v
+}
+
+// answer is the route's answer for one workspace.
+func (v *verifier) answer(ctx context.Context, tn string, fresh bool) (any, error) {
+	res, cached, err := v.get(ctx, tn, fresh)
 	if err != nil {
 		return nil, apierr.Internal()
 	}
+	return verifyBody(res, tn, cached), nil
+}
+
+func (v *verifier) get(ctx context.Context, tn string, fresh bool) (audit.Result, bool, error) {
+	for {
+		v.mu.Lock()
+		now := v.now()
+		age := now.Sub(v.lastAt)
+		if v.inflight != nil { // share the running check
+			done := v.inflight
+			v.mu.Unlock()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return audit.Result{}, false, ctx.Err()
+			}
+			v.mu.Lock()
+			f := v.flight
+			v.mu.Unlock()
+			if f == nil {
+				continue
+			}
+			return f.res, false, f.err
+		}
+		if v.have {
+			want := verifyMaxAge
+			if fresh {
+				want = verifyMinAge // a new check only when the last is older than this: it is also each workspace's bound for forcing one
+			}
+			if age < want {
+				res := v.last
+				v.mu.Unlock()
+				return res, true, nil
+			}
+		}
+		done := make(chan struct{})
+		v.inflight, v.flight = done, nil
+		v.mu.Unlock()
+		// the check belongs to the instance, not to the caller that started it: a caller that goes away does not cancel it for the others
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		res, err := v.check(cctx)
+		cancel()
+		v.mu.Lock()
+		v.flight = &verifyFlight{res: res, err: err}
+		if err == nil {
+			v.have, v.last, v.lastAt = true, res, v.now()
+		}
+		v.inflight = nil
+		close(done)
+		v.mu.Unlock()
+		return res, false, err
+	}
+}
+
+// verifyBody is the raw result as one workspace may see it: the kind of break, and the row number and wording only when the first bad row is its own.
+func verifyBody(res audit.Result, tn string, cached bool) map[string]any {
 	notes := res.Notes
 	if notes == nil {
 		notes = []string{} // the spec says an array: a nil slice would answer null
 	}
-	out := map[string]any{"state": res.State, "checkedAt": res.At, "full": res.Full, "anchor": res.Anchor, "checkpointKeyed": res.Keyed,
+	out := map[string]any{"state": res.State, "checkedAt": res.At, "cached": cached, "full": res.Full, "anchor": res.Anchor, "checkpointKeyed": res.Keyed,
 		"rowsKeyed": res.RowsKeyed, "headSealed": res.Sealed, "anchorConfigured": res.External, "anchorGaps": res.Gaps, "anchorBehind": res.Behind, "anchorFailures": res.Failures, "notes": notes}
 	if res.State == audit.StateBroken {
 		out["kind"] = res.Kind
@@ -291,5 +369,5 @@ func verifyForTenant(ctx context.Context, al *audit.Log, tn string) (any, error)
 			out["elsewhere"] = true
 		}
 	}
-	return out, nil
+	return out
 }

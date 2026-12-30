@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -143,11 +144,11 @@ func TestAuditChainCleanSiteIsSound(t *testing.T) {
 	if c.healthz() != "ok" {
 		t.Error("healthz")
 	}
-	// the route is for administrators and is rate limited
+	// the route is for administrators; a second call within 30 s is answered from the first check (p65a), never a 429
 	viewer := c.s.SignIn("ann", chainPass)
 	c.s.mustStatus(t, "viewer", c.route(viewer), 403)
-	if r := c.route(c.root); r.Status != 429 || r.Header.Get("Retry-After") == "" {
-		t.Errorf("second check within 30 s: %d", r.Status)
+	if r := c.route(c.root); r.Status != 200 || r.JSON["cached"] != true {
+		t.Errorf("second check within 30 s: %d %s", r.Status, r.Raw)
 	}
 	c.s.Stop()
 	code, out := c.cli()
@@ -816,5 +817,45 @@ func TestAuditResealRefusesADifferentHistory(t *testing.T) {
 	code, out := c.reseal("--confirm")
 	if code != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "chain_rewritten") {
 		t.Fatalf("%d\n%s", code, out)
+	}
+}
+
+// p65a: Home and Settings open /v1/audit/verify on every page view; the second view within 30 seconds used to be a 429 that failed the page's
+// console gate. Now every call is a 200: the first runs the check, the rest read its result.
+func TestAuditVerifyRouteNeverAnswers429(t *testing.T) {
+	c := newChainSite(t)
+	r1 := c.route(c.root)
+	r2 := c.route(c.root)
+	c.s.mustStatus(t, "first", r1, 200)
+	c.s.mustStatus(t, "second", r2, 200)
+	if r1.JSON["cached"] != false || r2.JSON["cached"] != true || r1.JSON["checkedAt"] != r2.JSON["checkedAt"] {
+		t.Fatalf("first %s\nsecond %s", r1.Raw, r2.Raw)
+	}
+	f := c.s.Do("GET", "/v1/audit/verify?fresh=1", "", nil, c.root...)
+	c.s.mustStatus(t, "fresh within 30 s", f, 200)
+	if f.JSON["cached"] != true || f.JSON["state"] != "ok" {
+		t.Fatalf("%s", f.Raw)
+	}
+	var wg sync.WaitGroup
+	codes := make([]int, 10)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			path := "/v1/audit/verify"
+			if i%2 == 0 {
+				path += "?fresh=true"
+			}
+			codes[i] = c.s.Do("GET", path, "", nil, c.root...).Status
+		}()
+	}
+	wg.Wait()
+	for i, st := range codes {
+		if st != 200 {
+			t.Errorf("caller %d: %d", i, st)
+		}
+	}
+	if x := c.s.Do("GET", "/v1/audit/verify", "", nil, c.s.SignIn("ann", chainPass)...); x.Status != 403 {
+		t.Fatalf("a viewer: %d", x.Status)
 	}
 }
