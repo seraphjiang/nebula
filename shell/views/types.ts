@@ -15,7 +15,7 @@ export interface StoreEntry {
 export interface VersionInfo { version: string; status: "active" | "pending" | "previous"; permissions: string[]; newPermissions: string[]; signed: boolean; signer?: string; trustsKey?: string; revoked: boolean; registry?: string; security?: SecurityScan }
 export interface ExtVersions { id: string; active: VersionInfo | null; pending: VersionInfo | null; previous: VersionInfo | null; rollbackAvailable: boolean }
 export interface Revocation { registry: string; id: string; version: string; reason?: string; seenAt?: string }
-export interface TrustedKey { keyId: string; publicKey: string; label?: string; addedBy?: string; addedAt?: string }
+export interface TrustedKey { keyId: string; publicKey: string; label?: string; addedBy?: string; addedAt?: string; namespaces?: string[]; scope?: string }
 export interface StorePolicy { allowUnsigned: boolean; blockedByOperator?: boolean; scanMode?: "enforce" | "warn" | "off"; trustedKeys: TrustedKey[] }
 export interface AuditEvent { seq: number; time: string; actor: string; action: string; target: string; outcome: "ok" | "denied" | "failed"; detail: Record<string, unknown> }
 export interface Me { id: string; name?: string; tenant?: string; roles: string[]; scopes: string[] }

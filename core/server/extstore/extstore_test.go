@@ -125,9 +125,15 @@ func adminCtx(tn, user string) context.Context {
 func newHarness(t *testing.T) *harness { return newHarnessWith(t, nil) }
 
 // newHarnessWith lets a test change the service configuration (package store, sources, upload limits) before it opens.
-func newHarnessWith(t *testing.T, mod func(*Config)) *harness {
+func newHarnessWith(t *testing.T, mod func(*Config)) *harness { return newHarnessPre(t, nil, mod) }
+
+// newHarnessPre runs prep on the (still empty) database directory before the service opens it: a test builds an older database there.
+func newHarnessPre(t *testing.T, prep func(dir string), mod func(*Config)) *harness {
 	t.Helper()
 	h := &harness{t: t, pub: newPubRegistry(t), dbDir: t.TempDir(), st: store.NewMemory(), cfgMod: mod}
+	if prep != nil {
+		prep(h.dbDir)
+	}
 	var err error
 	if h.log, err = audit.Open(h.dbDir); err != nil {
 		t.Fatal(err)

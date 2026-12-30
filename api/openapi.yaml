@@ -4951,6 +4951,8 @@ components:
         label: { type: string }
         addedBy: { type: string }
         addedAt: { type: string, format: date-time }
+        namespaces: { type: array, items: { type: string }, description: "What the key may sign: empty means every extension; otherwise id prefixes ending in a dot and exact ids." }
+        scope: { type: string, description: "The same in plain words, for display." }
     StorePolicy:
       type: object
       required: [allowUnsigned, trustedKeys]

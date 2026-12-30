@@ -418,9 +418,9 @@ function SettingsTab(p: { o: Ops }) {
         <span><strong>Allow installing unsigned extensions</strong><span class="nbv-sub">Unsigned extensions have no verified publisher. Leave this off unless you trust the source.{d.blockedByOperator ? " This server's operator does not allow unsigned extensions." : ""}</span></span></label>
       <h3>Trusted publisher keys</h3>
       {d.trustedKeys.length === 0 ? <EmptyState icon="key" title="No trusted keys yet" description="Add a publisher's public key below to trust signed extensions from them." /> : (
-        <div class="nbv-wrap"><Table caption="Trusted publisher keys"><thead><tr><th scope="col">Key id</th><th scope="col">Label</th><th scope="col"><span class="nb-sr">Remove</span></th></tr></thead>
+        <div class="nbv-wrap"><Table caption="Trusted publisher keys"><thead><tr><th scope="col">Key id</th><th scope="col">Label</th><th scope="col">Trusted for</th><th scope="col"><span class="nb-sr">Remove</span></th></tr></thead>
           <tbody>{d.trustedKeys.map((k) => (
-            <tr key={k.keyId}><td><code>{k.keyId}</code></td><td>{k.label}</td>
+            <tr key={k.keyId}><td><code>{k.keyId}</code></td><td>{k.label}</td><td>{k.scope ?? "Every extension"}</td>
               <td><Button size="sm" variant="outline" aria-label={`Stop trusting ${k.keyId}`} disabled={act.busy} onClick={() => act.run(async () => { await p.o.removeKey(k.keyId); pol.reload(); })}>Remove</Button></td></tr>
           ))}</tbody></Table></div>
       )}

@@ -84,6 +84,14 @@ ALTER TABLE trust_keys ADD COLUMN namespaces TEXT NOT NULL DEFAULT '';
 CREATE TABLE tenant_revocations (
   tenant TEXT NOT NULL, registry TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, reason TEXT NOT NULL, seen_at TEXT NOT NULL,
   PRIMARY KEY (tenant, registry, ext_id, version));
+`, `
+-- R147-01: keys a tenant confirmed from a center listing before the namespaces column existed (label "center <registry>") have an empty
+-- value, which means "every id". Give each of them the exact ids installed with that signer; a key that signed nothing gets "-", which
+-- allows no id at all (never "every id"). Hand-added keys keep the empty value. A migration runs once, so this is idempotent by construction.
+-- A later confirmation from the center unions the center's namespaces into the list (addTrustedKeyTx).
+UPDATE trust_keys SET namespaces = COALESCE(
+  (SELECT group_concat(DISTINCT v.ext_id) FROM versions v WHERE v.tenant = trust_keys.tenant AND upper(v.signer) = upper(trust_keys.key_id)), '-')
+WHERE label LIKE 'center %' AND namespaces = '';
 `}
 
 type Config struct {
@@ -443,6 +451,10 @@ type TrustedKey struct {
 	Label     string    `json:"label"`
 	AddedBy   string    `json:"addedBy"`
 	AddedAt   time.Time `json:"addedAt"`
+	// Namespaces is what the key may sign: empty means every id (the administrator trusted it); otherwise id prefixes ending in a dot and
+	// exact ids. Scope says the same in plain words.
+	Namespaces []string `json:"namespaces"`
+	Scope      string   `json:"scope"`
 }
 
 type Policy struct {
@@ -589,18 +601,19 @@ func (s *Service) GetPolicy(ctx context.Context) (Policy, error) {
 		return Policy{}, err
 	}
 	pol := Policy{AllowUnsigned: s.allowUnsigned(ctx, p.TenantID), TrustedKeys: []TrustedKey{}, BlockedByOperator: s.cfg.ForbidUnsigned, ScanMode: s.scanMode()}
-	rows, err := s.db.QueryContext(ctx, `SELECT key_id, pubkey, label, added_by, added_at FROM trust_keys WHERE tenant = ? ORDER BY key_id`, p.TenantID)
+	rows, err := s.db.QueryContext(ctx, `SELECT key_id, pubkey, label, added_by, added_at, namespaces FROM trust_keys WHERE tenant = ? ORDER BY key_id`, p.TenantID)
 	if err != nil {
 		return pol, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var k TrustedKey
-		var at string
-		if err := rows.Scan(&k.KeyID, &k.PublicKey, &k.Label, &k.AddedBy, &at); err != nil {
+		var at, ns string
+		if err := rows.Scan(&k.KeyID, &k.PublicKey, &k.Label, &k.AddedBy, &at, &ns); err != nil {
 			return pol, err
 		}
 		k.AddedAt, _ = time.Parse(time.RFC3339Nano, at)
+		k.Namespaces, k.Scope = keyScope(ns)
 		pol.TrustedKeys = append(pol.TrustedKeys, k)
 	}
 	return pol, rows.Err()
@@ -672,15 +685,18 @@ func (s *Service) addTrustedKeyTx(ctx context.Context, tx *sql.Tx, tn, user stri
 		have = strings.Join(unionStrings(strings.Split(have, ","), namespaces), ",")
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO trust_keys (tenant, key_id, pubkey, label, added_by, added_at, namespaces) VALUES (?,?,?,?,?,?,?)
-		ON CONFLICT(tenant, key_id) DO UPDATE SET label = excluded.label, namespaces = excluded.namespaces`, tn, pk.ID.String(), pk.String(), label, user, s.now().UTC().Format(time.RFC3339Nano), have)
+		ON CONFLICT(tenant, key_id) DO UPDATE SET label = CASE WHEN trust_keys.namespaces = '' THEN trust_keys.label ELSE excluded.label END, namespaces = excluded.namespaces`, tn, pk.ID.String(), pk.String(), label, user, s.now().UTC().Format(time.RFC3339Nano), have)
 	return err
 }
+
+// noIDs in trust_keys.namespaces means the key may sign no id at all (a legacy center key that signed nothing yet); empty means every id.
+const noIDs = "-"
 
 func unionStrings(a, b []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, x := range append(append([]string{}, a...), b...) {
-		if x != "" && !seen[x] {
+		if x != "" && x != noIDs && !seen[x] {
 			seen[x] = true
 			out = append(out, x)
 		}
@@ -1639,4 +1655,29 @@ func (s *Service) checkUpdate(ctx context.Context, id string, next *manifest.Man
 		return e
 	}
 	return nil
+}
+
+// keyScope turns the stored namespaces of a trusted key into the list and a sentence for the administrator.
+func keyScope(ns string) ([]string, string) {
+	list := []string{}
+	for _, n := range strings.Split(ns, ",") {
+		if n != "" && n != noIDs {
+			list = append(list, n)
+		}
+	}
+	switch {
+	case ns == "":
+		return list, "Every extension (you trusted this key yourself)"
+	case len(list) == 0:
+		return list, "No extension yet: it came from a center and has signed nothing here. Install from the center again to trust it for that publisher's namespace"
+	}
+	parts := make([]string, len(list))
+	for i, n := range list {
+		if strings.HasSuffix(n, ".") {
+			parts[i] = n + "* (every extension starting with " + n + ")"
+		} else {
+			parts[i] = n
+		}
+	}
+	return list, "Only " + strings.Join(parts, ", ")
 }
