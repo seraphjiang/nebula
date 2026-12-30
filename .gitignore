@@ -41,3 +41,7 @@ extensions/help/web/index.css
 tests/harness/fonts/.uuid
 .superpowers/
 /nebula
+
+# the worked example of docs/EXTENSION-GUIDE.md is built by the guide's commands
+docs/examples/hello-extension/web/index.js
+docs/examples/hello-extension/web/index.css

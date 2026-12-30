@@ -1,0 +1,2 @@
+.hg { padding: var(--nb-space-4, 16px); font: inherit; color: var(--nb-fg); }
+.hg h1 { font-size: var(--nb-text-lg, 1.25rem); margin: 0 0 8px; }

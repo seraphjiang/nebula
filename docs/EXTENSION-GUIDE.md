@@ -1,0 +1,254 @@
+# Extension guide
+
+An extension is a package with a manifest. It adds pages, commands, data source types, visualizations, agent tools and more to Nebula without rebuilding the core. First-party features (Explorer, Dashboards, Alerting, ...) are built exactly the same way; read `extensions/*/` for real ones. This guide builds a small one from scratch, then covers what you need to ship it.
+
+The example lives in [docs/examples/hello-extension](examples/hello-extension), and the code blocks marked with a file name below are checked against those files by `tests/unit/docs-guides.test.mjs`, which also builds the example and validates its manifest. The commands were run on a real server (see [docs/GETTING-STARTED.md](GETTING-STARTED.md)).
+
+Contents: [1. The worked example](#1-the-worked-example) · [2. The manifest](#2-the-manifest) · [3. Permissions and grants](#3-permissions-and-grants) · [4. Calling the host (the SDK)](#4-calling-the-host-the-sdk) · [5. The shared kit](#5-the-shared-kit) · [6. A server side part](#6-a-server-side-part) · [7. Build, sign, install](#7-build-sign-install) · [8. Testing](#8-testing) · [9. Rules that keep it safe](#9-rules-that-keep-it-safe)
+
+## 1. The worked example
+
+Three files make an extension: `nebula.json`, a web entry, and a stylesheet.
+
+`nebula.json` says who it is, what it adds and what it may do:
+
+```json file=docs/examples/hello-extension/nebula.json
+{
+  "id": "acme.hello-guide",
+  "name": "Hello (guide example)",
+  "version": "0.1.0",
+  "publisher": "acme",
+  "description": "The worked example of docs/EXTENSION-GUIDE.md: one page that says who is signed in and keeps a counter in the extension's own storage.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "hello-guide", "title": "Hello guide", "route": "/hello-guide", "icon": "sparkles" }]
+  },
+  "permissions": ["kv"]
+}
+```
+
+`web/src/index.ts` is the code. `activate` is called once when the extension is enabled for the person; everything it registers is cleaned up when it is disabled:
+
+```ts file=docs/examples/hello-extension/web/src/index.ts
+import { defineExtension } from "@nebula/sdk";
+
+// The worked example of docs/EXTENSION-GUIDE.md: a route, the signed-in person, and a counter kept with ctx.storage (permission "kv").
+export default defineExtension({
+  activate(ctx) {
+    ctx.ui.registerRoute({
+      path: "/hello-guide",
+      mount({ root, signal }) {
+        const wrap = document.createElement("section");
+        wrap.className = "hg";
+        const h = document.createElement("h1");
+        h.textContent = "Hello from " + ctx.extension.id;
+        const who = document.createElement("p");
+        who.setAttribute("data-testid", "hg-who");
+        who.textContent = `Tenant ${ctx.tenant.id}.`;
+        const count = document.createElement("p");
+        count.setAttribute("data-testid", "hg-count");
+        const btn = document.createElement("button");
+        btn.textContent = "Count one more visit";
+        let n = 0;
+        const show = () => { count.textContent = `Visits counted: ${n}`; };
+        ctx.storage.get<number>("user", "visits").then((v) => { n = v ?? 0; show(); }).catch(() => show());
+        btn.addEventListener("click", async () => {
+          n += 1; show();
+          await ctx.storage.set("user", "visits", n);
+        }, { signal });
+        wrap.append(h, who, count, btn);
+        root.append(wrap);
+        return { dispose: () => wrap.remove() };
+      },
+    });
+    ctx.log.info("activated");
+  },
+});
+```
+
+`web/src/style.css` is the stylesheet (it ends up in `web/index.css`). It only uses the `--nb-*` design tokens, which pass through the shadow root:
+
+```css file=docs/examples/hello-extension/web/src/style.css
+.hg { padding: var(--nb-space-4, 16px); font: inherit; color: var(--nb-fg); }
+.hg h1 { font-size: var(--nb-text-lg, 1.25rem); margin: 0 0 8px; }
+```
+
+And `tsconfig.json` extends the repository's extension config so the SDK types are found:
+
+```json file=docs/examples/hello-extension/tsconfig.json
+{
+  "extends": "../../../tsconfig.ext.json",
+  "include": ["web/src"]
+}
+```
+
+Build and type check it from the repository root:
+
+```bash
+node scripts/build.mjs ext docs/examples/hello-extension
+npx tsc -p docs/examples/hello-extension --noEmit
+```
+
+```
+index.css         4742 B    1626 B gzip
+index.js           839 B     478 B gzip
+```
+
+`index.js` is 0.8 KB because `@nebula/sdk`, `preact` and `@nebula/ui` are not in it: the shell serves them once through the import map ([section 5](#5-the-shared-kit)).
+
+## 2. The manifest
+
+The schema is [schema/extension.manifest.schema.json](../schema/extension.manifest.schema.json) (editors can validate `nebula.json` against it). The keys:
+
+| Key | What it is |
+|---|---|
+| `id`, `name`, `version` | Required. The id is `<publisher-namespace>.<name>`, lower case; the `nebula.` namespace belongs to the project. |
+| `publisher`, `description`, `license`, `homepage`, `repository`, `icon`, `screenshots`, `categories`, `keywords` | Shown in the Store and the install review. |
+| `engines` | Semver ranges of the host it works with: `nebula` (required), `sdk`, `viz`, `ui`. |
+| `web` | `web.entry` (the ES module), `web.styles`, `web.isolation` (`shadow`: a closed shadow root), `web.bundledEntry` (a self contained twin used when the shared kit is out of the `engines.ui` range). |
+| `server` | A sandboxed WASM part: `server.wasm` and its `server.limits` ([section 6](#6-a-server-side-part)). |
+| `contributes` | What it adds, see below. |
+| `permissions` | What it may do ([section 3](#3-permissions-and-grants)). |
+| `dependencies`, `provides` | Other extensions it needs, and extension points it offers ([docs/EXTENSION-POINTS.md](EXTENSION-POINTS.md)). |
+
+`contributes` has one key per kind of thing, and each is declared here and implemented in code: `contributes.nav` (pages in the navigation), `contributes.topbar`, `contributes.help` (topics, [docs/HELP.md](HELP.md)), `contributes.datasourceTypes`, `contributes.visualizations` ([docs/EXTENSIONS-VIZ.md](EXTENSIONS-VIZ.md)), `contributes.notifications` ([docs/NOTIFICATIONS.md](NOTIFICATIONS.md)), `contributes.detectors`, `contributes.queryLanguages`, `contributes.mcpTools`, `contributes.commands`, `contributes.agentActions`, `contributes.agentComponents`, `contributes.agent`, `contributes.agentContext`, `contributes.settings` and `contributes.points`. The agent keys are explained in [docs/AGENT-EXPERIENCE.md](AGENT-EXPERIENCE.md); `contributes.agent.safeActions` lists the agent actions that may run without a click, and the install review shows them.
+
+## 3. Permissions and grants
+
+Declare the fewest permissions that work. Nothing runs with a permission the administrator did not grant: installing an extension starts it **blocked**, the install review lists what it asks for in plain words, and approving it grants exactly those permissions. An update that asks for more is held until it is approved again.
+
+Common permissions (the schema has the full pattern list):
+
+| Permission | Lets the extension |
+|---|---|
+| `kv` | Use its own storage, `ctx.storage` (per person or per tenant). `kv:read:<extension-id>` reads another extension's storage, read only. |
+| `datasource:*` or `datasource:<id>` | Query data sources through `ctx.data`. |
+| `http:<host>` | Call that host from the page or the server part. Nothing else is reachable. |
+| `agent:invoke`, `agent:contribute` | Ask the agent a question; add tools, context, renderers and actions to the agent sidebar. |
+| `page:capture`, `page:context` | Take a picture of, or describe, the page (each use needs a person's click). |
+| `events:<topic>`, `secret:<name>`, `mcp:<server>` | Publish or read an event topic, use a named secret, call an external MCP server. |
+| `notify:send`, `alerts:read`, `alerts:write`, `alerts:silence`, `access:share`, `journey:emit` | The notification, alerting, sharing and telemetry APIs. |
+
+The host enforces them where the call is made (the SDK guards, then the server again), and a call that lacks the permission fails with a clear message. `ctx.permissions` tells the code what it holds, so it can hide a control instead of failing. The model is in [docs/AUTHORIZATION.md](AUTHORIZATION.md) and [docs/ISOLATION.md](ISOLATION.md).
+
+## 4. Calling the host (the SDK)
+
+`activate(ctx)` gets the context. The members you will use first:
+
+| Member | Use |
+|---|---|
+| `ctx.extension`, `ctx.tenant`, `ctx.user`, `ctx.permissions` | Who and where. The tenant and user come from the credential. |
+| `ctx.ui` | `registerRoute`, `registerNav`, commands, dialogs, toasts. A route mounts into your shadow root and returns a disposable. |
+| `ctx.api.fetch(path)` | The REST API as the signed-in person. The path must be a `/v1/...` route; the API guide ([docs/API-GUIDE.md](API-GUIDE.md)) lists them. |
+| `ctx.storage` | `get`, `set`, `delete`, `list` in scope `"user"` or `"tenant"` (permission `kv`). |
+| `ctx.data` | Query data sources (permission `datasource:*`). |
+| `ctx.agent`, `ctx.events`, `ctx.points`, `ctx.time`, `ctx.help`, `ctx.notify`, `ctx.alerts`, `ctx.log` | The agent sidebar, event topics, extension points, the shared time range, help topics, notifications, alerting, logging. |
+
+The types are the documentation: `packages/sdk/src/index.ts`. The SDK host (`packages/sdk/src/host.ts`) also refuses calls the manifest does not allow before they leave the page, for example an `http:` host that is not listed or a write to an administrator route.
+
+## 5. The shared kit
+
+The shell serves **one** copy of `preact`, `preact/hooks`, `preact/jsx-runtime` and the `@nebula/ui` kit (`@nebula/ui`, `/data`, `/charts`, `/palette`, `/viz`) as content hashed files, and maps them to every extension through the import map. So an extension imports them like normal packages and its bundle holds only its own code:
+
+```ts
+import { Button, Card } from "@nebula/ui";
+import { useState } from "preact/hooks";
+```
+
+`scripts/build.mjs ext <dir>` marks those imports external; `tests/ext/sharedkit.test.mjs` fails if any first-party bundle carries its own copy again. An extension that must be self contained builds with `--bundle-kit` (about 25 KB gzip more); give it `web.bundledEntry` and `engines.ui` to fall back to it when the kit version does not match. Rendering stays isolated: your page is in a closed shadow root, your styles cannot leak out and the shell's cannot leak in, only the `--nb-*` tokens pass through ([docs/THEMING.md](THEMING.md), [docs/ISOLATION.md](ISOLATION.md)).
+
+## 6. A server side part
+
+Some work cannot live in the browser (a background computation, an outbound call with a secret). An extension can ship a **WASM** module that the core runs in a sandbox: a memory and time limit, no filesystem, outbound calls only to the `http:<host>` entries of its manifest, and storage through the host. Routes appear under `/v1/x/<extension-id>/...`, authenticated and permission checked by the core.
+
+```json
+"server": { "wasm": "server/ext.wasm", "limits": { "memoryMb": 32, "timeoutMs": 2000 } }
+```
+
+`extensions/hello-ext/server/` is the smallest real one (Go, `GOOS=wasip1`; `server/build.sh` builds `ext.wasm`; it echoes a body, counts in storage and shows the host refusing an unlisted host). The sandbox rules are in [docs/ISOLATION.md](ISOLATION.md) and the wasm host in `core/server/wasmhost`.
+
+## 7. Build, sign, install
+
+From the repository checkout, with the example built (`nebula` is the binary from [docs/GETTING-STARTED.md](GETTING-STARTED.md), `bin/nebula` after `make build`):
+
+```bash
+nebula ext keygen --out acme
+nebula ext pack docs/examples/hello-extension --key acme.key --out hello.nebulaext
+nebula ext verify hello.nebulaext --trust acme.pub
+nebula ext scan docs/examples/hello-extension
+```
+
+```
+key id EC900B28C8BCC673
+public key RWRzxrzIKAuQ7DWsHURSkUReSAw2R7di+Iim9O43CTsJmQc5bbqLohIT
+hello.nebulaext  3390 bytes  sha256 ab6d68395cef97a7a6b762e28c9d12802e9f826b6c54d1e9a4ed34783160e5a9  (6 files)
+hello.nebulaext.minisig  signed by key EC900B28C8BCC673
+ok  acme.hello-guide@0.1.0  6 files  sha256 ab6d68395cef97a7a6b762e28c9d12802e9f826b6c54d1e9a4ed34783160e5a9
+signature ok  key EC900B28C8BCC673
+nebula-secscan  rules 1.24c87ace6b  target docs/examples/hello-extension  4 files
+
+0 critical, 0 high, 0 medium, 1 low, 2 info; 0 allowlisted
+```
+
+`pack` makes a deterministic `.nebulaext` (the same inputs always give the same bytes) and, with `--key`, a minisign signature `hello.nebulaext.minisig` beside it. `scan` is the static security scan every package passes at install ([docs/SECURITY-SCANNING.md](SECURITY-SCANNING.md)).
+
+An administrator trusts the publisher's public key once, then installs the signed package and approves it. `$TOKEN` is an admin API token ([docs/API-GUIDE.md](API-GUIDE.md#2-sessions-and-tokens)):
+
+```bash
+curl -s -X POST http://localhost:8210/v1/store/trust -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"publicKey":"RWRzxrzIKAuQ7DWsHURSkUReSAw2R7di+Iim9O43CTsJmQc5bbqLohIT","label":"acme"}'
+NEBULA_TOKEN=$TOKEN nebula ext install --server http://localhost:8210 --file hello.nebulaext --sig hello.nebulaext.minisig --grant kv
+curl -s -X PATCH http://localhost:8210/v1/extensions/acme.hello-guide -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"policy":"default-on","grantPermissions":["kv"]}'
+```
+
+```
+acme.hello-guide@0.1.0  sha256 ab6d68395cef97a7  signed=true  permissions=[kv]
+installed acme.hello-guide@0.1.0 from upload (starts blocked: approve it to let users enable it)
+```
+
+The `PATCH` answers `"state":"enabled"`, and the next page load lists the extension in the import map and the navigation. An unsigned package installs only when the operator started the server with `--allow-unsigned` and the tenant policy allows it (`PUT /v1/store/policy`); a `.minisig` file next to the package is always checked. For catalogs, registries and the Extension Center that publish and review packages see [docs/EXTENSION-SOURCES.md](EXTENSION-SOURCES.md) and [docs/EXTENSION-CENTER.md](EXTENSION-CENTER.md).
+
+While you develop, `nebula dev` rebuilds and reloads on every file change with development tokens on loopback ([docs/DEV-AND-TEST.md](DEV-AND-TEST.md)).
+
+## 8. Testing
+
+`@nebula/testkit` (`packages/testkit`) starts a real server, installs and approves your extension, signs in as each role, opens the page in a browser and runs the **conformance checks**: the manifest validates, the permissions are the fewest needed, the bundle is within its budget, the page does not leak styles or touch the shell (isolation), there are no serious accessibility findings, the commands it offers take no secrets, there are no console errors, and uninstalling leaves nothing behind. The example has its run script:
+
+```js file=docs/examples/hello-extension/test/conformance.mjs
+// Conformance checks of @nebula/testkit on the example: the manifest, the permissions, the bundle size, the page in a real browser
+// (accessibility, isolation), the commands it offers, and that uninstalling leaves nothing behind. Run from the repository root:
+//   node scripts/build.mjs ext docs/examples/hello-extension && node docs/examples/hello-extension/test/conformance.mjs
+import { runConformance } from "../../../../packages/testkit/src/index.mjs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const dir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const results = await runConformance({ dir, route: "/hello-guide", a11y: { failOn: ["serious", "critical"] } });
+for (const r of results) console.log(`${r.ok ? (r.skipped ? "skip" : "ok  ") : "FAIL"} ${r.check}${r.errors?.length ? ": " + r.errors.join("; ") : ""}`);
+process.exit(results.every((r) => r.ok || r.skipped) ? 0 : 1);
+```
+
+```
+ok   manifest
+ok   permissions
+ok   bundle-size
+ok   isolation
+ok   a11y
+ok   commands
+ok   no-secrets-in-commands
+ok   no-console-errors
+ok   uninstall-cleanup
+```
+
+It needs Chromium for Playwright (the same browser the repository's UI tests use). The same checks run for an extension outside the repository when `@nebula/testkit` and `playwright-core` are installed next to it (`nebula ext test` calls them). The kit also gives you the pieces to write your own tests: `startServer`, `loginAs`, `installAndApprove`, `openExtension`, `runCommand`, `runAgent` and a scripted model (`script`) for agent flows, plus the scheduler, notification and detector conformance helpers. The repository's own extension tests (`tests/ext/`, `tests/ui/`) show how they are used.
+
+## 9. Rules that keep it safe
+
+- Ask for the fewest permissions; an extension that asks for `datasource:*` or `http:*` gets read as one that wants everything.
+- Never put a secret in a command input, a log line or a stored value; secrets belong to the vault and to `secret:<name>`.
+- Text from the data, the agent or another user is text: set `textContent`, never `innerHTML`.
+- Do not reach outside your shadow root, and do not add styles to the page head.
+- Agent actions that change something must wait for a click. Only list an action in `contributes.agent.safeActions` when it is read only; the install review shows the list to the administrator.
+- Keep the bundle small: tests under `tests/ext/size.test.mjs` hold the first-party budgets, and the conformance check holds yours.
