@@ -40,7 +40,17 @@ export function scan(f, src) {
   const RESP_MEMBER = /^(ok|status|statusText|headers)$/;
   const readLikeResponse = (id, scope) => all.some((x) => ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === id && (RESP_MEMBER.test(x.name.text) || (/^(json|text)$/.test(x.name.text) && ts.isCallExpression(x.parent) && x.parent.expression === x)) && scopeOf(x) === scope);
   const importedCall = (e) => { while (e && (ts.isAwaitExpression(e) || ts.isParenthesizedExpression(e))) e = e.expression; return !!e && ts.isCallExpression(e) && ts.isIdentifier(e.expression) && imported.has(e.expression.text); };
-  const isRequestCall = (n) => ts.isCallExpression(n) && isClientRef(n.expression);
+  // R141-02: a function of this file that hands back a request (`const get = (p) => ctx.api.fetch(p)`, `async function get() { return fetchApi(...) }`, or another such function) is a request itself
+  const wrappers = new Set();
+  const bare = (e) => { while (e && (ts.isAwaitExpression(e) || ts.isParenthesizedExpression(e))) e = e.expression; return e; };
+  const isRequestCall = (n) => ts.isCallExpression(n) && (isClientRef(n.expression) || (ts.isIdentifier(n.expression) && wrappers.has(n.expression.text)));
+  for (let pass = 0; pass < 3; pass++) for (const n of all) {
+    const fn = ts.isFunctionDeclaration(n) ? n : ts.isVariableDeclaration(n) && n.initializer && (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer)) ? n.initializer : null;
+    const name = ts.isFunctionDeclaration(n) ? n.name?.text : ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) ? n.name.text : "";
+    if (!fn || !name || !fn.body) continue;
+    const rets = ts.isBlock(fn.body) ? all.filter((x) => ts.isReturnStatement(x) && x.expression && scopeOf(x) === fn).map((x) => x.expression) : [fn.body];
+    if (rets.some((e) => isRequestCall(bare(e)))) wrappers.add(name);
+  }
   const typedResponse = (t) => !!t && /\bResponse\b/.test(t.getText(sf));
   const wrapped = all.some((n) => ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name) && importedCall(n.initializer) && readLikeResponse(n.name.text, scopeOf(n)));
   if (!wrapped && !all.some((n) => isRequestCall(n) || (ts.isParameter(n) && typedResponse(n.type)))) return [];
@@ -65,7 +75,13 @@ export function scan(f, src) {
     else if (ts.isPropertyAccessExpression(x) && ((/^(status|statusText|ok|headers|text|json)$/.test(x.name.text) && mentions(x.expression)) || (/^(message|hint|code|error)$/.test(x.name.text) && mentions(x.expression)))) hit = true; else if (!isFn(x) || x === n) ts.forEachChild(x, v); }; v(n); return hit; };
   const madeError = (e) => ts.isIdentifier(e) && all.some((d) => ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.name.text === e.text && !!d.initializer && (isErrNew(d.initializer) || /\bfailedRequest\(/.test(d.initializer.getText(sf)))); // a stored error is judged where it is built
   const isErrNew = (n) => ts.isNewExpression(n) && ts.isIdentifier(n.expression) && /(?:Error|^DOMException)$/.test(n.expression.text);
+  const caught = (n) => { for (let p = n.parent; p; p = p.parent) if (ts.isCatchClause(p) && p.variableDeclaration && ts.isIdentifier(p.variableDeclaration.name)) return p.variableDeclaration.name.text; return ""; };
   for (const n of all) {
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left) && /^(status|hint|code|retryAfter|details|message)$/.test(n.left.name.text) && fromFailure(n.right)) say(n, `a response is put on an error by hand: ${n.left.getText(sf)} = ${n.right.getText(sf).slice(0, 40)}`);
+    if (isErrNew(n)) {
+      const c = caught(n); // a caught error rewrapped: the new error drops the status and the wait
+      if (c && !n.arguments?.every(FIXED_NODE) && (n.arguments ?? []).some((a) => { let hit = false; const v = (x) => { if (hit) return; if (ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === c && /^(message|hint|status|code|retryAfter)$/.test(x.name.text)) hit = true; else ts.forEachChild(x, v); }; v(a); return hit; })) { say(n, `a caught error is rewrapped without its status and wait: new ${n.expression.text}(...)`); continue; }
+    }
     if (isErrNew(n)) {
       const args = n.arguments ?? [];
       if (args.every(FIXED_NODE) || !args.some(fromFailure)) continue; // a fixed sentence, or nothing of the failure itself (a value read from a good answer may be named in a message)
@@ -120,6 +136,11 @@ test("R139-01: the parsed scan catches every way round that pass 139 listed, and
     "Object.assign({}, ...)": head('  const j = await r.json();\n  if (!r.ok) throw Object.assign({}, { message: j.message, status: r.status });'),
     "new DOMException": head('  if (!r.ok) throw new DOMException(await r.text());'),
     "a Response from an imported wrapper": 'import { get } from "./http";\nexport async function w() { const r = await get("/v1/x"); if (!r.ok) throw new Error(`HTTP ${r.status}`); }\n',
+    "a stored error mutated by hand": head('  const j = await r.json();\n  const e = new Error("Could not load.");\n  e.status = r.status; e.hint = j.hint; e.code = j.code;\n  if (!r.ok) throw e;'),
+    "Object.assign onto a stored error": head('  const j = await r.json();\n  const e = new Error("Could not load.");\n  if (!r.ok) throw Object.assign(e, { hint: j.hint, status: r.status });'),
+    "a caught error rewrapped": head('  try { await r.json(); } catch (e) { throw new Error(e.message + " " + e.hint + " " + e.status); }'),
+    "a same-file wrapper (arrow)": 'const get = (p) => ctx.api.fetch(p);\nexport async function w() { const r = await get("/x"); const j = await r.json(); if (!r.ok) throw new Error(j.message); }\n',
+    "a same-file wrapper (declared, nested)": 'async function raw(ctx, p) { return ctx.api.fetch(p); }\nasync function get(ctx, p) { return await raw(ctx, p); }\nexport async function w(ctx) { const r = await get(ctx, "/x"); const j = await r.json(); if (!r.ok) throw new Error(j.message); }\n',
     "a view client": 'export async function v(f) { const res = await fetch("/v1/x"); const e = await res.json(); if (!res.ok) throw new ApiError(res.status, e.code, e.message); }\n',
   };
   for (const [name, src] of Object.entries(bypasses)) assert.ok(scan("shell/views/zz.ts", src).length > 0, name + " must fail the scan");
@@ -132,6 +153,9 @@ test("R139-01: the parsed scan catches every way round that pass 139 listed, and
     "a caught error rethrown": head('  try { await r.json(); } catch (e) { throw e; }'),
     "the helper error extended": head('  const j = await r.json();\n  if (!r.ok) throw Object.assign(failedRequest(r, j), { details: j.details });'),
     "an imported helper used on data": 'import { plain } from "./model";\nexport async function w(e) { const p = plain(e); throw { ...p, text: p.text + "." }; }\n',
+    "a caught error rethrown unchanged": head('  try { await r.json(); } catch (e) { throw e; }'),
+    "a caught error given a fixed sentence": head('  try { await r.json(); } catch (e) { throw new Error("Could not read the answer."); }'),
+    "a wrapper whose result is data": 'const get = async (p) => (await ctx.api.fetch(p)).json();\nexport async function w() { const d = await get("/x"); if (!d.id) throw new Error(`unknown ${d.id}`); }\n',
     "no request in the file": 'export const m = (j) => { if (!j.ok) throw new Error(j.message); };\n',
   };
   for (const [name, src] of Object.entries(fine)) assert.deepEqual(scan("shell/views/zz.ts", src), [], name);

@@ -62,8 +62,22 @@ test.describe("rate limits, pass 20", () => {
       await expect(box).toBeVisible();
       const m = await box.evaluate((e) => ({ h: e.getBoundingClientRect().height, sh: e.scrollHeight, ov: getComputedStyle(e).overflowY, ti: e.getAttribute("tabindex") }));
       expect(m.h).toBeLessThanOrEqual(181); expect(m.sh).toBeGreaterThan(m.h); expect(m.ov).toBe("auto");
+      // R141-01: it overflows, so it is a named, focusable group with the kit's focus ring (also when the message is JSX, as FriendlyError passes it)
+      await expect(box).toHaveAttribute("tabindex", "0"); await expect(box).toHaveAttribute("role", "group"); await expect(box).toHaveAttribute("aria-label", "Details of the error");
+      await box.focus(); await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
+      expect(await box.evaluate((e) => getComputedStyle(e).outlineStyle)).not.toBe("none");
       if (process.env.P41_SHOTS) await page.screenshot({ path: `${process.env.P41_SHOTS}/r140-04-${vp.width}.png` });
       await context.close();
     });
   }
+
+  test("R141-01: a short error message gets no tab stop and no group role", async ({ browser }) => {
+    const { page, context, go } = await open(browser, "/sample-data");
+    await page.route(/\/v1\/sampledata\//, (r) => r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ code: "bad_request", message: "The data source said no." }) }));
+    await go();
+    const box = page.getByRole("alert").locator(".nbd-error-detail");
+    await expect(box).toContainText("The data source said no.");
+    for (const a of ["tabindex", "role", "aria-label"]) await expect(box).not.toHaveAttribute(a, /.*/);
+    await context.close();
+  });
 });

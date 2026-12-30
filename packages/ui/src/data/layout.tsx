@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, cx } from "../primitives.js";
 import { EmptyState, Icon, Kbd, Skeleton } from "../components.js";
 import { SplitPane } from "../split.js";
@@ -83,11 +83,13 @@ export function ErrorState(p: { title: string; message?: string; hint?: string; 
   const r = p.retryAfter, n = Number.isInteger(r) && r! >= 1 ? Math.min(60, r!) : 0;
   const [wait, setWait] = useState(n);
   useEffect(() => { setWait(n); }, [n, p.message]);
+  const detail = useRef<HTMLSpanElement>(null), [scrolls, setScrolls] = useState(false);
+  useEffect(() => { const el = detail.current; if (!el) { setScrolls(false); return; } const f = () => setScrolls(el.scrollHeight > el.clientHeight + 1); f(); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); });
   useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(t); }, [wait]);
   return (
     <div ref={ref} class={cx("nbd-error", p.compact && "nbd-error-compact")} role="alert">
       <EmptyState tone="danger" icon="alert-circle" title={p.title}
-        description={<>{p.message && <span class="nbd-error-detail" data-testid={p.testId} tabIndex={p.message.length > 300 ? 0 : undefined}>{p.message}</span>}{p.hint && <span class="nbd-error-hint">{p.hint}</span>}</>}
+        description={<>{p.message && <span ref={detail} class="nbd-error-detail" data-testid={p.testId} {...(scrolls ? { tabIndex: 0, role: "group", "aria-label": "Details of the error" } : {})}>{p.message}</span>}{p.hint && <span class="nbd-error-hint">{p.hint}</span>}</>}
         actions={<>{p.onRetry && <><Button size="sm" variant="outline" loading={p.retrying} disabled={wait > 0} data-testid="retry" aria-label={wait > 0 ? `Try again, available in about ${n} seconds` : undefined} onClick={p.onRetry}><Icon name="refresh" size={14} />Try again</Button>{wait > 0 && <span class="nbd-error-wait" aria-hidden="true" data-testid="retry-wait">Available in {wait}s</span>}</>}{p.actions}</>} />
     </div>
   );
