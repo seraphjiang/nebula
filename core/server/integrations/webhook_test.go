@@ -285,3 +285,41 @@ func TestWebhookPayloadCap(t *testing.T) {
 		t.Errorf("%v", d)
 	}
 }
+
+// A delivery id is the idempotency key a receiver may rely on and part of the signed body: a long digit run in it (a card-number shape) must come through
+// untouched, while the payload's own secrets and card numbers are still redacted.
+func TestDeliveryIDIsNeverRedactedButTheDataIs(t *testing.T) {
+	e := newEnv(t)
+	rc := newReceiver(t, 200)
+	e.want(putHook(e, "admin-a", "ops", rc.URL, "alert.*"), 200, "")
+	const id = "whd_f4242424242424242f76a" // a Luhn-valid 16 digit run between hex letters
+	e.svc.o.NewID = func() string { return id }
+	ctx := ctxFor("A", "adm", "admin")
+	if n := e.svc.Emit(ctx, "alert.fired", map[string]any{"rule": "r1", "note": "card 4242 4242 4242 4242", "password": "hunter2-very-secret"}); n != 1 {
+		t.Fatalf("queued %d", n)
+	}
+	if e.svc.RunDue(ctx) != 1 {
+		t.Fatal("nothing sent")
+	}
+	got := rc.calls()
+	if len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	var env struct {
+		ID   string
+		Time string
+		Data map[string]any
+	}
+	if err := json.Unmarshal(got[0].body, &env); err != nil || env.ID != id || got[0].id != id {
+		t.Fatalf("the id must reach the receiver as made: %s (%v)", got[0].body, err)
+	}
+	if !Verify(whSecret, got[0].ts, got[0].sig, got[0].body, e.clk.Now(), 5*time.Minute) {
+		t.Error("the signature does not verify")
+	}
+	if strings.Contains(string(got[0].body), "hunter2") || strings.Contains(string(got[0].body), "4242 4242 4242 4242") {
+		t.Errorf("the data was not redacted: %s", got[0].body)
+	}
+	if env.Data["rule"] != "r1" {
+		t.Errorf("harmless data survives: %v", env.Data)
+	}
+}
