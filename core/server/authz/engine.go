@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/audit"
@@ -52,6 +54,7 @@ type Engine struct {
 	dir   Directory
 	pol   Policy
 
+	ignored sync.Map     // R131-03: objects and principals already logged as carrying no owner-only access
 	lookups *lookupLimit // R50-05: name lookups of the share dialog, per actor
 }
 
@@ -160,7 +163,7 @@ func rolePermActions(td TypeDef, p Principal, owner string, typeLevel bool) []st
 }
 
 // held computes what the principal may do on one object: the union of role permissions, ownership and grants.
-func (e *Engine) held(ctx context.Context, td TypeDef, p Principal, owner string, grants []grantRow) (acts []string, via []string) {
+func (e *Engine) held(ctx context.Context, td TypeDef, ref Ref, p Principal, owner string, grants []grantRow) (acts []string, via []string) {
 	if r := rolePermActions(td, p, owner, false); len(r) > 0 {
 		acts, via = append(acts, r...), append(via, "role")
 	}
@@ -169,8 +172,11 @@ func (e *Engine) held(ctx context.Context, td TypeDef, p Principal, owner string
 	}
 	for _, g := range grants {
 		la := levelActions[g.Level]
-		if len(td.OwnerOnly) > 0 && !lentByOwner(owner, g) { // an owner-only action counts only when the owner (or the system) gave it
+		if len(td.OwnerOnly) > 0 && !carriesOwnerOnly(owner, g) { // an owner-only action counts only when the owner (or the system) gave it, to a person or a real group
 			la = without(la, td.OwnerOnly)
+			if hasOwnerOnly(td, g.Level) {
+				e.noteIgnored(ref, owner, g)
+			}
 		}
 		switch {
 		case g.Kind == KindUser && g.ID == p.ID:
@@ -196,7 +202,7 @@ func (e *Engine) sourcesOf(ctx context.Context, td TypeDef, p Principal, owner s
 	}
 	for _, g := range grants {
 		la := levelActions[g.Level]
-		if !lentByOwner(owner, g) {
+		if !carriesOwnerOnly(owner, g) {
 			la = without(la, td.OwnerOnly)
 		}
 		if !slices.Contains(la, action) {
@@ -215,6 +221,33 @@ func (e *Engine) sourcesOf(ctx context.Context, td TypeDef, p Principal, owner s
 // lentByOwner reports whether a grant was made by the object's owner or by the system (adoption). Only such grants carry an owner-only action.
 func lentByOwner(owner string, g grantRow) bool {
 	return owner != "" && g.GrantedBy == owner || strings.HasPrefix(g.GrantedBy, "system:")
+}
+
+// lendableGroup reports whether a group id may carry an owner-only action: a group of Nebula ("local:") or of the identity provider ("idp:"), whose
+// members are set by the owner's own additions (gated) or by the provider. Any other group id is a role name (kept for grants made before local groups
+// existed), and a role can be bound to a person by an administrator, so it never carries one (R131-01).
+func lendableGroup(id string) bool {
+	return strings.HasPrefix(id, "local:") || strings.HasPrefix(id, "idp:")
+}
+
+// carriesOwnerOnly reports whether a grant may carry the owner-only actions of its level: the owner (or the system) made it, and a group principal is
+// a real group, not a role name.
+func carriesOwnerOnly(owner string, g grantRow) bool {
+	return lentByOwner(owner, g) && (g.Kind != KindGroup || lendableGroup(g.ID))
+}
+
+// noteIgnored logs, once per object and principal for the life of the process, that a grant stopped carrying an owner-only action, so an owner whose
+// colleague lost use can see why (R131-03). The log holds ids only.
+func (e *Engine) noteIgnored(ref Ref, owner string, g grantRow) {
+	key := ref.String() + "|" + string(g.Kind) + "|" + g.ID
+	if _, seen := e.ignored.LoadOrStore(key, struct{}{}); seen {
+		return
+	}
+	why := "granted by someone other than the owner"
+	if lentByOwner(owner, g) {
+		why = "the principal is a role name, not a group"
+	}
+	slog.Warn("authz: a grant does not carry the owner-only access it names", "object", ref.String(), "principal", string(g.Kind)+":"+g.ID, "level", g.Level, "grantedBy", g.GrantedBy, "why", why)
 }
 
 func without(actions, drop []string) []string {
@@ -282,7 +315,7 @@ func (e *Engine) Can(ctx context.Context, p Principal, action string, ref Ref) (
 	if err != nil {
 		return deny(true, "error", err)
 	}
-	acts, via := e.held(ctx, td, p, res.Owner, gs)
+	acts, via := e.held(ctx, td, res.Ref, p, res.Owner, gs)
 	if hasAction(acts, action) {
 		if slices.Contains(td.OwnerOnly, action) { // say what carried this action, not what carried the object's other actions (the audit marks use through a group)
 			if only := e.sourcesOf(ctx, td, p, res.Owner, gs, action); len(only) > 0 {
@@ -325,7 +358,7 @@ func (e *Engine) Filter(ctx context.Context, p Principal, action, typ string) (o
 		return nil, err
 	}
 	for _, r := range rs {
-		acts, _ := e.held(ctx, td, p, r.Owner, gs[r.Ref.ID])
+		acts, _ := e.held(ctx, td, r.Ref, p, r.Owner, gs[r.Ref.ID])
 		if hasAction(acts, action) {
 			can := acts
 			if slices.Contains(acts, Admin) {

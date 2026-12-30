@@ -697,11 +697,11 @@ func TestLookupNeedsTheProofOfUse(t *testing.T) {
 // R129-02: use that arrives only through a group leaves a distinct audit row each time it is exercised; use as the owner or by a grant to the person leaves none.
 func TestUseThroughAGroupIsMarkedInTheAudit(t *testing.T) {
 	e, a, x := openEnv(t)
-	e.w.Group("A", "ops")
-	if err := e.w.Share(authz.FromTenant(a), authz.Ref{Tenant: "A", Type: authz.ServiceIdentityType, ID: x.ID}, authz.KindGroup, "ops", authz.Use); err != nil {
+	e.w.Group("A", "local:ops")
+	if err := e.w.Share(authz.FromTenant(a), authz.Ref{Tenant: "A", Type: authz.ServiceIdentityType, ID: x.ID}, authz.KindGroup, "local:ops", authz.Use); err != nil {
 		t.Fatal(err)
 	}
-	member := tenant.Principal{AuthMethod: tenant.AuthSession, TenantID: "A", UserID: "gina", Roles: []string{"admin"}, Scopes: []string{"read", "write", "admin"}, Groups: []string{"ops"}}
+	member := tenant.Principal{AuthMethod: tenant.AuthSession, TenantID: "A", UserID: "gina", Roles: []string{"admin"}, Scopes: []string{"read", "write", "admin"}, Groups: []string{"local:ops"}}
 	snapshot := func() []audit.Entry { e.aud.mu.Lock(); defer e.aud.mu.Unlock(); return slices.Clone(e.aud.rows) }
 	count := func() int {
 		n := 0

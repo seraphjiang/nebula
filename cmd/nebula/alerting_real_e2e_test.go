@@ -232,3 +232,79 @@ func TestRealServerUseIsLentByTheOwnerAlone(t *testing.T) {
 		}
 	}
 }
+
+// R131-01, R131-02: on a real server, the reviewer's probe. The owner cannot lend `use` to a role name (an administrator could bind the role to herself), a role
+// bound to a person or to a group gives no `use`, a local group the owner lent it to still does, and an administrator cannot wipe the owner's lent `use` by
+// replacing the grant.
+func TestRealServerUseIsNotReachedThroughARole(t *testing.T) {
+	s := startRealServer(t, "NEBULA_SERVICEIDENTITY_LEVEL=open")
+	root := s.Setup("root", "Setup-person-pass-2026-xyz!")
+	pw := "Second-admin-pass-2026-xyz!"
+	ada := s.AddUser(root, "ada", pw, "admin")
+	gil := s.AddUser(root, "gil", pw, "admin")
+	dRoot := func(m, p string, b any) authzResp { return s.Do(m, p, "", b, root...) }
+	dAda := func(m, p string, b any) authzResp { return s.Do(m, p, "", b, ada...) }
+	_ = gil
+	dsr := dRoot("POST", "/v1/datasources", map[string]any{"name": "alert-ds", "type": "static", "config": map[string]any{}})
+	s.mustStatus(t, "datasource", dsr, 201)
+	dsID, _ := dsr.JSON["id"].(string)
+	idr := dRoot("POST", "/v1/service-identities", map[string]any{"name": "alert-eval", "purpose": "evaluate alerts", "purposeKind": "alert", "scopes": []string{"query"}, "datasources": []string{dsID}})
+	s.mustStatus(t, "identity", idr, 200)
+	id, _ := idr.JSON["id"].(string)
+	grants := "/v1/resources/core.serviceidentity/" + id + "/grants"
+	access := "/v1/resources/core.serviceidentity/" + id + "/access"
+	holdsUse := func(do func(string, string, any) authzResp) bool {
+		r := do("GET", access, nil)
+		mine, _ := r.JSON["mine"].([]any)
+		for _, a := range mine {
+			if a == "use" {
+				return true
+			}
+		}
+		return false
+	}
+	s.mustStatus(t, "role", dRoot("PUT", "/v1/auth/roles/ops", map[string]any{"scopes": []string{"read"}}), 200)
+	// the owner lends use to the role name: refused, and a dry run says the same
+	for _, path := range []string{grants, grants + "?dryRun=true"} {
+		if r := dRoot("PUT", path, map[string]any{"kind": "group", "principal": "ops", "level": "use"}); r.Status != 403 || r.JSON["code"] != "owner_only_grant" {
+			t.Errorf("use to a role name (%s): %d %s", path, r.Status, r.Raw)
+		}
+	}
+	// ada binds the role to herself and to a group she is in: no use either way
+	adaID := ""
+	for _, u := range dRoot("GET", "/v1/auth/users", nil).JSON["items"].([]any) {
+		if m, _ := u.(map[string]any); m["username"] == "ada" {
+			adaID, _ = m["id"].(string)
+		}
+	}
+	if adaID == "" {
+		t.Fatal("no id for ada")
+	}
+	s.mustStatus(t, "ada binds ops to herself", dAda("PUT", "/v1/access/bindings", map[string]any{"kind": "user", "principal": adaID, "role": "ops"}), 200)
+	if holdsUse(dAda) {
+		t.Fatal("ada holds use through a role")
+	}
+	// read to the role name stays possible, and the role does not give use
+	s.mustStatus(t, "read to the role", dRoot("PUT", grants, map[string]any{"kind": "group", "principal": "ops", "level": "read"}), 200)
+	if holdsUse(dAda) {
+		t.Fatal("ada holds use after read was lent to the role")
+	}
+	// a local group the owner lent it to works, and only its members hold use
+	s.mustStatus(t, "group", dRoot("POST", "/v1/access/groups", map[string]any{"name": "team"}), 201)
+	s.mustStatus(t, "use to the local group", dRoot("PUT", grants, map[string]any{"kind": "group", "principal": "local:team", "level": "use"}), 200)
+	if holdsUse(dAda) {
+		t.Fatal("ada holds use before she is a member")
+	}
+	s.mustStatus(t, "owner adds ada", dRoot("PUT", "/v1/access/groups/local:team/members/ada", nil), 200)
+	if !holdsUse(dAda) {
+		t.Error("a member of the local group holds use")
+	}
+	// R131-02: lend use to gil by name, then ada replaces gil's grant with read: refused, unchanged
+	s.mustStatus(t, "use to gil", dRoot("PUT", grants, map[string]any{"kind": "user", "principal": "gil", "level": "use"}), 200)
+	if r := dAda("PUT", grants, map[string]any{"kind": "user", "principal": "gil", "level": "read"}); r.Status != 403 || r.JSON["code"] != "owner_only_grant" {
+		t.Errorf("ada replaces gil's use: %d %s", r.Status, r.Raw)
+	}
+	if !holdsUse(func(m, p string, b any) authzResp { return s.Do(m, p, "", b, gil...) }) {
+		t.Error("gil lost use")
+	}
+}
