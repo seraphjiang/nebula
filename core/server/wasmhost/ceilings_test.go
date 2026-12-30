@@ -81,7 +81,9 @@ func TestOperatorRaisedCeilingIsHonoured(t *testing.T) {
 
 // A ceiling below the built-in defaults also caps what an unset limit gets.
 func TestLowCeilingCapsUnsetLimits(t *testing.T) {
-	h, _, _ := newHost(t, func(o *Options) { o.Ceilings = manifest.ServerCeilings{MemoryMb: 16, TimeoutMs: 1000, MaxConcurrent: 2, MaxResponseKb: 64} })
+	h, _, _ := newHost(t, func(o *Options) {
+		o.Ceilings = manifest.ServerCeilings{MemoryMb: 16, TimeoutMs: 1000, MaxConcurrent: 2, MaxResponseKb: 64}
+	})
 	m, dir := ceilingManifest(t, nil)
 	e, err := h.LoadManifest(t.Context(), m, dir)
 	if err != nil {
