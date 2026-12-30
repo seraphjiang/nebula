@@ -257,3 +257,23 @@ for (const [scheme, vp] of VIEWS) {
     } finally { await b.srv.stop(); }
   });
 }
+
+// X25.p20-3: the Share dialog when loading who has access fails: a 429 gives Try again with a countdown, a 500 a plain sentence (no "details" that do not exist).
+for (const [status, headers, want, notWant] of [[429, { "Retry-After": "6" }, "Too many requests. Wait a few seconds and try again.", /details/i], [500, {}, "Nebula had a problem answering. Try again in a moment.", /open the details/i]]) {
+  test(`X25.p20-3 Share dialog: a ${status} while opening says what to do`, async ({ browser }) => {
+    const b = await boot();
+    try {
+      await b.dash("sh", []);
+      const { page: p, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/sh");
+      await p.route(/\/v1\/resources\/[^/]+\/[^/]+\/access$/, (r) => (r.request().method() === "GET" ? r.fulfill({ status, contentType: "application/json", headers, body: JSON.stringify({ code: status === 429 ? "rate_limited" : "internal", message: "Request failed", hint: "Retry after the time in the Retry-After header." }) }) : r.continue()));
+      await p.getByTestId("db-share").click();
+      const err = p.getByTestId("share-error-general");
+      await expect(err).toContainText(want);
+      await expect(p.getByRole("dialog")).not.toContainText(notWant);
+      await expect(p.getByRole("dialog")).not.toContainText("Retry after the time in the Retry-After header");
+      if (status === 429) await expect(p.getByTestId("retry-wait")).toContainText(/Available in [1-6]s/);
+      await p.getByRole("button", { name: /^Try again/ }).click({ timeout: 10000 });
+      await context.close();
+    } finally { await b.srv.stop(); }
+  });
+}

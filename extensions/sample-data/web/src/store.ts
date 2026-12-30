@@ -19,7 +19,7 @@ export interface Install {
   progress: { stage: string; done: number; total: number }; error?: string; installedBy: string; updatedAt: string;
 }
 export interface State {
-  loading: boolean; setupError: string; isAdmin: boolean; catalog: Catalog | null; datasources: Ds[]; installs: Install[];
+  loading: boolean; setupError: string; setupWait: number; isAdmin: boolean; catalog: Catalog | null; datasources: Ds[]; installs: Install[];
   dsId: string; writeDsId: string; datasets: string[]; preset: string; mode: string; seed: string; options: Record<string, string>;
   plan: Plan | null; busy: "" | "plan" | "install" | "remove"; error: string; hint: string; notice: string; removing: string;
 }
@@ -27,7 +27,7 @@ export interface State {
 export const SUPPORTED = ["opensearch", "clickhouse", "prometheus"];
 type Json = Record<string, unknown>;
 const initial: State = {
-  loading: true, setupError: "", isAdmin: false, catalog: null, datasources: [], installs: [], dsId: "", writeDsId: "", datasets: ["logs", "traces", "metrics"],
+  loading: true, setupError: "", setupWait: 0, isAdmin: false, catalog: null, datasources: [], installs: [], dsId: "", writeDsId: "", datasets: ["logs", "traces", "metrics"],
   preset: "small", mode: "deterministic", seed: "", options: {}, plan: null, busy: "", error: "", hint: "", notice: "", removing: "",
 };
 
@@ -76,7 +76,7 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     dispose() { gone = true; clearTimeout(timer); subs.clear(); },
 
     async init() {
-      if (s.setupError || !s.loading) set({ loading: true, setupError: "" });
+      if (s.setupError || !s.loading) set({ loading: true, setupError: "", setupWait: 0 });
       if (!s.isAdmin) { set({ loading: false }); return; }
       try {
         const [catalog, list] = await Promise.all([call<Catalog>("GET", "/v1/sampledata/datasets"), ctx.data.listDatasources()]);
@@ -86,7 +86,7 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
         if (!s.dsId && datasources[0]) api.select(datasources[0].id);
         set({ loading: false, setupError: "" });
         poll();
-      } catch (e) { set({ loading: false, setupError: (e as Error).message }); }
+      } catch (e) { const f = failureText(e); set({ loading: false, setupError: f.text, setupWait: f.retryAfter }); }
     },
     async refreshStatus() {
       try { const r = await call<{ items: Install[] }>("GET", "/v1/sampledata/status"); set({ installs: r.items }); } catch (e) { fail(e); }

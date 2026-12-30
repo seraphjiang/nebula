@@ -138,7 +138,7 @@ test("the status line says whether this instance serves a center", () => {
   const nokey = M.statusLine({ kind: "on", info: { configured: false, serial: 0, extensions: 0, publishers: 2, openSubmissions: 1 } });
   assert.match(nokey.title, /cannot publish/);
   assert.match(nokey.text, /center\.index_key_file/);
-  assert.equal(M.statusLine({ kind: "error", text: "boom." }).text, "boom.");
+  assert.match(M.statusLine({ kind: "error", text: "boom." }).text, /could not check/); // p20-5: the sentence itself shows once, in the open tab
 });
 
 test("server refusals become plain sentences without paths or codes", () => {

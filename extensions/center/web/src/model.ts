@@ -158,7 +158,7 @@ export type CenterStatus = { kind: "checking" } | { kind: "off" } | { kind: "err
 export function statusLine(s: CenterStatus): { tone: Tone; title: string; text: string } {
   if (s.kind === "checking") return { tone: "neutral", title: "Checking", text: "Asking this instance whether it serves a center." };
   if (s.kind === "off") return { tone: "warning", title: "This instance does not publish extensions", text: "To install extensions, open the Store on the Extensions page. Publishing works once your operator switches it on, so ask them if you need it; until then there is nothing to do here." };
-  if (s.kind === "error") return { tone: "danger", title: "Could not tell", text: s.text };
+  if (s.kind === "error") return { tone: "danger", title: "Could not tell", text: "Nebula could not check whether this instance has a center. The tab below says what failed." };
   const i = s.info;
   if (!i) return { tone: "success", title: "This instance serves an extension center", text: "Publishers can join, submit and manage their versions here." };
   if (!i.configured) return { tone: "warning", title: "This instance serves a center, but cannot publish", text: `Signups and submissions work. Publishing needs the index key (setting center.index_key_file). ${plural(i.publishers, "publisher")}, ${plural(i.openSubmissions, "open submission")}.` };

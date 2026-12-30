@@ -14,8 +14,7 @@
 .sx-clear:hover { background: var(--nb-hover); color: var(--nb-fg); }
 .sx-clear:focus-visible, .sx-chip:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 .sx-kinds { display: flex; gap: 6px; flex-wrap: wrap; }
-.sx-chip { font: inherit; font-size: var(--nb-text-xs); font-weight: 550; height: 26px; padding: 0 12px; border-radius: var(--nb-radius-full); background: var(--nb-card); color: var(--nb-fg); border: 1px solid var(--nb-border-strong); cursor: pointer;
-  transition: background var(--nb-dur-1) var(--nb-ease), border-color var(--nb-dur-1) var(--nb-ease); }
+.sx-chip { font: inherit; font-size: var(--nb-text-xs); font-weight: 550; height: 26px; padding: 0 12px; border-radius: var(--nb-radius-full); background: var(--nb-card); color: var(--nb-fg); border: 1px solid var(--nb-border-strong); cursor: pointer; }
 .sx-chip:hover { background: var(--nb-hover); }
 .sx-chip[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); border-color: var(--nb-accent-fg); }
 .sx-n { color: var(--nb-muted-fg); font-weight: 450; font-variant-numeric: tabular-nums; }
@@ -51,3 +50,4 @@
 .sx-active .sx-kind { color: inherit; }
 @media (max-width: 900px) { .sx-cols { grid-template-columns: minmax(0, 1fr); } .sx-kind { display: none; } }
 @media (max-width: 640px) { .sx-chip, .sx-input { min-height: 40px; } }
+.sx-chip:hover{ transition: background var(--nb-dur-1), color var(--nb-dur-1), border-color var(--nb-dur-1); }

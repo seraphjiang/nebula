@@ -1,6 +1,6 @@
 // State of the feedback inbox (admins: everything of the workspace; others: what they sent), apart from its view.
 import type { ExtensionContext } from "@nebula/sdk";
-import { failedRequest, failureText } from "../../../_shared/src/plain";
+import { failedRequest, failureText, rateLimited } from "../../../_shared/src/plain";
 
 export type Status = "new" | "triaged" | "done" | "wont-fix";
 export const STATUSES: { value: Status; label: string; tone: "primary" | "warning" | "success" | "neutral"; plain: string }[] = [
@@ -58,7 +58,7 @@ export function createInbox(ctx: ExtensionContext) {
         const r = await call<{ items: Item[]; counts: Counts; nextCursor?: string }>("GET", query());
         if (my !== seq) return;
         set({ loading: false, items: r.items, counts: { ...zero, ...r.counts }, next: r.nextCursor ?? "", more: !!r.nextCursor });
-      } catch (e) { if (my === seq) set({ loading: false, error: failureText(e).text, wait: failureText(e).retryAfter, hint: (e as { hint?: string }).hint ?? "" }); }
+      } catch (e) { if (my === seq) set({ loading: false, error: failureText(e).text, wait: failureText(e).retryAfter, hint: rateLimited(e) ? "" : (e as { hint?: string }).hint ?? "" }); }
     },
     async loadMore() {
       if (!s.next) return;

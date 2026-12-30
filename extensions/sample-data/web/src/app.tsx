@@ -106,7 +106,7 @@ export function SampleData({ x }: { x: Store }) {
   const st = useStore(x);
   if (st.loading) return <div class="sd-page" data-testid="sample-data" data-loading="true"><Head /><Skeleton lines={5} /></div>;
   if (!st.isAdmin) return <div class="sd-page" data-testid="sample-data"><Head /><Alert tone="warning" title="Administrators only">Installing sample data writes into a data source, so only an administrator can use this page.</Alert></div>;
-  if (st.setupError) return <div class="sd-page" data-testid="sample-data"><Head /><FriendlyError title="Could not load sample data" error={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.setupError) return <div class="sd-page" data-testid="sample-data"><Head /><FriendlyError title="Could not load sample data" error={st.setupError} retryAfter={st.setupWait} onRetry={() => void x.init()} /></div>;
   const d = x.ds(), sink = x.sink(), cat = st.catalog!, ex = x.existing();
   const can = sink?.datasets ?? [];
   const writeChoices = st.datasources.filter((o) => o.type === d?.type && o.id !== d?.id);

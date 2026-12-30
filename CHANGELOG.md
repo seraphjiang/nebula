@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Pass 20 (X25.p20-1 to p20-5): Sample data, Feedback and the Share dialog speak the shared 429 sentence with a countdown (no repeated server hint, no counts for a list that did not load, Try again in Share); chips, tabs, nav items and icon buttons no longer fade colours at rest; failed-load sentences are normal text and Center shows them once.
 - Failed requests (R138-01 to R138-03): the scan that keeps extensions on `failedRequest` reads whole blocks, any variable name and any error shape; Try again in the kit clamps the wait it is given to 1 to 60 whole seconds; a failure without a message reads "Request failed (404)." again.
 - Buttons (X25.p37): a kit button no longer fades its colours at rest, so a colour scheme change cannot pass through a text and background pair that fails contrast; a new spec checks every button variant, size and state in light and dark. The Share dialog says its error once again (a regression of the failed-request helper).
 - Rate refusals everywhere (R126-02): Access, Alerting, Center, Jobs, Workflows, Migrate, Sample data, Feedback, Dashboards (Share) and Data sources carry the status and Retry-After of a failed request through the shared `failedRequest`, say a 429 in the same plain sentence, and count down on Try again; a source scan test fails on a new hand-rolled failed-request error.

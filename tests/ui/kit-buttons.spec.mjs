@@ -39,4 +39,23 @@ test.describe("kit buttons", () => {
       }
     });
   }
+
+  // X25.p20-4: the other button-like classes (dashboards range chips, menu button, filter chips, tabs, nav items, quiet links, icon buttons, search and explorer chips) also rest without a colour fade
+  const OTHERS = [["nbd-seg-btn", "7d"], ["nbd-menu-btn", "..."], ["nbd-chip", "Chip"], ["nb-iconbtn", "i"], ["nb-tab", "Tab"], ["nb-nav-item", "Nav"], ["nb-link-quiet", "Link"], ["sx-chip", "Chip"], ["ex-lang", "Go"]];
+  test("X25.p20-4: seg buttons, chips, tabs, nav items and icon buttons never fade colours at rest and pass contrast right after a scheme switch", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/"); await page.waitForSelector("html[data-ready]");
+    const tag = (c) => (c === "nb-nav-item" ? "a" : "button"); // the sidebar uses links for nav items
+    const html = `<div id="p20-cat" style="position:fixed;inset:0 auto auto 0;z-index:99999;padding:16px;background:var(--nb-bg);color:var(--nb-fg);display:flex;gap:10px;flex-wrap:wrap">${OTHERS.map(([c, t]) => `<span style="background:${c === "nb-nav-item" ? "var(--nb-sidebar)" : "transparent"};padding:4px"><${tag(c)} href="#" type="button" class="${c}" aria-label="${t}" data-c="${c}">${t}</${tag(c)}><${tag(c)} href="#" type="button" class="${c}" aria-pressed="true" aria-selected="true" aria-label="${t} on" data-c="${c}">${t}</${tag(c)}></span>`).join("")}</div>`;
+    await page.evaluate((h) => document.body.insertAdjacentHTML("beforeend", h), html);
+    const fades = await page.evaluate(() => [...document.querySelectorAll("#p20-cat button, #p20-cat a")].map((b) => ({ k: b.dataset.c, p: getComputedStyle(b).transitionProperty, d: getComputedStyle(b).transitionDuration }))
+      .filter((x) => x.p.split(",").some((n) => /^(all|color|background|background-color|border-color|border|filter)$/.test(n.trim())) && x.d.split(",").some((d) => parseFloat(d) > 0)).map((x) => `${x.k}: ${x.p}`));
+    expect(fades, "classes that fade colours at rest").toEqual([]);
+    for (const scheme of ["dark", "light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const r = await page.evaluate(async () => (await axe.run(document.getElementById("p20-cat"), { runOnly: { type: "rule", values: ["color-contrast"] } })).violations.flatMap((v) => v.nodes.map((n) => n.html.slice(0, 40) + JSON.stringify(n.any.map((x) => [x.data?.fgColor, x.data?.bgColor, x.data?.contrastRatio]))))); // eslint-disable-line no-undef
+      expect(r, scheme).toEqual([]);
+    }
+  });
 });

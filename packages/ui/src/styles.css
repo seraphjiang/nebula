@@ -129,7 +129,7 @@
 .nb-muted { color: var(--nb-muted-fg); }
 .nb-link { color: var(--nb-link); text-underline-offset: 2px; } /* in-prose link; the class keeps it off the browser default */
 /* The one quiet inline link/button: muted until hovered, never the browser default blue or purple. Use on <a> and <button> in prose and section heads. */
-.nb-link-quiet { display: inline; background: none; border: 0; padding: 2px 4px; margin: 0; border-radius: var(--nb-radius-sm); font: inherit; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); cursor: pointer; text-decoration: none; transition: color var(--nb-dur-1) var(--nb-ease), background var(--nb-dur-1) var(--nb-ease); }
+.nb-link-quiet { display: inline; background: none; border: 0; padding: 2px 4px; margin: 0; border-radius: var(--nb-radius-sm); font: inherit; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); cursor: pointer; text-decoration: none; }
 .nb-link-quiet:hover { color: var(--nb-fg); background: var(--nb-hover); }
 .nb-link-quiet:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 .nb-link-quiet:disabled { opacity: .5; cursor: default; }
@@ -162,8 +162,7 @@
 .nb-btn-block { width: 100%; }
 .nb-btn .nb-spinner { width: 14px; height: 14px; border-width: 2px; }
 .nb-iconbtn { display: inline-flex; align-items: center; justify-content: center; width: var(--nb-control-h); height: var(--nb-control-h); padding: 0; flex: none;
-  border-radius: var(--nb-radius); border: 1px solid transparent; background: transparent; color: var(--nb-muted-fg); cursor: pointer; font: inherit;
-  transition: background var(--nb-dur-1) var(--nb-ease), color var(--nb-dur-1) var(--nb-ease); }
+  border-radius: var(--nb-radius); border: 1px solid transparent; background: transparent; color: var(--nb-muted-fg); cursor: pointer; font: inherit; }
 .nb-iconbtn:hover { background: var(--nb-hover); color: var(--nb-fg); }
 .nb-iconbtn[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); }
 .nb-iconbtn:disabled { opacity: .5; cursor: not-allowed; }
@@ -244,8 +243,7 @@
 /* X25.23: a tab bar wider than the screen scrolls, and fades at the edge that has more tabs behind it (local gradients hide when that end is reached) */
 .nb-tablist { --nb-tabs-bg: var(--nb-bg); background: linear-gradient(to right, var(--nb-tabs-bg) 30%, transparent) 0 0 / 28px 100% no-repeat local, linear-gradient(to left, var(--nb-tabs-bg) 30%, transparent) 100% 0 / 28px 100% no-repeat local, linear-gradient(to right, color-mix(in srgb, var(--nb-fg) 22%, transparent), transparent) 0 0 / 14px 100% no-repeat scroll, linear-gradient(to left, color-mix(in srgb, var(--nb-fg) 22%, transparent), transparent) 100% 0 / 14px 100% no-repeat scroll; }
 .nb-tablist-pill { --nb-tabs-bg: var(--nb-muted); }
-.nb-tab { font: inherit; font-size: var(--nb-text-md); font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 12px; color: var(--nb-muted-fg); cursor: pointer; white-space: nowrap;
-  transition: color var(--nb-dur-1) var(--nb-ease), border-color var(--nb-dur-1) var(--nb-ease); border-radius: var(--nb-radius-sm) var(--nb-radius-sm) 0 0; }
+.nb-tab { font: inherit; font-size: var(--nb-text-md); font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 12px; color: var(--nb-muted-fg); cursor: pointer; white-space: nowrap; border-radius: var(--nb-radius-sm) var(--nb-radius-sm) 0 0; }
 .nb-tab:hover { color: var(--nb-fg); }
 .nb-tab[aria-selected="true"] { color: var(--nb-fg); border-bottom-color: var(--nb-primary); font-weight: 600; }
 .nb-tab:disabled { opacity: .5; cursor: not-allowed; }
@@ -351,8 +349,7 @@
 .nb-tenant strong { color: var(--nb-fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nb-nav-label { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--nb-muted-fg); }
 .nb-nav-list { display: grid; gap: 2px; }
-.nb-nav-item { display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 34px; border-radius: var(--nb-radius); color: var(--nb-muted-fg); text-decoration: none; font-size: var(--nb-text-md); font-weight: 500;
-  transition: background var(--nb-dur-1) var(--nb-ease), color var(--nb-dur-1) var(--nb-ease); }
+.nb-nav-item { display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 34px; border-radius: var(--nb-radius); color: var(--nb-muted-fg); text-decoration: none; font-size: var(--nb-text-md); font-weight: 500; }
 .nb-nav-item:hover { background: var(--nb-hover); color: var(--nb-fg); }
 .nb-nav-item[aria-current="page"] { background: var(--nb-accent); color: var(--nb-accent-fg); font-weight: 600; }
 .nb-nav-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -584,3 +581,4 @@
   .nb-chat-input { min-height: 40px; box-sizing: border-box; }
   .nb-cmd-item { min-height: 40px; box-sizing: border-box; }
 }
+.nb-iconbtn:hover,.nb-tab:hover,.nb-nav-item:hover,.nb-link-quiet:hover{ transition: background var(--nb-dur-1), color var(--nb-dur-1), border-color var(--nb-dur-1); }

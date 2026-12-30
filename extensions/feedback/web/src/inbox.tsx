@@ -60,6 +60,7 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
   const c = st.counts;
   const title = st.admin ? "Feedback inbox" : "Your feedback";
   const desc = st.admin ? "What people in this workspace sent from the pages they were on. Newest first." : "What you sent, and where each item stands.";
+  const noCounts = !!st.error && !st.items.length; // a failed load has no counts to show (p20-2): "All 0" would read as a load that worked
   const filtered = !!(st.status || st.category || st.q.trim());
   return (
     <div class="fb-page" data-testid="feedback-inbox">
@@ -75,7 +76,7 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
       )}
       <div class="fb-bar" role="search">
         <div class="fb-chips" role="group" aria-label="Status">
-          {[{ value: "", label: `All ${c.total}`, testId: "f-all", title: "" }, ...STATUSES.map((s) => ({ value: s.value as string, label: `${s.label} ${c[s.value]}`, testId: `f-${s.value}`, title: s.plain }))].map((o) => (
+          {[{ value: "", label: noCounts ? "All" : `All ${c.total}`, testId: "f-all", title: "" }, ...STATUSES.map((s) => ({ value: s.value as string, label: noCounts ? s.label : `${s.label} ${c[s.value]}`, testId: `f-${s.value}`, title: s.plain }))].map((o) => (
             <button key={o.value} type="button" class="fb-chip" aria-pressed={st.status === o.value} title={o.title} data-testid={o.testId} onClick={() => { void x.filter({ status: o.value as Status | "" }); }}>{o.label}</button>
           ))}
         </div>

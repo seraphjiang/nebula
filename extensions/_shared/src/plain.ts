@@ -53,7 +53,7 @@ function humanSentence(e: unknown): Human {
   const raw = (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e ?? "")).trim();
   if (!raw) return { summary: "Something went wrong. Try again.", detail: "" };
   // X25.p19-2: the sentence that sends a developer to an API path is not detail for a person either
-  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: /query schema/.test(raw) ? raw.replace(/\s*(GET|POST|PUT|PATCH|DELETE) \/\S+.*$/s, "").trim() || raw : raw };
+  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw === text ? "" : /query schema/.test(raw) ? raw.replace(/\s*(GET|POST|PUT|PATCH|DELETE) \/\S+.*$/s, "").trim() || raw : raw };
   // a query the data source refused: its own words ("1:1: parse error: unexpected ...") are what the person needs
   const rej = /^bad_request:\s*(?:bad_data:\s*)?(.+?)(?:\s*\(upstream status \d+\))?(?:\s+Check the datasource settings.*)?$/s.exec(raw);
   if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].replace(/(:\s*){2,}/g, ": ").replace(/^[:\s]+/, "").trim()}` /* X25.p15-9: an empty field left ": :" in the connector's text */, detail: raw };

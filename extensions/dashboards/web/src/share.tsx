@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { ExtensionContext } from "@nebula/sdk";
 import { Alert, Button, Dialog, Input, Select, Skeleton } from "@nebula/ui";
+import { ErrorState } from "@nebula/ui/data";
 import { errText } from "../../../_shared/src/hooks";
-import { failedRequest, humanError } from "../../../_shared/src/plain";
+import { failedRequest, humanError, rateLimited } from "../../../_shared/src/plain";
 import { DASH_PREFIX } from "../../../_shared/src/models";
 
 // The Share dialog (X36.5a, docs/SHARING.md section 3). It only talks to the access API; who may open it, add people and how far is the
@@ -35,6 +36,13 @@ async function call(ctx: ExtensionContext, method: string, url: string, body?: u
 }
 
 /** Sentence case, a full stop, and what to check: one answer covers an unknown name and a name of the other kind (on purpose), so the hint names both. */
+/** One plain sentence for a failed call of this dialog (X25.p20-3): the shared rate sentence for a 429, a plain line for a server fault, never a pointer to details this dialog does not have. */
+function failureSentence(e: unknown): string {
+  const rl = rateLimited(e); if (rl) return rl.text;
+  if (((e as { status?: number })?.status ?? 0) >= 500) return "Nebula had a problem answering. Try again in a moment.";
+  const h = humanError(errText(e));
+  return /^Something went wrong/.test(h.summary) ? "Something went wrong. Try again in a moment." : h.summary;
+}
 function addMessage(raw: string, kind: "user" | "group"): string {
   const s = humanError(raw).summary.trim().replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, ".");
   return /cannot be added/i.test(s) ? `${s} Check the spelling, and that ${kind === "user" ? "Person" : "Group"} is the right kind: a group name needs Group, a user name needs Person.` : s;
@@ -54,6 +62,8 @@ const rowLevel = (l: string) => (l === "delete" || l === "share" ? "manage" : l)
 export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: ExtensionContext; id: string; name: string; onClose: () => void; onChanged?: (a: Access) => void }) {
   const [a, setA] = useState<Access | null>(null);
   const [err, setErr] = useState("");
+  const [wait, setWait] = useState(0);
+  const [tries, setTries] = useState(0);
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState<"user" | "group">("user");
   const [who, setWho] = useState("");
@@ -75,10 +85,10 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
       .then(([groups, users]) => { if (live) setNames({ groups: [...new Set([...ctx.user.roles, ...(groups ?? [])])].slice(0, 200), users: (users ?? []).slice(0, 200), usersListed: users !== null }); });
     return () => { live = false; };
   }, [ctx, admin, canShareNow]);
-  useEffect(() => { void readAccess(ctx, id).then(setA, (e) => setErr(errText(e))); }, [ctx, id]);
+  useEffect(() => { setErr(""); setWait(0); void readAccess(ctx, id).then(setA, (e) => { setErr(failureSentence(e)); setWait(rateLimited(e)?.retryAfter ?? 0); }); }, [ctx, id, tries]);
   const run = useCallback(async (fn: () => Promise<Access>) => {
-    setBusy(true); setErr("");
-    try { const n = await fn(); setA(n); onChanged?.(n); return true; } catch (e) { setErr(errText(e)); return false; } finally { setBusy(false); }
+    setBusy(true); setErr(""); setWait(0);
+    try { const n = await fn(); setA(n); onChanged?.(n); return true; } catch (e) { setErr(failureSentence(e)); setWait(rateLimited(e)?.retryAfter ?? 0); return false; } finally { setBusy(false); }
   }, [onChanged]);
   const grant = (k: string, principal: string | undefined, l: string) => run(() => call(ctx, "PUT", url + "/grants", { kind: k, ...(principal ? { principal } : {}), level: l }));
   const revoke = (k: string, principal?: string) => run(() => call(ctx, "DELETE", url + "/grants?kind=" + k + (principal ? "&principal=" + encodeURIComponent(principal) : "")));
@@ -97,7 +107,8 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
       actions={<Button data-testid="share-done" onClick={onClose}>Close</Button>}>
       <div data-testid="share-dialog">
         {a === null && !err && <div role="status" aria-label="Loading who has access"><Skeleton lines={3} /></div>}
-        {err && <Alert tone="danger"><span data-testid="share-error-general">{humanError(err).summary}</span></Alert>}
+        {err && a === null && <ErrorState compact title="Could not load who has access" message={err} retryAfter={wait} onRetry={() => setTries((n) => n + 1)} testId="share-error-general" />}
+        {err && a !== null && <Alert tone="danger"><span data-testid="share-error-general">{err}</span></Alert>}
         {a && !canShare && <p class="nb-hint" data-testid="share-readonly">You can open this dashboard but not change who has access. Ask the owner.</p>}
         {a && canShare && (
           <>
