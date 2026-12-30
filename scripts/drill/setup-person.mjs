@@ -5,7 +5,7 @@
 // The on-call drill (env.mjs) gives its setup account the editor role and boots in test mode, which is why X25.p16-1 hid for 15 passes; this one does neither.
 // Nothing here prints a token, a password or a cookie. It starts one server (and one local fake Prometheus) and stops exactly those.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, buildBinary } from "../../tests/harness/server.mjs";
@@ -25,6 +25,14 @@ function sessionApi(base, cookies) {
     try { json = t ? JSON.parse(t) : null; } catch { /* not JSON */ }
     return { status: r.status, json };
   };
+}
+/** The start time (field 22 of /proc/<pid>/stat) of a process that is a CHILD of this one, or "" when it is not (gone, another parent, reused pid, no /proc). */
+export function ownChildStart(pid, readStat = (p) => readFileSync(`/proc/${p}/stat`, "utf8"), self = process.pid) {
+  try {
+    const st = readStat(pid);
+    const after = st.slice(st.lastIndexOf(")") + 2).split(" "); // fields from 3 on: state, ppid, ...
+    return Number(after[1]) === self ? after[19] : "";
+  } catch { return ""; }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,9 +56,15 @@ export async function runSetupPerson({ bin, level = "open", onSpawn, log = () =>
   };
   let srv = null, prom = null, binDir = null;
   const pids = [];
-  let booting = null, stopping = null;
+  let booting = null, building = null, stopping = null;
+  const built = new AbortController(); // stops a Go build in progress
+  const born = new Map(); // pid -> start time, recorded when the child was spawned
   const stopAll = async (signalled) => {
-    if (signalled) for (const p of pids) { try { process.kill(p, "SIGTERM"); } catch { /* already gone */ } } // a server still booting: its health check then fails and startServer removes its directory
+    if (signalled) built.abort();
+    // A server still booting is signalled so its health check fails and startServer removes its directory. A pid is signalled only if it is still the very child we started (same
+    // parent, same start time): a pid that exited and was reused by another process is left alone. Without /proc nothing is signalled and the boot simply finishes and is stopped below.
+    if (signalled) for (const [p, start] of born) { if (start && ownChildStart(p) === start) { try { process.kill(p, "SIGTERM"); } catch { /* already gone */ } } }
+    await building?.catch(() => {}); // the Go build, if one was running, has exited before its directory is removed
     const up = await booting?.catch(() => null); // a server that came up just as the signal arrived is stopped too
     srv ??= up ?? null;
     try { await srv?.stop(); } catch { /* keep going */ }
@@ -61,11 +75,11 @@ export async function runSetupPerson({ bin, level = "open", onSpawn, log = () =>
   signals.once("SIGINT", onSig);
   signals.once("SIGTERM", onSig);
   try {
-    if (!bin) { bin = process.env.NEBULA_UI_BIN; if (!bin) { binDir = mkdtempSync(join(tmpdir(), "nebula-setup-person-bin-")); bin = await buildBinary(binDir); } }
+    if (!bin) { bin = process.env.NEBULA_UI_BIN; if (!bin) { binDir = mkdtempSync(join(tmpdir(), "nebula-setup-person-bin-")); building = buildBinary(binDir, { signal: built.signal }); bin = await building; } }
     if (stopping) throw new Error("stopped by a signal");
     prom = await startFakeProm();
     if (stopping) throw new Error("stopped by a signal");
-    booting = startServer({ bin, testMode: false, isolateEnv: true, onSpawn: (p) => { pids.push(p); onSpawn?.(p); }, env: { NEBULA_CONNECTORS_ALLOWED_RANGES: "127.0.0.1/32", NEBULA_SERVICEIDENTITY_LEVEL: level }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: [] });
+    booting = startServer({ bin, testMode: false, isolateEnv: true, onSpawn: (p) => { pids.push(p); born.set(p, ownChildStart(p)); log(`the server was started (pid ${p})`); onSpawn?.(p); }, env: { NEBULA_CONNECTORS_ALLOWED_RANGES: "127.0.0.1/32", NEBULA_SERVICEIDENTITY_LEVEL: level }, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", TENANT], core: true, extensions: [] });
     srv = await booting;
     const setupToken = /"token":"([^"]+)"/.exec(srv.stdout())?.[1];
     if (setupToken) onSecret(setupToken);

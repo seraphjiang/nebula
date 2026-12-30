@@ -101,7 +101,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	var types []authz.TypeDef
 	for _, d := range authz.CoreTypes() {
-		if d.Name == authz.AlertRuleType || d.Name == authz.AlertGroupType || d.Name == authz.AlertSilenceType || d.Name == authz.AlertPolicyType || d.Name == authz.ChannelType {
+		if d.Name == authz.AlertRuleType || d.Name == authz.AlertGroupType || d.Name == authz.AlertSilenceType || d.Name == authz.AlertPolicyType || d.Name == authz.ChannelType || d.Name == authz.JobType {
 			types = append(types, d)
 		}
 	}

@@ -3397,7 +3397,8 @@ paths:
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, additionalProperties: false, required: [name, interval, identity], properties: {
-          name: { type: string, minLength: 3, maxLength: 80 }, interval: { type: string, pattern: "^[0-9]{1,6}[smhd]$" }, identity: { type: string, maxLength: 128 } } } } }
+          name: { type: string, minLength: 3, maxLength: 80 }, interval: { type: string, pattern: "^[0-9]{1,6}[smhd]$" }, identity: { type: string, maxLength: 128 },
+          shared: { type: boolean, description: "Make a workspace group nobody owns, governed by every administrator. Needs the create_shared right (administrators hold it); without it the group is private to its author until shared through the access API." } } } } }
       responses:
         "200": { description: Created (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/AlertGroup" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -4026,6 +4027,17 @@ components:
             reason: { type: string, description: "Nebula's own wording for the state; never text a person typed" }
             reasonGiven: { type: string, maxLength: 200, description: "The reason the person who paused the job typed, cleaned and cut to 200 characters. Show it labelled (Reason given), never as Nebula's own sentence." }
             nextRun: { type: string, format: date-time }
+            canReadJob: { type: boolean, description: "The caller may read the evaluation job, so the Jobs page lists it for them. False when there is no job or they have no standing on it." }
+            canWriteJob: { type: boolean, description: "The caller may pause, resume or approve the evaluation job. Only then is it true to send them to the Jobs page to do so." }
+        access:
+          type: object
+          required: [mine, ownedByMe, workspace]
+          description: What the caller may do with this group, from the access model. It grants nothing; every action is checked again when done. Use it to offer only what is allowed.
+          properties:
+            mine: { type: array, items: { enum: [visible, read, write, delete, share, admin] } }
+            ownedByMe: { type: boolean }
+            workspace: { type: boolean, description: A workspace object nobody owns, governed by administrators }
+        hiddenRules: { type: integer, description: "How many of the group's rules the caller may not read. An approval needs reading every rule (403 rules_not_readable otherwise)." }
         version: { type: integer }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
@@ -4046,6 +4058,7 @@ components:
         labels: { type: object, additionalProperties: { type: string, maxLength: 100 }, description: Keys and values from the workspace label registry only }
         routeLabelKeys: { type: array, maxItems: 8, items: { type: string }, description: "Data (series) label keys routing may look at; routing otherwise sees only the rule's own labels and severity. Part of the binding hash when set." }
         draft: { type: boolean }
+        shared: { type: boolean, description: "Make a workspace rule nobody owns (needs create_shared). When absent, a rule made in a workspace group by a person who holds create_shared is a workspace rule too; otherwise it is private to its author." }
     AlertRule:
       type: object
       required: [id, group, name, expr, condition, state, approved, hash, version]

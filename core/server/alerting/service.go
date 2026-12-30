@@ -116,6 +116,10 @@ type Schedule struct {
 	// ("Reason given") and never reads it as Nebula's own sentence (R119-03).
 	ReasonGiven string     `json:"reasonGiven,omitempty"`
 	Next        *time.Time `json:"nextRun,omitempty"`
+	// CanReadJob and CanWriteJob say what the caller may do with the evaluation job (JobID) itself: the Jobs page lists it for a person who can read it, and only a
+	// person who can write it may pause, resume or approve it there. Both are false when there is no job or the caller has no standing on it (X25.p17-2).
+	CanReadJob  bool `json:"canReadJob"`
+	CanWriteJob bool `json:"canWriteJob"`
 }
 
 // SavedQuery is a saved query as the evaluator and the approval read it: where it runs and what, and the hash of exactly that content.
@@ -278,6 +282,19 @@ func denial(d authz.Decision, typ string) error {
 	return apierr.Forbidden("forbidden_resource", "you do not have access to do that", "Ask a workspace administrator.")
 }
 
+// denialFor is denial for the action asked: a refusal of a person who may see the object says which action they lack (details[0].path = "action", issue = the
+// action), so a page can say "you can read this but not change it" instead of a sentence about administrators (X25.p17-5). The code stays forbidden_resource.
+func denialFor(d authz.Decision, typ, action string) error {
+	err := denial(d, typ)
+	var ae *apierr.Error
+	if errors.As(err, &ae) && ae.Code == "forbidden_resource" {
+		e := *ae
+		e.Details = []apierr.Detail{{Path: "action", Issue: action}}
+		return &e
+	}
+	return err
+}
+
 func (s *Service) need(ctx context.Context, p tenant.Principal, action, typ, id string) error {
 	if s.o.Authz == nil {
 		return apierr.Internal()
@@ -287,7 +304,7 @@ func (s *Service) need(ctx context.Context, p tenant.Principal, action, typ, id 
 		if s.o.Audit != nil {
 			_ = s.o.Audit.Record(ctx, audit.Entry{Action: "alerting.denied", Target: what(typ) + "/" + id, Outcome: "denied", Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"action": action, "reason": d.Reason}})
 		}
-		return denial(d, typ)
+		return denialFor(d, typ, action)
 	}
 	return nil
 }
@@ -437,9 +454,57 @@ type GroupView struct {
 	Version   int       `json:"version"`
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Access is what the caller may do with this group (the object actions they hold, whether they own it, whether it is a workspace object nobody owns), so a
+	// page offers only what the server would allow, and says who can change it (X25.p17-1, p17-5). It grants nothing: every action is checked again when done.
+	Access *Access `json:"access,omitempty"`
+	// HiddenRules counts the rules of this group the caller may not read. Approving needs reading every rule (refused with rules_not_readable otherwise), so the
+	// page can say "2 rules, 1 you cannot read" instead of listing fewer queries than the card counts (X25.p17-5). The rules themselves stay hidden.
+	HiddenRules int `json:"hiddenRules,omitempty"`
+}
+
+// Access is the caller's own standing on one object, from the access model (GET /v1/access/{type}/{id} gives the same plus, for someone who may share it, the grants).
+type Access struct {
+	Mine      []string `json:"mine"`
+	Owned     bool     `json:"ownedByMe"`
+	Workspace bool     `json:"workspace"`
+}
+
+// accessOf reads the caller's standing on an object; nil when there is no caller in ctx or the object is not visible to them.
+func (s *Service) accessOf(ctx context.Context, typ, id string) *Access {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok || s.o.Authz == nil {
+		return nil
+	}
+	a, err := s.o.Authz.Describe(ctx, authz.FromTenant(p), authz.Ref{Tenant: p.TenantID, Type: typ, ID: id})
+	if err != nil || a == nil {
+		return nil
+	}
+	return &Access{Mine: a.Mine, Owned: a.Owned, Workspace: a.Workspace}
+}
+
+// readableRules is the set of rule ids the caller may read (nil when there is no caller in ctx).
+func (s *Service) readableRules(ctx context.Context) map[string]bool {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok || s.o.Authz == nil {
+		return nil
+	}
+	items, err := s.o.Authz.Filter(ctx, authz.FromTenant(p), authz.Read, authz.AlertRuleType)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, it := range items {
+		out[it.ID] = true
+	}
+	return out
 }
 
 func (s *Service) viewGroup(ctx context.Context, g *GroupRow) (*GroupView, error) {
+	return s.viewGroupWith(ctx, g, s.readableRules(ctx))
+}
+
+// viewGroupWith is viewGroup with the caller's readable rules already known (a list reads them once).
+func (s *Service) viewGroupWith(ctx context.Context, g *GroupRow, readable map[string]bool) (*GroupView, error) {
 	rs, err := s.db.rules(ctx, g.Tenant, g.ID)
 	if err != nil {
 		return nil, err
@@ -455,7 +520,11 @@ func (s *Service) viewGroup(ctx context.Context, g *GroupRow) (*GroupView, error
 		t := g.PausedUntil
 		v.PausedUntil = &t
 	}
+	v.Access = s.accessOf(ctx, authz.AlertGroupType, g.ID)
 	for _, r := range rs {
+		if readable != nil && !readable[r.Body.ID] {
+			v.HiddenRules++
+		}
 		v.Rules = append(v.Rules, r.Body.ID)
 		cur.Rules = append(cur.Rules, r.Body)
 		if r.Approved != nil {
@@ -472,6 +541,23 @@ func (s *Service) viewGroup(ctx context.Context, g *GroupRow) (*GroupView, error
 
 // scheduleOf reads the evaluation job of an approved group as the caller. It never fails the view: what cannot be read says "unknown".
 func (s *Service) scheduleOf(ctx context.Context, g *GroupRow) *Schedule {
+	return s.withJobAccess(ctx, s.scheduleRead(ctx, g))
+}
+
+// withJobAccess says what the caller may do with the evaluation job itself (not the group): read it (the Jobs page lists it for them) and change it (pause, resume,
+// approve it there). The sentence "Resume it on the Jobs page" is true only for a person who can; anyone else is told who can (X25.p17-2). It grants nothing.
+func (s *Service) withJobAccess(ctx context.Context, sc *Schedule) *Schedule {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if sc == nil || sc.JobID == "" || !ok || s.o.Authz == nil {
+		return sc
+	}
+	ref := authz.Ref{Tenant: p.TenantID, Type: authz.JobType, ID: sc.JobID}
+	sc.CanReadJob = s.o.Authz.Can(ctx, authz.FromTenant(p), authz.Read, ref).Allow
+	sc.CanWriteJob = s.o.Authz.Can(ctx, authz.FromTenant(p), authz.Write, ref).Allow
+	return sc
+}
+
+func (s *Service) scheduleRead(ctx context.Context, g *GroupRow) *Schedule {
 	if s.o.Jobs == nil {
 		return &Schedule{State: "not_scheduled", Reason: "This server has no scheduler, so nothing checks the rules."}
 	}
@@ -524,7 +610,7 @@ func cleanGiven(s string) string {
 	space := false
 	n := 0
 	for _, r := range strings.TrimSpace(s) {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Zs, r) || blankGlyph(r) {
 			r = ' '
 		} else if unicode.Is(unicode.Cf, r) { // bidi controls (U+202E can reorder what follows it) and zero-width format characters
 			continue
@@ -542,7 +628,20 @@ func cleanGiven(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return strings.TrimSpace(b.String())
+	out := strings.TrimSpace(b.String())
+	if !strings.ContainsFunc(out, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return "" // nothing a person can read is left (only punctuation, symbols or blanks): no "Reason given:" with nothing after it (R121-03)
+	}
+	return out
+}
+
+// blankGlyph is a character that draws nothing but is not a space or a format character: the Hangul fillers (letters by category) and the Braille blank (R121-03).
+func blankGlyph(r rune) bool {
+	switch r {
+	case 0x115f, 0x1160, 0x3164, 0xffa0, 0x2800:
+		return true
+	}
+	return false
 }
 
 func firstNonEmpty(a, b string) string {
@@ -583,13 +682,13 @@ func (s *Service) scheduleGroup(ctx context.Context, p tenant.Principal, g *Grou
 			sc = scheduleFromJob(ji)
 			sc.Reason = strings.TrimSpace(sc.Reason + " " + apierr.From(err).Message)
 		}
-		return sc
+		return s.withJobAccess(ctx, sc)
 	}
 	sc := scheduleFromJob(ji)
 	if ji.Note != "" {
 		sc.Reason = strings.TrimSpace(sc.Reason + " " + ji.Note)
 	}
-	return sc
+	return s.withJobAccess(ctx, sc)
 }
 
 // GroupRequest creates a group. The group is never evaluated until a person approves it (ApproveGroup).
@@ -597,7 +696,10 @@ type GroupRequest struct {
 	Name     string   `json:"name"`
 	Interval Duration `json:"interval"`
 	Identity string   `json:"identity"`
-	DryRun   bool     `json:"-"`
+	// Shared makes a workspace group nobody owns, governed by every administrator (needs the create_shared right, which the admin role holds). Without it the
+	// group is private to its author until they share it (the access API), as before (X25.p17-1).
+	Shared bool `json:"shared"`
+	DryRun bool `json:"-"`
 }
 
 // ValidateGroupMeta checks the name, the interval floor and that an identity is named.
@@ -651,7 +753,7 @@ func (s *Service) CreateGroup(ctx context.Context, req GroupRequest) (*GroupView
 	}
 	ref := authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: g.ID}
 	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.create", Target: "group/" + g.ID, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"name": body.Name, "identity": body.Identity, "interval": body.Interval}}, func() error {
-		if err := s.o.Authz.Create(ctx, authz.FromTenant(p), ref, authz.CreateOpts{}); err != nil {
+		if err := s.o.Authz.Create(ctx, authz.FromTenant(p), ref, authz.CreateOpts{Workspace: req.Shared}); err != nil {
 			return err
 		}
 		if err := s.db.putGroup(ctx, g, 0, true); err != nil {
@@ -766,9 +868,10 @@ func (s *Service) ListGroups(ctx context.Context) ([]*GroupView, error) {
 		return nil, apierr.Internal()
 	}
 	out := []*GroupView{}
+	readable := s.readableRules(ctx)
 	for _, g := range all {
 		if ok[g.ID] {
-			v, err := s.viewGroup(ctx, g)
+			v, err := s.viewGroupWith(ctx, g, readable)
 			if err != nil {
 				return nil, apierr.Internal()
 			}
@@ -840,6 +943,9 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 	rs, err := s.db.rules(ctx, p.TenantID, id)
 	if err != nil {
 		return nil, apierr.Internal()
+	}
+	if err := s.readsAll(ctx, p, rs); err != nil {
+		return nil, err
 	}
 	if err := s.identityReaches(ctx, p, g.Body.Identity, rs); err != nil {
 		return nil, err
@@ -947,6 +1053,25 @@ func dsLabel(ds string) string {
 }
 
 // approvable checks that the approver can query what each rule to approve reads.
+// readsAll refuses an approval by a person who cannot read every rule it covers: the approval is for exactly the queries in the group, so the approver must be
+// able to see them all (X25.p17-5). It says how many are hidden, never what they are.
+func (s *Service) readsAll(ctx context.Context, p tenant.Principal, rs []*RuleRow) error {
+	readable := s.readableRules(ctx)
+	if readable == nil {
+		return apierr.Internal()
+	}
+	n := 0
+	for _, r := range rs {
+		if !readable[r.Body.ID] {
+			n++
+		}
+	}
+	if n > 0 {
+		return apierr.Forbidden("rules_not_readable", fmt.Sprintf("%d of the rules in this group are not shared with you, and an approval is for exactly what the approver can read", n), "Ask the owner of the rules to share them with you, or ask someone who can read them all.")
+	}
+	return nil
+}
+
 func (s *Service) approvable(ctx context.Context, p tenant.Principal, rs []*RuleRow) error {
 	for _, r := range rs { // the approver must be able to query what he approves
 		if r.State == "draft" || r.State == "denied" {

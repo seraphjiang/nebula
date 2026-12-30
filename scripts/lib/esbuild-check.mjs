@@ -18,13 +18,20 @@ export function esbuildBinaryPath(root = here, env = process.env) {
   return env.ESBUILD_BINARY_PATH || join(root, "node_modules", "@esbuild", `${process.platform}-${process.arch}`, "bin", process.platform === "win32" ? "esbuild.exe" : "esbuild");
 }
 
-/** @returns {{ ok: boolean, expected: string, found?: string, binary: string }} */
+/** The version of the esbuild JavaScript package that will load the binary ("" when it is missing or unreadable). It must match too: a JS package of one version with
+ * a binary of another is refused by esbuild at the first build, deep inside a group (R121-01). */
+export function esbuildPackageVersion(root = here) {
+  try { return JSON.parse(readFileSync(join(root, "node_modules", "esbuild", "package.json"), "utf8")).version ?? ""; } catch { return ""; }
+}
+
+/** @returns {{ ok: boolean, expected: string, found?: string, pkg?: string, binary: string }} */
 export function checkEsbuild({ root = here, env = process.env, expected = expectedEsbuildVersion(root) } = {}) {
   const binary = esbuildBinaryPath(root, env);
-  if (!expected || !existsSync(binary)) return { ok: false, expected, binary };
+  const pkg = esbuildPackageVersion(root);
+  if (!expected || !existsSync(binary) || pkg !== expected) return { ok: false, expected, pkg, binary };
   const r = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 10000, env: { PATH: env.PATH ?? "" } });
   const found = r.status === 0 ? String(r.stdout).trim() : "";
-  return { ok: found === expected, expected, found, binary };
+  return { ok: found === expected, expected, found, pkg, binary };
 }
 
 export const esbuildMessage = (expected) => `esbuild's native binary is missing or the wrong version (expected ${expected || "the version in package-lock.json"}). Run npm ci.`;

@@ -49,8 +49,11 @@ type RuleRequest struct {
 	// RouteLabelKeys: see Rule.
 	RouteLabelKeys []string `json:"routeLabelKeys"`
 	// Draft stores the rule as a draft: never evaluated, never part of an approval (the agent and imports create drafts).
-	Draft  bool `json:"draft"`
-	DryRun bool `json:"-"`
+	Draft bool `json:"draft"`
+	// Shared makes a workspace rule nobody owns (needs create_shared, which the admin role holds). When absent, a rule made in a workspace group by someone who holds
+	// create_shared is a workspace rule too, so the administrators who govern the group can read what they approve; otherwise it is private to its author (X25.p17-1).
+	Shared *bool `json:"shared"`
+	DryRun bool  `json:"-"`
 }
 
 func (s *Service) checkRule(ctx context.Context, p tenant.Principal, r *Rule) error {
@@ -133,8 +136,14 @@ func (s *Service) CreateRule(ctx context.Context, req RuleRequest) (*RuleView, e
 		return viewRule(row), nil
 	}
 	ref := authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType, ID: r.ID}
+	workspace := false
+	if req.Shared != nil {
+		workspace = *req.Shared
+	} else if owner, found, _ := s.o.Authz.Exists(ctx, authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: g.ID}); found && owner == "" {
+		workspace = s.o.Authz.Can(ctx, authz.FromTenant(p), authz.CreateShared, authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType}).Allow
+	}
 	err = s.auditThen(ctx, audit.Entry{Action: "alerting.rule.create", Target: "rule/" + r.ID, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"group": g.ID, "name": r.Name, "state": state, "hash": r.BindingHash()}}, func() error {
-		if err := s.o.Authz.Create(ctx, authz.FromTenant(p), ref, authz.CreateOpts{}); err != nil {
+		if err := s.o.Authz.Create(ctx, authz.FromTenant(p), ref, authz.CreateOpts{Workspace: workspace}); err != nil {
 			return err
 		}
 		if err := s.db.putRule(ctx, row, 0, true); err != nil {

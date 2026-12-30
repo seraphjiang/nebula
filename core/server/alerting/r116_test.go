@@ -211,7 +211,7 @@ func TestPausedJobReasonIsLabelledAndCleaned(t *testing.T) {
 
 // R120-03: bidi controls (U+202E reorders what follows it on screen) and zero-width format characters (Unicode category Cf) are dropped.
 func TestCleanGiven(t *testing.T) {
-	for in, want := range map[string]string{"": "", "  ok  ": "ok", "a\r\nb": "a b", "a\u0085b": "a b", "tab\tsep": "tab sep", "a\u202eb\u200bc\u2066d\ufeffe\u00adf": "abcdef", "a \u200b b": "a b", strings.Repeat("é", 300): strings.Repeat("é", 200)} {
+	for in, want := range map[string]string{"": "", "  ok  ": "ok", "a\r\nb": "a b", "a\u0085b": "a b", "tab\tsep": "tab sep", "a\u202eb\u200bc\u2066d\ufeffe\u00adf": "abcdef", "a \u200b b": "a b", "\u3164": "", "\u2800\u3164\u115f\u1160\uffa0": "", "\u00a0\u2003\u3000": "", "!!! ---": "", "\u3164 ok \u2800": "ok", "ab\u3164cd": "ab cd", "2": "2", "été": "été", strings.Repeat("é", 300): strings.Repeat("é", 200)} {
 		if got := cleanGiven(in); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
 		}

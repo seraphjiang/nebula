@@ -36,12 +36,20 @@ async function buildLock(id) {
   }
 }
 
-/** Build the shell (embedded into the binary) and the binary. NEBULA_BIN skips the build and uses that binary. */
-export async function buildBinary(dir) {
+/** Build the shell (embedded into the binary) and the binary. NEBULA_BIN skips the build and uses that binary. `signal` (an AbortSignal) stops the Go build when aborted:
+ * the build runs as an asynchronous child, so a caller that is told to stop (a SIGTERM) can stop it instead of waiting for it (R121-02). */
+export async function buildBinary(dir, { signal } = {}) {
   if (process.env.NEBULA_BIN) return process.env.NEBULA_BIN;
   await buildShell();
+  if (signal?.aborted) throw new Error("the build was stopped");
   const bin = join(dir, "nebula");
-  execFileSync("go", ["build", "-o", bin, "./cmd/nebula"], { cwd: root, stdio: "inherit" });
+  await new Promise((resolve, reject) => {
+    const c = spawn("go", ["build", "-o", bin, "./cmd/nebula"], { cwd: root, stdio: "inherit", signal });
+    let stopped = false;
+    c.once("error", (e) => { if (e.name === "AbortError") stopped = true; else reject(e); });
+    // settle only when the child has exited, so a caller that removes the output directory afterwards never races a build that is still writing into it
+    c.once("exit", (code, sig) => (stopped ? reject(new Error("the build was stopped")) : code === 0 ? resolve() : reject(new Error(`go build failed (${sig ?? "exit " + code})`))));
+  });
   return bin;
 }
 

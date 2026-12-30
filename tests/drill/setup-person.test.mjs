@@ -2,12 +2,13 @@
 // (the job that is created "Needs approval", an identity that cannot query, a lost author right, a refusal that is not explained).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join, resolve, basename, dirname, sep } from "node:path";
-import { runSetupPerson } from "../../scripts/drill/setup-person.mjs";
+import { runSetupPerson, ownChildStart } from "../../scripts/drill/setup-person.mjs";
+import { buildBinary } from "../harness/server.mjs";
 
 test("a first administrator with only admin gets an alert checked on a real server (level open)", async () => {
   const logged = [], secrets = [];
@@ -33,6 +34,12 @@ test("at the default level (standard) the same person is told up front why nothi
 // A test cleanup removes only a directory this test made itself (mkdtemp, held in a variable, with its own prefix). Never a path read from a command line, an
 // argv slot or any other outside input: `removeOwned` refuses anything that is not strictly inside the root the test made (and a root without the prefix).
 const OWN_PREFIX = "nebula-setup-person-test-";
+/** Remove a root this test made with mkdtemp: asserts the prefix and the parent before the recursive remove. */
+function rmOwnRoot(dir) {
+  const d = resolve(dir);
+  if (!basename(d).startsWith("nebula-setup-person-") || dirname(d) !== resolve(tmpdir())) throw new Error("refusing to remove a directory this test did not make: " + dir);
+  rmSync(d, { recursive: true, force: true });
+}
 export function removeOwned(path, ownRoot) {
   const root = resolve(ownRoot), target = resolve(path);
   if (!basename(root).startsWith(OWN_PREFIX) || dirname(root) !== resolve(tmpdir()) || !target.startsWith(root + sep)) throw new Error("refusing to remove a path this test did not make: " + path);
@@ -51,7 +58,7 @@ test("the cleanup guard removes nothing outside the directory the test made", ()
     mkdirSync(join(own, "inner"));
     removeOwned(join(own, "inner"), own);
     assert.ok(!existsSync(join(own, "inner")));
-  } finally { rmSync(own, { recursive: true, force: true }); rmSync(other, { recursive: true, force: true }); } // both made by this test
+  } finally { rmOwnRoot(own); rmOwnRoot(other); } // both made by this test
 });
 
 // R120-04: a plain kill (SIGTERM, SIGINT) of the drill stops the server it started and removes its data directory (no orphan, no leftover files).
@@ -69,11 +76,7 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
     try {
       for (let i = 0; i < 1200 && !out.includes("one-time setup token"); i++) await new Promise((r) => setTimeout(r, 100));
       assert.ok(out.includes("one-time setup token"), "the server came up: " + out.slice(-300));
-      // the server is the child of the drill whose command line has `serve --home`; the drill may also have an esbuild child. Read only, nothing is removed by this
-      for (const pid of execFileSync("pgrep", ["-P", String(child.pid)]).toString().trim().split("\n").map(Number)) {
-        const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-        if (argv.includes("serve") && argv.includes("--home")) serverPid = pid;
-      }
+      serverPid = Number(/the server was started \(pid (\d+)\)/.exec(out)?.[1] ?? 0); // the drill says which server it started: no pgrep, no /proc
       assert.ok(serverPid > 0, "found the server process");
       const dirs = () => readdirSync(own).filter((n) => n.startsWith("nebula-ui-"));
       assert.ok(dirs().length >= 1, "the data directory exists (inside the test's own temp directory) while it runs");
@@ -88,7 +91,43 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
     } finally { // only what this test started and made
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       if (serverPid) { try { process.kill(serverPid, "SIGKILL"); } catch { /* gone */ } }
-      rmSync(own, { recursive: true, force: true }); // `own` is the mkdtemp result above
+      rmOwnRoot(own); // `own` is the mkdtemp result above
     }
   });
 }
+
+// R121-02: a pid is signalled only when it is still the very child this process started (same parent). A reused pid, a process of another parent or no /proc says "not mine".
+test("ownChildStart accepts only a child of this process", () => {
+  const stat = (ppid, start, comm = "nebula") => `4242 (${comm}) S ${ppid} 4242 4242 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 5 0 ${start} 1000 100 18446744073709551615`;
+  assert.equal(ownChildStart(4242, () => stat(77, "123456"), 77), "123456");
+  assert.equal(ownChildStart(4242, () => stat(78, "123456"), 77), "", "another parent");
+  assert.equal(ownChildStart(4242, () => stat(77, "123456", "a b) S 1 (c"), 77), "123456", "a name with spaces and brackets does not confuse it");
+  assert.equal(ownChildStart(4242, () => { throw new Error("ENOENT"); }, 77), "", "gone, or no /proc");
+  assert.equal(ownChildStart(process.pid), "", "this process is not its own child");
+});
+
+// R121-02: the Go build is interruptible. A fake `go` (in a directory this test made, first on PATH while the test runs) that would run for a minute is stopped when the signal aborts.
+test("buildBinary stops its Go build when aborted", { timeout: 60000 }, async () => {
+  const own = mkdtempSync(join(tmpdir(), OWN_PREFIX));
+  const oldPath = process.env.PATH, oldBin = process.env.NEBULA_BIN;
+  try {
+    writeFileSync(join(own, "go"), `#!/bin/sh\necho $$ > "${join(own, "go.pid")}"\nexec sleep 60\n`, { mode: 0o755 });
+    process.env.PATH = own + ":" + oldPath;
+    delete process.env.NEBULA_BIN;
+    const ac = new AbortController();
+    const done = buildBinary(own, { signal: ac.signal }).then(() => "built", (e) => e.message);
+    for (let i = 0; i < 600 && !existsSync(join(own, "go.pid")); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(existsSync(join(own, "go.pid")), "the fake go started");
+    const t = Date.now();
+    ac.abort();
+    assert.equal(await done, "the build was stopped");
+    assert.ok(Date.now() - t < 5000, "stopped at once, not after the minute");
+    let alive = true;
+    try { process.kill(Number(readFileSync(join(own, "go.pid"), "utf8")), 0); } catch { alive = false; }
+    assert.ok(!alive, "the go process is gone");
+  } finally {
+    process.env.PATH = oldPath;
+    if (oldBin !== undefined) process.env.NEBULA_BIN = oldBin;
+    rmOwnRoot(own); // `own` is the mkdtemp result above
+  }
+});

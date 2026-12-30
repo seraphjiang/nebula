@@ -3,7 +3,7 @@
 // test made, and the real binary is never moved, removed or replaced.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -35,6 +35,23 @@ test("a missing, wrong, broken or non executable binary fails the check", () => 
   assert.equal(checkEsbuild({ root, env: env(plain) }).ok, false, "not executable");
   assert.equal(checkEsbuild({ root, env: env(fake("good", "echo " + want)) }).ok, true, "the right version");
   assert.equal(checkEsbuild({ root, env: env(fake("good", "echo " + want)), expected: "" }).ok, false, "a lockfile that names no version");
+});
+
+// R121-01: the JavaScript package must match the lockfile too, not only the binary. A made up root (inside the directory this test made) holds a lockfile, a package.json of
+// the esbuild package and a fake binary, so no real file is touched.
+test("the esbuild JavaScript package version must equal the lockfile's too", () => {
+  const fakeRoot = (name, { lock = want, pkg = want } = {}) => {
+    const r = join(own, name);
+    mkdirSync(join(r, "node_modules/esbuild"), { recursive: true });
+    writeFileSync(join(r, "package-lock.json"), JSON.stringify({ packages: { "node_modules/esbuild": { version: lock } } }));
+    if (pkg !== null) writeFileSync(join(r, "node_modules/esbuild/package.json"), JSON.stringify({ name: "esbuild", version: pkg }));
+    return r;
+  };
+  const env = { PATH: process.env.PATH, ESBUILD_BINARY_PATH: fake("good-bin", "echo " + want) };
+  assert.equal(checkEsbuild({ root: fakeRoot("r-ok"), env }).ok, true, "binary and package both at the lockfile's version");
+  assert.equal(checkEsbuild({ root: fakeRoot("r-pkg-old", { pkg: "0.1.0" }), env }).ok, false, "a JavaScript package of another version");
+  assert.equal(checkEsbuild({ root: fakeRoot("r-pkg-none", { pkg: null }), env }).ok, false, "no JavaScript package");
+  assert.equal(checkEsbuild({ root: fakeRoot("r-lock-new", { lock: "9.9.9" }), env }).ok, false, "a lockfile that asks for another version");
 });
 
 test("the message is plain and names the fix", () => {
