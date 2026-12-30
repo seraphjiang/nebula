@@ -1610,3 +1610,56 @@ None found against pass 18.
 3. Viewer and group owner are told what they cannot see, in Home, Alerting and Jobs (X25.p19-4, p19-5).
 4. Console clean on Alerting (X25.p19-7).
 5. Zero serious axe, density ratchet holds, first-run content at least 12% at 1440 on Alerting, Jobs and Center.
+
+## Pass 20 (2026-12-30)
+
+### Method and limits
+
+Build: main bd6c955e, built here and run as my own real server (test mode off, auth on, fresh data, fake Prometheus and fake OpenSearch). "Live site" means this server, not 127.0.0.1:8210, which I may not touch. Rate limits were made by answering every /v1 call except boot with 429 and a Retry-After of 12 s (8 s for the clip), so the wording of the server's own 429 may differ from my stand-in. Checked at 1440 light, 1440 dark and 390 light. Not reviewed: the changes strip on dashboards (this build has the strip only on Alerting, Metrics and Traces; Alerting shows it only while an alert fires, and none fired here).
+
+### Metrics against pass 19
+
+| Measure | Pass 19 | Pass 20 |
+|---|---|---|
+| Median content ratio (74 screens) | 38% | 38% |
+| Jobs / Alerting / Center first-run at 1440 | 13% / 13% / 17% | 13% / 13% / 17% |
+| Same at 390 | 38% / 38% / 45% | 38% / 38% / 45% |
+| Task steps, median | 2 | 2, none changed |
+| Task time, median | 346 ms | 343 ms |
+| Smallest target at 390 | 40 px | 40 px |
+| Sweep (80 loads) axe | 0 | 0, no sideways scroll |
+| Console | Traces 502, Alerting 404 | Traces 502 only |
+| Task failures | 0 | 1 in the full run (add-panel:table timed out on "Apply" while my sweep ran at the same time); passed on its own rerun with 8 steps as before. A load flake of the harness, not a product finding. |
+
+Density ratchet: passes (exit 0).
+
+### Findings (ranked)
+
+| Id | Severity | Rank | Where | What a user experiences | Evidence |
+|---|---|---|---|---|---|
+| X25.p20-1 | minor | 1 | Sample data, on a 429 | The only page of the eight that does not use the shared sentence or countdown: it says "Too many queries from you in the last minute", always offers "Try again" at once (no wait, no "Available in Ns"), and has a Details link that repeats the server's wording. Access, Alerting, Center, Jobs, Workflows, Migrate and Feedback all say "Too many requests. Wait a few seconds and try again.", count down from 12 to 0 and then enable Try again, in light, dark and at 390. | shots/p20-01-rate-sample-data-light-1440.jpg, video/p20-rate-limit-jobs-sample-feedback.webm (Jobs counts down, then Sample data, then Feedback) |
+| X25.p20-2 | minor | 2 | Feedback, on a 429 | The server's hint is printed under the sentence ("Retry after the time in the Retry-After header.") although the sentence and countdown already say it, and the tab strip beside it still reads "All 0 / New 0 / Triaged 0" as if the load had worked. Jobs and Access print no hint. | shots/p20-02-rate-feedback-light-1440.jpg |
+| X25.p20-3 | minor | 3 | Share dialog (Dashboards), failed calls | A 429 while the dialog opens leaves a single plain sentence and only Close: no Try again and no countdown, so the person closes and reopens. A 500 says "Something went wrong. Try again, or open the details for more." but the dialog has no details to open. The 429 on a change is one plain sentence (good); a 403 shows the server's own sentence once, with no doubled hint (the p37-share fix held). | shots/p20-05-share-429get-light-1440.jpg, shots/p20-06-share-500-light-1440.jpg |
+| X25.p20-4 | nit | 4 | Dashboards range chips (15m, 1h, ...) after switching the colour scheme | The kit buttons no longer fade (p37 fix) but the dashboards segmented buttons (`nbd-seg-btn`, transition "background, color") still do: sampled at the moment of the switch their text is still the light-scheme grey (82,82,91) on a bg already heading dark, 2.2:1 for about 120 ms. Everything else sampled (Export, Share, Edit, dialog buttons) was at or above 4.5:1 at once; hover and focus ring are fine in both schemes (focus is a 2 px indigo ring with an offset). No screenshot: the state lasts 120 ms and the shell's own screenshot comes later; the numbers come from computed style right after the click. | computed-style run, `/tmp` only |
+| X25.p20-5 | nit | 5 | Failed-load panels (all pages above) | The plain sentence is set in a monospace code box, as if it were program output. At 390, on Center, the same sentence appears twice (banner above the tabs, and again in the Publishers panel). | shots/p20-03-rate-center-light-390.jpg |
+
+### Closed since pass 19 (verified)
+
+- X25.p19-1: refusing a role name in "Who can use it" now says "This access can be lent to a person or a group, not to a role. Lend it to a person, or to a group made for it (local: or idp:)", and a non-owner who adds a member to the group holding `use` gets "Only the owner can lend this access to others or take it back. Ask the owner of the item." Evidence: shots/p20-07-identity-role-name.jpg, shots/p20-08-group-member-add-refused.jpg.
+- X25.p19-2: the OpenSearch panel has a Language choice, and a bad query says "The data source cannot read this query. Check that the language and the query text fit each other..." with one detail line, no API path. Evidence: shots/p20-09-panel-os.jpg.
+- X25.p19-4: the viewer is told "your role is read only" and "No rule group is shared with you, so this page cannot say whether anything is being checked"; Home says "no alert group is shared with you yet".
+- X25.p19-5 (partly): the Jobs sentence now says a job someone else owns "does not appear here, even while it runs". The group owner still gets the "Make a workflow" advice while the group runs.
+- X25.p19-6: the picker has a visible name ("job"), Language reads "PromQL", and the static-source error reads "cannot take variables yet. Write it in PPL, SQL or PromQL, or remove the variable." Evidence: shots/p20-10-panel-static-var.jpg, shots/p20-11-vars-applied.jpg.
+- X25.p19-7: no Alerting 404 in 80 loads.
+- Second administrator: Approvals first says "which you may not use yet", then after the lend approves, the job shows, Home/Alerts/Rules/Approvals agree. Evidence: shots/p20-12-second-approve-dialog.jpg, shots/p20-13-second-approved.jpg, video/p20-second-admin-approves.webm. Still open: p19-3 (the non-owner identity row reads "owner" and shows Disable and Revoke; not rechecked this pass).
+
+### Regressions
+
+None against pass 19.
+
+### Raised bar for pass 21
+
+1. Sample data, Feedback and the Share dialog use the same 429 sentence and countdown as the other pages (X25.p20-1 to p20-3).
+2. Segmented buttons do not fade colour at the scheme switch (X25.p20-4).
+3. Failed-load sentences are set as text, once per page (X25.p20-5).
+4. Zero serious axe, console clean apart from the Traces fake-Prometheus 502, ratchet holds, first-run at least 12% at 1440.
