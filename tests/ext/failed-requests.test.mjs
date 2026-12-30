@@ -59,3 +59,29 @@ test("the sentence mapper of every moved extension answers a 429 with the shared
   assert.equal(P.failureText(e).text, sentence); assert.equal(P.failureText(e).retryAfter, 7);
   assert.equal(P.failureText(new Error("plain words")).text, "plain words");
 });
+
+test("a hint is said once: failedRequest plus every sentence mapper never repeats the server's hint, and keeps the full stop", async () => {
+  const { build } = await import("esbuild");
+  const { mkdtempSync } = await import("node:fs"); const { tmpdir } = await import("node:os"); const { pathToFileURL } = await import("node:url");
+  const dir = mkdtempSync(join(tmpdir(), "hint-once-"));
+  const load = async (entry, name) => { const outfile = join(dir, name + ".mjs"); await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", external: ["preact", "preact/*", "@nebula/*"] }); return import(pathToFileURL(outfile).href); };
+  const P = await load("extensions/_shared/src/plain.ts", "plain2");
+  const mappers = [["extensions/access/web/src/model.ts", "plainError"], ["extensions/access/web/src/approvals-model.ts", "said"], ["extensions/access/web/src/notifications-model.ts", "said"],
+    ["extensions/alerting/web/src/model.ts", "said"], ["extensions/center/web/src/model.ts", "said"], ["extensions/jobs/web/src/model.ts", "said"], ["extensions/workflows/web/src/model.ts", "said"]];
+  const HINT = "Check the spelling of the name.";
+  for (const status of [400, 403, 404, 409, 422, 500]) {
+    for (const message of ["That thing cannot be added", "That thing cannot be added."]) {
+      const e = P.failedRequest({ status, headers: { get: () => null } }, { message, hint: HINT }, { rawCode: true });
+      assert.equal(e.hint, HINT);
+      for (const [file, fn] of mappers) {
+        const M = await load(file, file.replace(/\W/g, "_") + "_h");
+        const text = M[fn](e).text;
+        assert.ok(text.split(HINT).length <= 2, `${file} ${status}: the hint is said once: ${text}`);
+        // Access prints the server's own message and hint as the server sent them (its unit test pins "bad scope use read"): the stop belongs to the server there
+        if (!file.endsWith("access/web/src/model.ts") && message.endsWith(".")) assert.doesNotMatch(text, /\.\.|[^.!?:]\s+Check the spelling/, `${file} ${status}: ${text}`);
+      }
+    }
+  }
+  // the hint is carried on the error (a page may show it beside the sentence) and a page that builds its own sentence reads message only
+  assert.equal(P.failureText(P.failedRequest({ status: 500 }, { message: "It broke", hint: HINT })).text, "It broke");
+});

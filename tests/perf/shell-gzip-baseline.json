@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 285277,
+  "gzipBytes": 285300,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -76,5 +76,6 @@
   "_lowered1": "284599: X2.shell-diet, the bundled Inter font (shell/fonts/inter-latin.woff2) is subset to the weights the product uses (variable axis wght 400 to 700, the @font-face range says so) and to the layout features it uses (calt, ccmp, locl, tnum, kern, mark, mkmk; no hinting), 48,444 B to 28,064 B; no glyph outline or metric changed for those weights. 304956 to 284599 (20,357 B); the budget stays 307200.",
   "_raised69": "284890: R123-04 keeps the font's own name entries (0 copyright, 5 version, 13 and 14 licence) in the subset: the woff2 is 28,360 B instead of 28,064, 280 B over 284610; the font is rebuilt by scripts/subset-font.sh.",
   "_lowered2": "284785: R124-01 drops the font STAT table (the script option was commented out by mistake): woff2 28,264 B, 151 B under the 284936 recorded on main.",
-  "_raised71": "285277: X25.p16-9 (Retry-After parsed in the SDK host and carried on the error) and X25.p17-9 (the page title in the phone top bar), 341 B over 284936"
+  "_raised71": "285277: X25.p16-9 (Retry-After parsed in the SDK host and carried on the error) and X25.p17-9 (the page title in the phone top bar), 341 B over 284936",
+  "_raised72": "285300: X25.p37 (a kit button fades its colours only on hover and focus, so a colour scheme change cannot pass through a failing contrast pair; packages/ui/src/styles.css), measured 285,297 B, 20 B over 285277; still under the 300 KB budget."
 }

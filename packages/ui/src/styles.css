@@ -144,7 +144,8 @@
 .nb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-size: var(--nb-text-sm); font-weight: 550; line-height: 1;
   height: var(--nb-control-h); padding: 0 14px; border-radius: var(--nb-radius); border: 1px solid transparent; cursor: pointer; white-space: nowrap; text-decoration: none;
   background: var(--nb-primary); color: var(--nb-primary-fg); box-shadow: var(--nb-shadow-1);
-  transition: background var(--nb-dur-1) var(--nb-ease), border-color var(--nb-dur-1) var(--nb-ease), box-shadow var(--nb-dur-1) var(--nb-ease), transform var(--nb-dur-1) var(--nb-ease); }
+  transition: transform var(--nb-dur-1) var(--nb-ease); }
+.nb-btn:hover, .nb-btn:focus-visible { transition: background var(--nb-dur-1), transform var(--nb-dur-1); }
 .nb-btn:hover { background: var(--nb-primary-hover); }
 .nb-btn:active { transform: translateY(.5px); }
 .nb-btn:disabled, .nb-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; transform: none; }

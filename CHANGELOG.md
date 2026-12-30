@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Buttons (X25.p37): a kit button no longer fades its colours at rest, so a colour scheme change cannot pass through a text and background pair that fails contrast; a new spec checks every button variant, size and state in light and dark. The Share dialog says its error once again (a regression of the failed-request helper).
 - Rate refusals everywhere (R126-02): Access, Alerting, Center, Jobs, Workflows, Migrate, Sample data, Feedback, Dashboards (Share) and Data sources carry the status and Retry-After of a failed request through the shared `failedRequest`, say a 429 in the same plain sentence, and count down on Try again; a source scan test fails on a new hand-rolled failed-request error.
 - Changes strip and Alerting (R136-01, R136-02): only 404 and 502 are remembered for a minute (a too expensive or rejected query is asked again), the memory is per person, and the source list behind "when did it begin" is read again after a minute so a new data source is found without a reload.
 - Changes strip and Alerting (R135-01, R135-02, X25.p19-7): the look for changes no longer lists index names first (an alias or a data stream was reported as having no changes without the query being run), asks one query, and does not ask again for a minute when the data source could not answer; the "when did it begin" query is not sent for a rule whose data source is gone (the 404 on /v1/query of every Alerting load).
