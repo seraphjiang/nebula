@@ -14,8 +14,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"nebula.dev/nebula/core/server/connector/netguard"
 	"nebula.dev/nebula/core/server/sign"
 )
+
+func lo() *http.Client { return netguard.NewClient(netguard.Options{AllowLoopback: true}) }
 
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
@@ -200,7 +203,7 @@ func TestHTTPRegistryETagAndOutageFallback(t *testing.T) {
 		http.StripPrefix("/reg", fs).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	c, err := New("main", srv.URL+"/reg", Options{AllowUnsignedIndex: true})
+	c, err := New("main", srv.URL+"/reg", Options{HTTP: lo(), AllowUnsignedIndex: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +223,7 @@ func TestHTTPRegistryETagAndOutageFallback(t *testing.T) {
 	if _, err := c.Index(ctx); err != nil {
 		t.Fatalf("should serve last good index during an outage: %v", err)
 	}
-	c2, _ := New("main", srv.URL+"/reg", Options{})
+	c2, _ := New("main", srv.URL+"/reg", Options{HTTP: lo()})
 	if _, err := c2.Index(ctx); err == nil {
 		t.Fatal("cold client with registry down should fail")
 	}
@@ -278,7 +281,7 @@ func TestNetworkRegistryWithoutIndexKeysIsRefused(t *testing.T) {
 	publish(t, dir, 1, nil)
 	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
 	defer srv.Close()
-	c, err := New("main", srv.URL, Options{})
+	c, err := New("main", srv.URL, Options{HTTP: lo()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +294,7 @@ func TestNetworkRegistryWithoutIndexKeysIsRefused(t *testing.T) {
 			t.Fatalf("file registry: %v", err)
 		}
 	}
-	if o, _ := New("opt", srv.URL, Options{AllowUnsignedIndex: true}); o != nil {
+	if o, _ := New("opt", srv.URL, Options{HTTP: lo(), AllowUnsignedIndex: true}); o != nil {
 		if _, err := o.Index(context.Background()); err != nil {
 			t.Fatalf("explicit opt-in: %v", err)
 		}
@@ -393,5 +396,38 @@ func TestYankedVersionsLeaveLatestOnly(t *testing.T) {
 	}
 	if h, _ := c.Search(ctx, "", ""); len(h) != 1 || h[0].Latest.Version != "1.0.0" {
 		t.Fatalf("search: %+v", h)
+	}
+}
+
+func TestNetworkRegistryWithoutAClientIsRefused(t *testing.T) {
+	for _, u := range []string{"https://reg.example/x", "http://reg.example/x"} {
+		if _, err := New("n", u, Options{}); err == nil {
+			t.Fatalf("%s accepted without a guarded client", u)
+		}
+	}
+	if _, err := New("f", t.TempDir(), Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRegistryRedirectToAPrivateAddressIsRefused(t *testing.T) {
+	inner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("{}")) }))
+	defer inner.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, inner.URL+r.URL.Path, http.StatusFound)
+	}))
+	defer srv.Close()
+	// production client: loopback is blocked at dial, so the registry host itself is refused
+	c, err := New("r", srv.URL, Options{HTTP: netguard.NewClient(netguard.Options{}), AllowUnsignedIndex: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Index(context.Background()); err == nil {
+		t.Fatal("a registry on a loopback address was read")
+	}
+	// even where loopback is allowed, redirects are never followed
+	c, _ = New("r", srv.URL, Options{HTTP: lo(), AllowUnsignedIndex: true})
+	if _, err := c.Index(context.Background()); err == nil {
+		t.Fatal("a redirecting registry was followed")
 	}
 }

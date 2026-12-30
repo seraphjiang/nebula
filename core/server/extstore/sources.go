@@ -620,6 +620,9 @@ func (s *Service) Upload(ctx context.Context, archive []byte, signature string, 
 			return err
 		}
 		rev.Signed, rev.Signer = trust.Level == extsrc.TrustSigned, trust.Signer
+		if err := s.guardIdentity(ctx, p.TenantID, extsrc.UploadName, m.ID, trust.Signer, nil); err != nil {
+			return err
+		}
 		if !rev.Signed {
 			if s.cfg.ForbidUnsigned {
 				rev.Warnings = append(rev.Warnings, "unsigned: blocked by operator policy (extensions.allow_unsigned is off), it can never be installed on this server; sign it and trust the publisher's key")

@@ -28,7 +28,7 @@ func TestConfirmedKeyIsTrustedOnlyWhenTheTransactionCommits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.svc.addTrustedKeyTx(ctx, tx, "A", "alice", pk, "center x"); err != nil {
+	if err := h.svc.addTrustedKeyTx(ctx, tx, "A", "alice", pk, "center x", nil); err != nil {
 		t.Fatal(err)
 	}
 	tx.Rollback()
@@ -36,7 +36,7 @@ func TestConfirmedKeyIsTrustedOnlyWhenTheTransactionCommits(t *testing.T) {
 		t.Fatalf("a rolled back install left the key trusted (%d)", n)
 	}
 	tx, _ = h.svc.db.BeginTx(ctx, nil)
-	if err := h.svc.addTrustedKeyTx(ctx, tx, "A", "alice", pk, "center x"); err != nil {
+	if err := h.svc.addTrustedKeyTx(ctx, tx, "A", "alice", pk, "center x", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

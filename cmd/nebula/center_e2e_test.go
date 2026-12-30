@@ -344,13 +344,13 @@ func TestCenterAndSubscriberAsProcesses(t *testing.T) {
 	// the CLI, as a subscriber would use it
 	pubFile := filepath.Join(dir, "idx.pub")
 	os.WriteFile(pubFile, []byte(idxPk.File()), 0o644)
-	if out, err := exec.Command(bin, "center", "inspect", "--url", cc.base+"/center/v1/", "--index-key", pubFile).CombinedOutput(); err != nil || !strings.Contains(string(out), "acme.hello@1.0.0  attested") || !strings.Contains(string(out), "namespace acme.") {
+	if out, err := exec.Command(bin, "center", "inspect", "--allow-range", "127.0.0.0/8", "--url", cc.base+"/center/v1/", "--index-key", pubFile).CombinedOutput(); err != nil || !strings.Contains(string(out), "acme.hello@1.0.0  attested") || !strings.Contains(string(out), "namespace acme.") {
 		t.Errorf("center inspect: %v\n%s", err, out)
 	}
 	_, wrongPk, _ := sign.GenerateKey()
 	wrongFile := filepath.Join(dir, "wrong.pub")
 	os.WriteFile(wrongFile, []byte(wrongPk.File()), 0o644)
-	if out, err := exec.Command(bin, "center", "inspect", "--url", cc.base+"/center/v1/", "--index-key", wrongFile).CombinedOutput(); err == nil {
+	if out, err := exec.Command(bin, "center", "inspect", "--allow-range", "127.0.0.0/8", "--url", cc.base+"/center/v1/", "--index-key", wrongFile).CombinedOutput(); err == nil {
 		t.Errorf("center inspect verified an index under the wrong key:\n%s", out)
 	}
 	rc := exec.Command(bin, "center", "review", "--server", sc.base, "ctr", "acme.hello")

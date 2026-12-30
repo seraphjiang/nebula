@@ -2,7 +2,9 @@ package center
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -10,6 +12,7 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/extscan"
+	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/semver"
@@ -30,6 +33,91 @@ type ReviewDiff struct {
 	// ones the previous published version did not list (R116-04). A new no-click action is something the reviewer should read.
 	SafeActions      []string `json:"safeActions"`
 	AddedSafeActions []string `json:"addedSafeActions"`
+	// R144-01: the other trust bearing things a version can change. EgressHosts are the hosts the notification channel types send to
+	// (a changed host is one removed and one added); AddedContributions are new datasource types, query languages, notification
+	// types, detectors, visualization types and contributions to other extensions' points, as kind:id; RaisedLimits are server.limits
+	// that went up or appeared. Like an added permission each needs a human, whatever the review mode.
+	AddedEgressHosts   []string `json:"addedEgressHosts"`
+	RemovedEgressHosts []string `json:"removedEgressHosts"`
+	AddedContributions []string `json:"addedContributions"`
+	RaisedLimits       []string `json:"raisedLimits"`
+}
+
+// NeedsHuman is true when the diff holds anything a reviewer must read: a first version, or any added permission, host, server part,
+// provided point, dependency, no-click action, egress host, contribution or raised limit.
+func (d ReviewDiff) NeedsHuman() bool {
+	return d.First || len(d.AddedPermissions) > 0 || len(d.AddedHosts) > 0 || d.NewServer || len(d.AddedProvides) > 0 || len(d.AddedDependencies) > 0 ||
+		len(d.AddedSafeActions) > 0 || len(d.AddedEgressHosts) > 0 || len(d.AddedContributions) > 0 || len(d.RaisedLimits) > 0
+}
+
+// egressHosts lists the hosts the notification channel types of m send to.
+func egressHosts(m *manifest.Manifest) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, n := range m.Contributes.Notifications {
+		for _, h := range n.Egress.Hosts {
+			if !seen[h] {
+				seen[h] = true
+				out = append(out, h)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// contributionsOf lists what m contributes that core acts on, as kind:id (points as points:<point id>, one per contributed object).
+func contributionsOf(m *manifest.Manifest) []string {
+	out := []string{}
+	for _, x := range m.Contributes.DatasourceTypes {
+		out = append(out, "datasourceType:"+x.ID)
+	}
+	for _, x := range m.Contributes.QueryLanguages {
+		out = append(out, "queryLanguage:"+x.ID)
+	}
+	for _, x := range m.Contributes.Notifications {
+		out = append(out, "notification:"+x.ID)
+	}
+	for _, x := range m.Contributes.Detectors {
+		out = append(out, "detector:"+x.ID)
+	}
+	for _, x := range m.Contributes.Visualizations {
+		out = append(out, "visualization:"+x.ID)
+	}
+	for pt, objs := range m.Contributes.Points {
+		for _, o := range objs {
+			out = append(out, "points:"+pt+" "+shortHash(o))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func shortHash(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:4])
+}
+
+// raisedLimits names the server.limits of now that are higher than before (a limit that was not declared counts as zero).
+func raisedLimits(now, before *manifest.Manifest) []string {
+	out := []string{}
+	if now.Server == nil {
+		return out
+	}
+	var b manifest.Server
+	if before.Server != nil {
+		b = *before.Server
+	}
+	for _, c := range []struct {
+		name string
+		n, o int
+	}{{"memoryMb", now.Server.Limits.MemoryMb, b.Limits.MemoryMb}, {"timeoutMs", now.Server.Limits.TimeoutMs, b.Limits.TimeoutMs},
+		{"maxConcurrent", now.Server.Limits.MaxConcurrent, b.Limits.MaxConcurrent}, {"maxResponseKb", now.Server.Limits.MaxResponseKb, b.Limits.MaxResponseKb}} {
+		if c.n > c.o {
+			out = append(out, fmt.Sprintf("%s %d -> %d", c.name, c.o, c.n))
+		}
+	}
+	return out
 }
 
 type gateResult struct {
@@ -126,7 +214,7 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 		return nil, err
 	}
 	// diff against the highest published version of the same id
-	d := ReviewDiff{AddedPermissions: []string{}, RemovedPermissions: []string{}, AddedHosts: []string{}, AddedProvides: []string{}, AddedDependencies: []string{}, SafeActions: m.SafeActions(), AddedSafeActions: []string{}}
+	d := ReviewDiff{AddedPermissions: []string{}, RemovedPermissions: []string{}, AddedHosts: []string{}, AddedProvides: []string{}, AddedDependencies: []string{}, SafeActions: m.SafeActions(), AddedSafeActions: []string{}, AddedEgressHosts: []string{}, RemovedEgressHosts: []string{}, AddedContributions: []string{}, RaisedLimits: []string{}}
 	prev, perr := s.previousPackage(ctx, tn, m.ID)
 	if perr != nil || prev == nil {
 		d.First = true
@@ -136,6 +224,9 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 		d.AddedProvides = pointIDs(pk)
 		d.AddedDependencies = depIDs(pk)
 		d.AddedSafeActions = append([]string{}, d.SafeActions...)
+		d.AddedEgressHosts = egressHosts(m)
+		d.AddedContributions = contributionsOf(m)
+		d.RaisedLimits = raisedLimits(m, &manifest.Manifest{})
 	} else {
 		d.Previous = prev.Manifest.Version
 		d.AddedPermissions = added(m.Permissions, prev.Manifest.Permissions)
@@ -145,6 +236,10 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 		d.AddedProvides = added(pointIDs(pk), pointIDs(prev))
 		d.AddedDependencies = added(depIDs(pk), depIDs(prev))
 		d.AddedSafeActions = added(d.SafeActions, prev.Manifest.SafeActions())
+		d.AddedEgressHosts = added(egressHosts(m), egressHosts(prev.Manifest))
+		d.RemovedEgressHosts = added(egressHosts(prev.Manifest), egressHosts(m))
+		d.AddedContributions = added(contributionsOf(m), contributionsOf(prev.Manifest))
+		d.RaisedLimits = raisedLimits(m, prev.Manifest)
 	}
 	db, _ := json.Marshal(d)
 	return &gateResult{scan: scan, diff: db, deps: depIDs(pk)}, nil

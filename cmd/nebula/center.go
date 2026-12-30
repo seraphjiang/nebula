@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"sort"
 	"strings"
 	"time"
 
+	"nebula.dev/nebula/core/server/connector/netguard"
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
 )
@@ -68,8 +70,20 @@ func centerInspect(args []string, out io.Writer) error {
 	u := fs.String("url", "", "URL of the center's public tree (https://host/center/v1/)")
 	keyFile := fs.String("index-key", "", "the center's public key (.pub), pinned by you")
 	format := fs.String("format", "text", "text or json")
+	allow := fs.String("allow-range", "", "CIDR ranges (comma separated) to reach although they are loopback or private, like connectors.allowed_address_ranges")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *allow != "" {
+		var pol netguard.Policy = netguard.Platform()
+		for _, r := range strings.Split(*allow, ",") {
+			pf, perr := netip.ParsePrefix(strings.TrimSpace(r))
+			if perr != nil {
+				return fmt.Errorf("--allow-range: %w", perr)
+			}
+			pol.Allowed = append(pol.Allowed, pf)
+		}
+		netguard.SetPlatform(pol)
 	}
 	if *u == "" || *keyFile == "" {
 		return fmt.Errorf("--url and --index-key are required (there is no trust on first use)\n%s", centerUsage)
@@ -87,7 +101,7 @@ func centerInspect(args []string, out io.Writer) error {
 		return fmt.Errorf("--index-key: %w", err)
 	}
 	ring := sign.NewKeyring(pk)
-	c, err := registry.New("center", *u, registry.Options{HTTP: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, IndexKeys: ring})
+	c, err := registry.New("center", *u, registry.Options{HTTP: netguard.NewClient(netguard.Options{Timeout: 30 * time.Second}), IndexKeys: ring})
 	if err != nil {
 		return err
 	}

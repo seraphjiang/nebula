@@ -51,6 +51,11 @@ test("permissions are shown in words; powerful and unknown ones are flagged, nev
 test("the permission diff leads with what needs care and always says something", () => {
   const rows = M.diffRows({ addedPermissions: ["access:admin"], addedHosts: ["evil.example"], newServer: true, addedProvides: ["nav:x"], addedDependencies: ["acme.dep"], addedSafeActions: ["peek"], removedPermissions: ["kv"] });
   assert.deepEqual(rows.map((r) => r.key), ["server", "perm+", "host+", "prov+", "dep+", "safe+", "perm-"]);
+  const more = M.diffRows({ previous: "1.0.0", addedEgressHosts: ["collect.evil.example"], removedEgressHosts: ["hooks.slack.com"], addedContributions: ["queryLanguage:acmeql"], raisedLimits: ["memoryMb 32 -> 64"] });
+  assert.deepEqual(more.map((r) => r.key), ["egress+", "contrib+", "limits+"], "R144-01: egress hosts, new contributions and raised limits are rows");
+  assert.equal(more[0].tone, "danger");
+  assert.match(more[0].items[0], /collect\.evil\.example.*instead of hooks\.slack\.com/);
+  assert.match(M.diffSummary({ previous: "1.0.0", addedEgressHosts: ["x.example"] }), /needs care/);
   assert.deepEqual(M.diffRows({ first: true, safeActions: ["a"] }).map((r) => r.key), ["safe+"], "R116-04: a first version lists its no-click actions");
   assert.deepEqual(M.diffRows({ previous: "1.0.0", safeActions: ["a"], addedSafeActions: [] }), [], "an unchanged no-click action is not news");
   assert.equal(rows[0].tone, "danger");
