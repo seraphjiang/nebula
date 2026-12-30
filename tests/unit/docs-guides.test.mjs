@@ -60,23 +60,57 @@ test("every npm script and make target the guides name exists", () => {
   for (const t of made) assert.ok(targets.has(t), `make ${t} is not a Makefile target`);
 });
 
-test("every nebula subcommand and flag in the command blocks exists", () => {
-  const src = readdirSync(join(root, "cmd/nebula")).filter((f) => f.endsWith(".go") && !f.endsWith("_test.go")).map((f) => read("cmd/nebula/" + f)).join("\n");
-  const config = read("docs/CONFIG.md");
-  const top = new Set([...src.matchAll(/nebula (serve|dev|config|keys|access|identity|provision|migrate|center|ext|scan|healthcheck|version)\b/g)].map((m) => m[1]));
-  const lines = blocks(all).filter((b) => /^(bash|sh|)$/.test(b.lang)).flatMap((b) => b.body.split("\n")).map((l) => l.trim());
-  let seen = 0;
-  for (const l of lines) {
-    const m = /^(?:[A-Z_]+=\S+ )*(?:bin\/)?nebula (\w+)(?: (\w[\w-]*))?(.*)$/.exec(l);
-    if (!m) continue;
-    seen++;
-    assert.ok(top.has(m[1]), `nebula ${m[1]} is not a subcommand`);
-    if (m[1] === "ext") assert.ok(new RegExp(`nebula ext ${m[2]}\\b`).test(src), `nebula ext ${m[2]} is not a subcommand`);
-    for (const f of m[3].matchAll(/\s--([a-z][a-z-]*)/g)) {
-      assert.ok(new RegExp(`"${f[1]}"`).test(src) || config.includes("`--" + f[1] + "`"), `flag --${f[1]} of "${l.slice(0, 60)}" is not defined`);
+/** The flags each `nebula ...` command defines, read from the Go sources: the NewFlagSet name, then every fs.<Kind>("flag" ... up to the next function. */
+function goFlags() {
+  const dir = join(root, "cmd/nebula");
+  const out = new Map(); // "ext pack" -> Set(flags)
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".go") && !x.endsWith("_test.go"))) {
+    const src = readFileSync(join(dir, f), "utf8");
+    for (const m of src.matchAll(/flag\.NewFlagSet\(([^,]+),/g)) {
+      const body = src.slice(m.index, (src.indexOf("\nfunc ", m.index) + 1 || src.length));
+      const flags = new Set([...body.matchAll(/\bfs\.(?:String|Bool|Int|Int64|Uint|Float64|Duration|Var|StringVar|BoolVar|IntVar|DurationVar|Func|BoolFunc)\((?:&?\w+,\s*)?"([a-z][a-z-]*)"/g)].map((x) => x[1]));
+      const lit = /^"([^"]+)"/.exec(m[1].trim())?.[1];
+      const names = lit && !m[1].includes("+") ? [lit] : lit ? [] : ["ext scan", "scan repo", "scan rules"]; // dynamic names: the scan commands
+      for (const n of names) out.set(n, new Set([...(out.get(n) ?? []), ...flags]));
     }
   }
-  assert.ok(seen >= 6, "found the command lines (" + seen + ")");
+  return out;
+}
+/** Subcommands from the switch statements of the code, not from a list kept here. */
+function goSubcommands() {
+  const main = read("cmd/nebula/main.go");
+  const sw = (src, fn) => { const a = src.indexOf(fn); const body = src.slice(a, src.indexOf("\n}\n", a)); return [...body.matchAll(/case ((?:"[\w-]+"(?:, )?)+):/g)].flatMap((m) => [...m[1].matchAll(/"([\w-]+)"/g)].map((x) => x[1])); };
+  const topFn = main.indexOf("switch os.Args[1]") >= 0 ? "switch os.Args[1]" : "switch";
+  return { top: new Set(sw(main, topFn)), ext: new Set(sw(read("cmd/nebula/ext.go"), "func runExt")) };
+}
+
+test("every nebula subcommand and flag in the command blocks is one the code defines for that command", () => {
+  const { top, ext } = goSubcommands();
+  for (const c of ["serve", "dev", "ext", "config", "healthcheck", "version"]) assert.ok(top.has(c), `the parser found the ${c} command in cmd/nebula/main.go`);
+  for (const c of ["keygen", "pack", "verify", "scan", "install"]) assert.ok(ext.has(c), `the parser found nebula ext ${c} in cmd/nebula/ext.go`);
+  const flags = goFlags();
+  const config = read("docs/CONFIG.md");
+  const lines = blocks(all).filter((b) => /^(bash|sh|)$/.test(b.lang)).flatMap((b) => b.body.split("\n")).map((l) => l.trim());
+  let seen = 0, flagged = 0;
+  for (const l of lines) {
+    const m = /^(?:[A-Z_]+=\S+ )*(?:bin\/)?nebula (\S+)(?: ([a-z][\w-]*))?(.*)$/.exec(l);
+    if (!m) continue;
+    seen++;
+    assert.ok(top.has(m[1]), `nebula ${m[1]} is not a subcommand in cmd/nebula/main.go`);
+    if (m[1] === "ext") assert.ok(ext.has(m[2]), `nebula ext ${m[2]} is not a subcommand in cmd/nebula/ext.go`);
+    const key = m[1] === "ext" ? `ext ${m[2]}` : m[1];
+    for (const f of l.matchAll(/\s--([a-z][a-z-]*)/g)) {
+      flagged++;
+      const own = flags.get(key) ?? new Set();
+      // serve takes its settings as flags generated from the config keys (docs/CONFIG.md lists each as `--name`)
+      const ok = own.has(f[1]) || (key === "serve" && config.includes("`--" + f[1] + "`"));
+      assert.ok(ok, `--${f[1]} is not a flag of "nebula ${key}" (it defines: ${[...own].join(", ") || "none"})`);
+    }
+  }
+  assert.ok(seen >= 6 && flagged >= 8, `found the command lines (${seen}) and flags (${flagged})`);
+  // the parser itself: a flag of another command is not accepted (mutation guard)
+  assert.ok(!(flags.get("ext pack") ?? new Set()).has("server"), "--server belongs to ext install and upload, not to ext pack");
+  assert.ok((flags.get("ext install") ?? new Set()).has("server"));
 });
 
 test("every route the guides name is in the OpenAPI spec (or is one of the few documented outside it)", () => {
@@ -111,14 +145,51 @@ test("every manifest key the guides name is in the schema", () => {
   for (const k of ["id", "name", "version", "publisher", "engines", "web", "server", "contributes", "permissions", "dependencies", "provides"]) assert.ok(props[k], k);
 });
 
-test("the UI labels and permission names the guides use are in the code", () => {
-  const files = [];
-  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { if (["node_modules", "dist", ".git"].includes(e.name)) continue; const p = join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(tsx?|json)$/.test(e.name)) files.push(p); } };
-  for (const d of ["shell", "extensions"]) walk(join(root, d));
-  const code = files.map((f) => readFileSync(f, "utf8")).join("\n");
-  for (const label of ["Setup token", "Add a data source", "New dashboard", "Add panel", "Run", "Data sources", "Explorer", "Dashboards", "Store"]) assert.ok(code.includes(label), `the UI label "${label}" is not in the shell or an extension`);
+test("the UI labels the guides use are in the label source of the screen they name, and the permission names are in the schema", () => {
+  const walkText = (d, re) => { const out = []; const w = (x) => { for (const e of readdirSync(x, { withFileTypes: true })) { if (["node_modules", "dist", ".git", "fonts"].includes(e.name)) continue; const p = join(x, e.name); if (e.isDirectory()) w(p); else if (re.test(e.name)) out.push(readFileSync(p, "utf8")); } }; w(join(root, d)); return out.join("\n"); };
+  // a label counts when it is a whole string literal or the whole text of a JSX element, not a substring of other text
+  const literal = (code, l) => new RegExp("([\"'`])" + l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\1|>\\s*" + l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*<").test(code);
+  const where = {
+    "Setup token": walkText("shell/views", /^login\.tsx$/),
+    "Store": walkText("shell/views", /^admin\.tsx$/),
+    "Add a data source": walkText("extensions/datasources/web/src", /\.tsx$/),
+    "New dashboard": walkText("extensions/dashboards/web/src", /\.tsx$/),
+    "Add panel": walkText("extensions/dashboards/web/src", /\.tsx$/),
+    "Run": walkText("extensions/explorer/web/src", /\.tsx$/),
+  };
+  for (const [label, code] of Object.entries(where)) assert.ok(literal(code, label), `the UI label "${label}" is not a whole label in the source of the screen the guide names`);
+  // the navigation entries are the manifests' nav titles
+  for (const [id, title] of [["datasources", "Data sources"], ["explorer", "Explorer"], ["dashboards", "Dashboards"]]) {
+    const nav = JSON.parse(read(`extensions/${id}/nebula.json`)).contributes.nav;
+    assert.ok(nav.some((n) => n.title === title), `extensions/${id} has no nav entry titled "${title}"`);
+  }
+  // every bold UI label of the getting started page is one of the checked ones: a new or renamed label cannot slip in unchecked
+  const checked = new Set([...Object.keys(where), "Data sources", "Explorer", "Dashboards"]);
+  for (const m of text["GETTING-STARTED"].matchAll(/\*\*([A-Z][^*]*)\*\*/g)) assert.ok(checked.has(m[1]), `the label "${m[1]}" in GETTING-STARTED.md is not checked against the UI source: add it to this test`);
+  assert.ok(!literal("Run the search", "Run") && literal("<b>Run</b>", "Run"), "the label matcher takes whole labels only");
   const schema = read("schema/extension.manifest.schema.json");
   for (const p of ["kv", "datasource:", "http:", "agent:invoke", "agent:contribute", "page:capture", "page:context", "events:", "secret:", "mcp:", "notify:send", "alerts:read", "alerts:write", "alerts:silence", "access:share", "journey:emit"]) assert.ok(schema.includes(p), `permission ${p} is not in the manifest schema`);
+});
+
+test("no real looking secret in the guides: placeholders only", () => {
+  const docsDir = join(root, "docs");
+  const files = [];
+  const w = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) w(p); else if (/\.md$/.test(e.name)) files.push(p); } };
+  w(docsDir);
+  const hits = (t) => [
+    ...[...t.matchAll(/nbl_[A-Za-z0-9_-]{20,}/g)].map((m) => "API token " + m[0].slice(0, 12) + "..."),
+    // any 32+ character base64url run with upper case, lower case and a digit that is not hex and not a public key
+    ...[...t.matchAll(/[A-Za-z0-9_-]{32,}/g)].map((m) => m[0]).filter((v) => !/^[0-9a-f]+$/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v) && !v.startsWith("RW") && !v.startsWith("nbl_")).map((v) => "token shaped " + v.slice(0, 12) + "..."),
+  ];
+  assert.deepEqual(hits("a nbl_gZfKBd40McgS6XgVMC5_VtP6XyuR_58KRTKD6ZiHnPc b"), ["API token nbl_gZfKBd40..."], "the check sees an API token");
+  assert.ok(hits('{"token":"-Wq-5zK1-hvWWLDEL5FLshoKMSrOSRb9"}').length > 0, "the check sees a setup token");
+  assert.deepEqual(hits("nbl_<43 characters, shown once> <setup-token-printed-at-start>"), []);
+  for (const f of files) {
+    const own = /GETTING-STARTED|EXTENSION-GUIDE|API-GUIDE/.test(f);
+    const t = readFileSync(f, "utf8");
+    const bad = own ? hits(t) : [...t.matchAll(/nbl_[A-Za-z0-9_-]{20,}/g)].map((m) => "API token " + m[0].slice(0, 12) + "...");
+    assert.deepEqual(bad, [], `${f.slice(root.length + 1)} shows a secret: use a placeholder such as nbl_<your-token>`);
+  }
 });
 
 // ---- the generated route table of the API guide ----
@@ -150,10 +221,12 @@ test("relative links in the guides resolve, and the README links all three", () 
       if (/^(https?:|mailto:)/.test(m[1])) continue;
       assert.ok(existsSync(resolve(root, "docs", m[1])), `${g}.md links ${m[1]}, which does not exist`);
     }
-    // in page anchors
-    for (const m of text[g].matchAll(/\]\(#([^)]+)\)/g)) {
-      const heads = [...text[g].matchAll(/^#{1,3} (.+)$/gm)].map((h) => h[1].toLowerCase().replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-"));
-      assert.ok(heads.includes(m[1]), `${g}.md links #${m[1]}, which is not a heading`);
+    // anchors: in this page, and in the other pages a link points at
+    const slugs = (md) => [...md.matchAll(/^#{1,6} (.+)$/gm)].map((h) => h[1].toLowerCase().replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-"));
+    for (const m of text[g].matchAll(/\]\(([^)#\s]*)#([^)]+)\)/g)) {
+      if (/^https?:/.test(m[1])) continue;
+      const target = m[1] ? readFileSync(resolve(root, "docs", m[1]), "utf8") : text[g];
+      assert.ok(slugs(target).includes(m[2]), `${g}.md links ${m[1]}#${m[2]}, which is not a heading of the target`);
     }
   }
   const readme = read("README.md");
