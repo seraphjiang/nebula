@@ -305,3 +305,27 @@ test("X25.p17-3/p17-4: a group paused by a person says why everywhere; a paused 
   assert.equal(M.coverage([{ ...changedPaused, schedule: { state: "waiting" } }], [rule]).kind, "jobwaits");
   assert.equal(M.coverage([{ ...changedPaused, state: "paused" }], [rule]).kind, "paused");
 });
+
+// X25.p17-2 (rest) and p17-5: the server says whether this person may read or change the job, and what they may do with the group.
+test("X25.p17-2: canReadJob and canWriteJob decide whether a sentence sends a person to Jobs", async () => {
+  const G = await import(pathToFileURL(outG).href);
+  const paused = (sched) => ({ state: "active", hash: "h", approvedHash: "h", schedule: { state: "paused", ...sched } });
+  const waits = (sched) => ({ state: "active", hash: "h", approvedHash: "h", schedule: { state: "waiting", ...sched } });
+  assert.match(G.groupLine(paused({ canReadJob: true, canWriteJob: true })).text, /Resume it on the Jobs page/);
+  assert.doesNotMatch(G.groupLine(paused({ canReadJob: false, canWriteJob: false })).text, /Jobs/, "cannot read: no Jobs");
+  assert.doesNotMatch(G.groupLine(paused({ canReadJob: true, canWriteJob: false })).text, /Resume it/, "can read, cannot change: no Resume");
+  assert.match(G.groupLine(waits({ canReadJob: true, canWriteJob: false })).text, /Open Jobs/);
+  assert.doesNotMatch(G.groupLine(waits({ canReadJob: false })).text, /Open Jobs/);
+  assert.match(G.groupLine(waits({})).text, /Open Jobs/, "an older server that does not say keeps the old sentence");
+  // Home and Approvals read the same field
+  assert.doesNotMatch(F.alertLine(await F.alertState(mk([{ ...base, name: "G", rules: ["r1"], ...paused({ canReadJob: false }) }]))).text, /Jobs page/);
+  const A = await import(pathToFileURL(outA).href);
+  const g = { ...base, id: "ag_1", rules: ["r1", "r2"] };
+  assert.equal(A.cannotApprove({ ...g, access: { mine: ["visible", "read", "write"], ownedByMe: false, workspace: true } }), "");
+  assert.equal(A.cannotApprove(g), "", "a server that sends no access keeps the old offer");
+  assert.match(A.cannotApprove({ ...g, hiddenRules: 1, access: { mine: ["write"], ownedByMe: false, workspace: false } }), /^1 of its 2 rules is not shared with you/);
+  assert.match(A.cannotApprove({ ...g, access: { mine: ["visible", "read"], ownedByMe: false, workspace: false } }), /^You can look at this group but not change it/);
+  assert.match(A.said({ code: "rules_not_readable" }).text, /not shared with you/);
+  assert.match(A.said({ code: "forbidden_resource", status: 403 }).text, /look at this group but not change it/);
+  assert.doesNotMatch(A.said({ code: "forbidden_resource", status: 403 }).text, /administrator can/i, "no 'only an administrator' for an administrator");
+});

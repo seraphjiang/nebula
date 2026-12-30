@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Dialog, EmptyState, Skeleton } from "@nebula/ui";
 import { ErrorState } from "@nebula/ui/data";
 import { groupKind, groupLine } from "../../../_shared/src/group-state";
 import { HelpLink } from "../../../_shared/src/help-link";
-import { said, queryOf, identityLabel, ruleChange, sourceLabel, waiting, approvedText, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
+import { cannotApprove, said, queryOf, identityLabel, ruleChange, sourceLabel, waiting, approvedText, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
 
 type Names = { id: string; name: string }[];
 
@@ -79,7 +79,7 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
             <li key={g.id} data-testid="approval" data-id={g.id} data-focus={String(g.id === focus)}>
               <div><strong>{g.name}</strong> <Badge tone="warning" dot>{g.approved ? "Changed, needs approval" : "New, needs approval"}</Badge>
                 <p class="ac-note">Runs as {identityLabel(names, g.identity)}, every {g.interval}, {g.rules.length} rule{g.rules.length === 1 ? "" : "s"}.{" " + groupLine({ state: g.state, hash: g.hash, approvedHash: g.approvedHash, schedule: g.schedule }, g.name).text}</p></div>
-              <Button size="sm" onClick={() => { setDone(""); setOpen(g); }} aria-label={`Review and approve ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve</Button>
+              {cannotApprove(g) ? <p class="ac-note" data-testid={`cannot-approve-${g.id}`}>{cannotApprove(g)}</p> : <Button size="sm" onClick={() => { setDone(""); setOpen(g); }} aria-label={`Review and approve ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve</Button>}
             </li>))}</ul>
         )}
       <Alert tone="info"><span data-testid="approvals-jobs">Jobs that wait for approval are approved on the Jobs page. {go && <Button variant="ghost" size="sm" onClick={() => go("/jobs")} data-testid="approvals-jobs-go">Open Jobs</Button>}</span></Alert>

@@ -1406,3 +1406,9 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - Not touched: X25.p17-1 and p17-5 (server half), X25.p17-7, p17-9 (= p16-6), p17-14, p17-15.
 - [ ] X25.p17-leftovers (from p17b): Retry wait on the query-rate error needs the API client to carry Retry-After (SDK change); p17-4 Jobs row for a paused group still says Active (Jobs cannot read the group); p17-2 Approvals/Home still print Jobs sentences without the visibility check; p17-7 alerting first-run strip; p17-9/p16-6 phone top bar title; p17-14/15 axe moderate on Help; browser walk of the setup person on a non-test server.
 - [x] X25.flake-14: cloudwatch TestLogsCallerCancellation slept a fixed 50 ms for StopQuery and failed on a loaded full run; now polls up to 5 s.
+
+### Pass 17, UI lane, server half consumed (branch p17c)
+- [x] X25.p17-1 (UI): New group has "Share with every administrator" for an administrator (`shared: true`, a workspace group); a second administrator sees such a group on Rules, Alerts and Approvals, never a private one. Test: tests/ui/alerting-second-admin.spec.mjs (real server, test mode off, second administrator by password). Left: no control to share a group that already exists (the grant is in Access sharing or the API).
+- [x] X25.p17-5 (UI): Review and approve is offered only when `access.mine` holds write and no rule is hidden; the card counts every rule; plain sentences for `rules_not_readable`, `forbidden_resource` and read only access (Approvals and Rules); Pause and Resume follow `access.mine`.
+- [x] X25.p17-2 (rest): sentences about Jobs follow `schedule.canReadJob` and `canWriteJob`; the jobSeen probe runs only against a server that does not send them.
+- [ ] X25.p17-4 Jobs row of a paused group: still Active; the Jobs page cannot read the group, and the job record does not say the group is paused.
