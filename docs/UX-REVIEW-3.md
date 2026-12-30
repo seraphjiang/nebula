@@ -1558,3 +1558,55 @@ None in product behaviour against pass 17. X25.p18-3 (the phone banner) may be n
 4. Every line a page prints for a failed call goes through the plain sentence (X25.p18-2); the phone banner stacks (X25.p18-3).
 5. Zero serious axe stays; the Help landmark rules are closed.
 6. Keyboard clip from the sign-in form to "Run now" in one take.
+
+## Pass 19 (2026-12-30)
+
+### Method and limits
+
+Build: main 1dc990eb, merged into this worktree and built here. "Live site" here means my own real server (test mode off, auth on, fresh data, a fake Prometheus and a fake OpenSearch), not 127.0.0.1:8210, which I may not touch and which holds real data. Fake data only. People: a first administrator, a second administrator, a viewer. The schema/explain agent flows have no screen of their own in this build; the agent panel only offers suggestion chips ("Explain this chart", "Explain this trace"), and I did not run a model behind it, so that part is not reviewed.
+
+### Metrics against pass 18
+
+| Measure | Pass 18 | Pass 19 |
+|---|---|---|
+| Screens measured | 74 | 74 |
+| Median content ratio | 34% | 38% |
+| Jobs first-run, 1440 / 390 | 4% / 13% | 13% / 38% |
+| Alerting first-run, 1440 / 390 | 2% / 9% | 13% / 38% (the tool now sees the card) |
+| Center first-run, 1440 / 390 | 7% / 21% | 17% / 45% |
+| Task steps, median (75 runs) | 2 | 2, none changed |
+| Task time, median | 319 ms | 346 ms |
+| Smallest target at 390 | 40 px | 40 px (none below 40) |
+| Density ratchet | pass | pass (exit 0) |
+| Sweep, 76 loads (19 routes, light/dark, 1440/390) | 0 serious, no sideways scroll | 0 axe findings, no sideways scroll |
+| Console | Traces 502 (fake Prometheus) | Traces 502, plus Alerting 404 (see X25.p19-7) |
+
+### Findings (ranked)
+
+| Id | Severity | Rank | Where | What a user experiences | Evidence |
+|---|---|---|---|---|---|
+| X25.p19-1 | **major** | 1 | Access > service identity > "Who can use it"; Access > local group > add member | Typing a role name (group "admin") is refused, but the owner, who is an administrator, is told "Only an administrator can change access." The server's answer is plain and correct (owner_only_grant: "this access can be lent to a person or a group, not to a role", hint to use a local: or idp: group). The same wrong sentence appears when the second administrator adds a person to the group that holds `use`. The bar "role names refused with a plain message" is met by the server and missed by the screen. | shots/p19-01-identity-role-name.jpg, shots/p19-02-group-member-add-refused.jpg |
+| X25.p19-2 | minor | 2 | Dashboards panel editor, OpenSearch source | No Language choice is offered although the source speaks PPL and SQL, so a panel with a language cannot be made for OpenSearch. A PPL line gives "Something went wrong" and, in Details, the raw text "the query does not match the datasource's query schema GET /v1/datasource-types/opensearch has the query schema". | shots/p19-15-panel-os.jpg |
+| X25.p19-3 | minor | 3 | Identity panel, non-owner administrator | The row reads "Its owner / owner" and does not name the person to ask; Disable and Revoke are shown although the person cannot change who uses it. The sentence "which you may not use yet. Ask its owner to share it with you." on Approvals is good. | shots/p19-03-identity-second.jpg, shots/p19-16-approvals-second.jpg |
+| X25.p19-4 | minor | 4 | Home and Alerting (viewer) | Home says "Nothing is being checked: there is no alert group yet" and Alerting blames the Extensions switch while a workspace group runs (X25.p18-4, only half fixed). | none new beyond p18 evidence; reproduced on this build |
+| X25.p19-5 | minor | 5 | Jobs (first administrator, owner of a shared group approved by the second) | "No jobs you can see yet ... Make a workflow ... Schedule it" while their group runs; the owner cannot see or pause the job the group runs on. The new first-run card is honest but the advice is beside the point. | shots/p19-09-second-jobs.jpg (the approver's view, for contrast) |
+| X25.p19-6 | nit | 6 | Dashboards variables | The picker is a bare select with no visible name and shows only "1" for a query variable on `up`; Language reads "PROMQL" in capitals; the static-source error ("not in a language the server can bind variables for") is jargon, and Apply stays enabled on a failed panel. The error itself is plain about what to do. | shots/p19-12-vars-applied.jpg, shots/p19-14-panel-static-var.jpg, shots/p19-10-vars-dialog.jpg, shots/p19-11-vars-from-query.jpg |
+| X25.p19-7 | minor | 7 | Alerting load (console) | One 404 on /v1/query appears in the console on every Alerting load, so the console is no longer clean apart from the fake Prometheus. Not traced to a cause. | sweep, /tmp only (route /alerting, 4 loads) |
+
+### What held up
+
+The second administrator path works end to end. Before `use` is lent, Approvals no longer offers a button that would fail and says why. After the owner lends `use` to a person or to a local group (both name forms accepted), the second administrator approves, gets a first check, and Home, Alerts, Rules and Approvals agree. Unknown people get "That person or group was not found...". Dashboard variables (Choices, From a query, Free text), `$job` in a Prometheus panel and the plain error for an unbindable language all work. First-run cards for Jobs and Center are at 13% and 17% at 1440. Zero axe findings over 76 loads, no sideways scroll.
+
+Video: video/p19-second-admin-approves-after-lend.webm (second administrator approves a workspace group after the lend).
+
+### Regressions
+
+None found against pass 18.
+
+### Raised bar for pass 20
+
+1. Every refusal in Access shows the server's plain sentence, not "Only an administrator can change access" (X25.p19-1), including the group-member path.
+2. The OpenSearch panel offers a Language and no raw API path appears in Details (X25.p19-2).
+3. Viewer and group owner are told what they cannot see, in Home, Alerting and Jobs (X25.p19-4, p19-5).
+4. Console clean on Alerting (X25.p19-7).
+5. Zero serious axe, density ratchet holds, first-run content at least 12% at 1440 on Alerting, Jobs and Center.
