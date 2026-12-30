@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 304749,
+  "gzipBytes": 304786,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -64,5 +64,5 @@
   "_raised60": "304696: merge of r118c (304639 measured alone: the session/turn/call-id block key and digest, replayed blocks expired) with r118a (server side only) and r118b (the unknown coverage kind and corrected wording, 304027 alone); measured 304696 B, 57 B over from combining the lanes; still under the 300 KB budget (307200 B).",
   "_raised61": "304734: R119-04 (live blocks during a running turn after a stream drop, shell/agent/state.ts, 38 B over 304696)",
   "_raised61x": "304749: merge of r119b (304734 alone: the unknown summary sentence and the live-once rebuild after a stream drop) with r119a (the schedule type gains reasonGiven) and the setup-person drill and guard test (no shell code); measured 304749 B, 15 B over from combining the lanes; still under the 300 KB budget (307200 B), about 2.4 KB left (X2.shell-diet).",
-  "_raised62": "304772: R119-03 UI (Reason given after the paused sentence in group-state.ts, 38 B over 304734)"
+  "_raised62": "304786: r119c (the labelled Reason given text for a paused job in the shared group-state sentence; 304772 alone) merged on top of r119a/r119b (304749); measured 304786 B, 37 B over; still under the 300 KB budget (307200 B), about 2.4 KB left (X2.shell-diet)."
 }
