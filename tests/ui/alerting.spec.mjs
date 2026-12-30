@@ -205,7 +205,7 @@ test.describe("Alerting", () => {
       await expect(row.getByTestId("al-logs")).toHaveAttribute("href", /^\/explorer\?q=service%3Acheckout/);
       // when: the firing time first (never only "just now"), then how long ago, then when the condition began (the rule waits 5 minutes before it fires)
       await expect(row.getByTestId("since")).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
-      await expect(row.getByTestId("since-ago")).toHaveText("20 min ago");
+      await expect(row.getByTestId("since-ago")).toHaveText(/^2[01] min ago$/); // the minute can tick over while a loaded run waits
       await expect(row.getByTestId("began")).toContainText("Condition true from about");
       await expect(row.getByTestId("began")).toContainText("from the rule's own query");
       await expect(row.getByTestId("began")).toContainText(new Date(onset).toISOString().slice(0, 16).replace("T", " ").replace(/^\d{4}-\d\d-\d\d /, "").replace(/^/, ""));
@@ -214,7 +214,7 @@ test.describe("Alerting", () => {
       await expect(strip).toBeVisible();
       await expect(strip.getByTestId("change")).toHaveCount(1);
       await expect(strip.getByTestId("change")).toContainText("deployed checkout v2.14.0");
-      await expect(strip.getByTestId("change")).toContainText("2 min before");
+      await expect(strip.getByTestId("change")).toContainText(/[23] min before/); // same: both are read against the clock
       expect(os.requests.filter((r) => r.path === "/_plugins/_ppl").some((r) => /like\(body, '%deploy%'\)/.test(String(r.body.query)) && /where service = 'checkout'/.test(String(r.body.query)))).toBe(true);
       await noSideways(o.page);
       await checkA11y(o.page, testInfo);
