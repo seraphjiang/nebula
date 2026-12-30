@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -222,19 +223,26 @@ func referencedFiles(raw []byte) (refs [][2]string) {
 // validateDir checks an extension directory the way a server and the packager will, and returns every problem it finds in plain words (not just the first).
 // The error is only for a directory that cannot be read at all.
 func validateDir(dir string) (m *manifest.Manifest, problems []string, err error) {
+	m, problems, _, err = validateDirNotes(dir)
+	return
+}
+
+// validateDirNotes is validateDir that also says what it did not check (files it could not scan for secrets), so an author is never told "no secrets" about a file
+// that was not looked at.
+func validateDirNotes(dir string) (m *manifest.Manifest, problems, notes []string, err error) {
 	st, err := os.Stat(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if !st.IsDir() {
-		return nil, nil, fmt.Errorf("%s is not a directory", dir)
+		return nil, nil, nil, fmt.Errorf("%s is not a directory", dir)
 	}
 	raw, rerr := os.ReadFile(filepath.Join(dir, manifest.FileName))
 	if rerr != nil {
 		if os.IsNotExist(rerr) {
-			return nil, []string{"nebula.json is missing: an extension directory holds its manifest at nebula.json (nebula ext new <name> writes one)"}, nil
+			return nil, []string{"nebula.json is missing: an extension directory holds its manifest at nebula.json (nebula ext new <name> writes one)"}, nil, nil
 		}
-		return nil, nil, rerr
+		return nil, nil, nil, rerr
 	}
 	// permissions first, so a wrong one is named plainly instead of as a pattern mismatch
 	var pm struct {
@@ -263,7 +271,7 @@ func validateDir(dir string) (m *manifest.Manifest, problems []string, err error
 			fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(ref[1])))
 			switch {
 			case err != nil && os.IsNotExist(err):
-				msg := fmt.Sprintf("%s names %s, which does not exist", ref[0], ref[1])
+				msg := fmt.Sprintf("%s names %q, which does not exist", ref[0], ref[1])
 				if ref[0] == "web.entry" {
 					if _, e := os.Stat(filepath.Join(dir, "web/src/index.ts")); e == nil {
 						msg += " (the source is there: run nebula ext build first)"
@@ -271,19 +279,23 @@ func validateDir(dir string) (m *manifest.Manifest, problems []string, err error
 				}
 				problems = append(problems, msg)
 			case err != nil:
-				problems = append(problems, fmt.Sprintf("%s names %s: %v", ref[0], ref[1], err))
+				problems = append(problems, fmt.Sprintf("%s names %q: %v", ref[0], ref[1], err))
 			case !fi.Mode().IsRegular():
-				problems = append(problems, fmt.Sprintf("%s names %s, which is not a regular file (links are not packaged)", ref[0], ref[1]))
+				problems = append(problems, fmt.Sprintf("%s names %q, which is not a regular file (links are not packaged)", ref[0], ref[1]))
 			}
 		}
 	}
-	problems = append(problems, secretFindings(dir)...)
+	found, skipped := secretFindings(dir)
+	problems = append(problems, found...)
+	if skipped > 0 {
+		notes = append(notes, fmt.Sprintf("%d file(s) were not scanned for secrets (over 2 MiB or binary, such as images and wasm)", skipped))
+	}
 	if perr == nil && len(problems) == 0 {
 		if _, err := pkg.Pack(dir, pkg.Limits{}); err != nil { // what pack would refuse, said before it is asked
 			problems = append(problems, "it cannot be packaged: "+err.Error())
 		}
 	}
-	return m, problems, nil
+	return m, problems, notes, nil
 }
 
 func quoteSafe(v any) string {
@@ -295,7 +307,7 @@ func quoteSafe(v any) string {
 }
 
 // secretFindings walks the files a package would carry and reports secret shaped file names and content. The dependency folder and .git are skipped like pack does.
-func secretFindings(dir string) (out []string) {
+func secretFindings(dir string) (out []string, skipped int) {
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -309,34 +321,36 @@ func secretFindings(dir string) (out []string) {
 			return nil
 		}
 		if kind := secretFileName(d.Name()); kind != "" {
-			out = append(out, fmt.Sprintf("%s is %s and would be packaged: remove it from the directory (keep keys outside the extension)", rel, kind))
+			out = append(out, fmt.Sprintf("%q is %s and would be packaged: remove it from the directory (keep keys outside the extension)", rel, kind))
 			return nil
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
 		if fi, err := d.Info(); err != nil || fi.Size() > 2<<20 {
+			skipped++
 			return nil
 		}
 		b, err := os.ReadFile(p)
 		if err != nil || bytes.IndexByte(b, 0) >= 0 {
+			skipped++
 			return nil
 		}
 		for _, s := range secretContent {
 			if s.re.Match(b) {
-				out = append(out, fmt.Sprintf("%s contains %s: remove it before you pack (the text is not shown)", rel, s.kind))
+				out = append(out, fmt.Sprintf("%q contains %s: remove it before you pack (the text is not shown)", rel, s.kind))
 			}
 		}
 		for _, c := range nebulaKeyShape.FindAll(b, 4) {
 			if _, err := sign.ParseSecretKey(string(c)); err == nil {
-				out = append(out, fmt.Sprintf("%s contains a Nebula secret key: remove it before you pack (the text is not shown)", rel))
+				out = append(out, fmt.Sprintf("%q contains a Nebula secret key: remove it before you pack (the text is not shown)", rel))
 				break
 			}
 		}
 		return nil
 	})
 	sort.Strings(out)
-	return out
+	return out, skipped
 }
 
 // extValidate is `nebula ext validate [dir]`: 0 valid, 1 problems (all listed), 2 the directory cannot be read or the command was misused.
@@ -351,9 +365,12 @@ func extValidate(args []string, out io.Writer) error {
 	if len(pos) == 1 {
 		dir = pos[0]
 	}
-	m, problems, err := validateDir(dir)
+	m, problems, notes, err := validateDirNotes(dir)
 	if err != nil {
 		return usageErr("%v", err)
+	}
+	for _, n := range notes {
+		fmt.Fprintln(out, "note:", n)
 	}
 	if len(problems) > 0 {
 		for _, p := range problems {
@@ -369,19 +386,31 @@ func extValidate(args []string, out io.Writer) error {
 
 var extNameRE = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
-// repoRoot finds a Nebula checkout (the build script and its preflight) from NEBULA_REPO or by walking up from the given directories.
-func repoRoot(starts ...string) string {
+// repoRoot finds the Nebula checkout whose build scripts `ext build` and `ext dev` run. The scripts are code run with the developer's rights, so the root is never
+// the extension itself or anything inside it (a downloaded extension must not bring its own build.mjs): it comes from NEBULA_REPO, or from an ancestor of the
+// directories in starts, and it must look like the checkout: the build script, its preflight, the shared styles, a go.mod that names this module and cmd/nebula.
+// "" when there is none. A root that lies inside the extension is refused even when NEBULA_REPO names it.
+func repoRoot(ext string, starts ...string) string {
+	extAbs, _ := filepath.Abs(ext)
+	inside := func(d string) bool { // d is the extension or below it
+		rel, err := filepath.Rel(extAbs, d)
+		return ext != "" && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
 	ok := func(d string) bool {
-		for _, f := range []string{"scripts/build.mjs", "scripts/lib/esbuild-check.mjs", "extensions/_shared/viz.css"} {
+		if inside(d) {
+			return false
+		}
+		for _, f := range []string{"scripts/build.mjs", "scripts/lib/esbuild-check.mjs", "extensions/_shared/viz.css", "cmd/nebula/main.go"} {
 			if st, err := os.Stat(filepath.Join(d, f)); err != nil || st.IsDir() {
 				return false
 			}
 		}
-		return true
+		mod, err := os.ReadFile(filepath.Join(d, "go.mod"))
+		return err == nil && regexp.MustCompile(`(?m)^module nebula\.dev/nebula\s*$`).Match(mod)
 	}
 	if d := os.Getenv("NEBULA_REPO"); d != "" {
-		if ok(d) {
-			abs, _ := filepath.Abs(d)
+		abs, _ := filepath.Abs(d)
+		if ok(abs) {
 			return abs
 		}
 		return ""
@@ -471,7 +500,7 @@ func extNewUI(name string, publisher string, outDir string, out io.Writer) error
 		outDir = name
 	}
 	testkit, tsExtends := "@nebula/testkit", ""
-	if root := repoRoot(outDir, "."); root != "" {
+	if root := repoRoot(outDir, outDir, "."); root != "" {
 		abs, _ := filepath.Abs(outDir)
 		if rel, err := filepath.Rel(abs, root); err == nil {
 			tsExtends = filepath.ToSlash(filepath.Join(rel, "tsconfig.ext.json"))
@@ -542,10 +571,11 @@ func extBuild(args []string, out io.Writer) error {
 	if _, err := os.Stat(filepath.Join(abs, "web/src/index.ts")); err != nil {
 		return usageErr("%s has no web/src/index.ts to build", dir)
 	}
-	root := repoRoot(abs, ".")
+	root := repoRoot(abs, abs, ".")
 	if root == "" {
-		return usageErr("ext build needs a Nebula checkout (it runs scripts/build.mjs with the repository's esbuild): run it inside the checkout or set NEBULA_REPO to it")
+		return usageErr("ext build needs a Nebula checkout outside the extension (it runs scripts/build.mjs with the repository's esbuild): run it from inside the checkout or set NEBULA_REPO to it")
 	}
+	fmt.Fprintf(out, "building with the esbuild of %s\n", root)
 	node, err := nodePath()
 	if err != nil {
 		return usageErr("%v", err)
@@ -579,6 +609,25 @@ func pathToFileURL(p string) string {
 // ---- dev ----
 
 var extDevTmpPrefix = "nebula-extdev-"
+
+// extDevBinary names the server binary for `ext dev` when a test needs one other than this process's own; extDevStarted tells a test the child's process id.
+var (
+	extDevBinary  string
+	extDevStarted func(pid int)
+)
+
+// extDevEnv is the environment of the dev server: a few harmless variables of the parent and nothing else.
+func extDevEnv(parent []string) []string {
+	var out []string
+	for _, kv := range parent {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "PATH", "LANG", "LC_ALL", "TZ", "TMPDIR":
+			out = append(out, kv)
+		}
+	}
+	return out
+}
 
 // removeOwnedTemp removes a directory this command made with os.MkdirTemp: only a path under the temp directory with the command's own prefix.
 func removeOwnedTemp(dir string) error {
@@ -681,7 +730,7 @@ func extDev(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if canBuild {
 		if err := extBuild([]string{abs}, io.Discard); err != nil {
-			fmt.Fprintf(out, "the first build did not run (%v); serving what is in %s\n", err, dir)
+			fmt.Fprintf(out, "the first build did not run (%s); serving what is in %s\n", reasonOf(err), dir)
 			canBuild = false
 		}
 	}
@@ -695,12 +744,14 @@ func extDev(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return &exitError{code: 1, msg: "fix these first (nebula ext validate shows them again)"}
 	}
-	exe := os.Getenv("NEBULA_BIN")
+	exe := extDevBinary // only a test sets it; the environment never names the binary that is started (R130-01)
 	if exe == "" {
 		if exe, err = os.Executable(); err != nil {
 			return err
 		}
 	}
+	runtime.LockOSThread() // Pdeathsig follows the thread that started the child; keep this goroutine on it until the child is gone
+	defer runtime.UnlockOSThread()
 	tmp, err := os.MkdirTemp("", extDevTmpPrefix)
 	if err != nil {
 		return err
@@ -716,10 +767,25 @@ func extDev(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer logFile.Close()
-	srv := exec.Command(exe, "serve", "--dev", "--dev-local-only", "--allow-unsigned", "--addr", *addr, "--home", filepath.Join(tmp, "home"), "--extensions", extRoot)
+	// R130-01: nothing of the developer's own server reaches the throw away one. The child gets a short allowlisted environment (no NEBULA_DB, NEBULA_CONFIG,
+	// NEBULA_TOKENS_FILE, NEBULA_HOME, profile or auth settings), its own database file and an empty config file in the temp home, whatever the shell holds.
+	if err := os.MkdirAll(filepath.Join(tmp, "home"), 0o700); err != nil {
+		return err
+	}
+	cfgFile := filepath.Join(tmp, "config.json")
+	if err := os.WriteFile(cfgFile, []byte("{}\n"), 0o600); err != nil {
+		return err
+	}
+	srv := exec.Command(exe, "serve", "--dev", "--dev-local-only", "--allow-unsigned", "--addr", *addr, "--home", filepath.Join(tmp, "home"),
+		"--db", filepath.Join(tmp, "home", "dev.db"), "--config", cfgFile, "--extensions", extRoot)
+	srv.Env = extDevEnv(os.Environ())
 	srv.Stdout, srv.Stderr = logFile, logFile
+	confineChild(srv)
 	if err := srv.Start(); err != nil {
 		return err
+	}
+	if extDevStarted != nil {
+		extDevStarted(srv.Process.Pid)
 	}
 	exited := make(chan struct{})
 	go func() { _ = srv.Wait(); close(exited) }()
@@ -788,7 +854,7 @@ func extDev(ctx context.Context, args []string, out io.Writer) error {
 	if json.Unmarshal(m.Raw, &nav) == nil && len(nav.Contributes.Nav) > 0 {
 		route = nav.Contributes.Nav[0].Route
 	}
-	fmt.Fprintf(out, "%s@%s is running at %s%s\ndev tokens (loopback only): dev-admin, dev-user. Unsigned packages are accepted here. Ctrl-C stops the server and removes its temporary data.\n", m.ID, m.Version, base, route)
+	fmt.Fprintf(out, "%s@%s is running at %s%s\ndev tokens dev-admin and dev-user are accepted from any program of any user on this machine (loopback is not private on a shared machine). Unsigned packages are accepted here. Ctrl-C stops the server and removes its temporary data; if this process is killed the server is stopped by the kernel (Linux) but its temporary data stays in %s.\n", m.ID, m.Version, base, route, tmp)
 	last := newestMod(filepath.Join(abs, "web/src"))
 	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
@@ -892,6 +958,14 @@ func extPublish(args []string, out io.Writer) error {
 	}
 	fmt.Fprintln(out, "published for review (it does not run until an administrator approves it)")
 	return nil
+}
+
+// reasonOf is the reason to print for a failed step: its message, or a pointer to the output the step already gave (the preflight prints its own).
+func reasonOf(err error) string {
+	if _, msg := errExit(err); msg != "" {
+		return msg
+	}
+	return "see the error above"
 }
 
 // errExit turns an error from a subcommand into the process exit code.
