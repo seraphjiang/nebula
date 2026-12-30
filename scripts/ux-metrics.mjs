@@ -43,8 +43,11 @@ if (only === "grafana") {
   writeFileSync(join(out, "grafana.md"), ["# Grafana comparison numbers", "", densityTable(g.density), "", effortTable(Object.fromEntries(Object.entries(g.tasks).filter(([, v]) => !v.failed)))].join("\n") + "\n");
   console.log("wrote grafana.json and grafana.md"); process.exit(0);
 }
-const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "alerting", "devtools", "migrate"]; // X25.p18-7: alerting is installed, so its scene measures the first-run card (the scene waits for it); the viz packs, Help and Feedback are core extensions: installCoreExtensions adds them
+const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "devtools", "migrate"]; // the viz packs, Help and Feedback are core extensions: installCoreExtensions adds them
 const env = await bootEnv({ exts: EXTS });
+// X25.p18-7: Alerting is not part of the set every scene and task is measured in (Home grows an alerts step when it is installed, which would change the baseline of passes 1 to 18). Its own scene is measured on its own boot, with Alerting installed, once.
+let alertingEnv = null;
+const envFor = async (s) => (s.exts ? (alertingEnv ??= await bootEnv({ exts: s.exts, withBare: false })) : env);
 const prev = (only || screensOnly.length || flowsOnly.length) && existsSync(join(out, "metrics.json")) ? JSON.parse(readFileSync(join(out, "metrics.json"), "utf8")) : null; // --only reruns merge into the last result
 const result = { generated: new Date().toISOString().slice(0, 10), theme, density: { ...prev?.density }, tasks: { ...prev?.tasks }, class: { ...prev?.class } };
 try {
@@ -52,7 +55,7 @@ try {
     for (const w of widths) for (const s of SCREENS.filter((x) => !screensOnly.length || screensOnly.includes(x.name))) {
       const key = `${s.name}@${w}`;
       try {
-        const { page, ctx } = await openScreen(env, s, { width: w, theme });
+        const { page, ctx } = await openScreen(await envFor(s), s, { width: w, theme });
         const d = await measurePage(page);
         result.density[key] = d; result.class[key] = densityClass(d);
         if (shots) await page.screenshot({ path: join(shots, `${s.name}-${theme}-${w}.jpg`), type: "jpeg", quality: 72 });
@@ -90,7 +93,7 @@ try {
       }
     }
   }
-} finally { await env.stop(); }
+} finally { await env.stop(); await alertingEnv?.stop(); }
 
 writeFileSync(join(out, "metrics.json"), JSON.stringify(result, null, 2) + "\n");
 const okTasks = Object.fromEntries(Object.entries(result.tasks).filter(([, v]) => !v.failed && !v.skipped));
