@@ -270,3 +270,24 @@ test("X25.p17-2: a person whose own scopes lack write is not offered what the se
   assert.equal((await S.createApi(mk(["admin"])).can()).write, true, "an administrator");
   assert.equal((await S.createApi(mk(undefined)).can()).write, true, "a host that does not send scopes keeps the old rule");
 });
+
+// R136-02: samples() asks only a source the person's list holds; the list is read again after a minute, so a source made later is found; a failed read skips nothing
+test("R136-02: the source list behind samples is refreshed after a minute and a failed read skips nothing", async () => {
+  const realNow = Date.now; let t = realNow();
+  Date.now = () => t;
+  try {
+    let lists = 0, queried = [], names = [{ id: "d1", name: "prom" }], failList = false;
+    const ctx = { data: { listDatasources: async () => { lists++; if (failList) throw new Error("no"); return names; } },
+      api: { fetch: async (_p, init) => { queried.push(JSON.parse(init.body).datasource); return { ok: true, json: async () => ({ frames: [] }) }; } }, permissions: [], user: { id: "u", roles: [] } };
+    const api = S.createApi(ctx);
+    const rule = (ds) => ({ expr: { kind: "query", datasource: ds, query: "up" } });
+    await api.samples(rule("d1"), t); await api.samples(rule("late"), t);
+    assert.deepEqual(queried, ["d1"], "a source that is not listed is not asked"); assert.equal(lists, 1, "one read for both");
+    names = [{ id: "d1", name: "prom" }, { id: "late", name: "late-prom" }];
+    await api.samples(rule("late"), t); assert.deepEqual(queried, ["d1"], "within the minute the list is not read again");
+    t += 61_000;
+    await api.samples(rule("late"), t); assert.deepEqual(queried, ["d1", "late"], "after a minute the list is read again and the new source is asked"); assert.equal(lists, 2);
+    failList = true; t += 61_000;
+    await api.samples(rule("unlisted"), t); assert.deepEqual(queried, ["d1", "late", "unlisted"], "a failed read skips nothing");
+  } finally { Date.now = realNow; }
+});

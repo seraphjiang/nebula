@@ -144,21 +144,31 @@ test("R135-01: a missing index is told by the data source's own answer, and a fa
   assert.equal(r.status, "failed"); assert.match(r.reason, /answered 502/);
   assert.ok(urls.every((u) => u === "/v1/query"));
 });
-test("R135-02: a source that could not answer is not asked again for a minute; a refusal of the person or a rate limit is not remembered", async () => {
+test("R135-02: a source that could not answer is not asked again for a minute; a refusal of the person, a rate limit or a rejected query is not remembered", async () => {
   C.forgetRefused();
   const a = stub({ statuses: [404] });
   assert.equal((await C.findChanges(a.ctx, RANGE, "checkout")).status, "failed");
   const again = await C.findChanges(a.ctx, RANGE, "checkout");
   assert.equal(again.status, "failed"); assert.equal(again.reason, "the data source answered 404");
   assert.equal(a.urls.length, 1, "the second look asked nothing");
-  assert.equal(C.refusedRecently("d1", "otel-logs-demo", Date.now() + 61_000), undefined, "a minute later it is asked again");
+  assert.equal(C.refusedRecently("", "d1", "otel-logs-demo", Date.now() + 61_000), undefined, "a minute later it is asked again");
   C.forgetRefused();
-  const b = stub({ statuses: [403, 429] });
-  await C.findChanges(b.ctx, RANGE, "checkout"); await C.findChanges(b.ctx, RANGE, "checkout");
-  assert.equal(b.urls.length, 2, "403 and 429 are asked again");
+  const b = stub({ statuses: [403, 429, 422, 400] });
+  for (let i = 0; i < 4; i++) await C.findChanges(b.ctx, RANGE, "checkout");
+  assert.equal(b.urls.length, 4, "403, 429, 422 (query_too_expensive depends on the limit and the range) and 400 are asked again");
   C.forgetRefused();
   const c = stub({ statuses: [502] });
   await C.findChanges(c.ctx, RANGE, "checkout");
   const ok = await C.findChanges(c.ctx, RANGE, "checkout", { source: "other-source" });
   assert.equal(ok.status, "found", "another source is not held back by the first");
+});
+test("R136-02: what one person's lookup remembered is not used for another person on the same tab", async () => {
+  C.forgetRefused();
+  const a = stub({ statuses: [502] }); a.ctx.user = { id: "u1" };
+  assert.equal((await C.findChanges(a.ctx, RANGE, "checkout")).status, "failed");
+  const b = stub(); b.ctx.user = { id: "u2" };
+  assert.equal((await C.findChanges(b.ctx, RANGE, "checkout")).status, "found", "the second person asks for themselves");
+  assert.equal(b.urls.length, 1);
+  assert.equal(C.refusedRecently("u1", "d1", "otel-logs-demo"), "the data source answered 502");
+  assert.equal(C.refusedRecently("u2", "d1", "otel-logs-demo"), undefined);
 });

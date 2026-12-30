@@ -59,12 +59,12 @@ export function relation(change: number, at: number): string {
 /** What the look for changes found. `none`, `nosource` and `failed` are said in words by the strip: an empty answer is never a vanished one. */
 const REFUSED_MS = 60_000;
 const refused = new Map<string, { at: number; reason: string }>();
-const rfKey = (ds: string, source: string) => `${ds}|${source}`;
-/** Statuses that say the data source cannot answer this question about this source (it is not there, or it is not reachable): asking again at once changes nothing. 401, 403, 429 and timeouts are not among them. */
-const settled = (status: number) => status === 404 || status === 400 || status === 422 || status === 502;
+const rfKey = (who: string, ds: string, source: string) => `${who}|${ds}|${source}`; // R136-02: per person, so the memory never crosses people on a shared tab
+/** Statuses that say the source itself is not there or not reachable: asking again at once changes nothing. 400, 401, 403, 422, 429 and timeouts are not among them. */
+const settled = (status: number) => status === 404 || status === 502; // R136-01: only the answers about the source itself; 400 and 422 (query_too_expensive) depend on the row limit and the time range
 /** The reason this datasource and source gave less than a minute ago, or undefined. Exported for tests. */
-export function refusedRecently(ds: string, source: string, now = Date.now()): string | undefined { const t = refused.get(rfKey(ds, source)); return t && now - t.at < REFUSED_MS ? t.reason : undefined; }
-function rememberRefused(ds: string, source: string, reason: string, now = Date.now()) { refused.set(rfKey(ds, source), { at: now, reason }); if (refused.size > 50) for (const [k, t] of refused) if (now - t.at >= REFUSED_MS) refused.delete(k); }
+export function refusedRecently(who: string, ds: string, source: string, now = Date.now()): string | undefined { const t = refused.get(rfKey(who, ds, source)); return t && now - t.at < REFUSED_MS ? t.reason : undefined; }
+function rememberRefused(who: string, ds: string, source: string, reason: string, now = Date.now()) { refused.set(rfKey(who, ds, source), { at: now, reason }); if (refused.size > 50) for (const [k, t] of refused) if (now - t.at >= REFUSED_MS) refused.delete(k); }
 /** Forget what was remembered (tests). */
 export const forgetRefused = () => refused.clear();
 export interface Looked { status: "found" | "none" | "nosource" | "failed"; changes: Change[]; /** "all": nothing changed for the service asked about, these are other services. */ scope: "service" | "all"; service?: string; datasource?: string; source?: string; words: string[]; reason?: string }
@@ -84,8 +84,8 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
     if (!ds) return { status: "nosource", changes: [], scope: "all", words: w };
     const b = ds.type as Backend, pick = prefer?.source || cfg.source, source = pick && validSource(b, pick) ? pick : LOGS[b];
     // R135-01/02: no listing is asked first. A name list cannot say whether a source works (an alias or a data stream is never listed by its own name), so only the query itself can tell.
-    // What the query told is remembered for a minute: a source that answered that it cannot answer (404, 400, 422, 502) is not asked again by the next look (no second audited, rate counted query and no second failed request in the console).
-    const again = refusedRecently(ds.id, source);
+    // What the query told is remembered for a minute: a source that answered 404 or 502 is not asked again by the next look (no second audited, rate counted query and no second failed request in the console).
+    const again = refusedRecently(ctx.user?.id ?? "", ds.id, source);
     if (again) return { datasource: ds.id, source, words: w, service, status: "failed", changes: [], scope: "all", reason: again };
     const ask = async (svc?: string): Promise<Change[] | string> => {
       if (!alive()) return "superseded";
@@ -97,7 +97,7 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
         if (r.status === 403 || r.status === 401) return "you may not query this data source";
         if (r.status === 429) return "too many queries were sent just now; wait a few seconds and try again"; // X25.p18-2: not "the data source answered 429"
         const why = `the data source answered ${r.status}`;
-        if (settled(r.status)) rememberRefused(ds.id, source, why); // R135-02: not asked again for a minute
+        if (settled(r.status)) rememberRefused(ctx.user?.id ?? "", ds.id, source, why); // R135-02: not asked again for a minute
         return why;
       }
       return changeRows(((await r.json()) as { frames?: Frame[] }).frames?.[0]);

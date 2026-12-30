@@ -26,7 +26,7 @@ export function createApi(ctx: ExtensionContext) {
   const items = async <T,>(path: string): Promise<T[]> => ((await call<{ items?: T[] }>("GET", path)).items ?? []);
   const alerts = () => { if (!ctx.alerts) throw new Error("ctx.alerts: this host does not offer alerting to extensions"); return ctx.alerts; };
   const P = "/v1/alerting";
-  let known: Promise<string[] | null> | undefined;
+  let known: { at: number; names: Promise<string[] | null> } | undefined;
   /** A refusal of the host about a missing permission, not an answer of the server. */
   const refused = (x: unknown) => /needs the "alerts:/.test(String((x as Error)?.message ?? ""));
   return {
@@ -35,8 +35,9 @@ export function createApi(ctx: ExtensionContext) {
     async samples(r: { expr: { datasource?: string; query?: string; kind?: string } }, sinceMs: number): Promise<{ points: { t: number; v: number }[] }[]> {
       if (r.expr.kind !== "query" || !r.expr.datasource || !r.expr.query) return [];
       // X25.p19-7: a rule whose data source is gone (or not one this person may list) answered 404 on every Alerting load. The list of sources is read once (it is the same read the rest of the page uses); a source that is not in it is not asked.
-      known ??= ctx.data?.listDatasources ? ctx.data.listDatasources().then((l) => l.map((d) => [d.id, d.name]).flat(), () => null) : Promise.resolve(null);
-      const have = await known;
+      // R136-02: the list is read again when it is more than a minute old (a source made after the page opened is found within a minute), and a failed read skips nothing
+      const read = () => (known = { at: Date.now(), names: ctx.data?.listDatasources ? ctx.data.listDatasources().then((l) => l.map((d) => [d.id, d.name]).flat(), () => null) : Promise.resolve(null) }).names;
+      const have = await (known && Date.now() - known.at < 6e4 ? known.names : read());
       if (have && !have.includes(r.expr.datasource)) return [];
       const res = await ctx.api.fetch("/v1/query", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ datasource: r.expr.datasource, language: "promql", text: r.expr.query, mode: "range", step: "1m", timeRange: { from: new Date(sinceMs - 6 * 36e5).toISOString(), to: new Date(sinceMs + 5 * 6e4).toISOString() } }) });
