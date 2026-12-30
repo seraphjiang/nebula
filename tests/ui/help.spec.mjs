@@ -215,6 +215,8 @@ test.describe("Help extension", () => {
       for (const width of [1440, 390]) {
         const { page, context } = await open(browser, "/help/migrate?s=preview", width, theme);
         await page.getByTestId("help-article").waitFor();
+        // axe reads the colour a button has right now; a kit button still fading into the dark theme under load reads wrong (X25.flake-15). Let running transitions finish first.
+        await page.evaluate(() => Promise.race([Promise.all(document.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))]));
         await checkA11y(page, testInfo);
         if (width === 390) {
           const bad = await page.evaluate(() => {
