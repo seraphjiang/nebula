@@ -4039,6 +4039,14 @@ components:
             ownedByMe: { type: boolean }
             workspace: { type: boolean, description: A workspace object nobody owns, governed by administrators }
         hiddenRules: { type: integer, description: "How many of the group's rules the caller may not read. An approval needs reading every rule (403 rules_not_readable otherwise)." }
+        approve:
+          type: object
+          required: [can]
+          description: "Whether this caller passes the access checks of approving the group (write on it, `use` of its service identity, reading every rule), so a page can disable the button and say why before the click. It grants nothing and is no promise: step-up, data sources and the hash are checked when approving."
+          properties:
+            can: { type: boolean }
+            reason: { type: string, enum: [read_only, identity_use_missing, rules_not_readable, identity_unusable], description: Set when can is false, in the order approving checks }
+            identityName: { type: string, description: With identity_use_missing, the identity name, only when the caller may see the identity; otherwise absent }
         version: { type: integer }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }

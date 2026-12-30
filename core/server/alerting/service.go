@@ -39,6 +39,9 @@ type Options struct {
 	// IdentityOK checks that the person may bind a group to a service identity: it exists, has purpose `alert` and the person holds `use` on it.
 	// Nil: refused (fail closed), so a server that does not wire it cannot bind groups.
 	IdentityOK func(ctx context.Context, p tenant.Principal, identity string) error
+	// IdentityStanding answers, without recording a denial, whether the person may `use` the identity and its display name when (and only when) they may see it.
+	// The group view uses it to say beforehand whether approving would be refused (X25.p18-1). Unset: no one is told they may approve.
+	IdentityStanding func(ctx context.Context, p tenant.Principal, identity string) (canUse bool, name string)
 	// IdentityCanQuery says whether the group's service identity may run a query on a data source ("" for a rule without one) at all: it holds the
 	// query scope and the data source is in its set (X25.p16-3). Nil: not checked. Approving a group whose identity cannot is refused with the reason.
 	// DatasourceID resolves a data source name or id to its id for the tenant: "" and nil when there is none, ErrAmbiguousDatasource when the reference is the id of one and the name of another, another error when the lookup failed. Nil: references are ids.
@@ -462,6 +465,42 @@ type GroupView struct {
 	// HiddenRules counts the rules of this group the caller may not read. Approving needs reading every rule (refused with rules_not_readable otherwise), so the
 	// page can say "2 rules, 1 you cannot read" instead of listing fewer queries than the card counts (X25.p17-5). The rules themselves stay hidden.
 	HiddenRules int `json:"hiddenRules,omitempty"`
+	// Approve says whether this caller would pass the access checks of approving the group, computed by the same checks ApproveGroup runs (write on the group,
+	// `use` on its service identity, reading every rule), so a page can disable the button and say why before the click. It grants nothing and is not a promise:
+	// the signed-in step-up, the data sources and the hash are still checked when approving.
+	Approve *ApproveInfo `json:"approve,omitempty"`
+}
+
+// ApproveInfo is GroupView.Approve. Reason is read_only, identity_use_missing, rules_not_readable or identity_unusable when Can is false. IdentityName is set only
+// with identity_use_missing and only when the caller may see the identity; otherwise the page says "a service identity" and names nothing.
+type ApproveInfo struct {
+	Can          bool   `json:"can"`
+	Reason       string `json:"reason,omitempty"`
+	IdentityName string `json:"identityName,omitempty"`
+}
+
+// approveInfo runs the access checks of ApproveGroup in its order without recording denials.
+func (s *Service) approveInfo(ctx context.Context, g *GroupRow, rs []*RuleRow, readable map[string]bool) *ApproveInfo {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok || s.o.Authz == nil {
+		return nil
+	}
+	if !s.o.Authz.Can(ctx, authz.FromTenant(p), authz.Write, authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: g.ID}).Allow {
+		return &ApproveInfo{Reason: "read_only"}
+	}
+	if s.o.IdentityStanding == nil {
+		return &ApproveInfo{Reason: "identity_unusable"}
+	}
+	use, name := s.o.IdentityStanding(ctx, p, g.Body.Identity)
+	if !use {
+		return &ApproveInfo{Reason: "identity_use_missing", IdentityName: name}
+	}
+	for _, r := range rs {
+		if r.State != "draft" && r.State != "denied" && (readable == nil || !readable[r.Body.ID]) {
+			return &ApproveInfo{Reason: "rules_not_readable"}
+		}
+	}
+	return &ApproveInfo{Can: true}
 }
 
 // Access is the caller's own standing on one object, from the access model (GET /v1/access/{type}/{id} gives the same plus, for someone who may share it, the grants).
@@ -523,6 +562,7 @@ func (s *Service) viewGroupWith(ctx context.Context, g *GroupRow, readable map[s
 		v.PausedUntil = &t
 	}
 	v.Access = s.accessOf(ctx, authz.AlertGroupType, g.ID)
+	v.Approve = s.approveInfo(ctx, g, rs, readable)
 	for _, r := range rs {
 		if readable != nil && !readable[r.Body.ID] {
 			v.HiddenRules++
@@ -727,11 +767,51 @@ func (s *Service) checkGroupBody(ctx context.Context, p tenant.Principal, b Grou
 	return nil
 }
 
+// IdentityUseError is what IdentityOK returns when the person lacks `use` on the identity. Name is the identity's name only if the person may see it.
+// bindOK unwraps it, so every route but approval answers with the identity's own refusal (R122); approval says what is missing (X25.p18-1).
+type IdentityUseError struct {
+	Name  string
+	Cause error
+}
+
+func (e *IdentityUseError) Error() string { return e.Cause.Error() }
+func (e *IdentityUseError) Unwrap() error { return e.Cause }
+
+// useMissing is the approval refusal for an identity the approver may not use: 403 forbidden_resource that names the missing right, and the identity's name
+// only when the caller can see the identity. It never carries a rule, a query or who owns the identity.
+func useMissing(name string) error {
+	d := []apierr.Detail{{Path: "serviceIdentity", Issue: "use"}}
+	if name != "" {
+		d = append(d, apierr.Detail{Path: "serviceIdentityName", Issue: name})
+	}
+	e := apierr.Forbidden("forbidden_resource", "this group runs as a service identity you may not use", "Ask the owner of the identity to share it with you. Approving needs your own right to use it.")
+	e.Details = d
+	return e
+}
+
+// bindApprove is bindOK for an approval: a missing `use` right is answered with useMissing.
+func (s *Service) bindApprove(ctx context.Context, p tenant.Principal, identity string) error {
+	if s.o.IdentityOK == nil {
+		return s.bindOK(ctx, p, identity)
+	}
+	err := s.o.IdentityOK(ctx, p, identity)
+	var ue *IdentityUseError
+	if errors.As(err, &ue) {
+		return useMissing(ue.Name)
+	}
+	return err
+}
+
 func (s *Service) bindOK(ctx context.Context, p tenant.Principal, identity string) error {
 	if s.o.IdentityOK == nil {
 		return apierr.New(503, "unavailable", "binding to service identities is not available on this server", "Ask an operator.")
 	}
-	return s.o.IdentityOK(ctx, p, identity)
+	err := s.o.IdentityOK(ctx, p, identity)
+	var ue *IdentityUseError
+	if errors.As(err, &ue) {
+		return ue.Cause
+	}
+	return err
 }
 
 // CreateGroup stores a group in state pending_review.
@@ -946,7 +1026,7 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 	if expectHash == "" || expectHash != cur.Hash {
 		return nil, apierr.Conflict("hash_mismatch", "the group changed after you looked at it", "Reload it and review what it does now.")
 	}
-	if err := s.bindOK(ctx, p, g.Body.Identity); err != nil {
+	if err := s.bindApprove(ctx, p, g.Body.Identity); err != nil {
 		return nil, err
 	}
 	if err := s.strong(ctx, p, "approve an alert rule group"); err != nil {

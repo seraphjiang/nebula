@@ -77,14 +77,29 @@ func init() {
 				if currentSvcid == nil {
 					return apierr.New(503, "unavailable", "service identities are not available on this server", "Ask an operator.")
 				}
-				x, err := currentSvcid.Get(ctx, id)
+				// `use` first: whoever lacks it learns only that (an identity they cannot see and one that does not exist answer alike), and never its purpose or state
+				if err := currentSvcid.RequireUse(ctx, p, id); err != nil {
+					var ae *apierr.Error
+					if errors.As(err, &ae) && (ae.Code == "forbidden_resource" || ae.Code == "not_found") {
+						_, name := currentSvcid.Standing(ctx, p, id)
+						return &alerting.IdentityUseError{Name: name, Cause: err}
+					}
+					return err
+				}
+				x, err := currentSvcid.Lookup(ctx, p, id)
 				if err != nil {
 					return err
 				}
 				if x.PurposeKind != "alert" || x.State != "active" {
 					return apierr.Validation("a rule group is bound to an active service identity made for alerts", "Create one with the purpose 'alert' on the Access page.")
 				}
-				return currentSvcid.RequireUse(ctx, p, id)
+				return nil
+			}
+			o.IdentityStanding = func(ctx context.Context, p tenant.Principal, id string) (bool, string) {
+				if currentSvcid == nil {
+					return false, ""
+				}
+				return currentSvcid.Standing(ctx, p, id)
 			}
 			o.DatasourceID = func(ctx context.Context, tn, ref string) (string, error) {
 				if svs == nil || svs.Datasources == nil {
