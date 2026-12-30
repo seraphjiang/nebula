@@ -1,5 +1,6 @@
 // State and behaviour of the Trace extension, separate from its view: the pages, the commands (agent actions), the agent tool and the tests all drive this.
 // It lives as long as the extension is active, so leaving a page and coming back keeps the last search and trace.
+import { retryAfterOf, failedRequest } from "../../../_shared/src/plain";
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { frameLength } from "@nebula/sdk";
 import { RANGE_FIELDS, bucket, registerFields, relRange, track } from "../../../_shared/src/telemetry";
@@ -19,15 +20,15 @@ export interface Ds { id: string; name: string; type: string; default?: boolean 
 export interface Range { from: string; to: string }
 type Phase = "idle" | "loading" | "ok" | "error";
 export interface TraceView {
-  id: string; phase: Phase; error: string; spans: Span[]; roots: Node[]; info: TraceInfo | null; critical: ReadonlySet<string>; collapsed: ReadonlySet<string>;
-  selected: string; logs: { phase: Phase; error: string; rows: LogRow[]; spanOnly: boolean; link: string };
+  id: string; phase: Phase; error: string; retryAfter?: number; spans: Span[]; roots: Node[]; info: TraceInfo | null; critical: ReadonlySet<string>; collapsed: ReadonlySet<string>;
+  selected: string; logs: { phase: Phase; error: string; retryAfter?: number; rows: LogRow[]; spanOnly: boolean; link: string };
 }
 export interface State {
   loading: boolean; ready: boolean; setupError: string; datasources: Ds[]; dsId: string; logDsId: string;
   sources: Record<Backend, Sources>; range: Range; form: { service: string; operation: string; minMs: string; maxMs: string; status: Filters["status"]; tags: string; limit: string };
-  search: { phase: Phase; error: string; rows: TraceRow[]; ms: number; text: string };
-  red: { phase: Phase; error: string; rows: RedRow[] };
-  deps: { phase: Phase; error: string; edges: Edge[]; sampled: number };
+  search: { phase: Phase; error: string; retryAfter?: number; rows: TraceRow[]; ms: number; text: string };
+  red: { phase: Phase; error: string; retryAfter?: number; rows: RedRow[] };
+  deps: { phase: Phase; error: string; retryAfter?: number; edges: Edge[]; sampled: number };
   trace: TraceView; notice: string;
   /** shared range (ctx.time) or this page's own after unlinking; `override` is a range of this page only (a link, the one automatic widening) */
   linked: boolean; override: Range | null; widened: { from: Range } | null; bannerOpen: boolean;
@@ -73,7 +74,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
     const r = await ctx.api.fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) });
     let j: Json | undefined;
     try { j = (await r.json()) as Json; } catch { /* not json */ }
-    if (!r.ok) throw Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { code: String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+    if (!r.ok) throw failedRequest(r, j);
     return j as T;
   };
   const dsOf = (id: string) => s.datasources.find((d) => d.id === id);
@@ -180,7 +181,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         // an empty first result on a short range: look at 24 hours once, say so, keep the way back
         const span = rangeSeconds(s.range) * 1000;
         if (!rows.length && widenNow && !s.override && span > 0 && span < DAY) { scope.widen(s.range); return api.search(); }
-      } catch (e) { if (my === seq.search) set({ search: { phase: "error", error: errMessage(e), rows: [], ms: 0, text: req.text } }); }
+      } catch (e) { if (my === seq.search) set({ search: { phase: "error", error: errMessage(e), retryAfter: retryAfterOf(e), rows: [], ms: 0, text: req.text } }); }
     },
 
     async loadRed() {
@@ -191,7 +192,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         const f = (await query(ds.id, redReq(backendOf(ds.id), s.sources[backendOf(ds.id)])))[0];
         if (my !== seq.red) return;
         set({ red: { phase: "ok", error: "", rows: f ? redRows(f, rangeSeconds(s.range)) : [] } });
-      } catch (e) { if (my === seq.red) set({ red: { phase: "error", error: errMessage(e), rows: [] } }); }
+      } catch (e) { if (my === seq.red) set({ red: { phase: "error", error: errMessage(e), retryAfter: retryAfterOf(e), rows: [] } }); }
     },
     async loadDeps() {
       const ds = dsOf(s.dsId); if (!ds) return;
@@ -202,7 +203,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         if (my !== seq.deps) return;
         const spans = f ? spansFromFrame(f, 10000) : [];
         set({ deps: { phase: "ok", error: "", edges: dependencyEdges(spans), sampled: spans.length } });
-      } catch (e) { if (my === seq.deps) set({ deps: { phase: "error", error: errMessage(e), edges: [], sampled: 0 } }); }
+      } catch (e) { if (my === seq.deps) set({ deps: { phase: "error", error: errMessage(e), retryAfter: retryAfterOf(e), edges: [], sampled: 0 } }); }
     },
 
     /** Load one trace (the waterfall). `ds` is a datasource id or name; without it the current one is used. */
@@ -224,7 +225,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         const roots = buildTree(spans);
         set({ trace: { ...emptyTrace(), id, phase: "ok", spans, roots, info: traceInfo(spans, roots), critical: criticalPath(roots), selected: roots[0]?.span.spanId ?? "" } });
         void api.loadLogs(false);
-      } catch (e) { if (my === seq.trace) set({ trace: { ...emptyTrace(), id, phase: "error", error: errMessage(e) } }); }
+      } catch (e) { if (my === seq.trace) set({ trace: { ...emptyTrace(), id, phase: "error", error: errMessage(e), retryAfter: retryAfterOf(e) } }); }
     },
 
     // ---- the waterfall ----
@@ -260,7 +261,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         const f = (await query(ld.id, logsReq(b, s.sources[b], t.id, span || undefined)))[0];
         if (my !== seq.logs || s.trace.id !== t.id) return;
         set({ trace: { ...s.trace, logs: { phase: "ok", error: "", rows: f ? logRows(f) : [], spanOnly, link } } });
-      } catch (e) { if (my === seq.logs) set({ trace: { ...s.trace, logs: { phase: "error", error: errMessage(e), rows: [], spanOnly, link } } }); }
+      } catch (e) { if (my === seq.logs) set({ trace: { ...s.trace, logs: { phase: "error", error: errMessage(e), retryAfter: retryAfterOf(e), rows: [], spanOnly, link } } }); }
     },
     /** Where the person is, as a trail entry for the next page's Back chip: the open trace, else the search (with its service and range). */
     hop(): Hop {

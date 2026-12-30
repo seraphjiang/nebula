@@ -210,3 +210,25 @@ test("R8: the new feedback notice goes away on its own, even under a resting poi
     await context.close();
   } finally { await srv.stop(); }
 });
+
+test("p21a: a panel refused for query rate (429, Retry-After 3) counts down on its Retry button; without the header the Retry is plain", async ({ browser }) => {
+  const b = await boot({ prom: true });
+  try {
+    await b.put("rate", { id: "rate", name: "Rate", timeRange: { from: "now-1h", to: "now" }, panels: [{ id: "p", title: "Cpu", viz: { type: "nebula.viz.stat", options: {} }, queries: [{ ref: "A", datasourceId: b.prom, query: { type: "range", expr: "process_cpu_usage" } }], x: 0, y: 0, w: 6, h: 5 }], variables: [], requires: [], schemaVersion: 2, updatedAt: T });
+    const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/rate");
+    const refuse = (headers) => page.route(/\/v1\/datasources\/[^/]+\/query$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
+    await refuse({ "Retry-After": "3" });
+    await page.reload();
+    const retry = page.locator('[data-panel="p"]').getByTestId("retry");
+    await expect(retry).toBeDisabled({ timeout: 20000 });
+    await expect(retry).toContainText(/Try again in [123]s/);
+    await expect(retry).toBeEnabled({ timeout: 8000 });
+    await expect(retry).toContainText("Retry");
+    await page.unroute(/\/v1\/datasources\/[^/]+\/query$/);
+    await refuse({});
+    await retry.click();
+    await expect(retry).toBeEnabled({ timeout: 10000 });
+    await expect(retry).toHaveText(/^\s*Retry\s*$/);
+    await context.close();
+  } finally { await b.stop(); }
+});

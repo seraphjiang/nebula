@@ -73,6 +73,17 @@ test.describe("Metrics (fake Prometheus)", () => {
     } finally { await os.stop(); }
   });
 
+  test("p21a: a query-rate refusal (429, Retry-After 3) from the query API shows Try again in Ns (the page calls the API through fetch)", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await page.route(/\/v1\/query$/, (r) => r.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "3" }, body: JSON.stringify({ code: "rate_limited", message: "Too many queries" }) }));
+    await page.getByTestId("run").click();
+    const retry = page.getByTestId("retry");
+    await expect(retry).toBeDisabled({ timeout: 10000 });
+    await expect(retry).toContainText(/Try again in [123]s/);
+    await expect(retry).toBeEnabled({ timeout: 8000 });
+    await context.close();
+  });
+
   test("run a range query: chart with a series per service, legend toggles, tooltip, data table, status; accessible in both themes", async ({ browser, a11y }, testInfo) => {
     const { page, context } = await open(browser, env.srv);
     // a fresh Metrics page already runs `up`

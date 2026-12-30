@@ -161,3 +161,22 @@ test("ErrorState with retryAfter: Try again is off with a visible countdown and 
   assert.equal((none.q('[data-testid="retry"]') as HTMLButtonElement).disabled, false, "no wait asked: on at once");
   none.unmount();
 });
+
+test("ErrorState countdown: the alert's announced text does not change while the label ticks (R125-01)", async () => {
+  const m = await mountShadow(<ErrorState title="The query failed" message="too many" retryAfter={3} onRetry={() => undefined} />);
+  const alert = m.q('[role="alert"]') as HTMLElement;
+  assert.ok(alert, "the container is still the alert");
+  // what a screen reader can announce: the text outside aria-hidden parts, plus the accessible name of the button
+  const heard = (n: Node): string => n.nodeType === 3 ? n.textContent ?? "" : (n as HTMLElement).getAttribute?.("aria-hidden") === "true" ? "" : ((n as HTMLElement).getAttribute?.("aria-label") ?? "") + Array.from(n.childNodes).map(heard).join("|");
+  const before = heard(alert);
+  assert.match(before, /Try again in 3 seconds/, "the wait is announced once, as the button name");
+  assert.match(alert.textContent ?? "", /Try again in 3s/, "the visible label ticks");
+  await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+  assert.match(alert.textContent ?? "", /Try again in 2s/);
+  assert.equal(heard(alert), before, "no announced text changed after a tick");
+  for (let i = 0; i < 2; i++) await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); // one act per tick, so each re-render and effect runs
+  const btn = m.q('[data-testid="retry"]') as HTMLButtonElement;
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.getAttribute("aria-label"), null, "at the end the name is just the visible Try again");
+  m.unmount();
+});

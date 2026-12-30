@@ -1453,3 +1453,10 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] R125-01 (minor, a11y): ErrorState (packages/ui/src/data/layout.tsx) has role="alert" and a Try again label that changes every second, so a screen reader can re-announce up to 60 times. Keep the alert text static; make the ticking label not live (aria-live off, or the countdown only in visible text outside the alert region, announce once at start and once when it enables).
 - [ ] R125-02 (nit): explorer and metrics stores read error.retryAfter directly, so a 503 with Retry-After also disables Try again for up to 60 s; gate on 429 (use humanError().retryAfter) or fix docs and tests.
 - [ ] R125-03 (nit): weightsIn() in tests/unit/font.test.mjs fails a non-literal font weight with a confusing NaN message; say what was found.
+## Pass 21 / p21a (UI)
+
+- [x] Retry countdown for Trace (search, services, dependencies, trace, logs) and Dashboards (panel Retry). Finding: Explorer, Metrics and Trace call the API through `ctx.api.fetch`, not `ctx.data`, so the p20a wiring never received Retry-After; they now throw `failedRequest` (status and Retry-After kept). Browser tests: Explorer, Metrics, Trace, Dashboards (429 with Retry-After 3 counts down; without the header it is plain).
+- [x] R125-01 ErrorState and the Dashboards panel Retry: the ticking label is aria-hidden, the accessible name is set once ("Try again in N seconds"); unit test that the announced text does not change across ticks.
+- [x] R125-02 `humanError().retryAfter` is the 429-only value on every sentence path (`retryAfterOf`); the stores use it; a 503 with Retry-After leaves Try again on (unit tests and a Trace browser test).
+- [x] R125-03 tests/unit/font.test.mjs: a non-literal weight fails with "non-literal weight" text.
+- Query errors with a Retry still not wired (not query-rate surfaces, no countdown): Search, Datasources, Sample data and Dashboards list loads (storage and list calls, `FriendlyError` with plain Try again); Dashboards Add panel preview (no Retry button); Workflows run history and Help topic load.

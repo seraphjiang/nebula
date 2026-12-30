@@ -344,4 +344,25 @@ test("X25.p16-9: humanError carries retryAfter for a 429 and for nothing else", 
   assert.equal(P.humanError(e(429, 0)).retryAfter, undefined, "0 means no wait");
   assert.equal(P.humanError(e(500, 20, "internal error")).retryAfter, undefined);
   assert.equal(P.humanError(new Error("this tenant exceeded its query rate")).retryAfter, undefined, "an error without a status");
+  // R125-02: whichever sentence is chosen (a rule, a rejected query, a generic one), a 429 keeps the value and a 503 never gets it
+  assert.equal(P.humanError(e(429, 7, "something nobody wrote a rule for")).retryAfter, 7);
+  assert.equal(P.humanError(e(503, 30, "this tenant exceeded its query rate")).retryAfter, undefined, "a 503 with Retry-After does not wait");
+  assert.equal(P.humanError(e(503, 30, "service unavailable")).retryAfter, undefined);
+  assert.equal(P.retryAfterOf(e(503, 30)), 0);
+  assert.equal(P.retryAfterOf(e(429, 30)), 30);
+});
+
+// X25.p21a, R125-02: a failed ctx.api.fetch call keeps the status and the Retry-After wait (the data pages call the API through fetch, not ctx.data)
+test("p21a: failedRequest carries status and the capped, numeric Retry-After; the wait is for a 429 only", async () => {
+  const P = await import(pathToFileURL(outD).href);
+  const r = (status, ra) => ({ status, headers: { get: (n) => (n === "Retry-After" ? ra : null) } });
+  const j = { message: "too many", code: "rate_limited" };
+  assert.equal(P.failedRequest(r(429, "3"), j).retryAfter, 3);
+  assert.equal(P.failedRequest(r(429, "86400"), j).retryAfter, 60, "capped at 60 s");
+  for (const bad of [null, undefined, "", "0", "soon", "Wed, 21 Oct 2026 07:28:00 GMT", "-5", "1.5"]) assert.equal(P.failedRequest(r(429, bad), j).retryAfter, 0, String(bad));
+  assert.equal(P.failedRequest({ status: 429 }, j).retryAfter, 0, "no headers at all");
+  assert.equal(P.failedRequest(r(429, "3"), j).status, 429);
+  assert.equal(P.retryAfterOf(P.failedRequest(r(503, "30"), { message: "down" })), 0, "a 503 with Retry-After does not disable Try again");
+  assert.equal(P.humanError(P.failedRequest(r(503, "30"), { message: "down" })).retryAfter, undefined);
+  assert.equal(P.humanError(P.failedRequest(r(429, "3"), j)).retryAfter, 3);
 });

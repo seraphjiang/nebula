@@ -1,4 +1,5 @@
 // Calls to the platform used by both the page and the agent tool. Everything goes through ctx (permissions, tenant and audit are the server's).
+import { failedRequest } from "../../../_shared/src/plain";
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import type { Mode, Range } from "./logic";
 import { errMessage } from "./logic";
@@ -12,7 +13,7 @@ export function makeCall(ctx: ExtensionContext) {
     const r = await ctx.api.fetch(path, { method, signal, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
     let j: Json | undefined;
     try { j = (await r.json()) as Json; } catch { /* not json */ }
-    if (!r.ok) throw Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { code: String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
+    if (!r.ok) throw failedRequest(r, j);
     return j as T;
   };
 }

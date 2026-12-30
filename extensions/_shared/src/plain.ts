@@ -7,6 +7,13 @@ export function plain(text: string | undefined): string {
   return sentences.filter((t) => !/^\s*(GET|POST|PUT|PATCH|DELETE) \//.test(t)).join(" ").trim();
 }
 
+/** Seconds the server asked to wait (Retry-After, at most 60) for a 429 query-rate refusal; 0 for any other error, so a 503 with Retry-After never disables Try again (R125-02). */
+export const retryAfterOf = (e: unknown): number => ((e as { status?: number } | null)?.status === 429 ? (e as { retryAfter?: number }).retryAfter || 0 : 0);
+/** Retry-After as whole seconds, at most 60; anything else (absent, a date, negative, decimal) is 0. Same rule as parseRetryAfter in the SDK host. */
+export const retryAfterSeconds = (v: string | null | undefined): number => (v != null && /^\s*\d+\s*$/.test(v) ? Math.min(60, parseInt(v, 10)) : 0);
+/** The error a failed ctx.api.fetch call throws: the server's message, code and hint, plus the status and the Retry-After wait, so humanError and retryAfterOf can read them. */
+export const failedRequest = (r: { status: number; headers?: { get(n: string): string | null } }, j?: { message?: unknown; code?: unknown; hint?: unknown }): Error =>
+  Object.assign(new Error(String(j?.message ?? `request failed (${r.status})`)), { status: r.status, retryAfter: retryAfterSeconds(r.headers?.get("Retry-After")), code: String(j?.code ?? "http_" + r.status), hint: j?.hint as string | undefined });
 export interface Human { /** seconds to wait before asking again, from the server's Retry-After (at most 60); only for a 429 */ retryAfter?: number; /** One sentence a person can act on. */ summary: string; /** The original text, only when it differs from the summary (API paths, ids, JSON); shown behind a "Details" disclosure. */ detail: string }
 
 const RULES: [RegExp, string][] = [
@@ -31,10 +38,13 @@ const RULES: [RegExp, string][] = [
 
 /** Turns an error or message into a plain sentence plus optional detail. Developer text (API paths, status codes, JSON, ids) goes to `detail`. */
 export function humanError(e: unknown): Human {
+  const h = humanSentence(e), ra = retryAfterOf(e);
+  return ra ? { ...h, retryAfter: ra } : h; // R125-02: the one 429-only value, whichever sentence was chosen
+}
+function humanSentence(e: unknown): Human {
   const raw = (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e ?? "")).trim();
   if (!raw) return { summary: "Something went wrong. Try again.", detail: "" };
-  const ra = (e as { status?: number; retryAfter?: number } | undefined)?.retryAfter;
-  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw, ...((e as { status?: number })?.status === 429 && ra ? { retryAfter: ra } : {}) };
+  for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw };
   // a query the data source refused: its own words ("1:1: parse error: unexpected ...") are what the person needs
   const rej = /^bad_request:\s*(?:bad_data:\s*)?(.+?)(?:\s*\(upstream status \d+\))?(?:\s+Check the datasource settings.*)?$/s.exec(raw);
   if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].replace(/(:\s*){2,}/g, ": ").replace(/^[:\s]+/, "").trim()}` /* X25.p15-9: an empty field left ": :" in the connector's text */, detail: raw };
