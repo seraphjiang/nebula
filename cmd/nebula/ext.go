@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/sign"
@@ -15,10 +18,18 @@ import (
 const extUsage = "usage:\n" + extLocalUsage + "\n" + extRemoteUsage
 
 const extLocalUsage = `
+  nebula ext new <name> [--publisher acme] [--out dir]      scaffold an extension from the worked example (docs/EXTENSION-GUIDE.md)
   nebula ext new <dir> --kind viz --id <pack-id> [--types a,b] [--name title]
                                                             scaffold a visualization pack repository (docs/EXTENSIONS-VIZ.md)
+  nebula ext validate [dir]                                 manifest, permissions, referenced files, secrets, packaging; exit 0 ok, 1 problems, 2 misuse
+  nebula ext build [dir] [--bundle-kit|--with-fallback]     bundle web/src with the repository's esbuild (needs a checkout and Node.js)
+  nebula ext dev [dir] [--addr 127.0.0.1:port]              run a throw away local server with the extension installed, rebuild on change
   nebula ext keygen --out <prefix>                          write <prefix>.key (secret, 0600) and <prefix>.pub
-  nebula ext pack <dir> [--out file] [--key secret.key]     build a deterministic .nebulaext (and .minisig when --key)
+  nebula ext pack <dir> [--out file] [--key secret.key]     validate, then build a deterministic .nebulaext (and .minisig when --key)
+  nebula ext sign <file.nebulaext> [--key secret.key] [--out file.minisig]
+                                                            sign an existing package; the key is a mode 600 file or $NEBULA_SIGN_KEY, never printed
+  nebula ext publish <file.nebulaext> --to URL [--sig f] [--unsigned] [--yes]
+                                                            send to a server's upload registry for review; dry run unless --yes; token from $NEBULA_TOKEN
   nebula ext verify <file.nebulaext> [--sig file.minisig] [--trust key.pub]...
                                                             check structure, hashes, limits and (optionally) signature
   nebula ext scan <dir|file.nebulaext> [--format text|json|sarif] [--allowlist f]   static security scan (docs/SECURITY-SCANNING.md)
@@ -32,6 +43,18 @@ func runExt(args []string, out io.Writer) error {
 	switch args[0] {
 	case "new":
 		return extNew(args[1:], out)
+	case "validate":
+		return extValidate(args[1:], out)
+	case "build":
+		return extBuild(args[1:], out)
+	case "dev":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return extDev(ctx, args[1:], out)
+	case "sign":
+		return extSign(args[1:], out)
+	case "publish":
+		return extPublish(args[1:], out)
 	case "keygen":
 		return extKeygen(args[1:], out)
 	case "pack":
@@ -107,6 +130,21 @@ func extPack(args []string, out io.Writer) error {
 	if len(pos) != 1 {
 		return fmt.Errorf("pack needs exactly one directory\n%s", extUsage)
 	}
+	var sk sign.SecretKey
+	if *keyFile != "" { // the key is checked before anything is written (a key other users can read is refused)
+		var err error
+		if sk, err = loadSecretKey(*keyFile, ""); err != nil {
+			return usageErr("%v", err)
+		}
+	}
+	if _, problems, err := validateDir(pos[0]); err != nil {
+		return usageErr("%v", err)
+	} else if len(problems) > 0 { // validate before pack: nothing is packed from a directory that has problems
+		for _, pr := range problems {
+			fmt.Fprintln(out, "error:", pr)
+		}
+		return &exitError{code: 1, msg: fmt.Sprintf("%s is not valid: %d problem(s); nothing was packed (nebula ext validate %s shows them again)", pos[0], len(problems), pos[0])}
+	}
 	archive, err := pkg.Pack(pos[0], pkg.Limits{})
 	if err != nil {
 		return err
@@ -125,14 +163,6 @@ func extPack(args []string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "%s  %d bytes  sha256 %s  (%d files)\n", name, len(archive), p.Digest, len(p.Files))
 	if *keyFile != "" {
-		raw, err := os.ReadFile(*keyFile)
-		if err != nil {
-			return err
-		}
-		sk, err := sign.ParseSecretKey(string(raw))
-		if err != nil {
-			return err
-		}
 		sig := sk.Sign(archive, pkg.SignedComment(m.ID, m.Version))
 		if err := os.WriteFile(name+".minisig", []byte(sig.String()), 0o644); err != nil {
 			return err

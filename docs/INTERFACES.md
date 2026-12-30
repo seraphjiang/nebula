@@ -9,7 +9,7 @@ Nebula has two public surfaces from day 1. Both are versioned contracts. Changin
 | SDK types | `packages/sdk` (`@nebula/sdk`) | TypeScript types and `defineExtension`. Zero runtime dependencies. At runtime the core supplies the implementation through the import map. |
 | UI kit | `packages/ui` (`@nebula/ui`) | Optional shadcn-based components and design tokens. Also supplied by core at runtime (one hashed copy for all extensions, X23), so it is not bundled into extensions unless they build with `--bundle-kit`. `engines.ui` in the manifest is the semver range of the kit version an extension was built against; `web.bundledEntry` names a self contained fallback build. |
 | CLI | `nebula ext ...` | See below. |
-| Templates | `nebula ext new <name> --template react\|vanilla\|svelte\|wasm-go` | Working starting points. |
+| Templates | `nebula ext new <name>` (the worked example of the extension guide), `nebula ext new <dir> --kind viz` (a visualization pack) | Working starting points. Only these two exist; other frameworks and a wasm template are not built. |
 
 ### Required core extensions
 A manifest may set `coreExtension: true` (first-party extensions only). Such an extension ships separately from the binary but belongs to every deployment: the store listing flags it (`core: true`) and `nebula provision`, `nebula dev` and the test harness install it default-on (`docs/PROVISIONING.md`). The shell never names it; it only reads what it contributes (routes, navigation under the section "Settings") and shows a plain "install it" notice where a missing one would be expected.
@@ -17,15 +17,17 @@ A manifest may set `coreExtension: true` (first-party extensions only). Such an 
 ### CLI contract
 | Command | Behavior |
 |---|---|
-| `nebula ext new` | Scaffold from a template. |
-| `nebula ext dev [--core URL]` | Build with esbuild in watch mode and hot-load into a running core as a dev-only extension for the signed-in developer. |
-| `nebula ext build` | Produce `dist/` with `web/index.js`, CSS and optional `server/ext.wasm`. Externalizes `react`, `react-dom`, `@nebula/sdk` and `@nebula/ui`. |
-| `nebula ext validate` | Check the manifest, the permissions against what the code uses, size budgets, and the SDK version range. |
-| `nebula ext pack` | Create a `.nebulaext` archive with manifest, files, hashes and SBOM. |
-| `nebula ext sign` / `verify` / `publish` | Sign, verify and push to a registry. |
+| `nebula ext new <name> [--publisher p] [--out dir]` | Scaffold the worked example under your id. Never overwrites. `--kind viz` scaffolds a visualization pack. |
+| `nebula ext dev [dir] [--addr a] [--no-build]` | A throw away local server (this binary, `--dev`, loopback, `--allow-unsigned`) with the extension installed, enabled and granted its permissions; rebuilds and re-syncs when `web/src` changes; removes its temporary data on exit. It does not hot-load into another running core. |
+| `nebula ext build [dir]` | Run the repository's esbuild path (`scripts/build.mjs ext`) after the esbuild preflight: `web/index.js` and `web/index.css`. Needs a Nebula checkout and Node.js. `server/ext.wasm` is built by the extension's own script. |
+| `nebula ext validate [dir]` | Manifest against the schema, every permission exists, every named file exists, no secret in the directory, it can be packed. Exit 0 valid, 1 problems (all listed), 2 misuse. It does not yet compare permissions with what the code uses, or check size budgets and the SDK range (`nebula ext test` checks the first two). |
+| `nebula ext pack <dir>` | Validate, then create a deterministic `.nebulaext` (manifest, files, hashes; no SBOM yet); `--key` also signs. |
+| `nebula ext sign <file>` | Sign an existing package with a mode 600 key file or `NEBULA_SIGN_KEY`; the key is never printed. |
+| `nebula ext verify <file>` | Check structure, hashes, limits and a signature against trusted keys. |
+| `nebula ext publish <file> --to URL` | Send to the server's upload registry for review. A dry run unless `--yes`; token from `NEBULA_TOKEN`; refuses unsigned (`--unsigned`) and plain http to a remote host. Extension Center publishing is not built. |
 | `nebula ext search\|install\|update\|remove` | Store operations (admin). |
 
-Every command supports `--json` for machine-readable output, so agents and CI can use them. Exit codes are stable.
+Exit codes of `validate`, `sign` and `publish` are stable (0 done, 1 the thing checked is wrong, 2 misuse or something missing). `--json` output is not built yet.
 
 ### Rules for extension code
 - Extensions may use any framework and any dependency. They bundle their own dependencies; only the shared packages above (SDK, `preact`, the UI kit) come from core through the import map.

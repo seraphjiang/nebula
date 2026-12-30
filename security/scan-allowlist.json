@@ -18,6 +18,11 @@
     },
     {
       "rule": "GO-CMD-INJECTION",
+      "path": "cmd/nebula/ext_cli.go",
+      "justification": "Developer command line (nebula ext build and dev): runs the developer's own node from PATH on the build scripts of the checkout they point at, and this very binary as a loopback dev server child. Every argument is a path they typed or a constant; no request or tenant data reaches it."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
       "path": "core/dev/exec.go",
       "justification": "Developer supervisor (nebula dev): it runs build tools named by the developer's own configuration, loopback only, never in serve."
     },
@@ -50,6 +55,11 @@
       "rule": "GO-SSRF-UNGUARDED",
       "path": "cmd/nebula/ext_remote.go",
       "justification": "Command line client: it connects to the URL the operator typed; it is not a server code path and has no tenant input."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "cmd/nebula/ext_cli.go",
+      "justification": "Command line client: nebula ext dev talks to its own loopback child (the address is checked to be loopback), and nebula ext publish connects to the URL the operator typed (plain http only to a loopback host); it is not a server code path and has no tenant input."
     },
     {
       "rule": "GO-SSRF-UNGUARDED",

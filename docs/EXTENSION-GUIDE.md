@@ -97,6 +97,31 @@ index.js           839 B     478 B gzip
 
 `index.js` is 0.8 KB because `@nebula/sdk`, `preact` and `@nebula/ui` are not in it: the shell serves them once through the import map ([section 5](#5-the-shared-kit)).
 
+### Start from a scaffold
+
+You do not have to type the example in. `nebula ext new` writes it for you under your own name (the code above, a manifest with your id, a `package.json`, a `tsconfig.json`, a conformance test stub and a `.gitignore` that keeps keys and packages out of git). It never overwrites: the directory must be missing or empty.
+
+```bash
+nebula ext new hello-world --publisher acme
+cd hello-world
+nebula ext validate
+nebula ext build
+nebula ext validate
+```
+
+```
+created extension acme.hello-world in hello-world (7 files)
+next: cd hello-world && nebula ext build && nebula ext validate && nebula ext pack . --out hello-world.nebulaext
+guide: docs/EXTENSION-GUIDE.md
+error: web.entry names web/index.js, which does not exist (the source is there: run nebula ext build first)
+error: web.styles names web/index.css, which does not exist
+index.css         4742 B    1626 B gzip
+index.js           863 B     485 B gzip
+ok  acme.hello-world@0.1.0  manifest, permissions, referenced files, secrets and packaging checked
+```
+
+`validate` checks the manifest against the schema, that every permission exists, that every file the manifest names is there (and is a regular file inside the directory), that no secret would travel in the package (key and `.env` files, private key blocks, bearer tokens, the dev server's tokens; it names the file and the kind, never the text), and that the directory can be packed. It lists every problem, not only the first. The exit code is 0 when valid, 1 when something is wrong and 2 when it was used wrongly or the directory cannot be read, so it fits a script or CI step. `build` runs the repository's own esbuild path (`scripts/build.mjs ext`) after the same preflight as the repository's build, so a missing or wrong esbuild binary is one plain line; it needs a Nebula checkout (found from the current directory, or set `NEBULA_REPO`) and Node.js, because the Go binary carries no bundler. `nebula ext dev` runs a throw away local server (this binary in `--dev` mode on a loopback port, `--allow-unsigned`) with the extension installed, enabled and granted its own permissions, prints the address, and builds again when `web/src` changes; Ctrl-C stops the server it started and deletes its temporary data.
+
 ## 2. The manifest
 
 The schema is [schema/extension.manifest.schema.json](../schema/extension.manifest.schema.json) (editors can validate `nebula.json` against it). The keys:
@@ -191,7 +216,32 @@ nebula-secscan  rules 1.24c87ace6b  target docs/examples/hello-extension  4 file
 0 critical, 0 high, 0 medium, 1 low, 2 info; 0 allowlisted
 ```
 
-`pack` makes a deterministic `.nebulaext` (the same inputs always give the same bytes) and, with `--key`, a minisign signature `hello.nebulaext.minisig` beside it. `scan` is the static security scan every package passes at install ([docs/SECURITY-SCANNING.md](SECURITY-SCANNING.md)).
+`pack` validates first (nothing is packed from a directory that has problems), then makes a deterministic `.nebulaext` (the same inputs always give the same bytes) and, with `--key`, a minisign signature `hello.nebulaext.minisig` beside it. Signing is also a command of its own, for a key that lives on another machine than the build:
+
+```bash
+nebula ext sign hello.nebulaext --key acme.key
+NEBULA_SIGN_KEY="$(cat acme.key)" nebula ext sign hello.nebulaext
+```
+
+```
+hello.nebulaext.minisig  signed acme.hello-guide@0.1.0 with key EC900B28C8BCC673
+```
+
+The key is read from a file that only you can read (a key file that group or others can read is refused, with the `chmod 600` to run) or from `NEBULA_SIGN_KEY`; it is never printed, and a text that is not a key is refused without being shown. To send the package to a server for review, `nebula ext publish` (a dry run unless you add `--yes`):
+
+```bash
+NEBULA_TOKEN=$TOKEN nebula ext publish hello.nebulaext --to https://nebula.example.com
+NEBULA_TOKEN=$TOKEN nebula ext publish hello.nebulaext --to https://nebula.example.com --yes
+```
+
+```
+acme.hello-guide@0.1.0  3390 bytes  sha256 ab6d68395cef97a7  signature=true
+  to https://nebula.example.com/v1/extensions/upload
+  token from NEBULA_TOKEN: set
+dry run: nothing was sent. Add --yes to publish.
+```
+
+`publish` sends to the server's upload registry (the same call as `nebula ext upload`); the package waits for an administrator to approve it. It refuses an unsigned package unless you pass `--unsigned`, and it will not send the token over plain `http` to anything but a loopback address. The token comes from `NEBULA_TOKEN`, never from a flag, and is never printed. Publishing to the Extension Center ([docs/EXTENSION-CENTER.md](EXTENSION-CENTER.md)) is not part of this command yet. `scan` is the static security scan every package passes at install ([docs/SECURITY-SCANNING.md](SECURITY-SCANNING.md)).
 
 An administrator trusts the publisher's public key once, then installs the signed package and approves it. `$TOKEN` is an admin API token ([docs/API-GUIDE.md](API-GUIDE.md#2-sessions-and-tokens)):
 
@@ -210,7 +260,7 @@ installed acme.hello-guide@0.1.0 from upload (starts blocked: approve it to let 
 
 The `PATCH` answers `"state":"enabled"`, and the next page load lists the extension in the import map and the navigation. An unsigned package installs only when the operator started the server with `--allow-unsigned` and the tenant policy allows it (`PUT /v1/store/policy`); a `.minisig` file next to the package is always checked. For catalogs, registries and the Extension Center that publish and review packages see [docs/EXTENSION-SOURCES.md](EXTENSION-SOURCES.md) and [docs/EXTENSION-CENTER.md](EXTENSION-CENTER.md).
 
-While you develop, `nebula dev` rebuilds and reloads on every file change with development tokens on loopback ([docs/DEV-AND-TEST.md](DEV-AND-TEST.md)).
+While you develop an extension of your own, `nebula ext dev` (above) serves it from a local server; for work on Nebula itself, `nebula dev` rebuilds and reloads on every file change with development tokens on loopback ([docs/DEV-AND-TEST.md](DEV-AND-TEST.md)).
 
 ## 8. Testing
 
