@@ -21,8 +21,8 @@ export function chromiumPath() {
   return p && existsSync(p) ? p : undefined;
 }
 
-const OPTIONAL = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "devtools", "migrate"];
-const IDS = { "hello-ext": "nebula.hello", dashboards: "nebula.dashboards", search: "nebula.search", "agent-sample": "nebula.agent-sample", explorer: "nebula.explorer", trace: "nebula.trace", metrics: "nebula.metrics", "sample-data": "nebula.sample-data", devtools: "nebula.devtools", migrate: "nebula.migrate" };
+const OPTIONAL = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "alerting", "devtools", "migrate"];
+const IDS = { "hello-ext": "nebula.hello", dashboards: "nebula.dashboards", search: "nebula.search", "agent-sample": "nebula.agent-sample", explorer: "nebula.explorer", trace: "nebula.trace", metrics: "nebula.metrics", "sample-data": "nebula.sample-data", devtools: "nebula.devtools", migrate: "nebula.migrate", alerting: "nebula.alerting" };
 const grants = (e) => JSON.parse(readFileSync(join(root, "extensions", e, "nebula.json"), "utf8")).permissions ?? [];
 
 /** Boot a "full" workspace (extensions installed, two data sources, two dashboards) and a "bare" one (nothing installed). */

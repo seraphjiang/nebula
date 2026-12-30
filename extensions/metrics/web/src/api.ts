@@ -1,5 +1,5 @@
 // Calls to the platform used by both the page and the agent tool. Everything goes through ctx (permissions, tenant and audit are the server's).
-import { failedRequest } from "../../../_shared/src/plain";
+import { failedRequest, humanError } from "../../../_shared/src/plain";
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import type { Mode, Range } from "./logic";
 import { errMessage } from "./logic";
@@ -44,7 +44,7 @@ export async function loadNames(ctx: ExtensionContext, ds: string, signal?: Abor
     ctx.data.query(ds, { query: { type: "labelValues", label: "__name__" }, maxRows: 5000, signal }),
     ctx.data.query(ds, { query: { type: "labels" }, maxRows: 500, signal }),
   ]);
-  const note = m.status === "rejected" && l.status === "rejected" ? "Metric and label names are not available: " + errMessage(m.reason) : "";
+  const note = m.status === "rejected" && l.status === "rejected" ? "Metric and label names are not available: " + humanError(m.reason).summary.replace(/^./, (c) => c.toLowerCase()) /* X25.p18-2: the plain sentence, not the raw rate-limit text */ : "";
   return { metrics: m.status === "fulfilled" ? col(m.value.frames[0]) : [], labels: l.status === "fulfilled" ? col(l.value.frames[0]).filter((x) => x !== "__name__") : [], note };
 }
 export async function loadValues(ctx: ExtensionContext, ds: string, label: string, metric?: string, signal?: AbortSignal): Promise<string[]> {

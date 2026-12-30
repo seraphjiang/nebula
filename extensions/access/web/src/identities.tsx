@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Dialog, EmptyState, Icon, Input, Select } from "@
 import { missing, svcDate, svcDefaultScopes, svcNameProblem, svcScopeChoices, svcScopeText, svcStateText, SVC_PURPOSES, type Actor, type Directory, type Plain, type SvcBinding, type SvcIdentity } from "./model";
 import { FieldError } from "./common";
 import type { Store } from "./store";
+import { IdentityUsePanel } from "./identity-use";
 
 export function Identities({ x, actor, dir, identities, busy, selected, onSelect, svc }: { x: Store; actor?: Actor; dir: Directory; identities: SvcIdentity[]; busy: boolean; svc?: { createBlocked: string; credentials: boolean }; selected: string; onSelect: (id: string) => void }) {
   const [making, setMaking] = useState(false);
@@ -137,6 +138,8 @@ function IdentityPanel({ x, actor, dir, identity, dsName, busy, onClose, credent
       <h3 class="ac-h3">Data sources</h3>
       <p class="ac-note" data-testid="identity-datasources">{identity.datasources.length ? identity.datasources.map(dsName).join(", ") : "None"}</p>
       <p class="ac-note">Ends {identity.expiresAt ? svcDate(identity.expiresAt) : "never"}. {identity.credentialMode === "none" ? "No credential has been issued (jobs and workflows do not need one)." : `Credential: version ${identity.credentialVersion}.`}</p>
+
+      <IdentityUsePanel x={x} id={identity.id} name={identity.name} />
 
       <h3 class="ac-h3">Where it is used</h3>
       <div class="ac-add">

@@ -44,7 +44,7 @@ test.describe("Jobs extension", () => {
   test("the menu entry, and an empty list that says what a job is", async ({ browser }, testInfo) => {
     const { page, context } = await open(browser);
     await expect(page.getByTestId("nav-jobs")).toBeVisible();
-    await expect(page.getByTestId("empty")).toContainText("No jobs yet");
+    await expect(page.getByTestId("empty")).toContainText("No jobs you can see yet");
     await expect(page.getByTestId("empty")).not.toContainText(/X35|ADR|SCHEDULER\.md/);
     await checkA11y(page, testInfo);
     await context.close();

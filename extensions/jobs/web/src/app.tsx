@@ -95,7 +95,7 @@ export function JobsList({ api, nav }: { api: Api; nav: Nav }) {
                   </li>))}</ul>
               </section>
             )}
-            {!jobs.length ? <div data-testid="empty"><EmptyState icon="clock" title="No jobs yet" description="A job runs something on its own, such as a workflow every night. Jobs appear here once someone schedules one." /></div> : (
+            {!jobs.length ? <div data-testid="empty"><EmptyState icon="clock" title="No jobs you can see yet" description="A job runs something on its own, such as a workflow every night. This list shows the jobs you may see. A job that someone else owns and has not shared with you does not appear here, even while it runs." /></div> : (
               <div class="jb-scroll jb-cards" tabIndex={0} role="region" aria-label="Jobs">
                 <table class="jb-table" data-testid="jb-table"><caption class="nb-sr">Jobs, their state, when they run next and how the last run went</caption>
                   <thead><tr><th scope="col">Job</th><th scope="col">State</th><th scope="col">When</th><th scope="col">Next run</th><th scope="col">Last run</th></tr></thead>

@@ -3,6 +3,7 @@
 // and the list is the person's to change (user setting "changes.config", see docs/OBSERVABILITY.md). Pure builders here, one small loader at the end.
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { cellText, frameLength } from "@nebula/sdk";
+import { humanError } from "./plain";
 import { readPref } from "./prefs";
 import { stringLiteral } from "./ppl";
 
@@ -78,7 +79,11 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
       if (!req) return "the log source or service name is not a plain name";
       const r = await ctx.api.fetch("/v1/query", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ datasource: ds.id, language: req.language, text: req.text, maxRows: req.maxRows, timeRange: range, ...(req.timeField ? { timeField: req.timeField } : {}), ...(req.params ? { params: req.params } : {}) }) });
-      if (!r.ok) return r.status === 403 || r.status === 401 ? "you may not query this data source" : `the data source answered ${r.status}`;
+      if (!r.ok) {
+        if (r.status === 403 || r.status === 401) return "you may not query this data source";
+        if (r.status === 429) return "too many queries were sent just now; wait a few seconds and try again"; // X25.p18-2: not "the data source answered 429"
+        return `the data source answered ${r.status}`;
+      }
       return changeRows(((await r.json()) as { frames?: Frame[] }).frames?.[0]);
     };
     const base = { datasource: ds.id, source, words: w, service };
@@ -86,5 +91,5 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
     const all = await ask();
     if (typeof all === "string") return { ...base, status: "failed", changes: [], scope: "all", reason: all };
     return { ...base, status: all.length ? "found" : "none", changes: all, scope: "all" };
-  } catch (e) { return { status: "failed", changes: [], scope: "all", words, reason: e instanceof Error ? e.message : "an unexpected error" }; }
+  } catch (e) { return { status: "failed", changes: [], scope: "all", words, reason: e instanceof Error ? humanError(e).summary.replace(/\.$/, "").replace(/^./, (c) => c.toLowerCase()) : "an unexpected error" }; }
 }

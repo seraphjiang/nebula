@@ -43,7 +43,7 @@ if (only === "grafana") {
   writeFileSync(join(out, "grafana.md"), ["# Grafana comparison numbers", "", densityTable(g.density), "", effortTable(Object.fromEntries(Object.entries(g.tasks).filter(([, v]) => !v.failed)))].join("\n") + "\n");
   console.log("wrote grafana.json and grafana.md"); process.exit(0);
 }
-const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "devtools", "migrate"]; // the viz packs, Help and Feedback are core extensions: installCoreExtensions adds them
+const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "alerting", "devtools", "migrate"]; // X25.p18-7: alerting is installed, so its scene measures the first-run card (the scene waits for it); the viz packs, Help and Feedback are core extensions: installCoreExtensions adds them
 const env = await bootEnv({ exts: EXTS });
 const prev = (only || screensOnly.length || flowsOnly.length) && existsSync(join(out, "metrics.json")) ? JSON.parse(readFileSync(join(out, "metrics.json"), "utf8")) : null; // --only reruns merge into the last result
 const result = { generated: new Date().toISOString().slice(0, 10), theme, density: { ...prev?.density }, tasks: { ...prev?.tasks }, class: { ...prev?.class } };

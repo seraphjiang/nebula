@@ -3,7 +3,7 @@
 import type { ExtensionContext } from "@nebula/sdk";
 import { plainError } from "./model";
 
-export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string; jobId?: string; canReadJob?: boolean }; /** what the caller may do with the group (the server's access model) */ access?: { mine: string[]; ownedByMe: boolean; workspace: boolean }; /** rules of the group the caller may not read */ hiddenRules?: number }
+export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string; jobId?: string; canReadJob?: boolean }; /** p24a: whether this caller can approve it, with the reason code when not (identity_use_missing, rules_not_readable, read_only); absent on a server that does not say */ canApprove?: boolean | { ok?: boolean; allowed?: boolean; reason?: string; code?: string }; /** what the caller may do with the group (the server's access model) */ access?: { mine: string[]; ownedByMe: boolean; workspace: boolean }; /** rules of the group the caller may not read */ hiddenRules?: number }
 export interface AlertRule { id: string; group: string; name: string; expr?: { kind?: string; datasource?: string; query?: string; id?: string }; hash?: string; approvedHash?: string; approved?: boolean; state?: string }
 type Json = Record<string, unknown>;
 
@@ -22,7 +22,24 @@ export const queryOf = (r: AlertRule): string => (r.expr?.kind === "savedQuery" 
 export const ruleChange = (r: AlertRule): string => (r.approved === false || (!r.approvedHash && r.state === "pending_review") ? "New: never approved" : r.approvedHash && r.hash && r.approvedHash !== r.hash ? "Changed since the last approval" : "");
 
 /** X25.p17-5: why this person is not offered the approval, or "" when they are. The server decides; this only keeps the page from offering what it refuses. */
-export const cannotApprove = (g: AlertGroup): string => g.hiddenRules ? `${g.hiddenRules} of its ${g.rules.length} rule${g.rules.length === 1 ? "" : "s"} ${g.hiddenRules === 1 ? "is" : "are"} not shared with you, so you cannot see what you would approve. Ask the person who made it to share them.` : g.access && !g.access.mine.includes("write") ? "You can look at this group but not change it. Ask the person who made it, or a workspace administrator." : "";
+/** X25.p18-1: the sentence for a group whose service identity this person may not use. The identity is named; its owner is the one to ask. */
+export const identityUseText = (identity: string): string => `This group runs as ${identity}, which you may not use yet. Ask its owner to share it with you.`;
+const noApproval = (g: AlertGroup): string | null => {
+  const c = g.canApprove; // the server's answer, when it gives one (p24a): a boolean, or an object with the reason code
+  if (c === undefined || c === true) return null;
+  if (typeof c === "object" && (c.ok ?? c.allowed) !== false) return null;
+  return typeof c === "object" ? (c.reason ?? c.code ?? "") : "";
+};
+/** X25.p17-5: why this person is not offered the approval, or "" when they are. The server decides; this only keeps the page from offering what it refuses.
+ *  `identity` is the readable name of the group's service identity (X25.p18-1). */
+export const cannotApprove = (g: AlertGroup, identity = "a service identity"): string => {
+  const why = noApproval(g);
+  if (why === "identity_use_missing") return identityUseText(identity);
+  const hidden = `${g.hiddenRules} of its ${g.rules.length} rule${g.rules.length === 1 ? "" : "s"} ${g.hiddenRules === 1 ? "is" : "are"} not shared with you, so you cannot see what you would approve. Ask the person who made it to share them.`;
+  if (why === "rules_not_readable") return g.hiddenRules ? hidden : SAYS.rules_not_readable!;
+  if (why === "read_only") return SAYS.forbidden_resource!;
+  return g.hiddenRules ? hidden : g.access && !g.access.mine.includes("write") ? SAYS.forbidden_resource! : why !== null ? "You cannot approve this group." : "";
+};
 const SAYS: Record<string, string> = {
   rules_not_readable: "Some rules of this group are not shared with you, so you cannot see what you would approve. Ask the person who made it to share them.",
   forbidden_resource: "You can look at this group but not change it. Ask the person who made it, or a workspace administrator.",
@@ -34,10 +51,12 @@ const SAYS: Record<string, string> = {
   audit_unavailable: "The audit log is not available, so nothing was approved. Try again later.",
 };
 /** A refusal as a sentence; the codes a click cannot fix are flagged so the button stays off. */
-export const said = (e: unknown): { code: string; text: string; final: boolean } => {
-  const x = (e ?? {}) as { code?: string; status?: number };
+export const said = (e: unknown, identity = "a service identity"): { code: string; text: string; final: boolean } => {
+  const x = (e ?? {}) as { code?: string; status?: number; hint?: string; details?: unknown };
   const code = x.code ?? "";
   if (/needs the "alerts:read" permission/.test(String((e as Error)?.message ?? ""))) return { code: "permission", text: "Access was not given the right to read alerts, so the groups waiting for approval cannot be listed here. An administrator can allow it under Extensions.", final: true };
+  // X25.p18-1: a 403 forbidden_resource that is about the service identity (the server's hint names it, p24a also sends the code) is not "you cannot change this group"
+  if (code === "identity_use_missing" || (code === "forbidden_resource" && /identity/i.test(String(x.hint ?? "") + JSON.stringify(x.details ?? "")))) return { code: "identity_use_missing", text: identityUseText(identity), final: true };
   if (SAYS[code]) return { code, text: SAYS[code], final: code !== "version_conflict" && code !== "audit_unavailable" && code !== "identity_cannot_query" /* said after the click, not up front: see the p16 report (the server compares a data source name with the identity's ids) */ };
   if (x.status === 409) return { code, text: SAYS.version_conflict, final: false };
   if (x.status === 404) return { code, text: "That group was not found, or you cannot see it.", final: false };
@@ -55,7 +74,7 @@ export function createApprovals(ctx: ExtensionContext) {
     try { j = (await r.json()) as Json; } catch { /* no body */ }
     if (!r.ok) {
       const x = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-      throw Object.assign(new Error(String(x.message ?? `Request failed (${r.status}).`)), { code: x.code as string | undefined, hint: x.hint as string | undefined, status: r.status });
+      throw Object.assign(new Error(String(x.message ?? `Request failed (${r.status}).`)), { code: x.code as string | undefined, hint: x.hint as string | undefined, details: x.details, status: r.status });
     }
     return j as T;
   };

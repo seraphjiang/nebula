@@ -79,7 +79,7 @@ test.describe("Metrics (fake Prometheus)", () => {
     await page.getByTestId("run").click();
     const retry = page.getByTestId("retry");
     await expect(retry).toBeDisabled({ timeout: 10000 });
-    await expect(retry).toContainText(/Try again in [123]s/);
+    await expect(page.getByTestId("retry-wait")).toContainText(/Available in [123]s/);
     await expect(retry).toBeEnabled({ timeout: 8000 });
     await context.close();
   });

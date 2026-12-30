@@ -143,16 +143,18 @@ test("RowMenu: opens from the button, arrows move, Enter selects and closes, Esc
   m.unmount();
 });
 
-test("ErrorState with retryAfter: Try again is off with a visible countdown and turns itself on when the wait ends (X25.p16-9)", async () => {
+test("ErrorState with retryAfter: Try again is off with a visible countdown beside it and turns itself on when the wait ends (X25.p16-9)", async () => {
   let n = 0;
   const m = await mountShadow(<ErrorState title="The query failed" message="too many" retryAfter={2} onRetry={() => { n++; }} />);
   const btn = () => m.q('[data-testid="retry"]') as HTMLButtonElement;
+  const note = () => m.q('[data-testid="retry-wait"]');
   assert.equal(btn().disabled, true);
-  assert.match(btn().textContent ?? "", /Try again in 2s/);
+  assert.match(note()?.textContent ?? "", /Available in 2s/);
   await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
-  assert.match(btn().textContent ?? "", /Try again in 1s/);
+  assert.match(note()?.textContent ?? "", /Available in 1s/);
   await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
   assert.equal(btn().disabled, false);
+  assert.equal(note(), null, "the note goes with the wait");
   assert.equal((btn().textContent ?? "").trim(), "Try again");
   await click(btn());
   assert.equal(n, 1);
@@ -162,21 +164,28 @@ test("ErrorState with retryAfter: Try again is off with a visible countdown and 
   none.unmount();
 });
 
-test("ErrorState countdown: the alert's announced text does not change while the label ticks (R125-01)", async () => {
+test("ErrorState countdown: the button keeps its visible text and a name that starts with it for the whole wait, and the alert's announced text does not change (R125-01, R128-01)", async () => {
   const m = await mountShadow(<ErrorState title="The query failed" message="too many" retryAfter={3} onRetry={() => undefined} />);
   const alert = m.q('[role="alert"]') as HTMLElement;
   assert.ok(alert, "the container is still the alert");
+  const btn = () => m.q('[data-testid="retry"]') as HTMLButtonElement;
   // what a screen reader can announce: the text outside aria-hidden parts, plus the accessible name of the button
   const heard = (n: Node): string => n.nodeType === 3 ? n.textContent ?? "" : (n as HTMLElement).getAttribute?.("aria-hidden") === "true" ? "" : ((n as HTMLElement).getAttribute?.("aria-label") ?? "") + Array.from(n.childNodes).map(heard).join("|");
   const before = heard(alert);
-  assert.match(before, /Try again in 3 seconds/, "the wait is announced once, as the button name");
-  assert.match(alert.textContent ?? "", /Try again in 3s/, "the visible label ticks");
+  const one = { name: btn().getAttribute("aria-label"), text: (btn().textContent ?? "").trim() };
+  assert.equal(one.text, "Try again");
+  assert.match(one.name ?? "", /^Try again, available in about 3 seconds$/, "the wait is announced once, as the button name");
+  assert.ok((one.name ?? "").startsWith(one.text), "label in name");
+  assert.match(m.q('[data-testid="retry-wait"]')?.textContent ?? "", /Available in 3s/, "the visible countdown");
+  for (const want of [2, 1]) { // two ticks
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+    assert.match(m.q('[data-testid="retry-wait"]')?.textContent ?? "", new RegExp(`Available in ${want}s`));
+    assert.equal((btn().textContent ?? "").trim(), "Try again", "the visible text of the button does not tick");
+    assert.equal(btn().getAttribute("aria-label"), one.name, "the name is the same after the tick");
+    assert.equal(heard(alert), before, "no announced text changed after a tick");
+  }
   await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
-  assert.match(alert.textContent ?? "", /Try again in 2s/);
-  assert.equal(heard(alert), before, "no announced text changed after a tick");
-  for (let i = 0; i < 2; i++) await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); // one act per tick, so each re-render and effect runs
-  const btn = m.q('[data-testid="retry"]') as HTMLButtonElement;
-  assert.equal(btn.disabled, false);
-  assert.equal(btn.getAttribute("aria-label"), null, "at the end the name is just the visible Try again");
+  assert.equal(btn().disabled, false);
+  assert.equal(btn().getAttribute("aria-label"), null, "at the end the name is just the visible Try again");
   m.unmount();
 });

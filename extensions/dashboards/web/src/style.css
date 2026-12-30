@@ -155,3 +155,4 @@
 @media (max-width: 480px) {
   .db-edit-hint { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 }
+.gp-err-wait { margin-left: 6px; font-size: var(--nb-text-sm, 12px); color: var(--nb-muted-fg); white-space: nowrap; }

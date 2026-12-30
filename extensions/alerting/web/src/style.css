@@ -60,3 +60,9 @@
 .al-link { color: var(--nb-link); margin-right: 6px; }
 @media (max-width: 640px) { .al-link { display: inline-flex; align-items: center; min-height: 40px; } }
 @media (min-width: 641px) and (pointer: fine) { .al-link { display: inline-flex; align-items: center; min-height: 24px; } }
+/* X25.p18-3: at phone width the banner stacks its button under the text instead of squeezing the text into a narrow column beside it */
+@media (max-width: 640px) {
+  [data-testid="coverage"] .nb-alert { flex-wrap: wrap; }
+  [data-testid="coverage"] .nb-alert > .nb-alert-body { flex: 1 1 calc(100% - 30px); }
+  [data-testid="coverage"] .nb-alert > button, [data-testid="coverage"] .nb-alert > a { margin-left: 28px; }
+}

@@ -94,4 +94,19 @@ test("nothing found anywhere says none, with the words and the source; no logs s
   const f = await C.findChanges(fakeCtx({ answers: [403] }).ctx, RANGE, "x");
   assert.equal(f.status, "failed"); assert.match(f.reason, /may not query/);
   assert.equal((await C.findChanges(fakeCtx({ answers: [500] }).ctx, RANGE)).reason, "the data source answered 500");
+  // X25.p18-2: a rate limit is said in plain words, never as a status code
+  const rl = (await C.findChanges(fakeCtx({ answers: [429] }).ctx, RANGE)).reason;
+  assert.match(rl, /too many queries/); assert.doesNotMatch(rl, /429|Retry-After|token|answered/);
+});
+
+// X25.p18-2: the Metrics sidebar says a rate limit in plain words (the note under the empty metric list), not the server's raw text
+const outM = join(tmp, "metrics-api.mjs");
+await build({ entryPoints: [join(root, "extensions/metrics/web/src/api.ts")], outfile: outM, bundle: true, format: "esm", logLevel: "silent", alias: { "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["preact", "preact/*"] });
+test("X25.p18-2: loadNames puts a rate limit into a plain sentence", async () => {
+  const M = await import(pathToFileURL(outM).href);
+  const refused = Object.assign(new Error("this token exceeded its query rate of 600 per minute; see the Retry-After header"), { status: 429, retryAfter: 5 });
+  const ctx = { data: { query: async () => { throw refused; } } };
+  const r = await M.loadNames(ctx, "ds_1");
+  assert.match(r.note, /^Metric and label names are not available: too many queries/);
+  assert.doesNotMatch(r.note, /Retry-After|exceeded its query rate|token/);
 });

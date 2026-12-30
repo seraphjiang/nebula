@@ -23,10 +23,10 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
     api.datasources().then((d) => live && setSources(d), () => undefined);
     api.rules(group.id).then((r) => live && setRules(r), (e) => { if (live) { loadErr.current = said(e).text; setRules([]); setBlocked("The rules of this group could not be read, so it cannot be reviewed. " + loadErr.current); } });
     // ask the server first (nothing is stored): a refusal no click can fix is said up front and the button stays off
-    api.check(group.id, group.hash).catch((e) => { const x = said(e); if (live && x.final) setBlocked(x.text); });
+    api.check(group.id, group.hash).catch((e) => { const x = said(e, identityLabel(names, group.identity)); if (live && x.final) setBlocked(x.text); });
     return () => { live = false; };
   }, [group.id]);
-  const go = async () => { setBusy(true); setErr(""); try { const done = await api.approve(group.id, group.hash); onDone(done); } catch (e) { setErr(said(e).text); } finally { setBusy(false); } };
+  const go = async () => { setBusy(true); setErr(""); try { const done = await api.approve(group.id, group.hash); onDone(done); } catch (e) { setErr(said(e, identityLabel(names, group.identity)).text); } finally { setBusy(false); } };
   const a = group.approved;
   const diff = (now: string, before?: string) => (before && before !== now ? <span class="ac-note"> (approved before: {identityLabel(names, before)})</span> : null);
   const diffText = (now: string, before?: string) => (before && before !== now ? <span class="ac-note"> (approved before: {before})</span> : null);
@@ -79,7 +79,7 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
             <li key={g.id} data-testid="approval" data-id={g.id} data-focus={String(g.id === focus)}>
               <div><strong>{g.name}</strong> <Badge tone="warning" dot>{g.approved ? "Changed, needs approval" : "New, needs approval"}</Badge>
                 <p class="ac-note">Runs as {identityLabel(names, g.identity)}, every {g.interval}, {g.rules.length} rule{g.rules.length === 1 ? "" : "s"}.{" " + groupLine({ state: g.state, hash: g.hash, approvedHash: g.approvedHash, schedule: g.schedule }, g.name).text}</p></div>
-              {cannotApprove(g) ? <p class="ac-note" data-testid={`cannot-approve-${g.id}`}>{cannotApprove(g)}</p> : <Button size="sm" onClick={() => { setDone(""); setOpen(g); }} aria-label={`Review and approve ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve</Button>}
+              {cannotApprove(g, identityLabel(names, g.identity)) ? <p class="ac-note" data-testid={`cannot-approve-${g.id}`}>{cannotApprove(g, identityLabel(names, g.identity))}</p> : <Button size="sm" onClick={() => { setDone(""); setOpen(g); }} aria-label={`Review and approve ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve</Button>}
             </li>))}</ul>
         )}
       <Alert tone="info"><span data-testid="approvals-jobs">Jobs that wait for approval are approved on the Jobs page. {go && <Button variant="ghost" size="sm" onClick={() => go("/jobs")} data-testid="approvals-jobs-go">Open Jobs</Button>}</span></Alert>
