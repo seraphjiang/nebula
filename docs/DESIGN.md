@@ -15,7 +15,7 @@ The audit (`docs/UX-AUDIT.md`) and the Grafana comparison (`docs/UX-COMPARISON.m
 
 ### Type
 
-Font: **Inter Variable** (latin subset, SIL OFL, 48 KB woff2, `shell/fonts/`, served from `/_shell/fonts/`, preloaded, `font-display: swap`), then the system stack (`ui-sans-serif, system-ui, ...`). The font is declared once in the document (`shell/shell.css`); shadow roots inherit the family name. Default OpenType features; tabular numerals are used wherever numbers align. Letter spacing is -0.003em for text and -0.025em on page titles.
+Font: **Inter Variable** (latin subset, SIL OFL, about 28 KB woff2, rebuilt by scripts/subset-font.sh, `shell/fonts/`, served from `/_shell/fonts/`, preloaded, `font-display: swap`), then the system stack (`ui-sans-serif, system-ui, ...`). The font is declared once in the document (`shell/shell.css`); shadow roots inherit the family name. Default OpenType features; tabular numerals are used wherever numbers align. Letter spacing is -0.003em for text and -0.025em on page titles.
 
 | Role | Token | Size / weight | Use |
 |---|---|---|---|

@@ -8,6 +8,10 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Shell font (R123-03, R123-04): the subset keeps the font's copyright, version and licence name entries (+296 B), the script records the upstream Inter 4.001 release hash, and the unit test decodes the woff2 (axis, features, names, cmap) and fails on any font-weight outside 400-700.
+
+- scripts/subset-font.sh rebuilds the shell font byte for byte from the pinned Fontsource Inter package (X2.font-repro); a unit test checks the weight axis and size of the committed file.
+
 - Pass 122 (p18a): `shared: true` on a rule is refused unless its group is a workspace group (`group_not_shared`; it let another administrator read the rule of a private group); an approval counts only hidden rules it covers, so a private draft no longer blocks it; a dry run checks the same create and create_shared right as the real call and the create audit rows carry `workspace`; the job pause reason follows the same plain-text rule as the group pause reason; the esbuild preflight names the JavaScript package when only it is wrong; `schedule.reasonDropped` says when a typed reason had nothing readable left. The ids of unreadable rules stay in `rules` (decision recorded in docs/ALERTING.md).
 - Shell diet (X2.shell-diet): the bundled Inter font is subset to the weights (400 to 700) and layout features the product uses, 20 KB smaller; shell gzip 304,956 -> 284,599 B and the vanilla first paint on the wire 161.6 -> 141.2 KB.
 

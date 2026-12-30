@@ -84,7 +84,7 @@ export async function buildShell(rootDir = root, opts = {}) {
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
   // views share one source of truth) followed by the few shell-only rules.
   writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
-  // The bundled UI font (Inter, SIL OFL, latin subset, 48 KB woff2): same origin, referenced from shell.css with a relative URL.
+  // The bundled UI font (Inter, SIL OFL, latin subset, about 28 KB woff2): same origin, referenced from shell.css with a relative URL.
   mkdirSync(join(out, "fonts"), { recursive: true });
   for (const f of readdirSync(join(rootDir, "shell/fonts"))) copyFileSync(join(rootDir, "shell/fonts", f), join(out, "fonts", f));
   // Themes: every shell/theme/*.css is served as /_shell/themes/<id>.css; index.json lists them (plus the built-in default, which is the kit's own tokens).
