@@ -26,6 +26,7 @@ var (
 	ErrEveryoneWrite    = errors.New("authz: your administrator does not allow everyone to edit")
 	ErrBadGrant         = errors.New("authz: not a valid grant")
 	ErrOwnerOnly        = errors.New("authz: only the owner can lend or take back this access")
+	ErrOwnerOnlyRole    = errors.New("authz: this access cannot be lent to a role name")
 	ErrLookupLimit      = errors.New("authz: too many people lookups")
 )
 
@@ -55,7 +56,7 @@ func (e *Engine) loadHeld(ctx context.Context, actor Principal, need string, ref
 	if err != nil {
 		return td, nil, nil, nil, err
 	}
-	acts, _ := e.held(ctx, td, actor, res.Owner, gs)
+	acts, _ := e.held(ctx, td, ref, actor, res.Owner, gs)
 	return td, res, gs, acts, nil
 }
 
@@ -152,16 +153,26 @@ func (e *Engine) grant(ctx context.Context, actor Principal, ref Ref, g GrantSpe
 			return deny(ErrUnknownPrincipal)
 		}
 		g.ID = id
+		if g.Kind == KindGroup && hasOwnerOnly(td, g.Level) && !lendableGroup(id) { // a role name: an administrator can bind it to herself (R131-01)
+			return deny(ErrOwnerOnlyRole)
+		}
 		if g.Kind == KindUser && id == res.Owner {
 			return deny(fmt.Errorf("%w: the owner already has full access", ErrBadGrant))
 		}
 	default:
 		return g, fmt.Errorf("%w: unsupported principal kind", ErrBadGrant)
 	}
+	before := levelsOf(gs, g.Kind, g.ID)
+	if res.Owner == "" || res.Owner != actor.ID { // replacing a grant takes back what it held: the owner's lent use cannot be wiped by someone else (R131-02)
+		for _, l := range before {
+			if hasOwnerOnly(td, l) {
+				return deny(ErrOwnerOnly)
+			}
+		}
+	}
 	if dry {
 		return g, nil
 	}
-	before := levelsOf(gs, g.Kind, g.ID)
 	tx, err := e.st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return g, err

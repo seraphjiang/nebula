@@ -35,6 +35,8 @@ func APIError(err error) error {
 		return apierr.Forbidden("share_above_own_level", "you cannot give or take away more access than you have yourself", "Ask the owner.")
 	case errors.Is(err, ErrOwnerOnly):
 		return apierr.Forbidden("owner_only_grant", "only the owner can lend this access to others or take it back", "Ask the owner of the item. Access that was lent to you is yours alone.")
+	case errors.Is(err, ErrOwnerOnlyRole):
+		return apierr.Forbidden("owner_only_grant", "this access can be lent to a person or a group, not to a role", "Lend it to a person, or to a group made for it (local: or idp:).")
 	case errors.Is(err, ErrEveryoneLimit):
 		return apierr.Forbidden("sharing_limited", "this cannot be shared that way", "Everyone in the workspace can be given view or edit access only, if this kind of item allows it.")
 	case errors.Is(err, ErrEveryoneWrite):

@@ -36,8 +36,8 @@ func TestUseIsLentByTheOwnerAlone(t *testing.T) {
 	for _, kind := range []authz.Kind{authz.KindUser, authz.KindGroup} {
 		id := "carol"
 		if kind == authz.KindGroup {
-			x.w.Group("A", "ops")
-			id = "ops"
+			x.w.Group("A", "local:ops")
+			id = "local:ops"
 		}
 		_, err := x.w.Eng.Grant(ctx, ada, x.ref, authz.GrantSpec{Kind: kind, ID: id, Level: authz.Use})
 		if !errors.Is(err, authz.ErrOwnerOnly) {
@@ -77,28 +77,81 @@ func TestUseIsLentByTheOwnerAlone(t *testing.T) {
 // Adding someone to a group is lending what the group holds: only the owner of every identity whose use the group holds may do it (the check of auth.AddMember).
 func TestGroupMemberCheckFollowsTheOwner(t *testing.T) {
 	x := newSI(t)
-	x.w.Group("A", "ops")
-	x.w.Group("A", "plain")
-	if lent, err := x.w.Eng.CheckGroupMember(ctx, "A", "erin", "ops"); err != nil || len(lent) != 0 {
+	x.w.Group("A", "local:ops")
+	x.w.Group("A", "local:plain")
+	if lent, err := x.w.Eng.CheckGroupMember(ctx, "A", "erin", "local:ops"); err != nil || len(lent) != 0 {
 		t.Fatalf("a group that holds nothing: %v %v", lent, err)
 	}
-	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindGroup, ID: "ops", Level: authz.Use}); err != nil {
+	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindGroup, ID: "local:ops", Level: authz.Use}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindGroup, ID: "plain", Level: authz.Read}); err != nil {
+	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindGroup, ID: "local:plain", Level: authz.Read}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := x.w.Eng.CheckGroupMember(ctx, "A", "erin", "ops"); !errors.Is(err, authz.ErrOwnerOnly) {
+	if _, err := x.w.Eng.CheckGroupMember(ctx, "A", "erin", "local:ops"); !errors.Is(err, authz.ErrOwnerOnly) {
 		t.Errorf("an administrator adds herself to a group that holds use: %v", err)
 	}
-	if lent, err := x.w.Eng.CheckGroupMember(ctx, "A", "alice", "ops"); err != nil || len(lent) != 1 || lent[0] != x.ref {
+	if lent, err := x.w.Eng.CheckGroupMember(ctx, "A", "alice", "local:ops"); err != nil || len(lent) != 1 || lent[0] != x.ref {
 		t.Errorf("the owner adds someone: %v %v", lent, err)
 	}
-	if lent, err := x.w.Eng.CheckGroupMember(ctx, "A", "erin", "plain"); err != nil || len(lent) != 0 {
+	if lent, err := x.w.Eng.CheckGroupMember(ctx, "A", "erin", "local:plain"); err != nil || len(lent) != 0 {
 		t.Errorf("a group that holds only read is anyone's to fill: %v %v", lent, err)
 	}
 	// another tenant's group of the same name is not this one
-	if lent, err := x.w.Eng.CheckGroupMember(ctx, "B", "mallory", "ops"); err != nil || len(lent) != 0 {
+	if lent, err := x.w.Eng.CheckGroupMember(ctx, "B", "mallory", "local:ops"); err != nil || len(lent) != 0 {
 		t.Errorf("tenant B: %v %v", lent, err)
+	}
+}
+
+// R131-01: the use of an identity is not lent to a bare role name (an administrator could give herself the role); a group of Nebula or of the provider is fine.
+func TestUseIsNotLentToARoleName(t *testing.T) {
+	x := newSI(t)
+	x.w.Group("A", "ops") // resolves as a bare name, as a role does
+	x.w.Group("A", "local:team")
+	for _, dry := range []bool{false, true} {
+		var err error
+		g := authz.GrantSpec{Kind: authz.KindGroup, ID: "ops", Level: authz.Use}
+		if dry {
+			_, err = x.w.Eng.CheckGrant(ctx, x.alice, x.ref, g)
+		} else {
+			_, err = x.w.Eng.Grant(ctx, x.alice, x.ref, g)
+		}
+		if !errors.Is(err, authz.ErrOwnerOnlyRole) {
+			t.Errorf("owner lends use to a role name (dry %v): %v", dry, err)
+		}
+	}
+	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindGroup, ID: "ops", Level: authz.Read}); err != nil {
+		t.Errorf("read to a role name stays possible: %v", err)
+	}
+	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindGroup, ID: "local:team", Level: authz.Use}); err != nil {
+		t.Errorf("use to a local group: %v", err)
+	}
+}
+
+// R131-02: replacing a grant takes back what it held, so only the owner may replace one that holds an owner-only level.
+func TestReplacingALentUseIsTheOwnersAlone(t *testing.T) {
+	x := newSI(t)
+	ada := x.w.Person("A", "ada", nil, "admin")
+	ada.Session = true
+	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Use}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{false, true} {
+		g := authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Read}
+		var err error
+		if dry {
+			_, err = x.w.Eng.CheckGrant(ctx, ada, x.ref, g)
+		} else {
+			_, err = x.w.Eng.Grant(ctx, ada, x.ref, g)
+		}
+		if !errors.Is(err, authz.ErrOwnerOnly) {
+			t.Errorf("ada replaces bob's use (dry %v): %v", dry, err)
+		}
+	}
+	if d := x.w.Eng.Can(ctx, x.bob, authz.Use, x.ref); !d.Allow {
+		t.Error("bob lost use")
+	}
+	if _, err := x.w.Eng.Grant(ctx, x.alice, x.ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Read}); err != nil {
+		t.Errorf("the owner may replace it: %v", err)
 	}
 }
