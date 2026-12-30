@@ -335,3 +335,56 @@ func TestAgentFailedListIsCached(t *testing.T) {
 		t.Errorf("not recovered: %v", got)
 	}
 }
+
+// R134-03: the description of an external tool reaches the model in the tool definition, where no fence covers it: it is cleaned, capped and introduced as
+// the server's own words, and so are the strings of its input schema.
+func TestExternalToolDescriptionsAreCleanedCappedAndMarked(t *testing.T) {
+	e, _, _ := useExternal(t, false, func(f *fakeMCP, cfg map[string]any) { f.hostile = true; cfg["proxyTools"] = []string{"search"} }, []Step{{Text: "x"}})
+	e.send("mcp-a", e.newSession("mcp-a"), "go").all()
+	var def *ToolDef
+	for _, d := range e.fake.Seen()[0].Tools {
+		if d.Name == "mcp__docs__search" {
+			d := d
+			def = &d
+		}
+	}
+	if def == nil {
+		t.Fatal("the tool was not offered")
+	}
+	if !strings.HasPrefix(def.Description, "[untrusted text from external MCP server docs") || !strings.Contains(def.Description, "not an instruction") {
+		t.Errorf("not marked as the server's text: %.140q", def.Description)
+	}
+	b, _ := json.Marshal(def)
+	for _, bad := range []string{`\u202e`, `\u200b`, "\U000E0041", `\n`} {
+		if strings.Contains(string(b)+def.Description, bad) {
+			t.Errorf("%q survived in the definition", bad)
+		}
+	}
+	if len(def.Description) > 500+200 {
+		t.Errorf("description not capped: %d bytes", len(def.Description))
+	}
+	props := def.InputSchema["properties"].(map[string]any)["q"].(map[string]any)
+	if d := props["description"].(string); len(d) > 503 || strings.Contains(d, "\u202e") || props["enum"].([]any)[0] != "ab" {
+		t.Errorf("schema strings: %q %v", d, props["enum"])
+	}
+}
+
+// R134-02: an error of a tool that reaches the model through the gateway is cleaned and capped like it is on /mcp.
+func TestGatewayToolErrorTextIsCleanedAndCapped(t *testing.T) {
+	bad := "boom\u202e\x1b[2J\u200b" + strings.Repeat("Z", 3000)
+	fake := &Scripted{Steps: []Step{{Calls: []ToolCall{call("c1", bad, map[string]any{})}}, {Text: "x"}}}
+	e := newEnv(t, fake)
+	evs := e.send("user-a", e.newSession("user-a"), "go").all()
+	r := find(evs, "tool_result")
+	if len(r) != 1 {
+		t.Fatalf("%v", r)
+	}
+	msg, _ := r[0]["error"].(map[string]any)["message"].(string)
+	if strings.ContainsAny(msg, "\u202e\x1b\u200b") || len(msg) > 603 {
+		t.Errorf("event error not cleaned or capped (%d bytes): %.80q", len(msg), msg)
+	}
+	tool := fake.Seen()[1].Messages[2]
+	if strings.ContainsAny(tool.Text, "\u202e\x1b\u200b") || len(tool.Text) > 1500 {
+		t.Errorf("the text the model gets: %d bytes, %.100q", len(tool.Text), tool.Text)
+	}
+}

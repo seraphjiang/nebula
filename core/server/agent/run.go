@@ -15,6 +15,7 @@ import (
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/tenant"
+	"nebula.dev/nebula/core/server/textsafe"
 )
 
 const systemPrompt = `You are the Nebula assistant, built into an observability and analytics workbench.
@@ -339,6 +340,7 @@ func (s *Service) execTool(ctx context.Context, p tenant.Principal, sess *sessio
 	em.emit("tool_call", map[string]any{"id": call.ID, "name": call.Name, "input": json.RawMessage(nonEmptyJSON(call.Input))})
 	result := func(out []byte, e *apierr.Error) (string, bool) {
 		if e != nil {
+			e = e.Cleaned(textsafe.Clean, textsafe.MaxErrorText) // a remote system's message can quote rows; clean and cap it like /mcp does (R134-02)
 			em.emit("tool_result", map[string]any{"id": call.ID, "error": e})
 			b, _ := json.Marshal(e)
 			return string(b), true

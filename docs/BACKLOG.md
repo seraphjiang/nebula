@@ -1535,3 +1535,9 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R133-03 (nit, fixed in p31a): `paramWire` takes the type only from a placeholder outside quotes and comments; one name with two types is refused (422).
 - [x] R133-04 (nit, fixed in p31a): `textsafe.Clean` also drops bidi, zero width, separator and other format characters.
 - [x] R133 item 5 (403 vs 404): left as is; documented in docs/AGENT-EXPERIENCE.md that a restricted token learns it is restricted.
+
+## Reviewer pass 134 (accepted; 1 minor, 3 nit; fixed in p33a, to be marked merged on merge)
+- [x] R134-01 (minor, fixed in p33a): `textsafe.Clean` dropped ZWNJ and ZWJ and so corrupted Persian, Indic and emoji names. They stay between letters, marks or symbols; bidi controls, tag characters, BOM, invisible operators and the rest of Cf still go. A prefix with a joiner between letters is accepted.
+- [x] R134-02 (nit, fixed in p33a): the fence tag pattern tolerates Unicode spaces, controls and format characters around and inside the tag; the gateway error path and tool names are cleaned and capped like /mcp; docs name what a pattern cannot stop and call the fence defense in depth.
+- [x] R134-03 (nit, fixed in p33a): external MCP tool descriptions and schema strings are cleaned, capped and marked as the server's own untrusted text.
+- [x] R134-04 (nit, fixed in p33a): the default byte cap applies to every tool but `serverDataTools`, not only to tools flagged in the spec.

@@ -465,3 +465,37 @@ func TestNamesLoseFormatCharactersToo(t *testing.T) {
 		t.Errorf("explain column %q", cols[0])
 	}
 }
+
+// R134-01: names with the joiners of a script are listed as they are, and a prefix with a joiner between letters is accepted.
+func TestSchemaKeepsJoinersInNames(t *testing.T) {
+	e, osf, prom, _ := queryEnv(t)
+	osID := mkID(t, e, "opensearch", "logs")
+	const persian = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+	const family = "\U0001F468\u200d\U0001F469\u200d\U0001F467"
+	const conjunct = "\u0915\u094d\u200d\u0937"
+	osf.out = indicesFrame(persian, family, conjunct, "\u65e5\u672c\u8a9e", "caf\u00e9")
+	r := e.do("GET", "/v1/datasources/"+osID+"/schema?kind=sources", "user-a", nil)
+	e.want(r, 200, "")
+	var got []string
+	for _, it := range r.JSON["items"].([]any) {
+		got = append(got, it.(map[string]any)["name"].(string))
+	}
+	if strings.Join(got, "|") != strings.Join([]string{persian, family, conjunct, "\u65e5\u672c\u8a9e", "caf\u00e9"}, "|") {
+		t.Errorf("names changed: %q", got)
+	}
+	// a prefix with a joiner between letters is accepted (the pattern in the native query is not touched: the characters are not in its alphabet, so it is refused there, not here)
+	pre := e.do("GET", "/v1/datasources/"+osID+"/schema?kind=sources&prefix=%D9%85%DB%8C%E2%80%8C%D8%AE", "user-a", nil)
+	if pre.Status == 422 && strings.Contains(string(pre.Raw), "control") {
+		t.Errorf("a prefix with a joiner was refused as unclean: %s", pre.Raw)
+	}
+	// Prometheus filters by prefix itself: the joiner prefix finds the name
+	promID := mkID(t, e, "prometheus", "prom")
+	prom.out = []connector.Frame{{Fields: []connector.Field{{Name: "value", Type: connector.TypeString}}, Values: [][]any{strCol(persian, "other")}}}
+	pp := e.do("GET", "/v1/datasources/"+promID+"/schema?kind=metrics&prefix=%D9%85%DB%8C%E2%80%8C%D8%AE", "user-a", nil)
+	e.want(pp, 200, "")
+	if it := pp.JSON["items"].([]any); len(it) != 1 || it[0].(map[string]any)["name"] != persian {
+		t.Errorf("%s", pp.Raw)
+	}
+	// a bidi override in a prefix is still refused as unclean
+	e.want(e.do("GET", "/v1/datasources/"+osID+"/schema?kind=sources&prefix=a%E2%80%AEb", "user-a", nil), 422, "validation_failed")
+}

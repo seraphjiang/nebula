@@ -26,6 +26,20 @@ type Error struct {
 	RetryAfter time.Duration `json:"-"`
 }
 
+// Cleaned returns a copy whose message, hint and details are passed through clean (text of a remote system must not reach a model or a person
+// uncleaned and unbounded: R133-01, R134-02). max bounds message, hint and each detail issue; a path is bounded at 256.
+func (e *Error) Cleaned(clean func(string, int) string, max int) *Error {
+	c := *e
+	c.Message, c.Hint = clean(e.Message, max), clean(e.Hint, max)
+	if len(e.Details) > 0 {
+		c.Details = make([]Detail, len(e.Details))
+		for i, d := range e.Details {
+			c.Details[i] = Detail{Path: clean(d.Path, 256), Issue: clean(d.Issue, max)}
+		}
+	}
+	return &c
+}
+
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 func New(status int, code, msg, hint string) *Error {
