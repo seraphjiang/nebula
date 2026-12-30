@@ -166,6 +166,22 @@ Measured (gzip level 9, same sources; before = main at the start of X23):
 
 The kit files are preloaded (`modulepreload`) only on pages that import extensions; a deployment without extensions and the sign-in screen never download them. Cache behaviour: `kit-*.js` names carry a content hash, so `serveAssetBytes` sends `Cache-Control: public, max-age=31536000, immutable` (regexp `hashedChunk` in `core/server/httpapi/assets.go`; `kit.json`, `boot.js` and `app.js` revalidate through the ETag). A kit change renames only the files that changed, and extensions need no rebuild for it (their bundles keep working through the import map) and no budget change: `tests/ext/size.test.mjs` budgets are now 3% above the extension's own code, the kit is budgeted once in `tests/views/size.test.mjs` (kit files 49.7 KB gzip, 52 KB budget). Trade-off: a page with extensions downloads the whole kit entries it imports (no per-extension tree shaking across the import map); the sign-in page is unchanged.
 
+M7.4b re-measurement (main 631cc6f, gzip as `buildExt` reports it, same sources; "own copy" is the same build with `--bundle-kit`, the state before X23). Nothing in the shell changed, so the shell gzip (304,639 B) and the first paint on the wire are unchanged; the extension tests/ext/size.test.mjs budgets are already within about 3% of these numbers, so none moved.
+
+| Extension | Own copy of preact and kit | Shared (import map) | Saved |
+|---|---:|---:|---:|
+| explore | 29,749 | 9,580 | 20,169 |
+| dashboards | 61,298 | 25,083 | 36,215 |
+| search | 31,463 | 6,949 | 24,514 |
+| explorer | 59,201 | 31,630 | 27,571 |
+| metrics | 59,596 | 26,086 | 33,510 |
+| trace | 55,873 | 29,087 | 26,786 |
+| center | 43,337 | 18,634 | 24,703 |
+| access | 56,576 | 31,713 | 24,863 |
+| alerting | 44,720 | 19,229 | 25,491 |
+
+`tests/ext/sharedkit.test.mjs` now builds every first party extension and fails if a bundle imports anything but `@nebula/sdk` and the kit specifiers, or contains Preact core or kit markers.
+
 An extension that must not depend on the shared kit builds with `node scripts/build.mjs ext <dir> --bundle-kit`; it then carries its own Preact instance and kit again (about +25 KB gzip).
 
 ## Asset delivery (compression and caching)

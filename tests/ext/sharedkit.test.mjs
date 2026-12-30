@@ -63,3 +63,21 @@ test("extension builds externalise preact and the kit; --bundle-kit inlines them
   const twin = join(o, "index.bundled.js");
   assert.ok(existsSync(twin) && readFileSync(twin, "utf8").includes("debounceRendering"));
 });
+
+// M7.4b: not only the sample: every first party extension builds against the shared copies. A bundle that again carries its own Preact or kit fails here
+// (a new import path that bypasses the aliases, a dependency that bundles preact, a copied kit file).
+test("no first party extension bundle carries its own preact or kit copy", async () => {
+  const exts = readdirSync(join(root, "extensions")).filter((d) => existsSync(join(root, "extensions", d, "web/src/index.ts")));
+  assert.ok(exts.length >= 20, "found the extensions: " + exts.length);
+  const allowed = new Set(["@nebula/sdk", ...KIT_SPECIFIERS]);
+  const o = join(dist, "all");
+  for (const d of exts) {
+    const out = join(o, d);
+    await buildExt("extensions/" + d, root, { outDir: out });
+    const js = readFileSync(join(out, "index.js"), "utf8");
+    const bare = [...js.matchAll(/^(?:import|export)\s*(?:[^"'`;\n]*?from\s*)?"([^"]+)"/gm)].map((m) => m[1]);
+    for (const b of bare) assert.ok(allowed.has(b), `${d} imports ${b}, which the import map does not supply`);
+    // markers of Preact's core and of the kit's private state: inlined only when the bundle holds its own copy
+    for (const marker of ["debounceRendering", "__PREACT_DEVTOOLS__", "nb-kit-private"]) assert.ok(!js.includes(marker), `${d} carries its own copy (${marker}); it must import preact and @nebula/ui through the import map`);
+  }
+});
