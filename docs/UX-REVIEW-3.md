@@ -1710,3 +1710,57 @@ None against pass 20.
 3. Contribution rows read as sentences (X25.p21-3).
 4. Remove person is on the Access person row (X25.p21-5).
 5. Zero serious axe, clean console, ratchet holds.
+
+## Pass 22 (2026-12-30)
+
+### Method and limits
+
+Build: main e77cd293, merged into this worktree and built here; my own real server with the center on (test mode off, auth on, fake data), plus a bare server for the brand-new administrator. Not the live site. One browser context at a time (a test batch was running); no test group was run. Walked at 1440 light, 1440 dark and 390 (dark for the removal dialog). Packages for the center were built here, signed with a throwaway key.
+
+Not reachable, said plainly: the notice texts for `store.version_blocked`, `store.source_unreachable`, `notify.channel_no_recipients` and `audit.chain_broken` as an administrator sees them. They are sent only through notification channels, and a new workspace has none (Access > Notifications: "No channel extension is installed, so there is nowhere to send to yet"), so I could not make one arrive. I read their copy in `core/server/notify/notify.go`; it is plain (for example "Rows of the audit log may have been changed or removed outside the server. Ask the person who runs the server to run `nebula audit verify` and treat this as a security incident.") but I did not see any of them on a screen.
+
+### Metrics against pass 21
+
+| Measure | Pass 21 | Pass 22 |
+|---|---|---|
+| Median content ratio (74 screens) | 38% | 38%, no screen moved 3 points |
+| Jobs / Alerting / Center first-run at 1440 | 13% / 13% / 17% | 13% / 12% / 17% (bare server) |
+| Same at 390 | 38% / 38% / 45% | 39% / 36% / 45% |
+| Task steps, median (75 runs) | 2 | 2, none changed |
+| Task time, median | 351 ms | 318 ms |
+| Smallest target at 390 / 1440 | 40 px / 18 px | 40 px / 18 px |
+| Sweep, 80 loads (second administrator) | 0 axe | 0 axe, no sideways scroll, console clean |
+| Task failures | 0 | 1 in the full run (markdown panel "Apply" timed out under load); 0 on its own rerun |
+| Setup-person drill | 15/15 | 15/15 |
+
+### Findings (ranked)
+
+| Id | Severity | Rank | Where | What a user experiences | Evidence |
+|---|---|---|---|---|---|
+| X25.p22-1 | **major** | 1 | Remove person dialog, wrong password five times | The sixth try says "Too many wrong passwords in a row, so password checks are paused for this account. Try again in 16 minutes." That is plain, but it hides what it costs: the same counter locks the administrator's real sign-in. Signing in afterwards (right password) shows "Too many failed logins; try again later Wait or ask an admin to unlock the account." (a raw message with no stop, no time). The account was still locked about 40 minutes later (my own sign-in attempts while locked may have extended it). The dialog does not warn before the fifth try, "Check and continue" stays enabled with no countdown, and the minutes in the text do not tick down. A single administrator who mistypes in this dialog is out of the workspace. | shots/p22-02-remove-locked.jpg, shots/p22-03-signin-locked2.jpg, video/p22-remove-wrong-password-lockout.webm |
+| X25.p22-2 | minor | 2 | Sign-in, rate limit | "Too many login attempts Wait a minute." is two sentences run together (the hint is glued on with no stop), and it is the third different wording for a held-back sign-in (this one, the "locked" one above, and the dialog's). | shots/p22-04-signin-locked.jpg |
+| X25.p22-3 | minor | 3 | Center, right after Publish | The diff of the version just published says "First version of this extension: it needs a full read" and "Adds code that runs on the server" although 1.0.0 is published and a minute earlier the review of the same version said "Changed since 1.0.0: 2 kinds of change". The pass 21 wording "No comparison is available" is gone; the new wrong baseline is as misleading. | shots/p22-07-center-after-publish.jpg |
+| X25.p22-4 | minor | 4 | Home, brand-new administrator | The first sentence says "Nothing is known to be checked: no alert group is shared with you yet". For an administrator with no group at all, nothing exists to be shared; Alerting says the right thing ("Nothing is being checked because there is no rule group. Three steps set it up"). The viewer wording of pass 19 now reaches the person who has to set it up. | shots/p22-08-home-newadmin-light-1440.jpg |
+| X25.p22-5 | minor (gap) | 5 | Where system notices go | The four system notices (audit chain broken, source unreachable, version blocked, channel without recipients) are delivered only through notification channels. A workspace with no channel, which is every new one, shows an administrator nothing in the product for any of them, and the routing page only talks about "alerts and reports". Nothing on screen says whether system notices have a destination. | shots/p22-10-notifications.jpg |
+| X25.p22-6 | minor (gap) | 6 | Audit log state (no UI) | An administrator needs a visible place: `/healthz` says `degraded` and `GET /v1/audit/verify` exists, but there is no screen for the chain state, the last verify result with its date, the `degraded` word or the anchor setting. It belongs in Settings > Workspace (a "Security" row: Audit log: sound or broken, last checked, anchor on or off with the plain sentence that without an anchor the last cut cannot be seen) and as a banner on Home when the state is broken, because the notice may have no channel to arrive on (see p22-5). Anchor settings are operator config (`audit.anchor_file`, `audit.anchor_command`), so the screen shows them and says who changes them. | no screen to capture |
+| X25.p22-7 | nit | 7 | Trust key, a pasted secret key | The guard is the generic "That is not a minisign public key. Paste the whole .pub file..." The Center join form says "looks like a secret key" for the same paste; a secret pasted here deserves the same warning. | shots/p22-05-trust-bad.jpg |
+| X25.p22-8 | nit | 8 | Center review diff, limits | "Calls at the same time goes from 0 to 8" and (first version) "goes from 0 MB to 16 MB" read as if a limit of zero existed; "was not set" reads better. | shots/p22-06-center-review-110.jpg |
+
+### Checked and fine
+
+- **Remove person, counts:** "This will erase or hand over: 30 sign-ins, 1 API token, 1 feedback item, 1 private dashboard, 1 shared dashboard handed over. Shared content goes to the person you chose." is clear at 1440 and at 390 in dark, with large and with small counts; zero counts say "There is nothing stored about them to erase or hand over." The counts sit below the warning in small grey text; a reader skims past them (a nit, not a finding). The successor picker lists the other people, defaults to you, and lists no disabled person. Self-removal is refused with a reason before the dialog. At 390 the dialog fits with no sideways scroll, and after removal the page says "Removed viewer-one. What they owned that others use was handed over; what was only theirs is erased." Evidence: shots/p22-01-remove-counts-checked-dark-390.jpg, shots/p22-09-remove-done-390.jpg, shots/p22-11-remove-zero-checked-light-1440.jpg, video/p22-remove-person-390.webm. This closes the p21-5 gap.
+- **Trust key:** the real two-line .pub is accepted in the textarea, the table shows "Every extension (you trusted this key yourself)", a malformed key says what to paste. Closes p21-1.
+- **Center diff sentences:** data source type, query language, detector, server code and raised limits are all plain sentences now ("Adds a detector that looks for problems in your data: acme.spike."), and a queued version is compared with what is published at review time ("Changed since 1.0.0"). Closes p21-3 and p21-4. Notification, visualization and points rows I did not build.
+- **First run, brand-new administrator:** the setup-person drill is 15/15; the Alerting first-run card is 12% at 1440 and explains three steps.
+
+### Regressions
+
+None in product behaviour against pass 21. X25.p22-3 replaces the p21-2 wording with another wrong one.
+
+### Raised bar for pass 23
+
+1. A wrong-password limit in a confirmation dialog does not lock the sign-in, or says that it will before the last try, shows the time left and turns the button off; the sign-in message is a full sentence with the time (X25.p22-1, p22-2).
+2. A just published version keeps a correct baseline (X25.p22-3).
+3. The brand-new administrator is told to make a group, not that none is shared (X25.p22-4).
+4. An administrator can see the state of the audit log and the notices they would have missed, in the product (X25.p22-5, p22-6).
+5. Zero serious axe, clean console, ratchet holds, first-run at least 12% at 1440.
