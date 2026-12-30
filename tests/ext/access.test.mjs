@@ -144,6 +144,19 @@ test("X25.71: a 501 is one product sentence with no operation, milestone or doc 
   assert.doesNotMatch(p.text, /operation|milestone|PLAN|M3/i);
 });
 
+test("R152-01: a locked step-up says why and when to try again, in the server's wait, not the shared 60 second cap", async () => {
+  assert.match(M.plainError({ status: 429, code: "locked", wait: 840, retryAfter: 60 }).text, /Too many wrong passwords.*Try again in 14 minutes\./);
+  assert.match(M.plainError({ status: 429, code: "locked", wait: 30 }).text, /Try again in 1 minute\./);
+  assert.match(M.plainError({ status: 429, code: "locked" }).text, /Try again in a few minutes\./);
+  assert.doesNotMatch(M.plainError({ status: 429, code: "locked", wait: 840 }).text, /Too many requests|few seconds/, "not the generic rate sentence");
+  assert.equal(M.plainError({ status: 429, code: "rate_limited", retryAfter: 5 }).retryAfter, 5, "other 429 keep the shared wait");
+  // through the store: the Retry-After header of the dry run reaches the sentence the Remove person dialog shows
+  const ctx = { user: { id: "u_ann", roles: ["admin"], scopes: ["admin"] }, log: { warn() {} },
+    api: { fetch: async () => new Response(JSON.stringify({ code: "locked", message: "too many failed logins; try again later" }), { status: 429, headers: { "Retry-After": "900", "Content-Type": "application/json" } }) } };
+  const st = S.createStore(ctx);
+  await assert.rejects(() => st.removePerson("u_x", "pw", "u_ann", true), (e) => e.code === "locked" && /Try again in 15 minutes\./.test(e.text));
+});
+
 test("server refusals become plain sentences", () => {
   assert.match(M.plainError({ code: "escalation_refused" }).text, /cannot give access you do not have/);
   assert.match(M.plainError({ code: "last_admin" }).text, /without an administrator/);

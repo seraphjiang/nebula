@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -102,5 +103,74 @@ func TestDryRunMeetsTheHoldRulesAndTheLastAdministratorGuard(t *testing.T) {
 		if !userExists(e, id) {
 			t.Errorf("%s was removed by a refused call", id)
 		}
+	}
+}
+
+// R152-01: the step-up counts failures like a sign-in, and a locked account answers like the sign-in route does: 429 `locked` with Retry-After,
+// dry or real, even with the right password; it was a 500 before. The answer carries nothing that helps guessing.
+func TestStepUpLockoutAnswers429LikeSignIn(t *testing.T) {
+	e := newEnv(t, opts{})
+	admin := e.adminSession()
+	e.mkUser(admin, "pat", "editor")
+	patID := e.userID("pat")
+	del := func(pw, q string) resp {
+		return e.do("DELETE", "/v1/auth/users/"+patID+q, map[string]any{"password": pw}, admin.opts()...)
+	}
+	for i := 0; i < 5; i++ {
+		q := ""
+		if i%2 == 0 {
+			q = "?dryRun=true" // dry and real count the same
+		}
+		if r := del("wrong-password-"+strconv.Itoa(i), q); r.Status != 403 {
+			t.Fatalf("wrong password %d: %d %s", i, r.Status, r.Raw)
+		}
+	}
+	for _, q := range []string{"?dryRun=true", ""} {
+		r := del(adminPW, q)
+		if r.Status != 429 || r.code() != "locked" || r.Header.Get("Retry-After") == "" {
+			t.Fatalf("locked %q: %d %s retry-after %q", q, r.Status, r.Raw, r.Header.Get("Retry-After"))
+		}
+		if strings.Contains(string(r.Raw), "step_up") || strings.Contains(strings.ToLower(string(r.Raw)), "root") {
+			t.Errorf("the answer says more than the sign-in does: %s", r.Raw)
+		}
+	}
+	login := e.do("POST", "/auth/login", map[string]string{"username": "root", "password": adminPW})
+	if login.Status != 429 || login.Header.Get("Retry-After") == "" {
+		t.Fatalf("sign-in of the same account: %d", login.Status)
+	}
+	if !userExists(e, patID) {
+		t.Fatal("a locked call removed the person")
+	}
+}
+
+// R152-01 (a): the last administrator guard answers before any row that says "ok": the log reads denied, never ok then failed.
+func TestLastAdministratorRefusalWritesNoOkRow(t *testing.T) {
+	e := newEnv(t, opts{})
+	e.adminSession()
+	ctx := context.Background()
+	if _, err := e.s.CreateUser(ctx, "acme", "ed", "a-long-password-ed", []string{"editor"}); err != nil {
+		t.Fatal(err)
+	}
+	actor := tenant.Principal{TenantID: "acme", UserID: "ghost", Scopes: []string{"admin"}, AuthMethod: tenant.AuthSession}
+	if _, err := e.s.RemoveUser(ctx, actor, e.userID("root"), e.userID("ed"), false); err == nil {
+		t.Fatal("the last administrator was removed")
+	}
+	rec, _ := e.s.cfg.Audit.(*recAudit)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	var denied int
+	for _, en := range rec.es {
+		if en.Action != "access.user.delete" {
+			continue
+		}
+		if en.Outcome == "ok" || en.Outcome == "failed" {
+			t.Errorf("a row says %s for a refused removal", en.Outcome)
+		}
+		if en.Outcome == "denied" {
+			denied++
+		}
+	}
+	if denied != 1 {
+		t.Errorf("denied rows: %d", denied)
 	}
 }

@@ -28,7 +28,8 @@ export function createStore(ctx: ExtensionContext) {
     try { j = (await r.json()) as Json; } catch { /* no JSON body */ }
     if (!r.ok) {
       const e = (j.error && typeof j.error === "object" ? j.error : j) as Json;
-      throw failedRequest(r, e, { rawCode: true });
+      const wait = Number(r.headers?.get("Retry-After"));
+      throw Object.assign(failedRequest(r, e, { rawCode: true }), r.status === 429 && Number.isFinite(wait) && wait > 0 ? { wait } : {}); // R152-01: the whole wait of a lockout (the shared parser stops at 60 s)
     }
     return j as T;
   };

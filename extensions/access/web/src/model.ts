@@ -233,6 +233,10 @@ export function plainError(e: unknown): Plain {
   const x = (e ?? {}) as { code?: string; message?: string; hint?: string; status?: number };
   const code = x.code ?? "";
   const hint = x.hint ? " " + x.hint : "";
+  if (code === "locked") { // R152-01: too many wrong passwords (the sign-in lockout counts the password check of a removal too); say when to try again
+    const w = (e as { wait?: number }).wait, mins = w ? Math.max(1, Math.ceil(w / 60)) : 0;
+    return { code, field: "form", text: "Too many wrong passwords in a row, so password checks are paused for this account. " + (mins ? `Try again in ${mins} ${mins === 1 ? "minute" : "minutes"}.` : "Try again in a few minutes.") };
+  }
   const rl = rateLimited(e); if (rl) return { code, field: "form", text: rl.text, retryAfter: rl.retryAfter }; // R126-02
   if (x.status === 501 || code === "not_implemented") return { code: "not_implemented", field: "form", text: "This is not available on this server yet. Ask your administrator." };
   switch (code) {

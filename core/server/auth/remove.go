@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"strings"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
@@ -27,6 +29,12 @@ func (s *Service) ConfirmPassword(ctx context.Context, p tenant.Principal, passw
 		return apierr.Forbidden("step_up_unavailable", "this account has no local password to confirm with", "Ask an administrator with a local password to remove the person.")
 	}
 	if _, err := s.Login(ctx, p.TenantID, u.Username, password); err != nil {
+		var le lockedError
+		if errors.As(err, &le) { // the same answer as the sign-in route: 429 `locked` with the wait, and nothing that helps guessing (R152-01)
+			e := apierr.New(http.StatusTooManyRequests, "locked", "too many failed logins; try again later", "Wait or ask an admin to unlock the account.")
+			e.RetryAfter = le.until.Sub(s.now()) + time.Second
+			return e
+		}
 		if errors.Is(err, errBadLogin) {
 			return apierr.Forbidden("step_up_required", "confirm your identity again with your own current password", "Enter your password and try again.")
 		}
@@ -117,10 +125,10 @@ func (s *Service) RemoveUser(ctx context.Context, actor tenant.Principal, id, su
 	if err := s.holdsTargetQ(ctx, s.db, actor, su); err != nil { // the actor cannot hand content to someone who holds more than they do
 		return nil, deny(err, "successor_escalation")
 	}
+	if err := s.guardRemoval(ctx, actor.TenantID, id); err != nil { // the last administrator guard, before any row that says "ok" (the real removal meets it again under its lock)
+		return nil, deny(err, "last_admin")
+	}
 	if dry {
-		if err := s.guardRemoval(ctx, actor.TenantID, id); err != nil { // the last administrator guard, the same one the real call meets
-			return nil, deny(err, "last_admin")
-		}
 		if strings.Contains(u.Username, "@") {
 			ctx = tenant.WithAddresses(ctx, []string{u.Username})
 		}

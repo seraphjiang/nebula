@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Removing a person (R152-01): five wrong passwords at the confirmation step now lock it like a sign-in (429 `locked` with the wait, shown in the Remove person dialog) instead of an internal error; a refused removal of the last administrator leaves one denied row in the audit log, not ok then failed.
 - Removing a person (R150-01): the dry run now runs every check of the real removal (yourself, the successor, what you are allowed to remove, the last administrator, your password with its lockout) and answers with counts of what would be erased or handed over, numbers only. The real call answers with the same counts (200, was 204).
 - Privacy (R151-01): removing a person no longer touches queued or sent notification messages that only look like their address (spat@... or pat@...net); a message with several recipients keeps the others.
 - Privacy (R149-01): removing a person now also takes their id and their sign-in address out of every notification channel allowlist of their workspace, suppresses queued messages to that address and drops its rate records; a channel left with no recipient is reported to the administrators. The check that lists the places that can hold a person is wider and the new places are explained in docs/PRIVACY.md.
