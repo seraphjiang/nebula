@@ -18,16 +18,19 @@ export type Access = {
 const TYPE = "nebula.dashboards.dashboard";
 export const accessPath = (id: string) => `/v1/resources/${TYPE}/${encodeURIComponent(DASH_PREFIX + id)}`;
 
+/** The dialog builds its own sentence (and its own hint for an add that was refused), so the server's hint is not carried: the status and the Retry-After still are. */
+const noHint = (j: { message?: string; code?: string }) => ({ message: j.message, code: j.code });
+
 export async function readAccess(ctx: ExtensionContext, id: string): Promise<Access> {
   const r = await ctx.api.fetch(accessPath(id) + "/access");
-  if (!r.ok) throw failedRequest(r, (await r.json().catch(() => ({}))) as { message?: string });
+  if (!r.ok) throw failedRequest(r, noHint((await r.json().catch(() => ({}))) as { message?: string }));
   return (await r.json()) as Access;
 }
 
 async function call(ctx: ExtensionContext, method: string, url: string, body?: unknown): Promise<Access> {
   const r = await ctx.api.fetch(url, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = (await r.json().catch(() => ({}))) as Access & { message?: string };
-  if (!r.ok) throw failedRequest(r, j);
+  if (!r.ok) throw failedRequest(r, noHint(j));
   return j;
 }
 
