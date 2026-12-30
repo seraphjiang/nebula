@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -98,6 +99,7 @@ type db struct {
 	// mirror, when set, receives the security-relevant rows (see mirroredKinds) after they are stored, so a tenant administrator reads them
 	// in the platform audit log (R142-02). Its error fails an auditErr caller (model_egress), never an audit caller that ignores the result.
 	mirror func(ctx context.Context, tenantID, userID, sessionID, kind string, detail map[string]any) error
+	log    *slog.Logger
 }
 
 // mirroredKinds are the agent audit kinds copied to the platform audit log. model_call, tool_call, session_created and run_cancel_requested
@@ -214,7 +216,9 @@ func (d *db) messages(ctx context.Context, s *sessionRow) ([]Msg, error) {
 // audit appends one row to the hash chained, append-only audit table. Callers that gate an action on the row
 // (model_egress) must use auditErr and refuse on error; the others ignore the result.
 func (d *db) audit(ctx context.Context, now time.Time, tenantID, userID, sessionID, kind string, detail map[string]any) {
-	_ = d.auditErr(ctx, now, tenantID, userID, sessionID, kind, detail)
+	if err := d.auditErr(ctx, now, tenantID, userID, sessionID, kind, detail); err != nil && d.log != nil {
+		d.log.Error("agent audit row lost", "kind", kind, "session", sessionID, "tenant", tenantID, "err", err) // R146-02: never silent
+	}
 }
 
 func (d *db) auditErr(ctx context.Context, now time.Time, tenantID, userID, sessionID, kind string, detail map[string]any) error {

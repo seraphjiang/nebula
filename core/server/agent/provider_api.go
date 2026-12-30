@@ -88,10 +88,13 @@ func (s *Service) putProviderKey(ctx context.Context, r *httpapi.Request) (any, 
 	if r.DryRun {
 		return map[string]any{"keySecret": name, "keyStored": true}, nil
 	}
+	// R146-02: the row first. No row, no stored key; a failed store afterwards leaves a row that says what was attempted, never a key without a row.
+	if err := s.auditKey(ctx, "provider_key_set", name); err != nil {
+		return nil, err
+	}
 	if err := st.Put(ctx, name, map[string]string{"apiKey": body.APIKey}); err != nil {
 		return nil, err
 	}
-	s.auditKey(ctx, "provider_key_set", name)
 	return map[string]any{"keySecret": name, "keyStored": true}, nil
 }
 
@@ -101,17 +104,21 @@ func (s *Service) deleteProviderKey(ctx context.Context, r *httpapi.Request) (an
 		return nil, err
 	}
 	name := s.keySecretName(ctx)
+	if err := s.auditKey(ctx, "provider_key_deleted", name); err != nil {
+		return nil, err
+	}
 	if err := st.Delete(ctx, name); err != nil {
 		return nil, err
 	}
-	s.auditKey(ctx, "provider_key_deleted", name)
 	return nil, nil
 }
 
-func (s *Service) auditKey(ctx context.Context, kind, name string) {
-	if p, ok := tenant.PrincipalFrom(ctx); ok {
-		s.db.audit(ctx, s.cfg.Now(), p.TenantID, p.UserID, "", kind, map[string]any{"keySecret": name})
+func (s *Service) auditKey(ctx context.Context, kind, name string) error {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return apierr.Unauthorized("missing or invalid credentials")
 	}
+	return s.auditStrict(ctx, p.TenantID, p.UserID, "", kind, map[string]any{"keySecret": name})
 }
 
 // providerHost names the destination host of the tenant's model calls for the audit row (never a key or a path).

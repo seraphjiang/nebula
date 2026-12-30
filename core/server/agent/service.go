@@ -121,7 +121,7 @@ func New(dir string, cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &db{sql: sdb, mirror: cfg.AuditMirror}
+	d := &db{sql: sdb, mirror: cfg.AuditMirror, log: cfg.Log}
 	if err := d.expireStale(context.Background(), cfg.Now()); err != nil {
 		sdb.Close()
 		return nil, err
@@ -326,6 +326,11 @@ func (s *Service) resolveApproval(ctx context.Context, r *httpapi.Request) (any,
 			}
 			continue
 		}
+		// R146-02: a decision that lets a tool run is recorded first; no row, no decision (the approval stays pending and expires). A race lost
+		// afterwards leaves one extra row of the same decision.
+		if err := s.auditStrict(ctx, a.TenantID, a.UserID, a.SessionID, "approval_resolved", map[string]any{"approvalId": a.ID, "tool": a.Tool, "decision": want, "scope": scope}); err != nil {
+			return nil, err
+		}
 		ok, err := s.db.transitionApproval(ctx, a.ID, a.TenantID, want, scope, a.UserID, now)
 		if err != nil {
 			return nil, err
@@ -333,7 +338,6 @@ func (s *Service) resolveApproval(ctx context.Context, r *httpapi.Request) (any,
 		if !ok {
 			continue // lost a race, re-read the winner
 		}
-		s.db.audit(ctx, now, a.TenantID, a.UserID, a.SessionID, "approval_resolved", map[string]any{"approvalId": a.ID, "tool": a.Tool, "decision": want, "scope": scope})
 		if want == "approved" && scope == "session" {
 			if err := s.db.allowTool(ctx, sess, a.Tool); err != nil {
 				return nil, err

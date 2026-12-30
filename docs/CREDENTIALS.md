@@ -87,10 +87,10 @@ These events are rows of the platform audit log (`GET /v1/audit`: hash chained, 
 |---|---|---|
 | `datasource.create`, `datasource.update`, `datasource.delete` | the change | the row is written before the change commits; if it cannot be written the change is refused (503 `audit_unavailable`) |
 | `datasource.query` | every query call (outcome `ok`, or `failed` for an invalid query or a run error) | best effort, logged loudly if lost |
-| `datasource.query.denied` | token allowlist denial, cost guard or rate denial | never dropped on purpose; the row is written before the 403 or 429 is returned |
+| `datasource.query.denied` | token allowlist denial (also on the language path, where the caller sees 404; at most 20 rows per principal and minute, the next minute's row counts what was left out), cost guard or rate denial | never dropped on purpose; the row is written before the 403 or 429 is returned |
 | `datasource.test` | the connection test | as a query row |
 | `queryengine.query` | every request through the query engine (modes `engine` and `shadow` of `POST /v1/query`) | as a query row |
-| `agent.model_egress`, `agent.provider_key_set`, `agent.provider_key_deleted`, `agent.approval_*`, `agent.mcp_server_put`, `agent.mcp_server_delete`, `agent.mcp_proxy` | the event | copied from agent.db when the row is written; `model_egress` still fails closed (no row, no call) |
+| `agent.model_egress`, `agent.provider_key_set`, `agent.provider_key_deleted`, `agent.approval_*`, `agent.mcp_server_put`, `agent.mcp_server_delete`, `agent.mcp_proxy` | the event | copied from agent.db when the row is written; `model_egress`, provider key set and delete, MCP server put and delete and `approval_resolved` fail closed (no row, no change: 503 `audit_unavailable`); a lost copy of any other kind is logged as `agent audit row lost` |
 
 A row carries the actor, tenant, datasource id and type, source (`rest`, `mcp`, `agent`, `automation`), the authentication method and token id when a token was used, the row count, duration and result. It never carries the query text (a query may hold a secret or personal data) but only `queryHash` (first 12 hex digits of its sha256) and `queryLen`, never a credential or a provider key (only the vault secret name), and MCP server URLs are cut to scheme, host and path. Shadow runs, health refreshes and the agent's `model_call`, `tool_call` and `session_created` rows are not copied (they would multiply the volume without a change of trust; agent.db keeps them).
 
