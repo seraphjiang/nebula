@@ -50,6 +50,22 @@ test.describe("Jobs extension", () => {
     await context.close();
   });
 
+  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
+    test(`X25 first-run bar: the empty Jobs page is one card with three steps, the main action first (${width} px, ${scheme})`, async ({ browser }, testInfo) => {
+      const { page, context } = await open(browser, "/jobs", width, scheme);
+      const card = page.getByTestId("empty");
+      await expect(card.locator("ol > li")).toHaveCount(3);
+      await expect(card.getByRole("button").first()).toHaveText("Open Workflows"); // the primary action is on step 1
+      await expect(card.getByTestId("first-counts")).toContainText("You can see 0 jobs now");
+      const box = await card.boundingBox(); // the card fills the width and holds the steps inside it
+      expect(box.width).toBeGreaterThan(width * 0.5);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await testInfo.attach(`jobs-first-run-${width}-${scheme}.png`, { body: await page.screenshot(), contentType: "image/png" });
+      await checkA11y(page, testInfo);
+      await context.close();
+    });
+  }
+
   test("X25.p14-3: a replaced job says it ended and links to the live one, shows its identity by name, and keeps the kind on its own line at 390", async ({ browser }, testInfo) => {
     const { page, context } = await open(browser, "/", 390);
     const base = { name: "Alert checks: Checkout health", kind: "alert_eval", hash: "h", schedules: [{ type: "interval", everySec: 60 }], identity: { type: "service_identity", id: "si_abcdefghijklmnopqrstuvwxyz" } };

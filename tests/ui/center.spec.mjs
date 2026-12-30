@@ -91,7 +91,23 @@ test.describe("Extension center", () => {
       await expect(o.page.getByTestId("center-status-text")).toContainText("open the Store on the Extensions page"); // X25.p12-08, X25.p14-10: the way out of the dead end
       await expect(o.page.getByRole("heading", { name: "Publish extensions" })).toBeVisible();
       await expect(o.page.getByRole("tab")).toHaveCount(0);
+      // X25 first-run bar: the three states in one card, the main action (the Store) on the first
+      const card = o.page.getByTestId("center-first");
+      await expect(card.locator("ol > li")).toHaveCount(3);
+      await expect(card.getByRole("button").first()).toHaveText("Open the Store");
+      await expect(card.getByTestId("center-state-publish")).toContainText("Publishing is off");
+      await expect(card.getByTestId("center-state-review")).toContainText("Nothing is waiting");
+      await testInfo.attach("center-first-run-1440.png", { body: await o.page.screenshot(), contentType: "image/png" });
       await checkA11y(o.page, testInfo);
+      for (const [w, scheme] of [[390, "light"], [390, "dark"], [1440, "dark"]]) {
+        await o.page.setViewportSize({ width: w, height: w < 600 ? 844 : 900 }); await o.page.emulateMedia({ colorScheme: scheme });
+        await expect(card).toBeVisible();
+        expect(await o.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${w} ${scheme}: no sideways scroll`).toBe(true);
+        await testInfo.attach(`center-first-run-${w}-${scheme}.png`, { body: await o.page.screenshot(), contentType: "image/png" });
+        await checkA11y(o.page, testInfo);
+      }
+      await card.getByTestId("center-store").click();
+      await expect.poll(() => o.page.url()).toContain("/admin/extensions");
       await o.context.close();
     } finally { await off.stop(); }
   });

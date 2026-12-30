@@ -45,3 +45,15 @@
   .jb-cards .jb-acts { display: flex; gap: 8px; text-align: left !important; }
   .jb-cards .jb-acts .nb-btn, .jb-queue .nb-btn, .jb-presets .nb-btn { min-height: 40px; }
 }
+
+/* X25 first-run bar: the card with its three steps when no job is visible yet (the same pattern as the Alerting first-run card) */
+.jb-first { display: grid; gap: var(--nb-space-3, 12px); padding: var(--nb-space-5, 24px); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg, 12px); background: var(--nb-card, transparent); }
+.jb-first-h { margin: 0; font-size: var(--nb-text-xl); font-weight: 650; }
+.jb-first-lead { margin: 0; color: var(--nb-muted-fg); max-width: 75ch; }
+.jb-steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--nb-space-4, 16px); }
+.jb-step { counter-increment: s; display: grid; align-content: start; gap: 8px; padding: var(--nb-space-4, 16px); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-md, 8px); }
+.jb-step h3 { margin: 0; font-size: var(--nb-text-md); }
+.jb-step h3::before { content: counter(s) ". "; color: var(--nb-muted-fg); }
+.jb-step p { margin: 0; font-size: var(--nb-text-sm); }
+.jb-step button { justify-self: start; }
+@media (max-width: 760px) { .jb-steps { grid-template-columns: 1fr; } }

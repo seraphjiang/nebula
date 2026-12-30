@@ -1,6 +1,6 @@
 // The Jobs page: the list with the "needs a person" queue, and one job with its facts, actions and run history.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Alert, Badge, Button, Dialog, EmptyState, Icon, PageHeader, Skeleton } from "@nebula/ui";
+import { Alert, Badge, Button, Dialog, Icon, PageHeader, Skeleton } from "@nebula/ui";
 import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
@@ -61,6 +61,29 @@ function ApproveDialog({ job, api, onClose, onDone }: { job: Job | null; api: Ap
   );
 }
 
+// ---------- first run ----------
+
+/** X25 first-run bar: nothing scheduled yet. One card with three cells (make it, schedule it, watch it here), the main action on the first, and what this page can see right now beside the last. */
+function FirstRun({ nav, health }: { nav: Nav; health: Health }) {
+  const clock = !health.state || health.state === "ok" ? "The clock that starts jobs is running." : "The clock that starts jobs is not running well; see the notice above.";
+  return (
+    <section class="jb-first" data-testid="empty" aria-labelledby="jb-first-h">
+      <h2 id="jb-first-h" class="jb-first-h">No jobs you can see yet</h2>
+      <p class="jb-first-lead">A job runs something on its own, such as a workflow every night. This list shows the jobs you may see. A job that someone else owns and has not shared with you does not appear here, even while it runs.</p>
+      <ol class="jb-steps" data-testid="first-steps">
+        <li class="jb-step"><h3>Make a workflow</h3>
+          <p>A job starts a workflow or a report on a schedule. Start with a workflow: a few steps, such as a query and a message.</p>
+          <Button size="sm" onClick={() => nav.go("/workflows")} data-testid="first-workflows">Open Workflows</Button></li>
+        <li class="jb-step"><h3>Schedule it</h3>
+          <p>On the workflow page, choose Schedule: when it runs, who it runs as and how often to try again if it fails. Someone may have to approve it before it starts. You can pause it later, with a reason.</p></li>
+        <li class="jb-step"><h3>Watch it here</h3>
+          <p data-testid="first-counts">You can see 0 jobs now: 0 running on schedule, 0 paused, 0 waiting for approval.</p>
+          <p class="jb-note">{clock} Alert checks, reports and workflows that run on a schedule all appear here, each with when it runs next and how its last run went.</p></li>
+      </ol>
+    </section>
+  );
+}
+
 // ---------- list ----------
 
 export function JobsList({ api, nav }: { api: Api; nav: Nav }) {
@@ -95,7 +118,7 @@ export function JobsList({ api, nav }: { api: Api; nav: Nav }) {
                   </li>))}</ul>
               </section>
             )}
-            {!jobs.length ? <div data-testid="empty"><EmptyState icon="clock" title="No jobs you can see yet" description="A job runs something on its own, such as a workflow every night. This list shows the jobs you may see. A job that someone else owns and has not shared with you does not appear here, even while it runs." /></div> : (
+            {!jobs.length ? <FirstRun nav={nav} health={health} /> : (
               <div class="jb-scroll jb-cards" tabIndex={0} role="region" aria-label="Jobs">
                 <table class="jb-table" data-testid="jb-table"><caption class="nb-sr">Jobs, their state, when they run next and how the last run went</caption>
                   <thead><tr><th scope="col">Job</th><th scope="col">State</th><th scope="col">When</th><th scope="col">Next run</th><th scope="col">Last run</th></tr></thead>

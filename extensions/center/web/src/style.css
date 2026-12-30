@@ -66,3 +66,15 @@
 .ce-pre { margin: 4px 0; padding: 6px 8px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius); background: var(--nb-muted, transparent); font-family: var(--nb-font-mono, monospace); font-size: var(--nb-text-xs); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .ce-pre:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 .ce-stmts > li { border: 1px solid var(--nb-border); border-radius: var(--nb-radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+
+/* X25 first-run bar: the card with the three states of an instance that does not publish (the same pattern as the Alerting first-run card) */
+.ce-first { display: grid; gap: var(--nb-space-3, 12px); padding: var(--nb-space-5, 24px); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg, 12px); background: var(--nb-card, transparent); }
+.ce-first-h { margin: 0; font-size: var(--nb-text-xl); font-weight: 650; }
+.ce-first-lead { margin: 0; color: var(--nb-muted-fg); max-width: 75ch; }
+.ce-steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--nb-space-4, 16px); }
+.ce-step { counter-increment: s; display: grid; align-content: start; gap: 8px; padding: var(--nb-space-4, 16px); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-md, 8px); }
+.ce-step h3 { margin: 0; font-size: var(--nb-text-md); }
+.ce-step h3::before { content: counter(s) ". "; color: var(--nb-muted-fg); }
+.ce-step p { margin: 0; font-size: var(--nb-text-sm); }
+.ce-step button { justify-self: start; }
+@media (max-width: 760px) { .ce-steps { grid-template-columns: 1fr; } }
