@@ -271,8 +271,12 @@ func verifyForTenant(ctx context.Context, al *audit.Log, tn string) (any, error)
 	if err != nil {
 		return nil, apierr.Internal()
 	}
+	notes := res.Notes
+	if notes == nil {
+		notes = []string{} // the spec says an array: a nil slice would answer null
+	}
 	out := map[string]any{"state": res.State, "checkedAt": res.At, "full": res.Full, "anchor": res.Anchor, "checkpointKeyed": res.Keyed,
-		"anchorGaps": res.Gaps, "anchorBehind": res.Behind, "anchorFailures": res.Failures, "notes": res.Notes}
+		"anchorGaps": res.Gaps, "anchorBehind": res.Behind, "anchorFailures": res.Failures, "notes": notes}
 	if res.State == audit.StateBroken {
 		out["kind"] = res.Kind
 		out["reason"] = verifyKinds[res.Kind]
