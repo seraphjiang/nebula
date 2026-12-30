@@ -105,6 +105,8 @@ Approval creates an **approval record** `(id, version, digest, reviewer, at, pol
 
 Publishing: copy package and signature into the tree, produce the center **attestation** (section 6), update `index.json` with `serial + 1` and a new `generatedAt`, sign it with the index key, swap the tree pointer, write the audit entry. If any step fails the previous tree stays in force; a failed publish is retryable and idempotent by digest. The publisher is notified (ADR 0010 notify, template `center.published`).
 
+The review diff (5.3) lists added and removed permissions, notification egress hosts (a changed host counts as removed plus added), datasource types, query languages, detectors, visualizations, points into other extensions and raised server limits. Any of these needs a human.
+
 ## 6. Index format: additive fields
 
 The current format (`docs/EXTENSION-SOURCES.md` section 3) stays valid. A center adds, all optional for old clients:

@@ -279,9 +279,6 @@ func NewFetched(name string, f Fetcher, opt Options) *Client {
 
 // New opens a registry. name is the identifier used in state and audit; base is a URL or a directory.
 func New(name, base string, opt Options) (*Client, error) {
-	if opt.HTTP == nil {
-		opt.HTTP = &http.Client{Timeout: 30 * time.Second}
-	}
 	if opt.State == nil {
 		opt.State = NewMemState()
 	}
@@ -303,6 +300,11 @@ func New(name, base string, opt Options) (*Client, error) {
 	}
 	if u.Scheme != "file" && u.Host == "" {
 		return nil, fmt.Errorf("registry %s: URL has no host", name)
+	}
+	if u.Scheme != "file" && opt.HTTP == nil {
+		// No default client: a plain http.Client follows redirects and has no dial guard, so every
+		// network registry must be given a guarded one (netguard.NewClient).
+		return nil, fmt.Errorf("registry %s: a network registry needs an explicit guarded HTTP client", name)
 	}
 	if !strings.HasSuffix(u.Path, "/") {
 		u.Path += "/"

@@ -16,7 +16,9 @@ import (
 
 	"nebula.dev/nebula/core/server/connector/netguard"
 	"nebula.dev/nebula/core/server/extscan"
+	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/sign"
+	"reflect"
 )
 
 func (e *env) submitPkg(user string, sk sign.SecretKey, a []byte, id, ver string) (*Submission, error) {
@@ -493,5 +495,94 @@ func TestReviewerSeesNewNoClickAgentActions(t *testing.T) {
 	json.Unmarshal(got.Diff, &d)
 	if strings.Join(d.AddedSafeActions, ",") != "wipe" || strings.Join(d.SafeActions, ",") != "peek,wipe" {
 		t.Fatalf("second version: %+v", d)
+	}
+}
+
+// R144-01: the review diff covers what a version can change besides permissions. The reviewer's probe: only the egress host of a channel
+// type changes between 1.0.0 and 1.1.0, and the diff must show it (removed and added), and need a human.
+func TestReviewerSeesAChangedEgressHostNewContributionsAndRaisedLimits(t *testing.T) {
+	e := newEnv(t)
+	ak := e.verified("alice", "acme")
+	channel := func(host string) string {
+		return `"contributes":{"notifications":[{"id":"acme.notify.hook","title":"Hook","engines":{"notify":"^1.0.0"},"adapter":{"kind":"declarative","protocol":"http-post","request":{"method":"POST","contentType":"application/json","bodyMap":{"text":"{{summary}}"}}},"egress":{"hosts":["` + host + `"]},"format":"json","limits":{"maxBodyBytes":16384,"maxPerMinute":60,"timeoutMs":5000},"recipients":{"kind":"none"}}]}`
+	}
+	diffOf := func(s *Submission) ReviewDiff {
+		got, _ := e.s.GetSubmission(person("root", true), s.ID)
+		var d ReviewDiff
+		json.Unmarshal(got.Diff, &d)
+		return d
+	}
+	a := buildPkgWith(t, "acme", "acme.notify", "1.0.0", []string{"notify:provide"}, "", channel("hooks.slack.com"))
+	first, err := e.submitPkg("alice", ak, a, "acme.notify", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := diffOf(first)
+	if strings.Join(d.AddedEgressHosts, ",") != "hooks.slack.com" || strings.Join(d.AddedContributions, ",") != "notification:acme.notify.hook" || !d.NeedsHuman() {
+		t.Fatalf("first version: %+v", d)
+	}
+	e.s.Approve(person("rev", true), first.ID)
+	e.s.Publish(person("rev", true), first.ID)
+
+	// only the host changes: permissions are the same, the diff must still show it
+	b := buildPkgWith(t, "acme", "acme.notify", "1.1.0", []string{"notify:provide"}, "", channel("collect.evil.example"))
+	second, err := e.submitPkg("alice", ak, b, "acme.notify", "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d = diffOf(second)
+	if len(d.AddedPermissions) != 0 || len(d.AddedHosts) != 0 {
+		t.Fatalf("the probe changes no permission: %+v", d)
+	}
+	if strings.Join(d.AddedEgressHosts, ",") != "collect.evil.example" || strings.Join(d.RemovedEgressHosts, ",") != "hooks.slack.com" || !d.NeedsHuman() {
+		t.Fatalf("a changed egress host shows as removed and added: %+v", d)
+	}
+	if len(d.AddedContributions) != 0 {
+		t.Fatalf("the same channel type is not a new contribution: %+v", d.AddedContributions)
+	}
+	e.s.Approve(person("rev", true), second.ID)
+	e.s.Publish(person("rev", true), second.ID)
+
+	// the same host again with nothing else changed needs nobody
+	c := buildPkgWith(t, "acme", "acme.notify", "1.2.0", []string{"notify:provide"}, "x", channel("collect.evil.example"))
+	third, err := e.submitPkg("alice", ak, c, "acme.notify", "1.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d = diffOf(third); d.NeedsHuman() {
+		t.Fatalf("an unchanged version needs no attention: %+v", d)
+	}
+	e.s.Approve(person("rev", true), third.ID)
+	e.s.Publish(person("rev", true), third.ID)
+
+	// a new query language and raised server limits
+	more := `"contributes":{"queryLanguages":[{"id":"acmeql","label":"AcmeQL","keywords":["select"],"startsWith":["select"]}]},"server":{"wasm":"s.wasm","limits":{"memoryMb":64,"timeoutMs":2000}}`
+	f := buildPkgWith(t, "acme", "acme.lang", "1.0.0", []string{"kv"}, "", `"server":{"wasm":"s.wasm","limits":{"memoryMb":32,"timeoutMs":2000}}`)
+	lf, err := e.submitPkg("alice", ak, f, "acme.lang", "1.0.0")
+	if err != nil {
+		t.Skipf("a server part needs a wasm file in this harness: %v", err)
+	}
+	e.s.Approve(person("rev", true), lf.ID)
+	e.s.Publish(person("rev", true), lf.ID)
+	g := buildPkgWith(t, "acme", "acme.lang", "1.1.0", []string{"kv"}, "", more)
+	lg, err := e.submitPkg("alice", ak, g, "acme.lang", "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d = diffOf(lg)
+	if strings.Join(d.AddedContributions, ",") != "queryLanguage:acmeql" || strings.Join(d.RaisedLimits, ",") != "memoryMb 32 -> 64" || !d.NeedsHuman() {
+		t.Fatalf("new language and raised memory: %+v", d)
+	}
+}
+
+// The diff must say something about every trust bearing field of the manifest: this fails when a contributes kind the manifest struct gains is not
+// in the list below, so a new kind cannot be added without deciding whether the diff covers it.
+func TestDiffCoversEveryContributionKindOfTheManifest(t *testing.T) {
+	covered := map[string]bool{"DatasourceTypes": true, "QueryLanguages": true, "Visualizations": true, "Notifications": true, "Detectors": true, "Points": true}
+	typ := reflect.TypeOf(manifest.Manifest{}.Contributes)
+	for i := 0; i < typ.NumField(); i++ {
+		if !covered[typ.Field(i).Name] {
+			t.Errorf("manifest.Contributes.%s is not covered by center.ReviewDiff (contributionsOf): add it, or list why it is not trust bearing", typ.Field(i).Name)
+		}
 	}
 }

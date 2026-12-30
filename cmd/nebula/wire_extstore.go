@@ -194,7 +194,7 @@ func init() {
 						if !ok || name == "" || name == "local" {
 							return nil, fmt.Errorf("--registry %q: want name=URL (the name 'local' is reserved)", spec)
 						}
-						c, err := registry.New(name, u, registry.Options{IndexKeys: ring, AllowUnsignedIndex: allowUnsignedIndex, State: st})
+						c, err := registry.New(name, u, registry.Options{HTTP: netguard.NewClient(netguard.Options{Timeout: 30 * time.Second}), IndexKeys: ring, AllowUnsignedIndex: allowUnsignedIndex, State: st})
 						if err != nil {
 							return nil, err
 						}
