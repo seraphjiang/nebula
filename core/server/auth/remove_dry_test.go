@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -106,7 +107,7 @@ func TestDryRunMeetsTheHoldRulesAndTheLastAdministratorGuard(t *testing.T) {
 	}
 }
 
-// R152-01: the step-up counts failures like a sign-in, and a locked account answers like the sign-in route does: 429 `locked` with Retry-After,
+// R152-01: the step-up counts failures (p22-1: on its own counter), and a locked confirmation answers like the sign-in route does: 429 `locked` with Retry-After,
 // dry or real, even with the right password; it was a 500 before. The answer carries nothing that helps guessing.
 func TestStepUpLockoutAnswers429LikeSignIn(t *testing.T) {
 	e := newEnv(t, opts{})
@@ -134,9 +135,9 @@ func TestStepUpLockoutAnswers429LikeSignIn(t *testing.T) {
 			t.Errorf("the answer says more than the sign-in does: %s", r.Raw)
 		}
 	}
-	login := e.do("POST", "/auth/login", map[string]string{"username": "root", "password": adminPW})
-	if login.Status != 429 || login.Header.Get("Retry-After") == "" {
-		t.Fatalf("sign-in of the same account: %d", login.Status)
+	// p22-1: the lock is the confirmation's own; signing in as the same account still works
+	if r := e.do("POST", "/auth/login", map[string]string{"username": "root", "password": adminPW}); r.Status != 200 {
+		t.Fatalf("sign-in of the same account while the confirmation is locked: %d", r.Status)
 	}
 	if !userExists(e, patID) {
 		t.Fatal("a locked call removed the person")
@@ -172,5 +173,117 @@ func TestLastAdministratorRefusalWritesNoOkRow(t *testing.T) {
 	}
 	if denied != 1 {
 		t.Errorf("denied rows: %d", denied)
+	}
+}
+
+// p22-1: the confirmation has its own counter and lock. Wrong step-up passwords lock only the step-up, tell how many tries are left, do not grow
+// the lock while it holds, end after their (shorter) time, and a success resets only the step-up counter.
+func TestStepUpHasItsOwnCounterAndLock(t *testing.T) {
+	e := newEnv(t, opts{})
+	admin := e.adminSession()
+	e.mkUser(admin, "pat", "editor")
+	patID := e.userID("pat")
+	del := func(pw string) resp {
+		return e.do("DELETE", "/v1/auth/users/"+patID+"?dryRun=true", map[string]any{"password": pw}, admin.opts()...)
+	}
+	for i := 0; i < 5; i++ {
+		r := del("wrong-" + strconv.Itoa(i))
+		left, ok := r.JSON["triesLeft"].(float64)
+		if r.Status != 403 || !ok || int(left) != 4-i {
+			t.Fatalf("wrong %d: %d %s", i, r.Status, r.Raw)
+		}
+	}
+	first := del(adminPW)
+	if first.Status != 429 || first.Header.Get("Retry-After") == "" {
+		t.Fatalf("locked: %d %s", first.Status, first.Raw)
+	}
+	var until1 int64
+	_ = e.s.db.QueryRow(`SELECT locked_until FROM stepup_failures`).Scan(&until1)
+	// attempts while locked (right or wrong) neither count nor extend it
+	e.clk.Add(2 * time.Minute)
+	for i := 0; i < 4; i++ {
+		if r := del("wrong-while-locked"); r.Status != 429 {
+			t.Fatalf("while locked: %d", r.Status)
+		}
+	}
+	var until2, fails int64
+	_ = e.s.db.QueryRow(`SELECT locked_until, failures FROM stepup_failures`).Scan(&until2, &fails)
+	if until2 != until1 || fails != 5 {
+		t.Fatalf("the lock moved: %d -> %d, failures %d", until1, until2, fails)
+	}
+	if r := e.do("GET", "/v1/auth/me", nil, admin.opts()...); r.Status != 200 {
+		t.Fatalf("the session: %d", r.Status)
+	}
+	if r := e.do("POST", "/auth/login", map[string]string{"username": "root", "password": adminPW}); r.Status != 200 {
+		t.Fatalf("sign-in: %d", r.Status)
+	}
+	// it ends on time (5 minutes from the fifth wrong password), and a right password then resets the counter
+	e.clk.Add(3*time.Minute + 5*time.Second)
+	if r := del(adminPW); r.Status != 200 {
+		t.Fatalf("after the lock: %d %s", r.Status, r.Raw)
+	}
+	var n int
+	_ = e.s.db.QueryRow(`SELECT COUNT(*) FROM stepup_failures`).Scan(&n)
+	if n != 0 {
+		t.Fatal("a successful confirmation left its counter")
+	}
+}
+
+func TestStepUpSuccessResetsOnlyItsOwnCounter(t *testing.T) {
+	e := newEnv(t, opts{})
+	admin := e.adminSession()
+	e.mkUser(admin, "pat", "editor")
+	patID := e.userID("pat")
+	for i := 0; i < 3; i++ { // three wrong sign-ins of root, three wrong confirmations
+		e.do("POST", "/auth/login", map[string]string{"username": "root", "password": "nope"})
+		e.do("DELETE", "/v1/auth/users/"+patID+"?dryRun=true", map[string]any{"password": "nope"}, admin.opts()...)
+	}
+	if r := e.do("DELETE", "/v1/auth/users/"+patID+"?dryRun=true", map[string]any{"password": adminPW}, admin.opts()...); r.Status != 200 {
+		t.Fatalf("%d %s", r.Status, r.Raw)
+	}
+	var login, step int
+	_ = e.s.db.QueryRow(`SELECT COALESCE(MAX(failures),0) FROM login_failures WHERE username='root'`).Scan(&login)
+	_ = e.s.db.QueryRow(`SELECT COUNT(*) FROM stepup_failures`).Scan(&step)
+	if login != 3 || step != 0 {
+		t.Fatalf("sign-in failures %d (want 3, untouched), step-up rows %d (want 0)", login, step)
+	}
+	// and the other way: a right sign-in does not reset the confirmation's count
+	for i := 0; i < 2; i++ {
+		e.do("DELETE", "/v1/auth/users/"+patID+"?dryRun=true", map[string]any{"password": "nope"}, admin.opts()...)
+	}
+	e.login("root", adminPW)
+	_ = e.s.db.QueryRow(`SELECT COALESCE(MAX(failures),0) FROM stepup_failures`).Scan(&step)
+	if step != 2 {
+		t.Fatalf("a sign-in reset the step-up counter: %d", step)
+	}
+	// five wrong sign-ins still lock sign-in (unchanged) and do not lock the confirmation
+	for i := 0; i < 5; i++ {
+		e.do("POST", "/auth/login", map[string]string{"username": "root", "password": "nope"})
+	}
+	if r := e.do("POST", "/auth/login", map[string]string{"username": "root", "password": adminPW}); r.Status != 429 {
+		t.Fatalf("sign-in lock: %d", r.Status)
+	}
+	if r := e.do("DELETE", "/v1/auth/users/"+patID+"?dryRun=true", map[string]any{"password": adminPW}, admin.opts()...); r.Status != 200 {
+		t.Fatalf("the sign-in lock reached the confirmation: %d", r.Status)
+	}
+}
+
+// A second wrong password that raced past the lock check (two requests at once) must not move a lock that is already running.
+func TestStepUpFailureWhileLockedDoesNotMoveTheLock(t *testing.T) {
+	e := newEnv(t, opts{})
+	admin := e.adminSession()
+	_ = admin
+	id := e.userID("root")
+	for i := 0; i < 5; i++ {
+		e.s.stepUpFailed(context.Background(), "acme", id)
+	}
+	var until1 int64
+	_ = e.s.db.QueryRow(`SELECT locked_until FROM stepup_failures`).Scan(&until1)
+	e.clk.Add(90 * time.Second)
+	e.s.stepUpFailed(context.Background(), "acme", id) // the raced attempt
+	var until2 int64
+	_ = e.s.db.QueryRow(`SELECT locked_until FROM stepup_failures`).Scan(&until2)
+	if until1 == 0 || until1 != until2 {
+		t.Fatalf("the lock moved: %d -> %d", until1, until2)
 	}
 }

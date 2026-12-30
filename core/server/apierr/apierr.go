@@ -21,7 +21,9 @@ type Error struct {
 	RequestID string   `json:"requestId,omitempty"`
 	// CorrelationID is the id of the user action that caused the call (X43.2); server minted or validated, never client text.
 	CorrelationID string `json:"correlationId,omitempty"`
-	Status        int    `json:"-"`
+	// TriesLeft, when set, says how many wrong tries remain before a lock (the confirmation step of removing a person); a number only.
+	TriesLeft *int `json:"triesLeft,omitempty"`
+	Status    int  `json:"-"`
 	// RetryAfter, when positive, is sent as the Retry-After header (whole seconds, rounded up).
 	RetryAfter time.Duration `json:"-"`
 }

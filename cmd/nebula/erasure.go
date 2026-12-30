@@ -58,6 +58,7 @@ var userDataClaims = map[string]string{
 	"auth.db/local_group_members.user_id":        hook + "auth",
 	"auth.db/local_groups.created_by":            kept + "attribution: who created the group",
 	"auth.db/login_failures.username":            hook + "auth",
+	"auth.db/stepup_failures.user_id":            hook + "auth",
 	"auth.db/oauth_codes.user_id":                hook + "auth",
 	"auth.db/sessions.user_id":                   hook + "auth",
 	"auth.db/tokens.owner_id":                    hook + "auth",

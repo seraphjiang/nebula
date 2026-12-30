@@ -138,4 +138,15 @@ INSERT INTO bindings(tenant_id, kind, principal, role, created_by, created_at)
   SELECT tenant_id, 'group', 'idp:' || grp, role, 'migration', CAST(strftime('%s','now') AS INTEGER) FROM group_roles;
 INSERT OR IGNORE INTO idp_groups(tenant_id, name, source, first_seen, last_seen)
   SELECT DISTINCT tenant_id, grp, 'declared', CAST(strftime('%s','now') AS INTEGER), CAST(strftime('%s','now') AS INTEGER) FROM group_roles;
+`, `
+-- R-p22-1: the step-up of removing a person has its own failure counter and lock, per signed-in user, apart from login_failures: wrong step-up
+-- passwords (which anyone holding only a stolen session can try) must never lock the real administrator out of signing in.
+CREATE TABLE stepup_failures (
+  tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  failures INTEGER NOT NULL,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  last_failure INTEGER NOT NULL,
+  PRIMARY KEY (tenant_id, user_id)
+);
 `}

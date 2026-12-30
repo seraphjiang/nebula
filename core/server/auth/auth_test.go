@@ -4,6 +4,8 @@ import (
 	"context"
 	"nebula.dev/nebula/core/server/tenant"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -609,5 +611,75 @@ func TestPrincipalAuthMethod(t *testing.T) {
 	// a token cannot mint tokens (decided by the method, not by a role called "token")
 	if r := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}}, withBearer(tok)); r.Status != 403 {
 		t.Fatalf("a token minted a token: %d", r.Status)
+	}
+}
+
+// The 429 answers of the sign-in route say how long to wait, in whole seconds, as the time that remains; attempts made while the lock holds neither
+// extend it nor move the number up.
+func TestSignInRetryAfterIsTheRemainingWaitAndNeverExtended(t *testing.T) {
+	e := newEnv(t, opts{mutate: func(c *Config, _ string) { c.IPLimit = 1000 }})
+	e.setup()
+	for i := 0; i < 5; i++ {
+		e.login("root", "wrong-password-"+string(rune('a'+i)))
+	}
+	retry := func() int {
+		_, r := e.login("root", adminPW)
+		n, err := strconv.Atoi(r.Header.Get("Retry-After"))
+		if r.Status != 429 || r.code() != "locked" || err != nil {
+			t.Fatalf("locked: %d %s retry-after %q", r.Status, r.Raw, r.Header.Get("Retry-After"))
+		}
+		return n
+	}
+	first := retry()
+	if first < 14*60 || first > 15*60+1 {
+		t.Fatalf("a 15 minute lock says %d seconds", first)
+	}
+	for i := 0; i < 6; i++ { // attempts while locked, wrong or right
+		e.login("root", "wrong-while-locked")
+	}
+	e.clk.Add(5 * time.Minute)
+	later := retry()
+	if later > first-5*60+1 || later < first-5*60-2 {
+		t.Fatalf("remaining wait after 5 minutes: %d -> %d (extended by attempts made while locked?)", first, later)
+	}
+	e.clk.Add(11 * time.Minute)
+	if _, r := e.login("root", adminPW); r.Status != 200 {
+		t.Fatalf("the lock ended on time: %d", r.Status)
+	}
+}
+
+func TestRateLimitedRetryAfterIsTheRemainingWindow(t *testing.T) {
+	e := newEnv(t, opts{mutate: func(c *Config, _ string) { c.IPLimit = 3; c.MaxFailures = 1000 }})
+	e.setup()
+	for i := 0; i < 3; i++ {
+		e.login("u"+string(rune('a'+i)), "wrong-password-xx")
+	}
+	e.clk.Add(20 * time.Second)
+	_, r := e.login("ux", "wrong-password-xx")
+	n, err := strconv.Atoi(r.Header.Get("Retry-After"))
+	if r.Status != 429 || r.code() != "rate_limited" || err != nil || n < 38 || n > 41 {
+		t.Fatalf("%d %s retry-after %q (the oldest attempt leaves the window in about 40 s)", r.Status, r.Raw, r.Header.Get("Retry-After"))
+	}
+	// a refused attempt is not recorded: trying again does not push the time out
+	e.clk.Add(10 * time.Second)
+	_, r = e.login("ux", "wrong-password-xx")
+	m, _ := strconv.Atoi(r.Header.Get("Retry-After"))
+	if m > n-9 || m < 28 {
+		t.Fatalf("retry-after %d after %d, 10 s later", m, n)
+	}
+}
+
+func TestOAuthLoginFormLockAndRateLimitCarryRetryAfter(t *testing.T) {
+	o := newOAuthEnv(t)
+	client := o.register(cbURL)
+	_, ch := pkce()
+	q := o.query(authzParams{client: client, redirect: cbURL, challenge: ch, method: "S256", state: "s", scope: "read"})
+	for i := 0; i < 5; i++ {
+		o.post("/oauth/login", url.Values{"return": {q}, "username": {"ola"}, "password": {"wrong"}})
+	}
+	r := o.post("/oauth/login", url.Values{"return": {q}, "username": {"ola"}, "password": {oauthPW}})
+	n, err := strconv.Atoi(r.Header.Get("Retry-After"))
+	if r.Status != 429 || err != nil || n < 14*60 {
+		t.Fatalf("locked form: %d retry-after %q", r.Status, r.Header.Get("Retry-After"))
 	}
 }

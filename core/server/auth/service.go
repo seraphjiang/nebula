@@ -44,13 +44,16 @@ type Config struct {
 	IdleTTL         time.Duration
 	MaxFailures     int           // failed logins per username before lockout (default 5)
 	LockoutFor      time.Duration // default 15m
-	IPLimit         int           // login attempts per IP per minute (default 30)
-	HashParams      *hashParams   // tests only
-	OIDC            *OIDCConfig
-	OAuth           *OAuthConfig // OAuth 2.1 authorization server for MCP clients; nil disables it
-	Log             *slog.Logger
-	Out             io.Writer // where the one-time setup token is printed (default os.Stdout)
-	Now             func() time.Time
+	// The confirmation of removing a person (ConfirmPassword) counts and locks on its own, and only itself (never the sign-in).
+	StepUpMaxFailures int           // wrong passwords before the confirmation locks (default 5)
+	StepUpLockFor     time.Duration // the lock, and the window in which the wrong passwords count (default 5m)
+	IPLimit           int           // login attempts per IP per minute (default 30)
+	HashParams        *hashParams   // tests only
+	OIDC              *OIDCConfig
+	OAuth             *OAuthConfig // OAuth 2.1 authorization server for MCP clients; nil disables it
+	Log               *slog.Logger
+	Out               io.Writer // where the one-time setup token is printed (default os.Stdout)
+	Now               func() time.Time
 	// Audit receives token lifecycle events (create, rotate, revoke, refused escalation). Never receives secrets.
 	Audit interface {
 		Record(ctx context.Context, e audit.Entry) error
@@ -117,6 +120,12 @@ func New(cfg Config) (*Service, error) {
 	}
 	if cfg.LockoutFor == 0 {
 		cfg.LockoutFor = 15 * time.Minute
+	}
+	if cfg.StepUpMaxFailures == 0 {
+		cfg.StepUpMaxFailures = 5
+	}
+	if cfg.StepUpLockFor == 0 {
+		cfg.StepUpLockFor = 5 * time.Minute
 	}
 	if cfg.IPLimit == 0 {
 		cfg.IPLimit = 30
@@ -643,6 +652,9 @@ func (s *Service) updateUser(ctx context.Context, actor tenant.Principal, id str
 			if _, err := tx.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, u.Username); err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM stepup_failures WHERE tenant_id=? AND user_id=?`, tenantID, id); err != nil {
+				return err
+			}
 		}
 		out = u
 		return nil
@@ -751,6 +763,9 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, u.Username); err != nil {
 		return err
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM stepup_failures WHERE tenant_id=? AND user_id=?`, tenantID, id); err != nil {
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id); err != nil {
 		return err
 	}
@@ -847,8 +862,8 @@ func (s *Service) recordFailure(ctx context.Context, tenantID, username string) 
 		s.log.Error("auth: record failure", "err", err)
 		return
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE login_failures SET locked_until=? WHERE tenant_id=? AND username=? AND failures>=?`,
-		now+int64(s.cfg.LockoutFor.Seconds()), tenantID, username, s.cfg.MaxFailures)
+	_, err = s.db.ExecContext(ctx, `UPDATE login_failures SET locked_until=? WHERE tenant_id=? AND username=? AND failures>=? AND locked_until<=?`,
+		now+int64(s.cfg.LockoutFor.Seconds()), tenantID, username, s.cfg.MaxFailures, now) // a lock that runs is never moved
 	if err != nil {
 		s.log.Error("auth: lock", "err", err)
 	}
@@ -860,8 +875,54 @@ func (s *Service) clearFailures(ctx context.Context, tenantID, username string) 
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, username)
 }
 
+// ---- the step-up counter (its own, never the sign-in's) ----
+
+// stepUpLocked returns a lockedError while the confirmation of this user is locked. It only reads: an attempt while locked is refused before the
+// password is looked at and is not counted, so the lock never grows from attempts made while it holds.
+func (s *Service) stepUpLocked(ctx context.Context, tenantID, userID string) error {
+	var until int64
+	err := s.db.QueryRowContext(ctx, `SELECT locked_until FROM stepup_failures WHERE tenant_id=? AND user_id=?`, tenantID, userID).Scan(&until)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if until > s.unix() {
+		return lockedError{time.Unix(until, 0)}
+	}
+	return nil
+}
+
+// stepUpFailed counts a wrong confirmation password and returns how many tries are left before the lock. Wrong passwords older than the window,
+// or of a lock that has ended, start the count again. The lock is set only when none is running.
+func (s *Service) stepUpFailed(ctx context.Context, tenantID, userID string) int {
+	now := s.unix()
+	win := int64(s.cfg.StepUpLockFor.Seconds())
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO stepup_failures(tenant_id,user_id,failures,locked_until,last_failure) VALUES(?,?,1,0,?)
+		ON CONFLICT(tenant_id,user_id) DO UPDATE SET
+		  failures = CASE WHEN last_failure < ? OR locked_until BETWEEN 1 AND ? THEN 1 ELSE failures+1 END,
+		  last_failure = ?`, tenantID, userID, now, now-win, now, now); err != nil {
+		s.log.Error("auth: record step-up failure", "err", err)
+		return 0
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE stepup_failures SET locked_until=? WHERE tenant_id=? AND user_id=? AND failures>=? AND locked_until<=?`,
+		now+win, tenantID, userID, s.cfg.StepUpMaxFailures, now); err != nil {
+		s.log.Error("auth: step-up lock", "err", err)
+	}
+	var n int
+	_ = s.db.QueryRowContext(ctx, `SELECT failures FROM stepup_failures WHERE tenant_id=? AND user_id=?`, tenantID, userID).Scan(&n)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM stepup_failures WHERE last_failure < ? AND locked_until < ?`, now-86400, now)
+	return max(s.cfg.StepUpMaxFailures-n, 0)
+}
+
+func (s *Service) stepUpCleared(ctx context.Context, tenantID, userID string) {
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM stepup_failures WHERE tenant_id=? AND user_id=?`, tenantID, userID)
+}
+
 // allowIP is a sliding one-minute window per client address.
-func (s *Service) allowIP(ip string) bool {
+func (s *Service) allowIP(ip string) bool { ok, _ := s.allowIPWait(ip); return ok }
+
+// allowIPWait is allowIP that also says how long until the oldest attempt in the window leaves it (at least one second): the Retry-After of a
+// refusal. A refused attempt is not recorded, so trying again does not push the time out.
+func (s *Service) allowIPWait(ip string) (bool, time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -873,13 +934,19 @@ func (s *Service) allowIP(ip string) bool {
 	}
 	if len(hits) >= s.cfg.IPLimit {
 		s.ipHits[ip] = hits
-		return false
+		return false, max(hits[0].Add(time.Minute).Sub(now), time.Second)
 	}
 	s.ipHits[ip] = append(hits, now)
 	if len(s.ipHits) > 10000 {
 		s.ipHits = map[string][]time.Time{ip: s.ipHits[ip]}
 	}
-	return true
+	return true, 0
+}
+
+// retrySeconds is a wait as whole seconds for Retry-After, rounded up, at least 1.
+func retrySeconds(d time.Duration) string {
+	n := int((d + time.Second - 1) / time.Second)
+	return strconv.Itoa(max(n, 1))
 }
 
 var dummyHash = func() string { h, _ := hashPassword("not-a-real-password", defaultHash); return h }()

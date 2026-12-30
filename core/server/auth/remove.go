@@ -18,8 +18,8 @@ import (
 // before anything is erased. The erasure hooks of the other modules (OnUserRemoved) get the successor of the person's shared content through
 // the context (tenant.SuccessorFrom): everything the person owned that other people use is handed to that administrator, everything personal is erased.
 
-// ConfirmPassword is the step-up of removing a person: it checks the signed-in administrator's own current password, with the same lockout and
-// failure counting as a sign-in. An external (identity provider) administrator has no local password and cannot step up here (fail closed).
+// ConfirmPassword is the step-up of removing a person: it checks the signed-in administrator's own current password, with its own failure counter
+// and lock (stepup_failures), apart from the sign-in's. An external (identity provider) administrator has no local password and cannot step up here (fail closed).
 func (s *Service) ConfirmPassword(ctx context.Context, p tenant.Principal, password string) error {
 	u, err := s.userByID(ctx, p.TenantID, p.UserID)
 	if err != nil {
@@ -28,18 +28,24 @@ func (s *Service) ConfirmPassword(ctx context.Context, p tenant.Principal, passw
 	if u == nil || u.External || u.pwHash == "" {
 		return apierr.Forbidden("step_up_unavailable", "this account has no local password to confirm with", "Ask an administrator with a local password to remove the person.")
 	}
-	if _, err := s.Login(ctx, p.TenantID, u.Username, password); err != nil {
+	// Its own counter and lock (p22-1): five wrong confirmation passwords lock the confirmation, for a shorter time, and nothing else. They never
+	// touch the sign-in counter, so someone who holds only a stolen session cannot lock the administrator out of signing in.
+	if err := s.stepUpLocked(ctx, p.TenantID, p.UserID); err != nil {
 		var le lockedError
-		if errors.As(err, &le) { // the same answer as the sign-in route: 429 `locked` with the wait, and nothing that helps guessing (R152-01)
-			e := apierr.New(http.StatusTooManyRequests, "locked", "too many failed logins; try again later", "Wait or ask an admin to unlock the account.")
+		if errors.As(err, &le) { // 429 `locked` with the wait; nothing that helps guessing (R152-01)
+			e := apierr.New(http.StatusTooManyRequests, "locked", "too many wrong passwords for this confirmation; try again later", "Wait, or sign in again later. Signing in is not affected.")
 			e.RetryAfter = le.until.Sub(s.now()) + time.Second
 			return e
 		}
-		if errors.Is(err, errBadLogin) {
-			return apierr.Forbidden("step_up_required", "confirm your identity again with your own current password", "Enter your password and try again.")
-		}
 		return err
 	}
+	if !s.verify(password, u.pwHash) || u.Disabled {
+		left := s.stepUpFailed(ctx, p.TenantID, p.UserID)
+		e := apierr.Forbidden("step_up_required", "confirm your identity again with your own current password", "Enter your password and try again.")
+		e.TriesLeft = &left
+		return e
+	}
+	s.stepUpCleared(ctx, p.TenantID, p.UserID)
 	return nil
 }
 

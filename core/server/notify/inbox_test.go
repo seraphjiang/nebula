@@ -1,0 +1,134 @@
+package notify
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// p22-5: the admin notice inbox. Every kind goes in through the real Notice hook, with no channel configured; the text holds only what the
+// template says; one workspace never sees another's; retention and the bound hold.
+
+var inboxCases = []struct {
+	kind string
+	vars map[string]any
+	want string
+}{
+	{"audit.chain_broken", map[string]any{"link": "/"}, "audit log"},
+	{"store.source_unreachable", map[string]any{"source": "acme-registry", "link": "/store"}, "acme-registry"},
+	{"store.version_blocked", map[string]any{"extension": "acme.reports", "version": "1.2.0", "link": "/store"}, "acme.reports 1.2.0"},
+	{"notify.channel_no_recipients", map[string]any{"channel": "Ops room", "link": "/notifications"}, "Ops room"},
+}
+
+func TestEveryKindLandsInTheInboxWithoutAnyChannel(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	for i, c := range inboxCases {
+		e.svc.Notice(ctx, "A", fmt.Sprintf("k%d", i), c.kind, c.vars, "", true) // no channel exists in workspace A
+	}
+	pg, err := e.svc.Inbox(as(admin("A", "alice")), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pg.Items) != 4 || pg.Unread != 4 {
+		t.Fatalf("%+v", pg)
+	}
+	seen := map[string]InboxItem{}
+	for _, it := range pg.Items {
+		seen[it.Kind] = it
+		if it.Read || it.Resolved || it.Link == "" || it.Title == "" || !strings.HasPrefix(it.ID, "ni_") {
+			t.Errorf("%+v", it)
+		}
+	}
+	for _, c := range inboxCases {
+		it, ok := seen[c.kind]
+		if !ok || !strings.Contains(it.Text, c.want) {
+			t.Errorf("%s: %+v", c.kind, it)
+		}
+		if strings.Contains(it.Text, "{{") || strings.Contains(it.Text, "@") {
+			t.Errorf("%s: text %q", c.kind, it.Text)
+		}
+	}
+	// the same event is one row
+	e.svc.Notice(ctx, "A", "k0", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	if pg, _ := e.svc.Inbox(as(admin("A", "alice")), 0); len(pg.Items) != 4 {
+		t.Fatalf("a repeat of the same event wrote a second row: %d", len(pg.Items))
+	}
+}
+
+func TestInboxIsAdminOnlyTenantFilteredAndReadMarksOneNotice(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	e.svc.Notice(ctx, "A", "ka", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	e.svc.Notice(ctx, "B", "kb", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	a := as(admin("A", "alice"))
+	if _, err := e.svc.Inbox(as(sender("A", "bot")), 0); code(err) != "admin_required" {
+		t.Fatalf("a non administrator read the inbox: %v", err)
+	}
+	pgA, _ := e.svc.Inbox(a, 0)
+	pgB, _ := e.svc.Inbox(as(admin("B", "bob")), 0)
+	if len(pgA.Items) != 1 || len(pgB.Items) != 1 || pgA.Items[0].ID == pgB.Items[0].ID {
+		t.Fatalf("A %+v B %+v", pgA, pgB)
+	}
+	if err := e.svc.MarkNoticeRead(a, pgB.Items[0].ID); code(err) != "not_found" {
+		t.Fatalf("another workspace's notice was marked: %v", err)
+	}
+	if err := e.svc.MarkNoticeRead(as(sender("A", "bot")), pgA.Items[0].ID); code(err) != "admin_required" {
+		t.Fatalf("a non administrator marked a notice: %v", err)
+	}
+	if pgB2, _ := e.svc.Inbox(as(admin("B", "bob")), 0); pgB2.Unread != 1 {
+		t.Fatal("A's attempt changed B's notice")
+	}
+	if err := e.svc.MarkNoticeRead(a, pgA.Items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	pg, _ := e.svc.Inbox(a, 0)
+	if pg.Unread != 0 || !pg.Items[0].Read {
+		t.Fatalf("%+v", pg)
+	}
+	e.svc.ResolveNotices(ctx, "A", "audit.chain_broken")
+	if pg, _ := e.svc.Inbox(a, 0); !pg.Items[0].Resolved {
+		t.Fatal("not resolved")
+	}
+	if pgB3, _ := e.svc.Inbox(as(admin("B", "bob")), 0); pgB3.Items[0].Resolved {
+		t.Fatal("resolving A's notices resolved B's")
+	}
+}
+
+func TestInboxKeepsNinetyDaysAndAtMostFiveHundred(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	e.svc.Notice(ctx, "A", "old", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	e.now = e.now.Add(91 * 24 * time.Hour)
+	e.svc.Notice(ctx, "A", "new", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	pg, _ := e.svc.Inbox(as(admin("A", "alice")), 0)
+	if len(pg.Items) != 1 {
+		t.Fatalf("a notice older than 90 days stayed: %d", len(pg.Items))
+	}
+	for i := 0; i < inboxMax+30; i++ {
+		e.now = e.now.Add(time.Second)
+		e.svc.Notice(ctx, "A", fmt.Sprintf("n%d", i), "store.source_unreachable", map[string]any{"source": fmt.Sprintf("s%d", i), "link": "/store"}, "", true)
+	}
+	var n int
+	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_inbox WHERE tenant='A'`).Scan(&n)
+	if n != inboxMax {
+		t.Fatalf("rows kept: %d", n)
+	}
+	pg, _ = e.svc.Inbox(as(admin("A", "alice")), 200)
+	if len(pg.Items) != 200 || !strings.Contains(pg.Items[0].Text, fmt.Sprintf("s%d ", inboxMax+29)) {
+		t.Fatalf("newest first: %d %q", len(pg.Items), pg.Items[0].Text)
+	}
+}
+
+func TestOnlyTheFourSystemKindsAndOnlyForAdministratorsAreKept(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	e.svc.Notice(ctx, "A", "c1", "center.submission_waiting", centerVars("center.submission_waiting"), "", true)                                         // a center notice: channels only
+	e.svc.Notice(ctx, "A", "c2", "store.version_blocked", map[string]any{"extension": "a.b", "version": "1", "link": "/store"}, "pub@x.example", false)  // not for administrators
+	e.svc.Notice(ctx, "A", "c3", "store.version_blocked", map[string]any{"extension": "a.b", "version": "1", "link": "https://evil.example/"}, "", true) // a variable that fails its check
+	if pg, _ := e.svc.Inbox(as(admin("A", "alice")), 0); len(pg.Items) != 0 {
+		t.Fatalf("%+v", pg.Items)
+	}
+}

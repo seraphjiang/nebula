@@ -43,6 +43,14 @@ CREATE TABLE nt_storm (
   PRIMARY KEY (tenant, channel, grp));
 CREATE TABLE nt_storm_event (tenant TEXT NOT NULL, channel TEXT NOT NULL, grp TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX nt_storm_event_k ON nt_storm_event (tenant, channel, grp, at);
+`, `
+-- p22-5: the admin notice inbox. The four system notices are always written here too, whether a channel exists or not. The text is the template's
+-- own text with its checked variables: no address, no reason, no person name. A key makes a repeat of the same event one row.
+CREATE TABLE nt_inbox (
+  tenant TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, link TEXT NOT NULL, key TEXT NOT NULL,
+  created_at INTEGER NOT NULL, read_at INTEGER NOT NULL DEFAULT 0, resolved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tenant, id));
+CREATE UNIQUE INDEX nt_inbox_key ON nt_inbox (tenant, key);
+CREATE INDEX nt_inbox_time ON nt_inbox (tenant, created_at);
 `}
 
 type db struct{ *sql.DB }
