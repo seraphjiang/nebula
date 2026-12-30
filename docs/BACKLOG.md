@@ -1486,3 +1486,9 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] X25.p18-7 (minor, tooling): scripts/ux-metrics.mjs alerting scene measures before the first-run card paints (2%); real is 12% at 1440 and 36% at 390; wait for the card.
 - [ ] X25.p18-8 (nit): Home still ticks "Install an app" under "Nothing is connected yet"; two Help landmark axe rules still open.
 - Closed by pass 18: X25.p16-6 (phone top bar names the page), p17-1/2/3/6/7/8/9/10/11/13 verified. First-run content bar: alerting 12% at 1440 (met), jobs 4% and center 7% still miss it (seventh pass).
+
+## Reviewer pass 128 (all accepted)
+- [ ] R128-02 (nit, but do first): docs/API-GUIDE.md:41 and docs/GETTING-STARTED.md:54 show tokens in the real nbl_... and setup-token formats (both dead, but scanners flag them and readers copy the habit); replace with obvious placeholders (nbl_<your-token>, <setup-token-printed-at-start>) and make docs-guides.test.mjs fail on any nbl_ followed by 20+ token characters or any 32-char setup-token-looking string.
+- [ ] R128-03 (nit): docs-guides.test.mjs is loose: a flag passes if its name is any quoted string in cmd/nebula (check it is registered as a flag of that subcommand), the subcommand set is a fixed list (derive from the code), UI labels like "Run"/"Store" are substrings of any code (check in the manifest/UI label source), cross-file anchors unchecked.
+- [ ] R128-04 (nit): `_floors` and docs/PERF.md cite a loaded first boot of 1432 ms; recorded samples top out at 1346 ms; make the number match the file.
+- [ ] R128-01 (nit): the wait-state Retry accessible name is fixed ("Try again in 3s, Cpu") while the visible text ticks, so label-in-name holds only in the first second and the test checks only that moment; decide (visible text without the number, e.g. "Try again soon" aria-hidden ticking, or name = visible text announced only at start/end) and test across ticks.
