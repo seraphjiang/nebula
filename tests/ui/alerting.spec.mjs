@@ -400,10 +400,11 @@ test.describe("Alerting", () => {
     await go(o, "/alerting/rules");
     await expect(o.page.getByTestId("group")).toBeVisible();
     await expect(o.page.getByTestId("last-checked")).toHaveCount(0);
-    groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "paused", jobId: "job_x" } })];
+    groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "paused", jobId: "job_x", reasonGiven: "Maintenance <b>window</b>" } })];
     await go(o, "/alerting");
     await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "jobpaused");
     await expect(o.page.getByTestId("coverage-text")).toContainText("Resume it on the Jobs page");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("Reason given: Maintenance <b>window</b>"); // R119-03: shown as plain text
     await expect(o.page.getByTestId("coverage-text")).not.toContainText("approve it again");
     await expect(o.page.getByTestId("coverage-resume")).toBeVisible();
     await expect(o.page.getByTestId("alerts-summary")).toContainText("Nothing is being checked yet.");

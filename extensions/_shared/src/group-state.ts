@@ -1,6 +1,6 @@
 // X25.p16-2: one sentence per alert group state, used identically on Approvals, Alerts, Rules, Home and Jobs. Pure: no UI, no network.
 // Whether a group is checked is decided here and nowhere else: only an active group whose evaluation job is active checks anything.
-export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string }; pausedUntil?: string }
+export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string }; pausedUntil?: string }
 export type GroupKind = "never" | "review" | "changed" | "running" | "jobwaits" | "jobpaused" | "unscheduled" | "unknown" | "paused" | "denied";
 
 export function groupKind(g: GroupLike): GroupKind {
@@ -30,6 +30,8 @@ export interface GroupLine { kind: GroupKind; label: string; tone: "success" | "
 export function groupLine(g: GroupLike, name?: string, opts: { onJobs?: boolean; now?: number } = {}): GroupLine {
   const k = groupKind(g), who = name ? name : "this group", job = name ? `the job that checks ${name}` : "the job that checks this group";
   const reason = (g.schedule?.reason ?? "").trim();
+  // the pause text a person typed (the server cleans it and caps it at 200): plain text after Nebula's own fixed sentence
+  const given = g.schedule?.reasonGiven ? ` Reason given: ${g.schedule.reasonGiven.slice(0, 200)}` : "";
   const why = reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : "";
   switch (k) {
     case "never": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} waits for its first approval. Approve it in Access.${why}`, checks: false, link: "approvals" };
@@ -37,7 +39,7 @@ export function groupLine(g: GroupLike, name?: string, opts: { onJobs?: boolean;
     case "changed": return { kind: k, label: "Running, a change waits", tone: "warning", text: `Changes to ${who} wait for approval; the approved version keeps being checked, and a rule added since is not checked until approved.`, checks: true, link: "approvals" };
     case "running": return { kind: k, label: "Running", tone: "success", text: "Checked on its schedule.", checks: true, link: null };
     case "jobwaits": return { kind: k, label: "Approved, waiting for the job", tone: "warning", text: `Not checked: ${job} is waiting for approval.${opts.onJobs ? "" : " Open Jobs."}${why}`, checks: false, link: "jobs" };
-    case "jobpaused": return { kind: k, label: "Approved, checks paused", tone: "warning", text: `Not checked: ${job} is paused.${opts.onJobs ? "" : " Resume it on the Jobs page."}${why}`, checks: false, link: "jobs" };
+    case "jobpaused": return { kind: k, label: "Approved, checks paused", tone: "warning", text: `Not checked: ${job} is paused.${opts.onJobs ? "" : " Resume it on the Jobs page."}${why}${given}`, checks: false, link: "jobs" };
     case "unknown": return { kind: k, label: "Not confirmed", tone: "warning", text: `You cannot see whether ${who} is being checked.`, checks: false, link: "jobs" };
     case "unscheduled": return { kind: k, label: "Approved, not scheduled", tone: "warning", text: `Not checked: no job runs ${who}.${reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : ""}`, checks: false, link: "jobs" };
     case "paused": return { kind: k, label: "Paused", tone: "warning", text: pausedText(g, who, opts.now), checks: false, link: "rules" };

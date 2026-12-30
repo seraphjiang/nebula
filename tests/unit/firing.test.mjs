@@ -248,3 +248,18 @@ test("R117-04: a pause says when it ends and that it resumes by itself; the Jobs
     assert.match(G.groupLine(g).text, /Open Jobs|Jobs page/); assert.doesNotMatch(G.groupLine(g, undefined, { onJobs: true }).text, /Open Jobs|Jobs page/);
   }
 });
+
+// R119-03 (UI): the pause text a person typed is shown after Nebula's own sentence, as plain text, the same on every screen that prints a paused schedule.
+test("R119-03: 'Reason given' follows the fixed sentence for a paused job on Rules, Home and the approval answer; text only, capped, absent when empty", async () => {
+  const G = await import(pathToFileURL(outG).href), A = await import(pathToFileURL(outA).href);
+  const typed = "Maintenance <b>window</b> until Friday";
+  const group = { ...base, name: "Service health", state: "active", approvedHash: "h", rules: ["r1"], schedule: { state: "paused", reason: "The job is paused until 2026-12-30 12:00 UTC.", reasonGiven: typed } };
+  const line = G.groupLine(group, "Service health").text;
+  assert.match(line, /is paused\. Resume it on the Jobs page\. The job is paused until 2026-12-30 12:00 UTC\. Reason given: Maintenance <b>window<\/b> until Friday$/);
+  assert.equal(M.groupState(group.state, group.schedule, group, "Service health").text, line, "Rules");
+  assert.ok(F.alertLine(await F.alertState(mk([group]))).text.includes("Reason given: " + typed), "Home");
+  assert.ok(A.approvedText({ ...group, id: "ag_1", hash: "h", interval: "1m", identity: "si", approvedHash: "h" }).includes("Reason given: " + typed), "the approval answer");
+  assert.equal(G.groupLine({ ...group, schedule: { ...group.schedule, reasonGiven: "x".repeat(300) } }).text.split("Reason given: ")[1].length, 200, "capped");
+  assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "paused" } }).text, /Reason given/, "absent when the server sent none");
+  assert.doesNotMatch(G.groupLine({ ...group, schedule: { state: "waiting", reasonGiven: typed } }).text, /Reason given/, "only a paused job shows it");
+});

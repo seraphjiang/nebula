@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- R119-03 UI: a paused job's sentence ends with "Reason given: <what the person typed>" as plain text on Alerting, Approvals and Home (shell gzip +38 B).
+
 - Setup-person drill (X25.p16-4): `npm run drill:setup-person` (`scripts/drill/setup-person.mjs`) plays a first administrator with only the `admin` role on a real server (test mode off, setup token, real sign-in, level `open`) through data source, identity, group, rule, approval, job run and a firing alert, and `-- --standard` checks the up-front `step_up_required` refusal. CI: `tests/drill/setup-person.test.mjs` in the `e2e-dev` group.
 - Reviewer pass 119, UI lane (R119-01, R119-04): the Alerts summary no longer says nothing is checked when it is not known; a group known not to be checked is named before one that cannot be seen; a safe agent action proposed while the stream was down starts once when the turn is still running, and never from older history. Shell gzip +38 B.
 - M7.4b: verified that extensions already get preact and @nebula/ui from the shell import map (X23) and added a test that fails when any first party extension bundle carries its own copy; measurements in docs/PERF.md.

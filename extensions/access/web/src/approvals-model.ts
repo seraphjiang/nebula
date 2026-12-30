@@ -3,7 +3,7 @@
 import type { ExtensionContext } from "@nebula/sdk";
 import { plainError } from "./model";
 
-export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string; schedule?: { state?: string; reason?: string; jobId?: string } }
+export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string; jobId?: string } }
 export interface AlertRule { id: string; group: string; name: string; expr?: { kind?: string; datasource?: string; query?: string; id?: string }; hash?: string; approvedHash?: string; approved?: boolean; state?: string }
 type Json = Record<string, unknown>;
 
