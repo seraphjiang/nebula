@@ -74,7 +74,7 @@ func (e *chainEnv) attacker() *sql.DB {
 
 func (e *chainEnv) check(tail int64) Result {
 	e.t.Helper()
-	r, err := e.l.Check(context.Background(), CheckOptions{Tail: tail, Files: []string{e.file}, Key: e.key, Keyed: true})
+	r, err := e.l.Check(context.Background(), CheckOptions{Tail: tail, Files: []string{e.file}, RefFile: e.file, Key: e.key, Keyed: true})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -85,18 +85,18 @@ func (e *chainEnv) check(tail int64) Result {
 func (e *chainEnv) rewrite(from int64) {
 	e.t.Helper()
 	db := e.attacker()
-	rows, err := db.Query(`SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail FROM audit_events WHERE seq>=? ORDER BY seq`, from)
+	rows, err := db.Query(`SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, cp_ref FROM audit_events WHERE seq>=? ORDER BY seq`, from)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	type row struct {
-		ev     Event
-		ts, dt string
+		ev          Event
+		ts, dt, ref string
 	}
 	var rs []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.ev.Seq, &r.ts, &r.ev.Tenant, &r.ev.Actor, &r.ev.RequestID, &r.ev.Action, &r.ev.Target, &r.ev.Outcome, &r.dt); err != nil {
+		if err := rows.Scan(&r.ev.Seq, &r.ts, &r.ev.Tenant, &r.ev.Actor, &r.ev.RequestID, &r.ev.Action, &r.ev.Target, &r.ev.Outcome, &r.dt, &r.ref); err != nil {
 			e.t.Fatal(err)
 		}
 		r.ev.Time, _ = time.Parse(time.RFC3339Nano, r.ts)
@@ -111,7 +111,7 @@ func (e *chainEnv) rewrite(from int64) {
 		if i == 0 {
 			r.ev.Target = "t/forged" // the edit the attacker wanted
 		}
-		h := hashRow(prev, r.ev, r.dt)
+		h := hashRowRef(prev, r.ev, r.dt, r.ref)
 		if _, err := db.Exec(`UPDATE audit_events SET target=?, prev_hash=?, hash=? WHERE seq=?`, r.ev.Target, prev, h, r.ev.Seq); err != nil {
 			e.t.Fatal(err)
 		}
@@ -249,37 +249,231 @@ func TestAnchorCopyCatchesALocalRewrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.fill(30)
-	e.l.anchor.Stop() // lets the copy worker finish
-	e.l.anchor.out = make(chan []byte, 1)
+	e.l.anchor.deliver() // the worker does this on its own; the test does not wait for it
 	if _, err := os.Stat(copyFile); err != nil {
 		t.Fatalf("no copy: %v", err)
 	}
 	// the attacker rewrites the chain and the local checkpoint file (here: removes it); the copy still has the old hashes
 	e.rewrite(5)
 	_ = os.Remove(e.file)
-	r, err := e.l.Check(context.Background(), CheckOptions{Files: []string{e.file, copyFile}, Key: key, Keyed: true})
+	r, err := e.l.Check(context.Background(), CheckOptions{Files: []string{e.file}, CopyFiles: []string{copyFile}, Key: key, Keyed: true})
 	if err != nil || r.State != StateBroken || r.Kind != "chain_rewritten" {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
 
-// What it cannot do: someone who holds the database, the key and every anchor target rewrites them all together.
-func TestFullControlStillWins(t *testing.T) {
+// R154-02: the rows name the checkpoint written before them, so a checkpoint file that is cut or removed while the rows stay is found.
+func TestRowsNameTheirCheckpointSoACutOrRemovedFileIsFound(t *testing.T) {
 	e := newChain(t, 10)
-	e.fill(30)
-	e.rewrite(5)
-	// a rewritten chain with checkpoints regenerated from it, with the key
+	e.fill(35) // checkpoints after rows 10, 20, 30
+	if r := e.check(0); r.State != StateOK {
+		t.Fatalf("%+v", r)
+	}
+	var ref string
+	_ = e.l.db.QueryRow(`SELECT cp_ref FROM audit_events WHERE seq=35`).Scan(&ref)
+	if !strings.HasPrefix(ref, "3:") {
+		t.Fatalf("row 35 names checkpoint 3, got %q", ref)
+	}
+	var early string
+	_ = e.l.db.QueryRow(`SELECT cp_ref FROM audit_events WHERE seq=5`).Scan(&early)
+	if early != "" {
+		t.Fatalf("a row before the first checkpoint names none, got %q", early)
+	}
+	b, _ := os.ReadFile(e.file)
+	lines := strings.SplitAfter(string(b), "\n")
+	// the last line of the checkpoint file cut: the file would still match every row, but the rows name a checkpoint it no longer has
+	if err := os.WriteFile(e.file, []byte(strings.Join(lines[:2], "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.check(0); r.State != StateBroken || r.Kind != "checkpoint_missing" || !strings.Contains(r.Reason, "checkpoint 3") {
+		t.Fatalf("cut file: %+v", r)
+	}
+	// removed
 	_ = os.Remove(e.file)
-	a := &Anchor{File: e.file, Key: e.key, Every: 10, Log: slog.Default()}
+	if r := e.check(0); r.State != StateBroken || r.Kind != "checkpoint_missing" {
+		t.Fatalf("removed file: %+v", r)
+	}
+	// the tail check sees it too, from the rows it reads
+	if r := e.check(3); r.State != StateBroken || r.Kind != "checkpoint_missing" {
+		t.Fatalf("tail: %+v", r)
+	}
+}
+
+// What the local files cannot do (R154-02, docs/AUDIT.md): rows and checkpoint file cut together back to an earlier checkpoint are a consistent
+// earlier state, as if from a backup. Only a copy kept where the writer cannot reach has the later lines.
+func TestRowsAndCheckpointFileCutTogetherNeedAnExternalCopy(t *testing.T) {
+	e := newChain(t, -1)
+	copyFile := filepath.Join(t.TempDir(), "elsewhere.log")
+	key, keyed := DeriveKey([]byte("a vault master key"))
+	if err := e.l.SetAnchor(&Anchor{File: e.file, CopyFile: copyFile, Key: key, Keyed: keyed, Every: 5, Log: slog.Default()}); err != nil {
+		t.Fatal(err)
+	}
+	e.fill(33) // checkpoints after 5, 10, ... 30
+	e.l.anchor.deliver()
+	if _, err := e.attacker().Exec(`DELETE FROM audit_events WHERE seq>15`); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(e.file)
+	lines := strings.SplitAfter(string(b), "\n")
+	if err := os.WriteFile(e.file, []byte(strings.Join(lines[:3], "")), 0o600); err != nil { // the checkpoints of rows 5, 10, 15
+		t.Fatal(err)
+	}
+	local := CheckOptions{Files: []string{e.file}, RefFile: e.file, Key: key, Keyed: true}
+	r, err := e.l.Check(context.Background(), local)
+	if err != nil || r.State != StateOK || r.HeadSeq != 15 {
+		t.Fatalf("the local files alone say the earlier state is sound: %+v %v", r, err)
+	}
+	local.CopyFiles = []string{copyFile}
+	r, err = e.l.Check(context.Background(), local)
+	if err != nil || r.State != StateBroken || r.Kind != "tail_removed" {
+		t.Fatalf("the copy has the later lines: %+v %v", r, err)
+	}
+}
+
+// R154-01: a copy that does not hold every line is not a break; a new copy is seeded; a failed delivery is kept, counted and tried again.
+func TestAnchorCopyGapsSeedingAndCatchUp(t *testing.T) {
+	e := newChain(t, -1)
+	key, keyed := DeriveKey([]byte("a vault master key"))
+	e.fill(21)
+	a0 := &Anchor{File: e.file, Key: key, Keyed: keyed, Every: 5, Log: slog.Default()}
+	if err := e.l.SetAnchor(a0); err != nil {
+		t.Fatal(err)
+	}
+	e.fill(20) // four checkpoints before any copy exists
+	a0.Stop()
+	e.l.anchor = nil
+
+	// a new anchor file is seeded from the checkpoint file on first use
+	copyFile := filepath.Join(t.TempDir(), "new-copy.log")
+	a := &Anchor{File: e.file, CopyFile: copyFile, Key: key, Keyed: keyed, Every: 5, Log: slog.Default()}
 	if err := a.Start(); err != nil {
 		t.Fatal(err)
 	}
-	var h string
-	_ = e.l.db.QueryRow(`SELECT hash FROM audit_events WHERE seq=30`).Scan(&h)
-	_ = a.Write(30, h)
+	t.Cleanup(a.Stop)
+	a.deliver()
+	have, gaps, err := ReadCheckpointsLoose(copyFile, key)
+	if err != nil || len(have) != 4 || gaps != 0 {
+		t.Fatalf("seeded copy: %d lines, %d gaps, %v", len(have), gaps, err)
+	}
+	opts := CheckOptions{Files: []string{e.file}, CopyFiles: []string{copyFile}, RefFile: e.file, Key: key, Keyed: true}
+	if r, err := e.l.Check(context.Background(), opts); err != nil || r.State != StateOK || r.Gaps != 0 || r.Anchor != "ok" {
+		t.Fatalf("%+v %v", r, err)
+	}
+
+	// a line the copy never got is a gap, reported, not a break
+	b, _ := os.ReadFile(copyFile)
+	ls := strings.SplitAfter(string(b), "\n")
+	if err := os.WriteFile(copyFile, []byte(ls[0]+ls[2]+ls[3]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.l.Check(context.Background(), opts)
+	if err != nil || r.State != StateOK || r.Gaps != 1 || len(r.Notes) == 0 || !strings.Contains(r.Notes[0], "anchor_gap") {
+		t.Fatalf("a gap is information: %+v %v", r, err)
+	}
+	// a copy that starts in the middle is fine too
+	if err := os.WriteFile(copyFile, []byte(ls[2]+ls[3]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := e.l.Check(context.Background(), opts); err != nil || r.State != StateOK {
+		t.Fatalf("a copy that starts late: %+v %v", r, err)
+	}
+	// but a line it holds that is forged without the key, or that the rows contradict, is a break
+	other, _ := DeriveKey([]byte("someone else"))
+	bad := &Anchor{File: copyFile + ".x", Key: other, Every: 1, Log: slog.Default()}
+	_ = bad.Start()
+	_ = bad.Write(5, "00")
+	bad.Stop()
+	if r, err := e.l.Check(context.Background(), CheckOptions{CopyFiles: []string{copyFile + ".x"}, Key: key}); err != nil || r.State != StateBroken || r.Kind != "checkpoint_altered" {
+		t.Fatalf("forged copy: %+v %v", r, err)
+	}
+
+	// delivery that fails is kept, counted and retried: nothing is dropped
+	gone := filepath.Join(t.TempDir(), "missing-dir", "copy.log")
+	a2 := &Anchor{File: e.file, CopyFile: gone, Key: key, Keyed: keyed, Every: 5, Log: slog.Default()}
+	if err := a2.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a2.Stop)
+	a2.deliver()
+	st := a2.Status()
+	if st.Behind != 4 || st.Failures == 0 {
+		t.Fatalf("behind %d, failures %d", st.Behind, st.Failures)
+	}
+	if err := os.MkdirAll(filepath.Dir(gone), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a2.deliver() // the catch up re-sends from the last confirmed line
+	if st := a2.Status(); st.Behind != 0 {
+		t.Fatalf("still behind %d", st.Behind)
+	}
+	if have, _, err := ReadCheckpointsLoose(gone, key); err != nil || len(have) != 4 {
+		t.Fatalf("catch up: %d lines %v", len(have), err)
+	}
+	// a restart resumes after the copy's own last line
+	a3 := &Anchor{File: e.file, CopyFile: gone, Key: key, Keyed: keyed, Every: 5, Log: slog.Default()}
+	if err := a3.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a3.Stop)
+	a3.deliver()
+	if have, _, _ := ReadCheckpointsLoose(gone, key); len(have) != 4 {
+		t.Fatalf("a restart repeated lines: %d", len(have))
+	}
+}
+
+// The command target keeps a cursor, too (R154-01): a failing command is retried, and a restart does not repost what it already got.
+func TestAnchorCommandCursor(t *testing.T) {
+	e := newChain(t, -1)
+	key, keyed := DeriveKey([]byte("k"))
+	sink := filepath.Join(t.TempDir(), "sink.log")
+	script := filepath.Join(t.TempDir(), "post.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat >> "+sink+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := &Anchor{File: e.file, Command: script, Key: key, Keyed: keyed, Every: 5, Log: slog.Default()}
+	if err := e.l.SetAnchor(a); err != nil {
+		t.Fatal(err)
+	}
+	e.fill(12) // two checkpoints
 	a.Stop()
-	if r := e.check(0); r.State != StateOK {
-		t.Fatalf("the limit of the design is documented, not hidden: %+v", r)
+	got, _ := os.ReadFile(sink)
+	if n := strings.Count(string(got), "\n"); n != 2 {
+		t.Fatalf("the command got %d lines, want 2:\n%s", n, got)
+	}
+	if st := a.Status(); st.Behind != 0 {
+		t.Fatalf("behind %d", st.Behind)
+	}
+	a2 := &Anchor{File: e.file, Command: script, Key: key, Keyed: keyed, Every: 5, Log: slog.Default()}
+	if err := a2.Start(); err != nil {
+		t.Fatal(err)
+	}
+	a2.Stop()
+	got2, _ := os.ReadFile(sink)
+	if string(got2) != string(got) {
+		t.Fatalf("a restart reposted lines:\n%s", got2)
+	}
+}
+
+// R154-03: Stop closes the channel Write sends on. Records racing a shutdown must not panic (run with -race).
+func TestRecordDuringStopDoesNotPanic(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		e := newChain(t, 1)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for w := 0; w < 4; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				for i := 0; i < 50; i++ {
+					_ = e.l.Record(context.Background(), Entry{Action: "a.b", Tenant: "A"}) // an error after Close is fine; a panic or a race is not
+				}
+			}()
+		}
+		close(start)
+		e.l.anchor.Stop()
+		_ = e.l.Close()
+		wg.Wait()
 	}
 }
 

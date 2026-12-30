@@ -10,6 +10,7 @@ import (
 // the edited text again, and the next migration may then fail on it. Append new migrations and add their hashes here.
 var frozenMigrations = []string{
 	"c68fe25e21e87b4199aff5bd37a4aff7f49b837f89127011331e63b53a99f1f6",
+	"747ea5c1a0a44496acf86c69ae950052758f3e78631c0a2d9149debe2b27ac0b", // R154-02: cp_ref
 }
 
 func TestShippedMigrationsAreNeverEdited(t *testing.T) {

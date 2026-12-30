@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,10 @@ type Result struct {
 	Reason   string    `json:"reason,omitempty"` // plain words
 	Kind     string    `json:"kind,omitempty"`   // row_changed | row_missing | tail_removed | chain_rewritten | checkpoint_altered
 	Anchor   string    `json:"anchor"`           // none | ok | mismatch: what the checkpoints said
+	Gaps     int       `json:"anchorGaps"`       // lines the anchor copy never received (information, never a break)
+	Behind   int64     `json:"anchorBehind"`     // lines not yet delivered to the copy or the command
+	Failures int64     `json:"anchorFailures"`   // deliveries that failed since start
+	Notes    []string  `json:"notes,omitempty"`  // information in plain words
 	Marks    int       `json:"checkpoints"`      // checkpoint lines compared
 	Keyed    bool      `json:"checkpointKeyed"`  // the checkpoint MACs use a server secret (without one they only guard against accident)
 	At       time.Time `json:"checkedAt"`
@@ -86,7 +91,12 @@ func DeriveKey(secret []byte) (key []byte, keyed bool) {
 }
 
 // Anchor writes the checkpoints. File is the checkpoint file next to the database (mode 0600). CopyFile and Command are set by the operator to put
-// every line where the server's writer cannot rewrite it (another mount, a command that posts it). A failure there is logged, never fatal.
+// every line where the server's writer cannot rewrite it (another mount, a command that posts it).
+//
+// Delivery to them never drops a line (R154-01): the checkpoint file is the queue. A worker reads the lines it has not delivered yet from it, in
+// order, and moves its cursor only after a line was delivered; a failure is counted and logged and the same line is tried again later (and after
+// a restart: the copy file's cursor is found from its own last line, the command's cursor is kept in <File>.sent). A new copy file is seeded with
+// every line the checkpoint file has.
 type Anchor struct {
 	File     string
 	CopyFile string
@@ -96,13 +106,26 @@ type Anchor struct {
 	Every    int64
 	Log      *slog.Logger
 
-	mu   sync.Mutex
-	last string // MAC of the last line written
-	out  chan []byte
-	wg   sync.WaitGroup
+	mu      sync.Mutex // guards last, n, stopped and the kick channel: Write and Stop never race on it
+	last    string     // MAC of the last line written
+	n       int64      // number of lines in File
+	stopped bool
+	kick    chan struct{}
+	wg      sync.WaitGroup
+
+	dmu      sync.Mutex // guards the delivery cursors and the counters
+	sentFile int64
+	sentCmd  int64
+	failures int64
 }
 
-// Start reads the last MAC of the file and starts the copy worker.
+// AnchorStatus is what delivery to the copy and the command looks like now.
+type AnchorStatus struct {
+	Behind   int64 `json:"anchorBehind"`   // lines not yet delivered to every target
+	Failures int64 `json:"anchorFailures"` // failed deliveries since start (each is tried again)
+}
+
+// Start reads the checkpoint file, seeds a new copy file, finds the delivery cursors and starts the worker.
 func (a *Anchor) Start() error {
 	if a.Log == nil {
 		a.Log = slog.Default()
@@ -113,26 +136,88 @@ func (a *Anchor) Start() error {
 		a.Log.Error("audit checkpoint file does not verify; new checkpoints continue after the last valid line", "err", err)
 	}
 	if n := len(cps); n > 0 {
-		a.last = cps[n-1].MAC
+		a.last, a.n = cps[n-1].MAC, int64(n)
 	}
-	a.out = make(chan []byte, 8)
+	a.sentFile, a.sentCmd = a.n, a.n
+	if a.CopyFile != "" {
+		a.sentFile = 0 // a copy that is new gets everything the checkpoint file has
+		if have, _, err := ReadCheckpointsLoose(a.CopyFile, a.Key); err == nil && len(have) > 0 {
+			for i := len(cps) - 1; i >= 0; i-- { // resume after the last line the copy already has
+				if cps[i].MAC == have[len(have)-1].MAC {
+					a.sentFile = int64(i + 1)
+					break
+				}
+			}
+		}
+	}
+	if a.Command != "" {
+		a.sentCmd = max(a.n-1, 0) // the first start posts the head, not the whole history
+		if b, err := os.ReadFile(a.File + ".sent"); err == nil {
+			if v, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && v >= 0 && v <= a.n {
+				a.sentCmd = v
+			}
+		}
+	}
+	a.kick = make(chan struct{}, 1)
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
-		for line := range a.out {
-			a.copyOut(line)
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		a.deliver() // seeds a new copy
+		for {
+			select {
+			case _, ok := <-a.kick:
+				a.deliver()
+				if !ok {
+					return
+				}
+			case <-t.C:
+				a.deliver() // retries what failed
+			}
 		}
 	}()
 	return nil
 }
 
-// Stop ends the copy worker after it has sent what is queued.
+// Stop ends the worker after one last delivery attempt. It is safe while Write is called (a Write after Stop still reaches the file).
 func (a *Anchor) Stop() {
-	if a.out != nil {
-		close(a.out)
-		a.wg.Wait()
-		a.out = nil
+	a.mu.Lock()
+	if a.stopped || a.kick == nil {
+		a.mu.Unlock()
+		return
 	}
+	a.stopped = true
+	close(a.kick) // under the lock that Write holds while it sends: nobody sends on a closed channel
+	a.mu.Unlock()
+	a.wg.Wait()
+}
+
+// Ref is the reference to the last checkpoint that the next audit rows carry: its line number and MAC ("" before the first).
+func (a *Anchor) Ref() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.n == 0 {
+		return ""
+	}
+	return strconv.FormatInt(a.n, 10) + ":" + a.last
+}
+
+// Status says how far delivery is behind.
+func (a *Anchor) Status() AnchorStatus {
+	a.mu.Lock()
+	n := a.n
+	a.mu.Unlock()
+	a.dmu.Lock()
+	defer a.dmu.Unlock()
+	var behind int64
+	if a.CopyFile != "" {
+		behind = max(behind, n-a.sentFile)
+	}
+	if a.Command != "" {
+		behind = max(behind, n-a.sentCmd)
+	}
+	return AnchorStatus{Behind: behind, Failures: a.failures}
 }
 
 // Write appends one checkpoint of (seq, hash).
@@ -147,11 +232,11 @@ func (a *Anchor) Write(seq int64, hash string) error {
 		return err
 	}
 	a.last = c.MAC
-	if a.out != nil {
+	a.n++
+	if a.kick != nil && !a.stopped {
 		select {
-		case a.out <- line:
-		default:
-			a.Log.Warn("audit checkpoint copy is behind; a line was not forwarded")
+		case a.kick <- struct{}{}:
+		default: // a kick is already waiting; the worker reads every undelivered line from the file
 		}
 	}
 	return nil
@@ -173,22 +258,83 @@ func appendFile(path string, line []byte) error {
 	return f.Close()
 }
 
-func (a *Anchor) copyOut(line []byte) {
-	if a.CopyFile != "" {
-		if err := appendFile(a.CopyFile, line); err != nil {
-			a.Log.Error("audit anchor file not written", "err", err)
-		}
+// deliver sends every line after the cursors, in order, and stops at the first failure of a target (counted, logged, tried again at the next kick
+// or tick).
+func (a *Anchor) deliver() {
+	if a.CopyFile == "" && a.Command == "" {
+		return
 	}
-	if a.Command != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, a.Command) // the program the operator named, no shell, the line on stdin
-		cmd.Stdin = bytes.NewReader(line)
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
-		if err := cmd.Run(); err != nil {
-			a.Log.Error("audit anchor command failed", "err", err)
-		}
+	a.mu.Lock()
+	n := a.n
+	a.mu.Unlock()
+	a.dmu.Lock()
+	defer a.dmu.Unlock()
+	if a.sentFile >= n && a.sentCmd >= n {
+		return
 	}
+	raw, err := os.ReadFile(a.File)
+	if err != nil {
+		a.failures++
+		a.Log.Error("audit checkpoint file cannot be read for delivery", "err", err)
+		return
+	}
+	lines := bytes.Split(bytes.TrimRight(raw, "\n"), []byte("\n"))
+	fail := func(what string, err error) {
+		a.failures++
+		a.Log.Error("audit anchor delivery failed; the line is kept and tried again", "target", what, "behind", n-a.sentFile, "err", err)
+	}
+	for a.CopyFile != "" && a.sentFile < n && a.sentFile < int64(len(lines)) {
+		if err := appendFile(a.CopyFile, append(append([]byte{}, lines[a.sentFile]...), '\n')); err != nil {
+			fail("file", err)
+			break
+		}
+		a.sentFile++
+	}
+	for a.Command != "" && a.sentCmd < n && a.sentCmd < int64(len(lines)) {
+		if err := a.runCommand(append(append([]byte{}, lines[a.sentCmd]...), '\n')); err != nil {
+			fail("command", err)
+			break
+		}
+		a.sentCmd++
+		_ = os.WriteFile(a.File+".sent", []byte(strconv.FormatInt(a.sentCmd, 10)+"\n"), 0o600)
+	}
+}
+
+func (a *Anchor) runCommand(line []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, a.Command) // the program the operator named, no shell, the line on stdin
+	cmd.Stdin = bytes.NewReader(line)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	return cmd.Run()
+}
+
+// ReadCheckpointsLoose reads a copy of the checkpoints that may have gaps (a line it never received, or it started in the middle): every line's
+// MAC must verify, the link to the line before is checked only where that line is present, and a missing link is counted as a gap, never an error.
+func ReadCheckpointsLoose(path string, key []byte) (out []Checkpoint, gaps int, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 1<<16), 1<<20)
+	n := 0
+	for sc.Scan() {
+		n++
+		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
+			continue
+		}
+		var c Checkpoint
+		if json.Unmarshal(sc.Bytes(), &c) != nil || c.V != 1 || !hmac.Equal([]byte(c.MAC), []byte(c.mac(key))) {
+			return out, gaps, fmt.Errorf("line %d does not verify", n)
+		}
+		if k := len(out); k > 0 && c.Prev != out[k-1].MAC {
+			gaps++
+		}
+		out = append(out, c)
+	}
+	return out, gaps, sc.Err()
 }
 
 // ReadCheckpoints reads and verifies a checkpoint file: every line's MAC and the chain of MACs. It returns the lines that verified and an error
@@ -228,8 +374,13 @@ type CheckOptions struct {
 	From int64
 	// Files are checkpoint files to compare with (the local one and the operator's copy); Key their MAC key.
 	Files []string
-	Key   []byte
-	Keyed bool
+	// CopyFiles are copies kept elsewhere (audit.anchor_file): they may have gaps, which are reported and never a break; a line they hold that
+	// the database contradicts is a break.
+	CopyFiles []string
+	// RefFile is the checkpoint file the rows refer to (the local one): the last checkpoint a row names must be in it (R154-02).
+	RefFile string
+	Key     []byte
+	Keyed   bool
 }
 
 const chunk = 2000
@@ -255,20 +406,22 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 		}
 	}
 	expect := from
+	var refN int64 // the newest checkpoint a row of the window names
+	var refMAC string
 	bad := func(seq int64, owner, kind, why string) (Result, error) {
 		res.State, res.BadSeq, res.BadOwner, res.Kind, res.Reason = StateBroken, seq, owner, kind, why
 		return res, nil
 	}
 	for {
-		rows, err := l.db.QueryContext(ctx, `SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash FROM audit_events WHERE seq>=? ORDER BY seq LIMIT ?`, expect, chunk)
+		rows, err := l.db.QueryContext(ctx, `SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref FROM audit_events WHERE seq>=? ORDER BY seq LIMIT ?`, expect, chunk)
 		if err != nil {
 			return res, err
 		}
 		n := 0
 		for rows.Next() {
 			var e Event
-			var ts, detail, ph, h string
-			if err := rows.Scan(&e.Seq, &ts, &e.Tenant, &e.Actor, &e.RequestID, &e.Action, &e.Target, &e.Outcome, &detail, &ph, &h); err != nil {
+			var ts, detail, ph, h, ref string
+			if err := rows.Scan(&e.Seq, &ts, &e.Tenant, &e.Actor, &e.RequestID, &e.Action, &e.Target, &e.Outcome, &detail, &ph, &h, &ref); err != nil {
 				rows.Close()
 				return res, err
 			}
@@ -281,9 +434,12 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 			case ph != prev:
 				rows.Close()
 				return bad(e.Seq, e.Tenant, "row_missing", fmt.Sprintf("row %d does not follow row %d: a row was removed or replaced", e.Seq, e.Seq-1))
-			case hashRow(prev, e, detail) != h:
+			case hashRowRef(prev, e, detail, ref) != h:
 				rows.Close()
 				return bad(e.Seq, e.Tenant, "row_changed", fmt.Sprintf("row %d was changed after it was written", e.Seq))
+			}
+			if n, mac, ok := parseRef(ref); ok && n >= refN {
+				refN, refMAC = n, mac
 			}
 			prev, expect = h, expect+1
 			res.Rows++
@@ -296,6 +452,19 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 		}
 		if n < chunk {
 			break
+		}
+	}
+	// R154-02: the last checkpoint the rows name must still be in the checkpoint file. This is what shows a checkpoint file that was cut or
+	// removed while the rows stayed; it cannot show rows and file cut together back to an earlier point (docs/AUDIT.md).
+	if o.RefFile != "" && refN > 0 {
+		cps, err := ReadCheckpoints(o.RefFile, o.Key)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			res.Anchor = "mismatch"
+			return bad(0, "", "checkpoint_altered", "a checkpoint file was altered or cannot be read with this server's key ("+filepath.Base(o.RefFile)+")")
+		}
+		if refN > int64(len(cps)) || cps[refN-1].MAC != refMAC {
+			res.Anchor = "mismatch"
+			return bad(0, "", "checkpoint_missing", fmt.Sprintf("the rows name checkpoint %d, which the checkpoint file does not have: the checkpoint file was cut or removed", refN))
 		}
 	}
 	// the checkpoints: each recorded (seq, hash) must still be in the database, and the log must not end before the last one
@@ -333,7 +502,59 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 			res.Anchor = "ok"
 		}
 	}
+	// the copies kept elsewhere: every line must verify by its MAC and agree with the database; a line they never received is information
+	for _, f := range o.CopyFiles {
+		if f == "" {
+			continue
+		}
+		cps, gaps, err := ReadCheckpointsLoose(f, o.Key)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			res.Anchor = "mismatch"
+			return bad(0, "", "checkpoint_altered", "the anchor copy was altered or cannot be read with this server's key ("+filepath.Base(f)+")")
+		}
+		for _, c := range cps {
+			var h string
+			err := l.db.QueryRowContext(ctx, `SELECT hash FROM audit_events WHERE seq=?`, c.Seq).Scan(&h)
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+				res.Anchor = "mismatch"
+				return bad(c.Seq, "", "tail_removed", fmt.Sprintf("the log ends before row %d, which the anchor copy recorded: the end of the log was removed, or rows that were not yet on disk were lost in a power failure", c.Seq))
+			case err != nil:
+				return res, err
+			case h != c.Hash:
+				res.Anchor = "mismatch"
+				return bad(c.Seq, "", "chain_rewritten", fmt.Sprintf("row %d no longer matches the anchor copy taken when it was written: the chain was rewritten", c.Seq))
+			}
+			res.Marks++
+		}
+		if len(cps) > 0 && res.Anchor != "mismatch" {
+			res.Anchor = "ok"
+		}
+		if gaps > 0 {
+			res.Gaps += gaps
+			res.Notes = append(res.Notes, fmt.Sprintf("anchor_gap: the anchor copy %s lacks %d checkpoint line(s) it never received; every line it has verifies", filepath.Base(f), gaps))
+		}
+	}
+	if a := l.anchor; a != nil {
+		st := a.Status()
+		res.Behind, res.Failures = st.Behind, st.Failures
+		if st.Behind > 0 {
+			res.Notes = append(res.Notes, fmt.Sprintf("anchor_behind: %d checkpoint line(s) are not yet delivered to the anchor file or command; they are kept and tried again", st.Behind))
+		}
+	}
 	return res, nil
+}
+
+func parseRef(ref string) (n int64, mac string, ok bool) {
+	i := strings.IndexByte(ref, ':')
+	if i <= 0 {
+		return 0, "", false
+	}
+	v, err := strconv.ParseInt(ref[:i], 10, 64)
+	return v, ref[i+1:], err == nil && v > 0
 }
 
 // ---- state and anchor on the Log ----
@@ -367,7 +588,7 @@ func (l *Log) CheckAndRecord(ctx context.Context, o CheckOptions) (Result, bool,
 func (l *Log) Options(tail int64) CheckOptions {
 	o := CheckOptions{Tail: tail}
 	if a := l.anchor; a != nil {
-		o.Files, o.Key, o.Keyed = []string{a.File, a.CopyFile}, a.Key, a.Keyed
+		o.Files, o.CopyFiles, o.RefFile, o.Key, o.Keyed = []string{a.File}, []string{a.CopyFile}, a.File, a.Key, a.Keyed
 	}
 	return o
 }

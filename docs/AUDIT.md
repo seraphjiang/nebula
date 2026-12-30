@@ -13,16 +13,25 @@ The audit log (`audit.db`, `core/server/audit`) is append-only for the server: d
 
 ## What each check can see
 
-| Tampering | Chain alone | With a checkpoint |
-|---|---|---|
-| A row edited | found | found |
-| A row removed from the middle | found | found |
-| The end of the log cut | **not found** (a shorter chain is still a chain) | found: the log ends before a recorded row |
-| The chain rewritten from some row with new hashes | **not found** | found: the recorded hash of a row no longer matches |
-| The checkpoint file edited or forged without the key | | found |
-| The checkpoint file deleted | | not found by the server alone; the copy in `audit.anchor_file` still compares |
+| Tampering | Chain alone | Local checkpoint file | External copy (`audit.anchor_file` / `anchor_command`) |
+|---|---|---|---|
+| A row edited | found | found | found |
+| A row removed from the middle | found | found | found |
+| The end of the log cut, checkpoint file left alone | **not found** | found: the log ends before a recorded row | found |
+| The chain rewritten from some row with new hashes | **not found** | found if a checkpoint covers a rewritten row; rows after the last checkpoint are covered only once the next one is written | found likewise |
+| The checkpoint file edited or forged without the key | | found | found |
+| The checkpoint file cut or removed, rows left | | found since R154-02: each new row names the last checkpoint written before it, and the file no longer has it (`checkpoint_missing`). A cut that leaves the newest named line in place is not seen | found |
+| **The last rows and the checkpoint file cut together back to an earlier checkpoint** | **not found** | **not found** | found |
 
-A start-up check of the last rows sees edits near the end; an edit further back is found by the scheduled full check, the route or the command.
+The last line is the limit. A prefix of the rows plus a prefix of the checkpoint file is itself a consistent earlier state, exactly like a restored backup; no link from rows to checkpoints (and none was possible to add) can tell it from the real thing. Only a copy kept where the writer cannot reach, which holds the later lines, can. Without `audit.anchor_file` or `audit.anchor_command` this attack is not detected. An earlier version of this page said a cut end is found with a checkpoint: that holds only while the checkpoint file is left as it was.
+
+Rows written before migration 2 (R154-02) carry no link and are checked as before; the link starts with the first row written after the upgrade. The link is part of the row's hash, so it cannot be changed without rewriting the chain.
+
+### The copy
+
+- The copy is checked by its MAC and by the chain link between neighbouring lines **where both are present**. Lines it never received (a new copy file, a delivery that failed) are reported as information (`anchor_gap` in `notes`, `anchorGaps` in the route), never as a break. A line that contradicts the log, or an altered line, is a break.
+- A new `audit.anchor_file` is seeded with every line of the local checkpoint file the first time it is used, so it starts complete.
+- Delivery never drops a line silently. The checkpoint file is the queue: the worker sends lines the file, copy or command has not confirmed, remembers the last confirmed line (the command's in `<checkpoint file>.sent`), retries every 30 seconds and when the next line is written, counts failures (`anchorFailures`), logs each one and reports lines still waiting (`anchorBehind`). A command used for the first time receives only the current head, not the history.
 
 ## What it does not prove
 

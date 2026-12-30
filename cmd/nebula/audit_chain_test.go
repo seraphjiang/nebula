@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,16 +23,20 @@ import (
 const chainPass = "Chain-test-pass-2026-xyz!"
 
 type chainSite struct {
-	t    *testing.T
-	home string
-	dir  string
-	s    *authzServer
-	root []string
+	t      *testing.T
+	home   string
+	dir    string
+	s      *authzServer
+	root   []string
+	anchor string
 }
 
-func newChainSite(t *testing.T) *chainSite {
+func newChainSite(t *testing.T) *chainSite { return newChainSiteWith(t, "") }
+
+// newChainSiteWith sets audit.anchor_file (a copy outside the data directory) when anchor is not empty.
+func newChainSiteWith(t *testing.T, anchor string) *chainSite {
 	t.Helper()
-	c := &chainSite{t: t, home: t.TempDir(), dir: t.TempDir()}
+	c := &chainSite{t: t, home: t.TempDir(), dir: t.TempDir(), anchor: anchor}
 	c.start()
 	c.root = c.s.Setup("root", chainPass)
 	c.s.AddUser(c.root, "ann", chainPass, "viewer")
@@ -50,7 +56,11 @@ func newChainSite(t *testing.T) *chainSite {
 
 func (c *chainSite) start() {
 	c.t.Helper()
-	c.s = startRealServerAt(c.t, c.home, "NEBULA_DB="+filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=5")
+	env := []string{"NEBULA_DB=" + filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=5"}
+	if c.anchor != "" {
+		env = append(env, "NEBULA_AUDIT_ANCHOR_FILE="+c.anchor)
+	}
+	c.s = startRealServerAt(c.t, c.home, env...)
 }
 
 func (c *chainSite) restartAfter(tamper func(db *sql.DB)) {
@@ -72,7 +82,11 @@ func (c *chainSite) restartAfter(tamper func(db *sql.DB)) {
 // cli runs `nebula audit verify` against the site and returns its exit code and output.
 func (c *chainSite) cli() (int, string) {
 	var out, errb bytes.Buffer
-	code := runAudit([]string{"verify", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}, &out, &errb)
+	args := []string{"verify", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}
+	if c.anchor != "" {
+		args = append(args, "--anchor", c.anchor)
+	}
+	code := runAudit(args, &out, &errb)
 	return code, out.String() + errb.String()
 }
 
@@ -89,11 +103,15 @@ func (c *chainSite) route(sess []string) authzResp {
 	return c.s.Do("GET", "/v1/audit/verify", "", nil, sess...)
 }
 
-func chainHash(prev string, seq int64, ts, tenant, actor, req, action, target, outcome, detail string) string {
+func chainHash(prev string, seq int64, ts, tenant, actor, req, action, target, outcome, detail, ref string) string {
 	// the format of audit.hashRow: length prefixed fields, time as RFC3339Nano UTC
 	t, _ := time.Parse(time.RFC3339Nano, ts)
 	h := sha256.New()
-	for _, f := range []string{prev, strconv.FormatInt(seq, 10), t.UTC().Format(time.RFC3339Nano), tenant, actor, req, action, target, outcome, detail} {
+	fields := []string{prev, strconv.FormatInt(seq, 10), t.UTC().Format(time.RFC3339Nano), tenant, actor, req, action, target, outcome, detail}
+	if ref != "" {
+		fields = append(fields, ref)
+	}
+	for _, f := range fields {
 		fmt.Fprintf(h, "%d:%s|", len(f), f)
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -221,18 +239,18 @@ func TestAuditChainCutEndIsFoundByTheCheckpoint(t *testing.T) {
 func TestAuditChainRewrittenChainIsFoundByTheCheckpoint(t *testing.T) {
 	c := newChainSite(t)
 	c.restartAfter(func(db *sql.DB) {
-		rows, err := db.Query(`SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail FROM audit_events WHERE seq>=4 ORDER BY seq`)
+		rows, err := db.Query(`SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, cp_ref FROM audit_events WHERE seq>=4 ORDER BY seq`)
 		if err != nil {
 			t.Fatal(err)
 		}
 		type row struct {
-			seq                                                 int64
-			ts, tn, actor, req, action, target, outcome, detail string
+			seq                                                      int64
+			ts, tn, actor, req, action, target, outcome, detail, ref string
 		}
 		var rs []row
 		for rows.Next() {
 			var r row
-			if err := rows.Scan(&r.seq, &r.ts, &r.tn, &r.actor, &r.req, &r.action, &r.target, &r.outcome, &r.detail); err != nil {
+			if err := rows.Scan(&r.seq, &r.ts, &r.tn, &r.actor, &r.req, &r.action, &r.target, &r.outcome, &r.detail, &r.ref); err != nil {
 				t.Fatal(err)
 			}
 			rs = append(rs, r)
@@ -244,7 +262,7 @@ func TestAuditChainRewrittenChainIsFoundByTheCheckpoint(t *testing.T) {
 			if i == 0 {
 				r.actor = "mallory"
 			}
-			h := chainHash(prev, r.seq, r.ts, r.tn, r.actor, r.req, r.action, r.target, r.outcome, r.detail)
+			h := chainHash(prev, r.seq, r.ts, r.tn, r.actor, r.req, r.action, r.target, r.outcome, r.detail, r.ref)
 			if _, err := db.Exec(`UPDATE audit_events SET actor=?, prev_hash=?, hash=? WHERE seq=?`, r.actor, prev, h, r.seq); err != nil {
 				t.Fatal(err)
 			}
@@ -270,4 +288,91 @@ func TestAuditCommandExitCodes(t *testing.T) {
 	if code := runAudit([]string{"verify", "--data", t.TempDir()}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "no audit database") {
 		t.Errorf("no database: %d %s", code, errb.String())
 	}
+}
+
+// R154-02: the rows name the checkpoint written before them, so a checkpoint file that is deleted or cut while the rows stay is found by the
+// command, at start and by the route.
+func TestAuditChainCutOrRemovedCheckpointFileIsFound(t *testing.T) {
+	c := newChainSite(t)
+	c.s.Stop()
+	file := filepath.Join(c.dir, "audit.checkpoints")
+	b, err := os.ReadFile(file)
+	if err != nil || strings.Count(string(b), "\n") < 3 {
+		t.Fatalf("checkpoints: %q %v", b, err)
+	}
+	lines := strings.SplitAfter(string(b), "\n")
+	if err := os.WriteFile(file, []byte(strings.Join(lines[:1], "")), 0o600); err != nil { // all but the first line cut
+		t.Fatal(err)
+	}
+	if code, out := c.cli(); code != 1 || !strings.Contains(out, "does not have") {
+		t.Fatalf("cut file: cli %d\n%s", code, out)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.cli(); code != 1 || !strings.Contains(out, "checkpoint file was cut or removed") {
+		t.Fatalf("removed file: cli %d\n%s", code, out)
+	}
+	c.start()
+	if c.healthz() != "degraded" {
+		t.Error("start up did not see the removed checkpoint file")
+	}
+}
+
+// R154-02, said honestly: the last rows and the checkpoint file cut together back to an earlier checkpoint are a consistent earlier state, and
+// the local files cannot tell. Only the copy kept where the writer cannot reach has the later lines.
+func TestAuditChainRowsAndCheckpointFileCutTogetherNeedTheAnchorCopy(t *testing.T) {
+	c := newChainSiteWith(t, filepath.Join(t.TempDir(), "anchor-copy.log"))
+	c.s.Stop()
+	file := filepath.Join(c.dir, "audit.checkpoints")
+	b, _ := os.ReadFile(file)
+	lines := strings.SplitAfter(strings.TrimRight(string(b), "\n")+"\n", "\n")
+	lines = lines[:len(lines)-1]
+	var seq, keepSeq int64
+	var keep int
+	c.cutTo(func(db *sql.DB) {
+		_ = db.QueryRow(`SELECT MAX(seq) FROM audit_events`).Scan(&seq)
+		keep = len(lines) - 1 // drop the last checkpoint line and the rows after the one kept
+		if keep < 1 {
+			t.Fatalf("too few checkpoint lines: %d", len(lines))
+		}
+		var cp struct{ Seq int64 }
+		_ = json.Unmarshal([]byte(lines[keep-1]), &cp)
+		keepSeq = cp.Seq
+		if _, err := db.Exec(`DELETE FROM audit_events WHERE seq>?`, keepSeq); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if seq-keepSeq < 5 {
+		t.Fatalf("the cut is too small to mean anything: %d rows", seq-keepSeq)
+	}
+	if err := os.WriteFile(file, []byte(strings.Join(lines[:keep], "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// with the copy: found
+	code, out := c.cli()
+	if code != 1 || !strings.Contains(out, "end of the log was removed") {
+		t.Fatalf("with the anchor copy: cli %d\n%s", code, out)
+	}
+	// without it (the same files, the command not told about the copy): the earlier state is consistent, which is what docs/AUDIT.md says
+	var o, e bytes.Buffer
+	if code := runAudit([]string{"verify", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")}, &o, &e); code != 0 {
+		t.Fatalf("local files only: cli %d\n%s%s", code, o.String(), e.String())
+	}
+}
+
+// cutTo opens audit.db the way an attacker would, removes the triggers and runs f.
+func (c *chainSite) cutTo(f func(db *sql.DB)) {
+	c.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "audit.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{`DROP TRIGGER audit_no_update`, `DROP TRIGGER audit_no_delete`} {
+		if _, err := db.Exec(q); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	f(db)
 }

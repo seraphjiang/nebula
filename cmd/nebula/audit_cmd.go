@@ -65,12 +65,13 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	defer al.Close()
-	files := []string{filepath.Join(dir, "audit.checkpoints"), cfg.String("audit.anchor_file"), *anchor}
+	local := filepath.Join(dir, "audit.checkpoints")
+	files := []string{local, cfg.String("audit.anchor_file"), *anchor}
 	key, keyed, err := cliAuditKey(cfg, dir, files)
 	if err != nil {
 		return fail(err)
 	}
-	r, err := al.Check(context.Background(), audit.CheckOptions{From: *from, Files: files, Key: key, Keyed: keyed})
+	r, err := al.Check(context.Background(), audit.CheckOptions{From: *from, Files: []string{local}, CopyFiles: files[1:], RefFile: local, Key: key, Keyed: keyed})
 	if err != nil {
 		return fail(err)
 	}
@@ -88,6 +89,9 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "checkpoints: do not match")
 	default:
 		fmt.Fprintln(stdout, "checkpoints: none found (a rewritten chain or a removed end can only be seen with checkpoints)")
+	}
+	for _, n := range r.Notes {
+		fmt.Fprintln(stdout, "note:", n)
 	}
 	if !keyed {
 		fmt.Fprintln(stdout, "note: this site has no vault master key, so the checkpoint lines are not keyed")

@@ -41,6 +41,10 @@ CREATE TABLE audit_events (
 CREATE INDEX audit_tenant_seq ON audit_events (tenant, seq);
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_events BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+`, `
+-- R154-02: from the first row that has one, a row names the last checkpoint written before it ("<line number>:<MAC>") inside its own hash. Rows
+-- from before this migration keep ''. The hash of such a row is the same as it always was (hashRow adds the field only when it is not empty).
+ALTER TABLE audit_events ADD COLUMN cp_ref TEXT NOT NULL DEFAULT '';
 `}
 
 // Event is one audit record as returned by the API.
@@ -122,9 +126,16 @@ func (l *Log) Close() error {
 	return l.db.Close()
 }
 
-func hashRow(prev string, e Event, detail string) string {
+func hashRow(prev string, e Event, detail string) string { return hashRowRef(prev, e, detail, "") }
+
+// hashRowRef is hashRow with the checkpoint reference of the row (R154-02). An empty reference hashes exactly as before the reference existed.
+func hashRowRef(prev string, e Event, detail, ref string) string {
 	h := sha256.New()
-	for _, f := range []string{prev, strconv.FormatInt(e.Seq, 10), e.Time.UTC().Format(time.RFC3339Nano), e.Tenant, e.Actor, e.RequestID, e.Action, e.Target, e.Outcome, detail} {
+	fields := []string{prev, strconv.FormatInt(e.Seq, 10), e.Time.UTC().Format(time.RFC3339Nano), e.Tenant, e.Actor, e.RequestID, e.Action, e.Target, e.Outcome, detail}
+	if ref != "" {
+		fields = append(fields, ref)
+	}
+	for _, f := range fields {
 		fmt.Fprintf(h, "%d:%s|", len(f), f)
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -185,9 +196,14 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 		return err
 	}
 	ev := Event{Seq: seq + 1, Time: l.now().UTC(), Tenant: tn, Actor: actor, RequestID: en.RequestID, Action: en.Action, Target: en.Target, Outcome: en.Outcome}
+	ref := ""
+	if l.anchor != nil {
+		ref = l.anchor.Ref() // the last checkpoint written before this row, inside its hash (R154-02)
+	}
+	rowHash := hashRowRef(prev, ev, string(detail), ref)
 	// AUTOINCREMENT never reuses numbers, but deleting is impossible anyway, so seq+1 is the next rowid.
-	_, err = tx.Exec(`INSERT INTO audit_events (seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		ev.Seq, ev.Time.Format(time.RFC3339Nano), tn, actor, ev.RequestID, ev.Action, ev.Target, ev.Outcome, string(detail), prev, hashRow(prev, ev, string(detail)))
+	_, err = tx.Exec(`INSERT INTO audit_events (seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		ev.Seq, ev.Time.Format(time.RFC3339Nano), tn, actor, ev.RequestID, ev.Action, ev.Target, ev.Outcome, string(detail), prev, rowHash, ref)
 	if err != nil {
 		return err
 	}
@@ -195,7 +211,7 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 		return err
 	}
 	if a := l.anchor; a != nil && a.Every > 0 && ev.Seq%a.Every == 0 && l.State().State != StateBroken {
-		if err := a.Write(ev.Seq, hashRow(prev, ev, string(detail))); err != nil { // the row is written; a checkpoint that failed is reported, never undone
+		if err := a.Write(ev.Seq, rowHash); err != nil { // the row is written; a checkpoint that failed is reported, never undone
 			a.Log.Error("audit checkpoint not written", "err", err)
 		}
 	}

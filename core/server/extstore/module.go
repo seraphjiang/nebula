@@ -253,6 +253,7 @@ var verifyKinds = map[string]string{
 	"tail_removed":       "The end of the audit log was removed.",
 	"chain_rewritten":    "The audit chain was rewritten after a checkpoint was taken.",
 	"checkpoint_altered": "A checkpoint file was altered or cannot be read with this server's key.",
+	"checkpoint_missing": "The checkpoint file was cut or removed: the rows name a checkpoint it no longer has.",
 }
 
 // verifyForTenant runs the check and answers for one workspace: whether the log is sound and the kind of break, never counts or the head of the
@@ -270,7 +271,8 @@ func verifyForTenant(ctx context.Context, al *audit.Log, tn string) (any, error)
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	out := map[string]any{"state": res.State, "checkedAt": res.At, "full": res.Full, "anchor": res.Anchor, "checkpointKeyed": res.Keyed}
+	out := map[string]any{"state": res.State, "checkedAt": res.At, "full": res.Full, "anchor": res.Anchor, "checkpointKeyed": res.Keyed,
+		"anchorGaps": res.Gaps, "anchorBehind": res.Behind, "anchorFailures": res.Failures, "notes": res.Notes}
 	if res.State == audit.StateBroken {
 		out["kind"] = res.Kind
 		out["reason"] = verifyKinds[res.Kind]

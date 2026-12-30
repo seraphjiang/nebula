@@ -5007,7 +5007,7 @@ components:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } } } } ]
     AuditVerification:
       type: object
-      required: [state, checkedAt, full, anchor, checkpointKeyed]
+      required: [state, checkedAt, full, anchor, checkpointKeyed, anchorGaps, anchorBehind, anchorFailures, notes]
       additionalProperties: false
       properties:
         state: { type: string, enum: [ok, broken] }
@@ -5015,7 +5015,11 @@ components:
         full: { type: boolean, description: The whole chain from the first row was recomputed. }
         anchor: { type: string, enum: [none, ok, mismatch], description: "What the checkpoints said: none found, all match, or a mismatch." }
         checkpointKeyed: { type: boolean, description: Whether the checkpoint lines are keyed with a server secret. }
-        kind: { type: string, enum: [row_changed, row_missing, tail_removed, chain_rewritten, checkpoint_altered], description: What kind of break (broken only). }
+        anchorGaps: { type: integer, description: Checkpoint lines the anchor copy never received. Information only, never a break. }
+        anchorBehind: { type: integer, description: Checkpoint lines not yet delivered to the anchor file or command; they are kept and tried again. }
+        anchorFailures: { type: integer, description: Deliveries to the anchor file or command that failed since the server started. }
+        notes: { type: array, items: { type: string }, description: Information in plain words (anchor_gap, anchor_behind). }
+        kind: { type: string, enum: [row_changed, row_missing, tail_removed, chain_rewritten, checkpoint_altered, checkpoint_missing], description: What kind of break (broken only). }
         reason: { type: string, description: Plain words for the break. Names a row only when it is a row of your workspace. }
         firstBadSeq: { type: integer, description: The first bad row, only when it belongs to your workspace. }
         elsewhere: { type: boolean, description: The first bad row is not one of your workspace's. }
