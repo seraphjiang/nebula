@@ -71,6 +71,19 @@ func (h *healthEnv) status(token, id string) (string, string) {
 	return "absent", ""
 }
 
+// checkedAt is when the last probe of a datasource was recorded (the fake clock's time), or "".
+func (h *healthEnv) checkedAt(token, id string) string {
+	r := h.do("GET", "/v1/datasources/health", token, nil)
+	h.want(r, 200, "")
+	for _, it := range r.JSON["items"].([]any) {
+		if m := it.(map[string]any); m["id"] == id {
+			c, _ := m["checkedAt"].(string)
+			return c
+		}
+	}
+	return ""
+}
+
 func (h *healthEnv) createBad(token, name string) string {
 	r := h.do("POST", "/v1/datasources", token, map[string]any{"name": name, "type": "fake", "config": map[string]any{"url": "http://bad"}, "secrets": map[string]any{"password": canary}})
 	h.want(r, 201, "")
@@ -127,6 +140,7 @@ func TestHealthFailingDatasourceBacksOffAndNeverLeaksTheSecret(t *testing.T) {
 	h := newHealthEnv(t, 5*time.Minute)
 	id := h.createBad("admin-a", "broken")
 	eventually(t, "first failure", func() bool { s, _ := h.status("user-a", id); return s == "error" })
+	firstAt := h.checkedAt("user-a", id)
 	r := h.do("GET", "/v1/datasources/health", "user-a", nil)
 	if string(r.Raw) == "" || contains(string(r.Raw), canary) {
 		t.Fatalf("health leaks the credential: %s", r.Raw)
@@ -138,6 +152,9 @@ func TestHealthFailingDatasourceBacksOffAndNeverLeaksTheSecret(t *testing.T) {
 	}
 	h.clk.advance(10 * time.Minute) // 16 minutes since the failure
 	eventually(t, "second try", func() bool { return h.fake.tests.Load() == 2 })
+	// The probe is counted when it starts but its failure (and so the 30 minute wait) is stamped when it ends: on a loaded machine the
+	// clock must not move before that, or the wait would run from a later time than the test assumes.
+	eventually(t, "second failure recorded", func() bool { c := h.checkedAt("user-a", id); return c != "" && c != firstAt })
 	h.clk.advance(16 * time.Minute) // the wait after the second failure is 30 minutes
 	time.Sleep(60 * time.Millisecond)
 	if n := h.fake.tests.Load(); n != 2 {
