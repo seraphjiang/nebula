@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- R120-02, R120-03 UI: the paused line says "paused" once, with "Reason given: ..." after it, and the reason given is cut by code points. Shell gzip -2 B.
+
 - Webhook delivery ids (r119d, flake in TestWebhookSignedDelivery): only `data` is redacted now; the envelope fields `id`, `type` and `time` never go through the redactor, so a random delivery id holding a card-shaped digit run is no longer turned into `whd_242f8d[redacted:card]f76a`. The idempotency key receivers rely on is stable, and the signed body, stored digest and delivery log agree.
 - Setup-person drill (X25.p16-4): `npm run drill:setup-person` (`scripts/drill/setup-person.mjs`) plays a first administrator with only the `admin` role on a real server (test mode off, setup token, real sign-in, level `open`) through data source, identity, group, rule, approval, job run and a firing alert, and `-- --standard` checks the up-front `step_up_required` refusal. CI: `tests/drill/setup-person.test.mjs` in the `e2e-dev` group.
 - Reviewer pass 119, UI lane (R119-01, R119-04): the Alerts summary no longer says nothing is checked when it is not known; a group known not to be checked is named before one that cannot be seen; a safe agent action proposed while the stream was down starts once when the turn is still running, and never from older history. Shell gzip +38 B.
