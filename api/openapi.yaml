@@ -582,6 +582,18 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuditEventPage" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/audit/verify:
+    get:
+      operationId: verifyAuditChain
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Check the integrity of the audit log now (admin). Answers whether the hash chain and the checkpoints still agree, in plain words.
+      description: |
+        Recomputes the whole hash chain and compares it with the checkpoints (docs/AUDIT.md). One check runs at a time and the route answers 429 with Retry-After when it was used in the last 30 seconds. The answer is for your workspace: it says whether the log is sound and, when it is not, what kind of break it is; the row number and the row's own words are given only when the first bad row is one of your workspace's. Counts of rows and the head of the log are not given (they would show other workspaces' activity); `nebula audit verify` on the server prints them. This route only reads: it does not raise the alarm or the notice a scheduled check raises.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuditVerification" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/store/extensions/{id}/install:
     post:
       operationId: installRegistryExtension
@@ -4993,6 +5005,20 @@ components:
         detail: { type: object, additionalProperties: true }
     AuditEventPage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } } } } ]
+    AuditVerification:
+      type: object
+      required: [state, checkedAt, full, anchor, checkpointKeyed]
+      additionalProperties: false
+      properties:
+        state: { type: string, enum: [ok, broken] }
+        checkedAt: { type: string, format: date-time }
+        full: { type: boolean, description: The whole chain from the first row was recomputed. }
+        anchor: { type: string, enum: [none, ok, mismatch], description: "What the checkpoints said: none found, all match, or a mismatch." }
+        checkpointKeyed: { type: boolean, description: Whether the checkpoint lines are keyed with a server secret. }
+        kind: { type: string, enum: [row_changed, row_missing, tail_removed, chain_rewritten, checkpoint_altered], description: What kind of break (broken only). }
+        reason: { type: string, description: Plain words for the break. Names a row only when it is a row of your workspace. }
+        firstBadSeq: { type: integer, description: The first bad row, only when it belongs to your workspace. }
+        elsewhere: { type: boolean, description: The first bad row is not one of your workspace's. }
     UploadReview:
       type: object
       required: [id, version, permissions, dependencies, digest, size, files, source, signed, downgrade, warnings, stored]

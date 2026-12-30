@@ -8,6 +8,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Audit log tamper evidence (R153-01): `nebula audit verify` checks the hash chain and the checkpoints and exits non zero on a break; the server checks the last rows at start and the whole chain every day, keeps keyed checkpoints (and can copy them to a place the server cannot rewrite with `audit.anchor_file` or `audit.anchor_command`), logs an alarm, sends a notice to the administrators and turns `/healthz` to degraded on a break; `GET /v1/audit/verify` answers for administrators. docs/AUDIT.md says what this proves and what it cannot.
 - Removing a person (R152-01): five wrong passwords at the confirmation step now lock it like a sign-in (429 `locked` with the wait, shown in the Remove person dialog) instead of an internal error; a refused removal of the last administrator leaves one denied row in the audit log, not ok then failed.
 - Removing a person (R150-01): the dry run now runs every check of the real removal (yourself, the successor, what you are allowed to remove, the last administrator, your password with its lockout) and answers with counts of what would be erased or handed over, numbers only. The real call answers with the same counts (200, was 204).
 - Privacy (R151-01): removing a person no longer touches queued or sent notification messages that only look like their address (spat@... or pat@...net); a message with several recipients keeps the others.

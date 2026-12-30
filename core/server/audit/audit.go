@@ -91,6 +91,10 @@ type Log struct {
 	db  *sql.DB
 	mu  sync.Mutex
 	now func() time.Time
+
+	anchor *Anchor // checkpoints (chain.go); nil when there is none
+	stMu   sync.Mutex
+	last   Result // the last check, for the state word and the notices
 }
 
 func Open(dir string) (*Log, error) {
@@ -101,7 +105,22 @@ func Open(dir string) (*Log, error) {
 	return &Log{db: db, now: time.Now}, nil
 }
 
-func (l *Log) Close() error { return l.db.Close() }
+// Close writes a last checkpoint (when the chain is not known to be broken: a broken head is never anchored) and closes the database.
+func (l *Log) Close() error {
+	if l.anchor != nil {
+		if l.State().State != StateBroken {
+			l.mu.Lock()
+			var seq int64
+			var h string
+			if l.db.QueryRow(`SELECT seq, hash FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&seq, &h) == nil {
+				_ = l.anchor.Write(seq, h)
+			}
+			l.mu.Unlock()
+		}
+		l.anchor.Stop()
+	}
+	return l.db.Close()
+}
 
 func hashRow(prev string, e Event, detail string) string {
 	h := sha256.New()
@@ -172,7 +191,15 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if a := l.anchor; a != nil && a.Every > 0 && ev.Seq%a.Every == 0 && l.State().State != StateBroken {
+		if err := a.Write(ev.Seq, hashRow(prev, ev, string(detail))); err != nil { // the row is written; a checkpoint that failed is reported, never undone
+			a.Log.Error("audit checkpoint not written", "err", err)
+		}
+	}
+	return nil
 }
 
 // Query returns the calling tenant's events, newest first. Cursor is the seq of the last item seen.

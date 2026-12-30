@@ -91,6 +91,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | PATCH `/v1/visualizations/{id}` | setVisualizationState | admin | explicit | tool, approval | admin |  |
 | PATCH `/v1/visualization-packs/{id}` | setVisualizationPackState | admin | explicit | tool, approval | admin |  |
 | GET `/v1/audit` | listAuditEvents | admin | explicit | tool | admin | tenant wide |
+| GET `/v1/audit/verify` | verifyAuditChain | admin | explicit | no | admin | tenant wide: the first bad row is named only to the workspace it belongs to, no counts or head of the log; one check at a time, 30 seconds apart (R153-01) |
 | POST `/v1/store/extensions/{id}/install` | installRegistryExtension | admin | explicit | tool, approval | admin |  |
 | GET `/v1/extensions/{id}/versions` | listExtensionVersions | admin | explicit | tool | admin |  |
 | POST `/v1/extensions/{id}/update` | stageExtensionUpdate | admin | explicit | tool, approval | admin |  |

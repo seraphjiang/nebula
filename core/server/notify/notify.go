@@ -181,6 +181,8 @@ var Templates = map[string]Template{
 		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
 	"notify.channel_no_recipients": {ID: "notify.channel_no_recipients", Class: ClassWorkflow, Title: "A notification channel has no recipient left", Summary: "The channel {{channel}} lost its last recipient because a person was removed, so it sends to nobody. Open the notifications page to add recipients.",
 		Vars: map[string]VarSpec{"channel": {VString, 80, nil, true}, "link": {VLink, 0, nil, true}}},
+	"audit.chain_broken": {ID: "audit.chain_broken", Class: ClassWorkflow, Title: "The audit log failed its integrity check", Summary: "Rows of the audit log may have been changed or removed outside the server. Ask the person who runs the server to run `nebula audit verify` and treat this as a security incident.",
+		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
 	"store.version_blocked": {ID: "store.version_blocked", Class: ClassWorkflow, Title: "An extension was blocked", Summary: "{{extension}} {{version}} was blocked because a source you subscribed to revoked it. Open the store to see why.",
 		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
 	"store.source_unreachable": {ID: "store.source_unreachable", Class: ClassWorkflow, Title: "An extension source cannot be reached", Summary: "The extension source {{source}} did not answer several times in a row, so its revocations are not being read. Open the store to check it.",

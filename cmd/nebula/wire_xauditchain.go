@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/datasource"
+	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/tenant"
+	"nebula.dev/nebula/core/server/vault"
+)
+
+// Tamper evidence for the audit log (R153-01, docs/AUDIT.md): checkpoints next to the database (and, set by the operator, a copy where the
+// server's writer cannot rewrite them), a check of the last rows at start, a full check on a slow schedule, and the state word. The file name
+// sorts after wire_extstore (which opens the log), wire_vault (the key) and wire_notify (the notices).
+func init() {
+	config.Default.Register(
+		config.Key{Name: "audit.verify_interval", Type: config.Duration, Default: 24 * time.Hour, Min: ptr(int64(0)), Hot: true,
+			Description: "How often the server verifies the whole audit chain in the background (0 turns it off). The result is written as an audit event `audit.verify`; a break is logged as an error, raises a notice to the administrators and turns /healthz to degraded (no detail there). `nebula audit verify` and GET /v1/audit/verify check on demand (docs/AUDIT.md)."},
+		config.Key{Name: "audit.verify_startup_rows", Type: config.Int, Default: 5000, Env: "NEBULA_AUDIT_VERIFY_STARTUP_ROWS", Min: ptr(int64(0)),
+			Description: "How many of the last audit rows the server recomputes at start, and compares with the checkpoints (0: no check at start; the state stays unverified until the first scheduled check)."},
+		config.Key{Name: "audit.checkpoint_every", Type: config.Int, Default: 1000, Env: "NEBULA_AUDIT_CHECKPOINT_EVERY", Min: ptr(int64(0)),
+			Description: "Write a checkpoint (head seq and hash with a keyed MAC) to <db dir>/audit.checkpoints every this many audit rows, and at start and shutdown (0: only at start and shutdown). Needs a database directory."},
+		config.Key{Name: "audit.anchor_file", Type: config.String, Env: "NEBULA_AUDIT_ANCHOR_FILE",
+			Description: "A second file that gets every checkpoint line, for a place the server's writer cannot rewrite (another mount, a write-once or append-only file). The protection is that the server cannot edit it; a path the server can rewrite adds little (docs/AUDIT.md)."},
+		config.Key{Name: "audit.anchor_command", Type: config.String, Env: "NEBULA_AUDIT_ANCHOR_COMMAND",
+			Description: "A program (path, no shell, no arguments) that receives every checkpoint line on standard input, to post it somewhere the server's writer cannot rewrite. It runs with only PATH in its environment and is stopped after 15 seconds; a failure is logged and never stops the server."},
+	)
+	RegisterServeModule(ServeModule{Name: "xauditchain", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
+		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
+			if env.Services == nil || env.Services.Audit == nil || env.Config == nil {
+				return httpapi.Module{}, nil, nil
+			}
+			w := &auditWatch{al: env.Services.Audit, cfg: env.Config, log: env.Log}
+			if w.log == nil {
+				w.log = slog.Default()
+			}
+			currentAudit = w.al
+			key, keyed, err := auditKey(context.Background(), env.Services.Secrets, true)
+			if err != nil {
+				w.log.Error("the audit checkpoint key could not be read from the vault; checkpoints are not keyed", "err", err)
+				key, _ = audit.DeriveKey(nil)
+				keyed = false
+			}
+			if env.DBDir != "" {
+				a := &audit.Anchor{File: filepath.Join(env.DBDir, "audit.checkpoints"), CopyFile: env.Config.String("audit.anchor_file"), Command: env.Config.String("audit.anchor_command"),
+					Key: key, Keyed: keyed, Every: env.Config.Int("audit.checkpoint_every"), Log: w.log}
+				if err := w.al.SetAnchor(a); err != nil {
+					return httpapi.Module{}, nil, err
+				}
+				if !keyed {
+					w.log.Warn("the audit checkpoints have no server secret to be keyed with (no vault key yet): they guard against accident, not against someone who edits the files")
+				}
+			}
+			if n := env.Config.Int("audit.verify_startup_rows"); n > 0 {
+				w.verify(context.Background(), n, "startup")
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			w.stop = cancel
+			w.wg.Add(1)
+			go func() { defer w.wg.Done(); w.loop(ctx) }()
+			return httpapi.Module{}, closerFunc(func() error { cancel(); w.wg.Wait(); return nil }), nil
+		}
+	}})
+}
+
+// currentAudit is the audit log of this server (nil when none): /healthz reads the state word from it.
+var currentAudit *audit.Log
+
+// auditChainBroken is the instance wide condition that turns /healthz to degraded: the state word only, never a detail.
+func auditChainBroken() bool {
+	return currentAudit != nil && currentAudit.State().State == audit.StateBroken
+}
+
+// auditKeyName is the vault secret that holds the checkpoint key: 32 random bytes made once. It lives in the vault, sealed by the master key that is kept
+// apart from the database, and it survives a master key rotation (the vault re-wraps it). The checkpoint key is not derived from the master key
+// file itself, which changes when the master key is rotated.
+const auditKeyName = "audit/checkpoint-key"
+
+// auditKey reads the checkpoint key from the vault, making and storing it when create is set and there is none. Without a vault the key is the
+// unkeyed constant (keyed false): the checkpoints then only guard against accident.
+func auditKey(ctx context.Context, sec datasource.Secrets, create bool) (key []byte, keyed bool, err error) {
+	if sec == nil {
+		k, _ := audit.DeriveKey(nil)
+		return k, false, nil
+	}
+	ctx = tenant.WithPrincipal(ctx, tenant.Principal{TenantID: audit.SystemTenant, UserID: "system", AuthMethod: tenant.AuthService})
+	got, err := sec.Get(ctx, auditKeyName)
+	if errors.Is(err, vault.ErrNotFound) {
+		if !create {
+			k, _ := audit.DeriveKey(nil)
+			return k, false, nil
+		}
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			return nil, false, err
+		}
+		got = map[string]string{"key": hex.EncodeToString(b)}
+		if err := sec.Put(ctx, auditKeyName, got); err != nil {
+			return nil, false, err
+		}
+	} else if err != nil {
+		return nil, false, err
+	}
+	k, keyed := audit.DeriveKey([]byte(got["key"]))
+	return k, keyed, nil
+}
+
+type auditWatch struct {
+	al   *audit.Log
+	cfg  *config.Config
+	log  *slog.Logger
+	stop context.CancelFunc
+	wg   sync.WaitGroup
+
+	mu       sync.Mutex
+	lastFull time.Time
+	pending  bool // a break that no notice has been sent for yet
+}
+
+// verify runs a check (tail rows, 0 for all), keeps the state, writes the audit event and raises the alarm on a break.
+func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) audit.Result {
+	r, broke, err := w.al.CheckAndRecord(ctx, w.al.Options(tail))
+	if err != nil {
+		w.log.Error("audit chain check could not run", "trigger", trigger, "err", err)
+		return r
+	}
+	out := "ok"
+	if r.State == audit.StateBroken {
+		out = "failed"
+	}
+	_ = w.al.Record(ctx, audit.Entry{Action: "audit.verify", Target: "audit", Outcome: out, Tenant: audit.SystemTenant, Actor: "system",
+		Detail: map[string]any{"trigger": trigger, "state": r.State, "rows": r.Rows, "full": r.Full, "headSeq": r.HeadSeq, "firstBadSeq": r.BadSeq, "kind": r.Kind, "checkpoints": r.Marks, "anchor": r.Anchor}})
+	if r.State == audit.StateBroken {
+		w.log.Error("AUDIT LOG INTEGRITY CHECK FAILED: the audit log was changed outside the server or its end was removed. Run `nebula audit verify` on the server and treat this as a security incident.",
+			"trigger", trigger, "kind", r.Kind, "firstBadSeq", r.BadSeq, "reason", r.Reason)
+		if broke {
+			w.mu.Lock()
+			w.pending = true
+			w.mu.Unlock()
+		}
+		w.notify()
+	}
+	return r
+}
+
+// notify tells the administrators of every workspace once per break, as soon as the notification service exists.
+func (w *auditWatch) notify() {
+	w.mu.Lock()
+	if !w.pending || currentNotify == nil {
+		w.mu.Unlock()
+		return
+	}
+	w.pending = false
+	w.mu.Unlock()
+	r := w.al.State()
+	ctx := context.Background()
+	for _, tn := range w.al.Tenants(ctx) {
+		currentNotify.Notice(ctx, tn, "audit-chain:"+tn+":"+r.Kind+":"+strconv.FormatInt(r.BadSeq, 10), "audit.chain_broken", map[string]any{"link": "/"}, "", true)
+	}
+}
+
+func (w *auditWatch) loop(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		w.notify() // a break found at start waits here for the notification service
+		iv := w.cfg.Duration("audit.verify_interval")
+		w.mu.Lock()
+		due := iv > 0 && time.Since(w.lastFull) >= iv
+		if due {
+			w.lastFull = time.Now()
+		}
+		w.mu.Unlock()
+		if due {
+			w.verify(ctx, 0, "schedule")
+		}
+	}
+}

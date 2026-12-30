@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -24,7 +25,12 @@ type authzServer struct {
 	hc     *http.Client
 	stdout *lockedBuf
 	Home   string // the server's data directory (its SQLite files)
+	stderr *lockedBuf
+	stop   func() // kills the process and waits for it (once)
 }
+
+// Stop ends the server now; the data directory stays (R153-01: a test tampers with the files and starts another server on them).
+func (s *authzServer) Stop() { s.stop() }
 
 type authzResp struct {
 	Status int
@@ -53,6 +59,17 @@ func startRealServer(t *testing.T, extra ...string) *authzServer {
 
 func startAuthzServerMode(t *testing.T, real bool, extra ...string) *authzServer {
 	t.Helper()
+	return startAuthzServerIn(t, real, "", extra...)
+}
+
+// startRealServerAt is startRealServer on an existing data directory (a restart).
+func startRealServerAt(t *testing.T, home string, extra ...string) *authzServer {
+	t.Helper()
+	return startAuthzServerIn(t, true, home, extra...)
+}
+
+func startAuthzServerIn(t *testing.T, real bool, home string, extra ...string) *authzServer {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("builds and starts the real binary")
 	}
@@ -65,7 +82,9 @@ func startAuthzServerMode(t *testing.T, real bool, extra ...string) *authzServer
 			t.Fatalf("build: %v\n%s", err, out)
 		}
 	}
-	home := t.TempDir()
+	if home == "" {
+		home = t.TempDir()
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	must(t, err)
 	addr := l.Addr().String()
@@ -83,14 +102,15 @@ func startAuthzServerMode(t *testing.T, real bool, extra ...string) *authzServer
 	must(t, srv.Start())
 	done := make(chan struct{})
 	go func() { _ = srv.Wait(); close(done) }()
+	var once sync.Once
+	stop := func() { once.Do(func() { _ = srv.Process.Kill(); <-done }) }
 	t.Cleanup(func() {
-		_ = srv.Process.Kill()
-		<-done
+		stop()
 		if t.Failed() {
 			t.Logf("server log tail:\n%s", tail(stderr.String(), 3000))
 		}
 	})
-	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, Home: home, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, Home: home, stop: stop, stderr: &stderr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if r, err := http.Get(s.Base + "/healthz"); err == nil {
 			r.Body.Close()

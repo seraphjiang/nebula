@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -128,6 +129,13 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 			f.Limit, _ = strconv.Atoi(q.Get("limit"))
 			return al.Query(ctx, f)
 		}),
+		"verifyAuditChain": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			p, err := admin(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return verifyForTenant(ctx, al, p.TenantID)
+		}),
 		"installRegistryExtension": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[InstallRequest](r.Body)
 			if err != nil {
@@ -231,4 +239,47 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 			return nil, s.RemoveTrustedKey(ctx, r.Path["keyId"], r.DryRun)
 		}),
 	}}
+}
+
+// One check of the whole log at a time, and not more often than every 30 seconds: it reads every row (R153-01).
+var (
+	verifyMu   sync.Mutex
+	verifyLast time.Time
+)
+
+var verifyKinds = map[string]string{
+	"row_changed":        "A row of the audit log was changed after it was written.",
+	"row_missing":        "A row of the audit log was removed or replaced.",
+	"tail_removed":       "The end of the audit log was removed.",
+	"chain_rewritten":    "The audit chain was rewritten after a checkpoint was taken.",
+	"checkpoint_altered": "A checkpoint file was altered or cannot be read with this server's key.",
+}
+
+// verifyForTenant runs the check and answers for one workspace: whether the log is sound and the kind of break, never counts or the head of the
+// log, and the row number and wording only when the first bad row belongs to that workspace.
+func verifyForTenant(ctx context.Context, al *audit.Log, tn string) (any, error) {
+	if !verifyMu.TryLock() {
+		return nil, apierr.RateLimited("a check of the audit log is already running", "Try again in a moment.", 30*time.Second)
+	}
+	defer verifyMu.Unlock()
+	if wait := 30*time.Second - time.Since(verifyLast); wait > 0 {
+		return nil, apierr.RateLimited("the audit log was checked a moment ago", "Try again later; a check reads every row.", wait)
+	}
+	verifyLast = time.Now()
+	res, err := al.Check(ctx, al.Options(0))
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	out := map[string]any{"state": res.State, "checkedAt": res.At, "full": res.Full, "anchor": res.Anchor, "checkpointKeyed": res.Keyed}
+	if res.State == audit.StateBroken {
+		out["kind"] = res.Kind
+		out["reason"] = verifyKinds[res.Kind]
+		switch {
+		case res.BadOwner == tn:
+			out["reason"], out["firstBadSeq"] = res.Reason, res.BadSeq
+		case res.BadOwner != "":
+			out["elsewhere"] = true
+		}
+	}
+	return out, nil
 }

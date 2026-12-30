@@ -234,6 +234,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md`, `docs/SECURITY-SCANNING.md` (static scan, admission gate, AI scan, open architecture holes), `docs/SECURITY-SCAN-BASELINE.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
 | Removing a person, erasure hooks, retention (R143-02, S-029) | `docs/PRIVACY.md`, `cmd/nebula/erasure.go` |
+| Audit log tamper evidence: checkpoints, `nebula audit verify`, what it does not prove (R153-01) | `docs/AUDIT.md`, `core/server/audit/chain.go`, `cmd/nebula/wire_xauditchain.go` |
 | Authorization, sharing, access control UI (design, X36; audit of every route) | `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`, `docs/AUTHORIZATION-AUDIT.md` |
 | Security levels (one way door), policy engine and cache, extension conformance, testing from day one, access search (design, X37) | `docs/adr/0005-security-levels-and-policy-engine.md`, `docs/SECURITY-LEVELS.md`, `docs/POLICY-ENGINE.md`, `docs/TESTING-SECURITY.md`, `docs/ACCESS-SEARCH.md` |
 | Value and complexity evaluation, roadmap order of X33 to X36 | `docs/EVALUATION-X33-X36.md` |

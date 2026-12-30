@@ -365,6 +365,12 @@
       "rule": "MAN-CORE-CLAIM",
       "path": "extensions/workflows/nebula.json",
       "justification": "First-party required core extension of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "core/server/audit/chain.go",
+      "contains": "exec.CommandContext(ctx, a.Command)",
+      "justification": "audit.anchor_command: a program the operator named in the server configuration (never a request or tenant value), run without a shell and without arguments, with only PATH in its environment and a 15 second limit; it receives one checkpoint line on stdin (R153-01, docs/AUDIT.md)."
     }
   ]
 }
