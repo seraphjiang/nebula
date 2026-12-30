@@ -81,7 +81,16 @@ export async function buildBinary(dir, { signal } = {}) {
  * registry, so installCoreExtensions() can install them; `core: false` leaves them out. `fixtures` are absolute paths of ready-made extension
  * directories (no build) copied into the registry as they are, for test extensions that must not live under extensions/.
  */
-export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [], isolateEnv = false, onSpawn = null } = {}) {
+export async function startServer(opts = {}) {
+  // The harness picks a free port, releases it and starts the server on it: a parallel worker can take that port in between, and the server then
+  // exits with "address already in use". That is a race of the harness, not of the server: start again on a new port (up to three times).
+  for (let attempt = 0; ; attempt++) {
+    try { return await startServerOnce(opts); }
+    catch (e) { if (attempt >= 2 || !/address already in use/.test(String(e && e.message))) throw e; }
+  }
+}
+
+async function startServerOnce({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [], isolateEnv = false, onSpawn = null } = {}) {
   if (!bin) throw new Error("startServer: no binary (the global setup sets NEBULA_UI_BIN)");
   const dir = mkdtempSync(join(tmpdir(), "nebula-ui-"));
   let p = null;
