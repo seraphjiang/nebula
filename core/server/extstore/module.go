@@ -253,6 +253,9 @@ var verifyKinds = map[string]string{
 	"tail_removed":       "The end of the audit log was removed.",
 	"chain_rewritten":    "The audit chain was rewritten after a checkpoint was taken.",
 	"checkpoint_altered": "A checkpoint file was altered or cannot be read with this server's key.",
+	"head_rolled_back":   "The log or its checkpoint file ends before the head the vault recorded: rows were cut off, or the data is older than the vault.",
+	"scheme_downgrade":   "Rows are unkeyed or name no checkpoint although the rows before them do: the chain was rewritten without the vault's keys.",
+	"row_key_missing":    "Rows were written with a key this vault does not have: the vault was replaced or emptied.",
 	"checkpoint_missing": "The checkpoint file was cut or removed: the rows name a checkpoint it no longer has.",
 }
 
@@ -276,7 +279,7 @@ func verifyForTenant(ctx context.Context, al *audit.Log, tn string) (any, error)
 		notes = []string{} // the spec says an array: a nil slice would answer null
 	}
 	out := map[string]any{"state": res.State, "checkedAt": res.At, "full": res.Full, "anchor": res.Anchor, "checkpointKeyed": res.Keyed,
-		"anchorGaps": res.Gaps, "anchorBehind": res.Behind, "anchorFailures": res.Failures, "notes": notes}
+		"rowsKeyed": res.RowsKeyed, "headSealed": res.Sealed, "anchorConfigured": res.External, "anchorGaps": res.Gaps, "anchorBehind": res.Behind, "anchorFailures": res.Failures, "notes": notes}
 	if res.State == audit.StateBroken {
 		out["kind"] = res.Kind
 		out["reason"] = verifyKinds[res.Kind]

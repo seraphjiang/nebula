@@ -41,23 +41,26 @@ const (
 
 // Result is what one check found.
 type Result struct {
-	State    string    `json:"state"`            // ok | broken | unverified
-	Rows     int64     `json:"rowsChecked"`      // rows whose hash was recomputed
-	Full     bool      `json:"full"`             // the whole chain from seq 1, not only its tail
-	HeadSeq  int64     `json:"headSeq"`          // the last row the check saw
-	HeadHash string    `json:"headHash"`         //
-	BadSeq   int64     `json:"firstBadSeq"`      // the first row that does not follow (0 when none)
-	Reason   string    `json:"reason,omitempty"` // plain words
-	Kind     string    `json:"kind,omitempty"`   // row_changed | row_missing | tail_removed | chain_rewritten | checkpoint_altered
-	Anchor   string    `json:"anchor"`           // none | ok | mismatch: what the checkpoints said
-	Gaps     int       `json:"anchorGaps"`       // lines the anchor copy never received (information, never a break)
-	Behind   int64     `json:"anchorBehind"`     // lines not yet delivered to the copy or the command
-	Failures int64     `json:"anchorFailures"`   // deliveries that failed since start
-	Notes    []string  `json:"notes,omitempty"`  // information in plain words
-	Marks    int       `json:"checkpoints"`      // checkpoint lines compared
-	Keyed    bool      `json:"checkpointKeyed"`  // the checkpoint MACs use a server secret (without one they only guard against accident)
-	At       time.Time `json:"checkedAt"`
-	BadOwner string    `json:"-"` // tenant of the first bad row, so the route can say it only to that tenant
+	State     string    `json:"state"`            // ok | broken | unverified
+	Rows      int64     `json:"rowsChecked"`      // rows whose hash was recomputed
+	Full      bool      `json:"full"`             // the whole chain from seq 1, not only its tail
+	HeadSeq   int64     `json:"headSeq"`          // the last row the check saw
+	HeadHash  string    `json:"headHash"`         //
+	BadSeq    int64     `json:"firstBadSeq"`      // the first row that does not follow (0 when none)
+	Reason    string    `json:"reason,omitempty"` // plain words
+	Kind      string    `json:"kind,omitempty"`   // row_changed | row_missing | tail_removed | chain_rewritten | checkpoint_altered
+	Anchor    string    `json:"anchor"`           // none | ok | mismatch: what the checkpoints said
+	Gaps      int       `json:"anchorGaps"`       // lines the anchor copy never received (information, never a break)
+	Behind    int64     `json:"anchorBehind"`     // lines not yet delivered to the copy or the command
+	Failures  int64     `json:"anchorFailures"`   // deliveries that failed since start
+	Notes     []string  `json:"notes,omitempty"`  // information in plain words
+	RowsKeyed bool      `json:"rowsKeyed"`        // new rows are keyed with a vault secret (R155-01)
+	Sealed    bool      `json:"headSealed"`       // a head sealed in the vault was compared
+	External  bool      `json:"anchorConfigured"` // audit.anchor_file or audit.anchor_command is set
+	Marks     int       `json:"checkpoints"`      // checkpoint lines compared
+	Keyed     bool      `json:"checkpointKeyed"`  // the checkpoint MACs use a server secret (without one they only guard against accident)
+	At        time.Time `json:"checkedAt"`
+	BadOwner  string    `json:"-"` // tenant of the first bad row, so the route can say it only to that tenant
 }
 
 // ---- checkpoints ----
@@ -105,6 +108,8 @@ type Anchor struct {
 	Keyed    bool
 	Every    int64
 	Log      *slog.Logger
+	// Seal, when set, records every checkpoint's head in the vault (R155-01). It must not write an audit row.
+	Seal func(seq int64, hash string) error
 
 	mu      sync.Mutex // guards last, n, stopped and the kick channel: Write and Stop never race on it
 	last    string     // MAC of the last line written
@@ -233,6 +238,11 @@ func (a *Anchor) Write(seq int64, hash string) error {
 	}
 	a.last = c.MAC
 	a.n++
+	if a.Seal != nil {
+		if err := a.Seal(seq, hash); err != nil {
+			a.Log.Error("the audit head could not be sealed in the vault", "err", err)
+		}
+	}
 	if a.kick != nil && !a.stopped {
 		select {
 		case a.kick <- struct{}{}:
@@ -381,6 +391,11 @@ type CheckOptions struct {
 	RefFile string
 	Key     []byte
 	Keyed   bool
+	// RowKeys verify keyed rows (R155-01); nil on a site without a vault. SealedFn reads the head sealed in the vault (nil: none to compare).
+	RowKeys  *RowKeys
+	SealedFn func(ctx context.Context) (*Head, error)
+	// External says whether an anchor outside the server's reach is set (information in the result only).
+	External bool
 }
 
 const chunk = 2000
@@ -388,7 +403,15 @@ const chunk = 2000
 // Check recomputes the chain and compares it with the checkpoints. It reads in chunks, so writers are not held up for long. It never changes
 // anything. The error is for a failure to read; a broken chain is a Result with State broken.
 func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
-	res := Result{State: StateOK, Anchor: "none", Keyed: o.Keyed, At: l.now().UTC()}
+	res := Result{State: StateOK, Anchor: "none", Keyed: o.Keyed, At: l.now().UTC(), RowsKeyed: o.RowKeys != nil && o.RowKeys.Current != "", External: o.External}
+	var sealed *Head
+	if o.SealedFn != nil {
+		h, err := o.SealedFn(ctx)
+		if err != nil {
+			return res, fmt.Errorf("the head sealed in the vault cannot be read: %w", err)
+		}
+		sealed = h
+	}
 	var head int64
 	_ = l.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM audit_events`).Scan(&head)
 	from := int64(1)
@@ -406,6 +429,12 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 		}
 	}
 	expect := from
+	var seenKeyed, seenRef bool // the log is keyed / names checkpoints from some row on: after that an unkeyed row or an empty reference is a downgrade
+	if from > 1 {
+		if err := l.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE seq<? AND hv>0), EXISTS(SELECT 1 FROM audit_events WHERE seq<? AND cp_ref<>'')`, from, from).Scan(&seenKeyed, &seenRef); err != nil {
+			return res, err
+		}
+	}
 	var refN int64 // the newest checkpoint a row of the window names
 	var refMAC string
 	bad := func(seq int64, owner, kind, why string) (Result, error) {
@@ -413,15 +442,16 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 		return res, nil
 	}
 	for {
-		rows, err := l.db.QueryContext(ctx, `SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref FROM audit_events WHERE seq>=? ORDER BY seq LIMIT ?`, expect, chunk)
+		rows, err := l.db.QueryContext(ctx, `SELECT seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref, hv, kid FROM audit_events WHERE seq>=? ORDER BY seq LIMIT ?`, expect, chunk)
 		if err != nil {
 			return res, err
 		}
 		n := 0
 		for rows.Next() {
 			var e Event
-			var ts, detail, ph, h, ref string
-			if err := rows.Scan(&e.Seq, &ts, &e.Tenant, &e.Actor, &e.RequestID, &e.Action, &e.Target, &e.Outcome, &detail, &ph, &h, &ref); err != nil {
+			var ts, detail, ph, h, ref, kid string
+			var hv int64
+			if err := rows.Scan(&e.Seq, &ts, &e.Tenant, &e.Actor, &e.RequestID, &e.Action, &e.Target, &e.Outcome, &detail, &ph, &h, &ref, &hv, &kid); err != nil {
 				rows.Close()
 				return res, err
 			}
@@ -434,10 +464,20 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 			case ph != prev:
 				rows.Close()
 				return bad(e.Seq, e.Tenant, "row_missing", fmt.Sprintf("row %d does not follow row %d: a row was removed or replaced", e.Seq, e.Seq-1))
-			case hashRowRef(prev, e, detail, ref) != h:
+			}
+			want, herr := rowHashWith(o.RowKeys, hv, kid, prev, e, detail, ref)
+			switch {
+			case errors.Is(herr, errNoRowKey):
+				rows.Close()
+				return bad(e.Seq, e.Tenant, "row_key_missing", fmt.Sprintf("row %d was written with a key (%s) that this vault does not have: the vault was replaced, emptied or is not the one of this log", e.Seq, kid))
+			case herr != nil || want != h:
 				rows.Close()
 				return bad(e.Seq, e.Tenant, "row_changed", fmt.Sprintf("row %d was changed after it was written", e.Seq))
+			case (seenKeyed && hv == 0) || (seenRef && ref == ""):
+				rows.Close()
+				return bad(e.Seq, e.Tenant, "scheme_downgrade", fmt.Sprintf("row %d is unkeyed or names no checkpoint although the rows before it do: the chain was rewritten from some row on without the vault's keys", e.Seq))
 			}
+			seenKeyed, seenRef = seenKeyed || hv > 0, seenRef || ref != ""
 			if n, mac, ok := parseRef(ref); ok && n >= refN {
 				refN, refMAC = n, mac
 			}
@@ -454,17 +494,37 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 			break
 		}
 	}
+	// R155-01: the head sealed in the vault. The log must reach it and agree with it: rows cut back (or a database older than the vault) end before it.
+	if sealed != nil && sealed.Seq > 0 {
+		res.Sealed = true
+		var h string
+		err := l.db.QueryRowContext(ctx, `SELECT hash FROM audit_events WHERE seq=?`, sealed.Seq).Scan(&h)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			res.Anchor = "mismatch"
+			return bad(sealed.Seq, "", "head_rolled_back", fmt.Sprintf("the log ends before row %d, which the vault recorded as the head: rows were cut off, or the database is older than the vault (restored from a backup: `nebula audit reseal --confirm`), or rows not yet on disk were lost in a power failure", sealed.Seq))
+		case err != nil:
+			return res, err
+		case h != sealed.Hash:
+			res.Anchor = "mismatch"
+			return bad(sealed.Seq, "", "chain_rewritten", fmt.Sprintf("row %d no longer matches the head the vault recorded when it was written: the chain was rewritten", sealed.Seq))
+		}
+	}
 	// R154-02: the last checkpoint the rows name must still be in the checkpoint file. This is what shows a checkpoint file that was cut or
-	// removed while the rows stayed; it cannot show rows and file cut together back to an earlier point (docs/AUDIT.md).
-	if o.RefFile != "" && refN > 0 {
+	// removed while the rows stayed; it cannot show rows and file cut together back to an earlier point (docs/AUDIT.md); the sealed head does.
+	if o.RefFile != "" && (refN > 0 || res.Sealed) {
 		cps, err := ReadCheckpoints(o.RefFile, o.Key)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			res.Anchor = "mismatch"
 			return bad(0, "", "checkpoint_altered", "a checkpoint file was altered or cannot be read with this server's key ("+filepath.Base(o.RefFile)+")")
 		}
-		if refN > int64(len(cps)) || cps[refN-1].MAC != refMAC {
+		if refN > 0 && (refN > int64(len(cps)) || cps[refN-1].MAC != refMAC) {
 			res.Anchor = "mismatch"
 			return bad(0, "", "checkpoint_missing", fmt.Sprintf("the rows name checkpoint %d, which the checkpoint file does not have: the checkpoint file was cut or removed", refN))
+		}
+		if res.Sealed && (len(cps) == 0 || cps[len(cps)-1].Seq < sealed.Seq) {
+			res.Anchor = "mismatch"
+			return bad(0, "", "head_rolled_back", fmt.Sprintf("the checkpoint file ends before row %d, which the vault recorded as the head: the checkpoint file was cut or replaced", sealed.Seq))
 		}
 	}
 	// the checkpoints: each recorded (seq, hash) must still be in the database, and the log must not end before the last one
@@ -538,6 +598,9 @@ func (l *Log) Check(ctx context.Context, o CheckOptions) (Result, error) {
 			res.Notes = append(res.Notes, fmt.Sprintf("anchor_gap: the anchor copy %s lacks %d checkpoint line(s) it never received; every line it has verifies", filepath.Base(f), gaps))
 		}
 	}
+	if !o.External && o.RefFile != "" {
+		res.Notes = append(res.Notes, "no_external_anchor: no external anchor is configured (audit.anchor_file or audit.anchor_command), so cutting the log and its checkpoint file together to an earlier point is found only through the head sealed in the vault, which an older copy of the vault would hide")
+	}
 	if a := l.anchor; a != nil {
 		st := a.Status()
 		res.Behind, res.Failures = st.Behind, st.Failures
@@ -589,7 +652,9 @@ func (l *Log) Options(tail int64) CheckOptions {
 	o := CheckOptions{Tail: tail}
 	if a := l.anchor; a != nil {
 		o.Files, o.CopyFiles, o.RefFile, o.Key, o.Keyed = []string{a.File}, []string{a.CopyFile}, a.File, a.Key, a.Keyed
+		o.External = a.CopyFile != "" || a.Command != ""
 	}
+	o.RowKeys, o.SealedFn = l.rowKeys, l.sealGet
 	return o
 }
 
