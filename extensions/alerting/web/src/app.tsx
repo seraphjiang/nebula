@@ -19,6 +19,8 @@ export type Tab = "alerts" | "rules" | "silences";
 const TABS = ["alerts", "rules", "silences"];
 
 const Err = ({ e, id }: { e: string; id: string }) => (e ? <p class="al-err" role="alert" data-testid={id}>{e}</p> : null);
+/** X25.p17-5: offer only what the server's access model allows (a host without `access` keeps the old rule). */
+const mayEdit = (g: Group) => !g.access || g.access.mine.includes("write");
 const nameOf = (rules: Rule[], id: string) => rules.find((r) => r.id === id)?.name ?? id;
 
 // ---------- one hook: everything the page shows, reloaded on a timer ----------
@@ -32,7 +34,7 @@ function useData(api: Api, can: Can) {
     if (!quiet) { setLoading(true); setErr(null); }
     try {
       const [groups, rules, silences] = await Promise.all([api.groups(), api.rules(), api.silences()]);
-      const ids = [...new Set(groups.filter((g) => g.schedule?.jobId && g.schedule.state !== "scheduled").map((g) => g.schedule!.jobId!))];
+      const ids = [...new Set(groups.filter((g) => g.schedule?.jobId && g.schedule.state !== "scheduled" && g.schedule.canReadJob === undefined).map((g) => g.schedule!.jobId!))];
       const seen = await Promise.all(ids.map((i) => api.jobSeen(i)));
       setD({ groups, rules, silences, instances: await api.instances(rules), hidden: new Set(ids.filter((_, i) => !seen[i])) }); setErr(null);
     } catch (e) { if (!quiet || !d) setErr(said(e)); } finally { setLoading(false); }
@@ -106,7 +108,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
   const cov = coverage(data.groups, data.rules, data.instances);
   const stopped = new Set(data.groups.filter((g) => !groupChecks(g)).map((g) => g.id)); // X25.p15-3: rows of a group nothing checks are from its last check
   const aff = data.groups.find((g) => groupKind(g) === cov.kind) ?? data.groups.find((g) => ["jobwaits", "jobpaused", "unscheduled", "unknown"].includes(groupKind(g))); // X25.p16-2: the shared sentence of the group a job does not check
-  const noJobs = (g?: Group) => !!g?.schedule?.jobId && data.hidden.has(g.schedule.jobId);
+  const noJobs = (g?: Group) => g?.schedule?.canReadJob === false || (!!g?.schedule?.jobId && data.hidden.has(g.schedule.jobId));
   const affLine = aff ? groupLine(aff, aff.name, { onJobs: noJobs(aff) }) : null;
   const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "failing" ? "Nothing is firing among the rules that could be checked." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : cov.kind === "unknown" ? "You cannot see whether the groups are being checked." : "Nothing is being checked yet.";
   if (cov.kind === "none" && !data.instances.length) return ( // X25.p16-5: the first screen says it once, with the three first steps, and offers no filter for a list that is empty
@@ -128,7 +130,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
         <div data-testid="coverage" data-kind={cov.kind}>
           <Alert tone="warning" title={cov.kind === "none" ? "No rule group exists, so nothing is being checked" : cov.kind === "waiting" ? `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval, so nothing is being checked` : cov.kind === "partial" ? (keepsRunning(cov.waiting, cov.failingGroups) ? `${cov.waiting.length === 1 ? "A change waits" : cov.waiting.length + " changes wait"} for approval; the approved version keeps running` : `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval; its rules are not checked yet`) : cov.kind === "paused" ? "Every group is paused, so nothing is being checked until the pause ends" : cov.kind === "jobpaused" ? "The checks are paused, so nothing is being checked and the alerts shown may be out of date" : cov.kind === "unknown" ? "You cannot see whether a group is being checked" : cov.kind === "jobwaits" ? "The job that checks a group waits for approval, so nothing is being checked" : cov.kind === "unscheduled" ? "A group is approved but nothing checks it yet, so nothing is being checked" : cov.kind === "failing" ? `${cov.failing === 1 ? "A rule" : cov.failing + " rules"} could not be checked` : "No rule is being checked yet"}
             actions={cov.kind === "none" || cov.kind === "empty" ? <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">{cov.kind === "none" ? "Create a group on the Rules tab" : "Go to Rules"}</Button>
-              : cov.kind === "jobpaused" && !noJobs(aff) ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-resume">Resume on the Jobs page</Button>
+              : cov.kind === "jobpaused" && !noJobs(aff) && aff?.schedule?.canWriteJob !== false ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-resume">Resume on the Jobs page</Button>
               : (cov.kind === "jobwaits" || cov.kind === "unscheduled") && !noJobs(aff) ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-jobs">Open Jobs</Button>
               : cov.waiting.length ? (can.admin ? <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(cov.waiting[0].id)}`)} data-testid="coverage-approve">Review and approve in Access</Button> : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">See the groups</Button>) : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">Go to Rules</Button>}>
             <span data-testid="coverage-text">{cov.failing > 0 && cov.kind !== "failing" ? `${cov.failing === 1 ? "One rule" : cov.failing + " rules"} could not be checked; see the rows below. ` : ""}{cov.kind === "none" ? "Alert rules live in groups, and a group has to be approved before it runs. Create a group, add a rule, then have an administrator approve it." : cov.waiting.length ? `${cov.waiting.map((g) => groupLine(g, g.name).text).slice(0, 3).join(" ")}${cov.waiting.length > 3 ? ` ${cov.waiting.length - 3} more groups wait too.` : ""} ${can.admin ? "" : "Only an administrator can approve: ask one."}`: cov.kind === "paused" ? "Resume a group on the Rules tab to start checking again." : cov.kind === "jobpaused" || cov.kind === "unscheduled" || cov.kind === "jobwaits" || cov.kind === "unknown" ? (affLine?.text ?? "")  : cov.kind === "failing" ? "The query failed or was refused. The rows below say what to check; what they show is from the last check that worked." : "Add a rule to a group on the Rules tab. Rules in drafts are never checked."}</span>
@@ -237,8 +239,8 @@ function RuleDialog({ groups, api, start, admin, go, onClose, onDone }: { groups
   );
 }
 
-function GroupDialog({ api, go, onClose, onDone }: { api: Api; go: (path: string) => void; onClose: () => void; onDone: (g: Group) => void }) {
-  const [name, setName] = useState(""); const [interval, setInterval_] = useState("1m"); const [identity, setIdentity] = useState("");
+function GroupDialog({ api, go, admin, onClose, onDone }: { api: Api; go: (path: string) => void; admin?: boolean; onClose: () => void; onDone: (g: Group) => void }) {
+  const [name, setName] = useState(""); const [interval, setInterval_] = useState("1m"); const [identity, setIdentity] = useState(""); const [shared, setShared] = useState(false);
   const [ids, setIds] = useState<Identity[] | null>(null);
   const [err, setErr] = useState<{ field: string; text: string } | null>(null); const [busy, setBusy] = useState(false);
   useEffect(() => { api.identities().then((l) => { const a = alertIdentities(l); setIds(a); if (a.length === 1) setIdentity(a[0].id); }, () => setIds([])); }, []);
@@ -246,7 +248,7 @@ function GroupDialog({ api, go, onClose, onDone }: { api: Api; go: (path: string
   const run = async () => {
     const bad = checkGroup(name, interval, identity); if (bad) { setErr(bad); return; }
     setBusy(true); setErr(null);
-    try { const g = { name: name.trim(), interval, identity }; await api.checkGroup(g); onDone(await api.createGroup(g)); }
+    try { const g = { name: name.trim(), interval, identity, ...(shared ? { shared: true } : {}) }; await api.checkGroup(g); onDone(await api.createGroup(g)); }
     catch (e) { setErr({ field: "", text: said(e).text }); } finally { setBusy(false); }
   };
   return (
@@ -258,6 +260,7 @@ function GroupDialog({ api, go, onClose, onDone }: { api: Api; go: (path: string
         {!ids ? <Skeleton lines={1} /> : ids.length ? <Select label="Runs as" hint="The checks use this identity's rights to read data, not yours." value={identity} onChange={(e: Event) => setIdentity((e.target as HTMLSelectElement).value)} error={at("identity")} options={[{ value: "", label: "Choose..." }, ...ids.map((i) => ({ value: i.id, label: i.name }))]} data-testid="group-identity" />
           : <div data-testid="group-no-identity"><Alert tone="warning" title="There is no service identity for alerts yet"><span>A group runs as a service identity made for alerts, with only the data sources its rules read. An administrator creates one in Access, with the purpose "alert". <Button variant="ghost" size="sm" onClick={() => go("/access/identities")} data-testid="group-go-access">Open Access</Button></span></Alert></div>}
         {cannotQuery(ids?.find((i) => i.id === identity)) && <Alert tone="warning" title="This identity could never check a rule"><span data-testid="group-identity-cannot-query">{cannotQuery(ids?.find((i) => i.id === identity))}, so the rules of this group could never be checked. In Access, give it "Run queries" and the data sources its rules read, or choose another identity.</span></Alert>}
+        {admin && <label class="al-check"><input type="checkbox" checked={shared} onChange={(e) => setShared((e.target as HTMLInputElement).checked)} data-testid="group-shared" /> Share with every administrator: a workspace group, so another administrator sees it, its alerts and its approval.</label>}
         {err && !err.field && <p class="al-err" role="alert" data-testid="group-error">{err.text}</p>}
       </div>
     </Dialog>
@@ -290,11 +293,11 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
             <div class="al-ghead">
               <div><h3 class="al-h3">{g.name}</h3><span class="al-sub">Every {g.interval}, runs as {identityLabel(idents, g.identity)}</span></div>
               <div class="al-acts"><Badge tone={gs.tone} dot>{gs.label}</Badge>
-                {can.admin && need && <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(g.id)}`)} aria-label={`Review and approve in Access: ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve in Access</Button>}
-                {can.write && groupChecks(g) && <Button size="sm" variant="outline" onClick={() => setPause(g)} aria-label={`Pause ${g.name}`} data-testid={`pause-${g.id}`}>Pause</Button>}
-                {can.write && g.state === "paused" && <Button size="sm" variant="outline" onClick={() => void resume(g)} aria-label={`Resume ${g.name}`} data-testid={`resume-${g.id}`}>Resume</Button>}</div>
+                {can.admin && need && mayEdit(g) && !g.hiddenRules && <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(g.id)}`)} aria-label={`Review and approve in Access: ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve in Access</Button>}
+                {can.write && mayEdit(g) && groupChecks(g) && <Button size="sm" variant="outline" onClick={() => setPause(g)} aria-label={`Pause ${g.name}`} data-testid={`pause-${g.id}`}>Pause</Button>}
+                {can.write && mayEdit(g) && g.state === "paused" && <Button size="sm" variant="outline" onClick={() => void resume(g)} aria-label={`Resume ${g.name}`} data-testid={`resume-${g.id}`}>Resume</Button>}</div>
             </div>
-            <p class="al-note" data-testid="group-text">{gs.text}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}</p>
+            <p class="al-note" data-testid="group-text">{gs.text}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}{g.hiddenRules ? ` ${g.hiddenRules} of its ${rs.length + g.hiddenRules} rule${rs.length + g.hiddenRules === 1 ? "" : "s"} ${g.hiddenRules === 1 ? "is" : "are"} not shared with you.` : ""}{!mayEdit(g) ? " You can look at this group but not change it." : ""}</p>
             {g.schedule?.state === "scheduled" && g.schedule.jobId && last[g.schedule.jobId] && <p class="al-note" data-testid="last-checked">Last checked {stamp(last[g.schedule.jobId])}.</p>}
             {need && can.admin && <p class="al-note" data-testid="approve-why">Approving is decided in Access, not here: it sets who the checks run as and lets the queries run on their own, so it needs you signed in as an administrator.</p>}
             {!rs.length ? <p class="al-note" data-testid="group-empty">No rules in this group yet.</p> : (
@@ -312,7 +315,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
               </div>)}
           </section>);
       })}
-      {newGroup && <GroupDialog api={api} go={go} onClose={() => setNewGroup(false)} onDone={(g) => { setNewGroup(false); setMsg(`Group "${g.name}" was created. It waits for an administrator to approve it before anything is checked.`); reload(); }} />}
+      {newGroup && <GroupDialog api={api} go={go} admin={can.admin} onClose={() => setNewGroup(false)} onDone={(g) => { setNewGroup(false); setMsg(`Group "${g.name}" was created. It waits for an administrator to approve it before anything is checked.`); reload(); }} />}
       {editor && <RuleDialog groups={data.groups} api={api} start={editor} admin={can.admin} go={go} onClose={() => setEditor(null)} onDone={(r) => { setEditor(null); setMsg(`Rule "${r.name}" was created. ${r.state === "draft" ? "It is a draft." : "It runs once its group is approved."}`); reload(); }} />}
       {pause && <PauseDialog group={pause} api={api} onClose={() => setPause(null)} onDone={() => { setPause(null); reload(); }} />}
       {hist && <HistoryDialog rule={hist} api={api} onClose={() => setHist(null)} />}

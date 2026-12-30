@@ -63,8 +63,8 @@ export function createApi(ctx: ExtensionContext) {
     /** X25.p17-2: may this person read the job? A sentence only sends them to Jobs when they can (a hidden or missing job answers 403 or 404; any other failure counts as visible). */
     jobSeen: async (jobId: string): Promise<boolean> => { try { await call("GET", "/v1/jobs/" + encodeURIComponent(jobId)); return true; } catch (x) { const e = x as { status?: number; message?: string }; return !(e.status === 403 || e.status === 404 || /\b(403|404)\b|not found|forbidden/i.test(String(e.message ?? ""))); } },
     /** Dry run first: the server checks the name, interval and identity and nothing is stored. */
-    checkGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups?dryRun=true`, g),
-    createGroup: (g: { name: string; interval: string; identity: string }) => call<Group>("POST", `${P}/groups`, g),
+    checkGroup: (g: { name: string; interval: string; identity: string; shared?: boolean }) => call<Group>("POST", `${P}/groups?dryRun=true`, g),
+    createGroup: (g: { name: string; interval: string; identity: string; shared?: boolean }) => call<Group>("POST", `${P}/groups`, g),
     rules: () => items<Rule>(`${P}/rules`),
     /** The alerts of every rule the person may read (the first 100 rules, like ctx.alerts.instances). */
     async instances(rules: Rule[]): Promise<Instance[]> {

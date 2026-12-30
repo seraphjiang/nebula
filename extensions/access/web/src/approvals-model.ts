@@ -3,7 +3,7 @@
 import type { ExtensionContext } from "@nebula/sdk";
 import { plainError } from "./model";
 
-export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string; jobId?: string } }
+export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string; schedule?: { state?: string; reason?: string; reasonGiven?: string; jobId?: string; canReadJob?: boolean }; /** what the caller may do with the group (the server's access model) */ access?: { mine: string[]; ownedByMe: boolean; workspace: boolean }; /** rules of the group the caller may not read */ hiddenRules?: number }
 export interface AlertRule { id: string; group: string; name: string; expr?: { kind?: string; datasource?: string; query?: string; id?: string }; hash?: string; approvedHash?: string; approved?: boolean; state?: string }
 type Json = Record<string, unknown>;
 
@@ -21,7 +21,11 @@ export const queryOf = (r: AlertRule): string => (r.expr?.kind === "savedQuery" 
 /** What changed in one rule since the approval, in words. */
 export const ruleChange = (r: AlertRule): string => (r.approved === false || (!r.approvedHash && r.state === "pending_review") ? "New: never approved" : r.approvedHash && r.hash && r.approvedHash !== r.hash ? "Changed since the last approval" : "");
 
+/** X25.p17-5: why this person is not offered the approval, or "" when they are. The server decides; this only keeps the page from offering what it refuses. */
+export const cannotApprove = (g: AlertGroup): string => g.hiddenRules ? `${g.hiddenRules} of its ${g.rules.length} rule${g.rules.length === 1 ? "" : "s"} ${g.hiddenRules === 1 ? "is" : "are"} not shared with you, so you cannot see what you would approve. Ask the person who made it to share them.` : g.access && !g.access.mine.includes("write") ? "You can look at this group but not change it. Ask the person who made it, or a workspace administrator." : "";
 const SAYS: Record<string, string> = {
+  rules_not_readable: "Some rules of this group are not shared with you, so you cannot see what you would approve. Ask the person who made it to share them.",
+  forbidden_resource: "You can look at this group but not change it. Ask the person who made it, or a workspace administrator.",
   session_required: "Only a person signed in to the web app can approve, not an access token.",
   step_up_required: "You must confirm your identity again before this can be approved, and this server cannot ask for that yet.",
   four_eyes_unavailable: "A second person must approve as well, and this server cannot ask for that yet.",
