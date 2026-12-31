@@ -112,7 +112,7 @@ func TestDashboardsModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.ValidDashboards) != 1 || len(f.DashboardIssues) != 1 || f.DashboardIssues[0].Target != "dashboards[1]" {
+	if len(f.ValidDashboards) != 1 || len(f.DashboardIssues) != 1 || f.DashboardIssues[0].Target != "dashboards[1] id bad" {
 		t.Fatalf("%+v", f)
 	}
 	if _, err := Parse([]byte("version: 1\ndashboardsMode: some\n")); err == nil {
@@ -296,5 +296,26 @@ func TestProvisionPackageNamesNoExtensionID(t *testing.T) {
 	}
 	if !strings.HasPrefix(dashPath("x"), "/v1/ext-storage/") || strings.Contains(dashPath("x"), "//") {
 		t.Fatalf("path: %s", dashPath("x"))
+	}
+}
+
+func TestAProblemNamesTheDashboardByIdAndTheRange(t *testing.T) {
+	bad := strings.Replace(okDash, `"w":6`, `"w":99`, 1)
+	_, err := Parse([]byte(yamlWith(inline(okDash), inline(strings.Replace(bad, `"ops"`, `"wide"`, 1)))))
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	m := err.Error()
+	if !strings.Contains(m, "dashboards[1] id wide") || !strings.Contains(m, "the largest allowed is 12") {
+		t.Fatalf("%s", m)
+	}
+	// an id that is not the safe form is never echoed
+	_, err = Parse([]byte(yamlWith(inline(strings.Replace(bad, `"ops"`, `"Hunter2 Secret"`, 1)))))
+	if err == nil || strings.Contains(err.Error(), "Hunter2") || !strings.Contains(err.Error(), "dashboards[0]") {
+		t.Fatalf("%v", err)
+	}
+	// a file in the envelope form is named by its id too
+	if got := withID("dashboards[2]", []byte(`{"dashboard":{"id":"env"}}`)); got != "dashboards[2] id env" {
+		t.Fatal(got)
 	}
 }

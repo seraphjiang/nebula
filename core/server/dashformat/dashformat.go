@@ -20,7 +20,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -298,12 +300,18 @@ func collect(e *jsonschema.ValidationError, base string, out *[]Problem) {
 		issue = "is not one of the allowed values" + allowed([]any{k.Want})
 	case *kind.Pattern:
 		issue = "does not have the required form"
-	case *kind.MinLength, *kind.MaxLength:
-		issue = "has a length outside the allowed range"
-	case *kind.MinItems, *kind.MaxItems:
-		issue = "has a number of items outside the allowed range"
-	case *kind.Minimum, *kind.Maximum:
-		issue = "is outside the allowed range"
+	case *kind.MinLength:
+		issue = "is too short, at least " + strconv.Itoa(k.Want) + " characters"
+	case *kind.MaxLength:
+		issue = "is too long, at most " + strconv.Itoa(k.Want) + " characters"
+	case *kind.MinItems:
+		issue = "has too few items, at least " + strconv.Itoa(k.Want)
+	case *kind.MaxItems:
+		issue = "has too many items, at most " + strconv.Itoa(k.Want)
+	case *kind.Minimum:
+		issue = "is too small, the smallest allowed is " + ratText(k.Want)
+	case *kind.Maximum:
+		issue = "is too large, the largest allowed is " + ratText(k.Want)
 	default:
 		issue = "does not match the format"
 	}
@@ -411,4 +419,15 @@ func num(v any) float64 {
 		return n
 	}
 	return 0
+}
+
+// ratText writes a schema bound; integers without a fraction.
+func ratText(r *big.Rat) string {
+	if r == nil {
+		return "?"
+	}
+	if r.IsInt() {
+		return r.Num().String()
+	}
+	return r.FloatString(4)
 }
