@@ -351,7 +351,7 @@ test("R173-01/05: a framed command is listed as ext.<extension>/<command>, destr
     await expect(dialog).toContainText("Sandboxed page with commands"); // R175-03: whose code runs ...
     await expect(dialog).toContainText("acme.page-sbx-commands");
     await expect(dialog).toContainText("third-party");
-    await expect(dialog).toContainText("kv"); // ... and with which permissions
+    await expect(dialog).toContainText(/keep its own small data/); // ... and with which permissions, in plain words (X25.p32-1)
     await page.waitForTimeout(450);
     await page.getByTestId("automation-confirm-cancel").click();
     expect(await pending).toMatchObject({ ok: false, code: "confirm_declined" });
@@ -371,7 +371,22 @@ test("R173-03: a slow honest command times out in plain words and its late answe
     const [f] = await frameOf(page);
     await expect(f.getByTestId("cmd-out")).toContainText("ran=0", { timeout: 20000 });
     await runCmd(page, "Framed slow");
-    await expect(page.locator(".nb-toast").filter({ hasText: /did not answer in time/ })).toBeVisible({ timeout: 20000 });
+    // X25.p32-2: one toast is up for the whole wait: "Running" appears after about a second and is never gone before the answer (no idle gap), then the timeout toast replaces it
+    const running = page.locator(".nb-toast").filter({ hasText: /Running Framed slow/ }), late = page.locator(".nb-toast").filter({ hasText: /did not answer in time/ });
+    await expect(running).toBeVisible({ timeout: 5000 });
+    const gaps = await page.evaluate(() => new Promise((res) => {
+      let gap = 0, seen = 0; const t0 = Date.now();
+      const iv = setInterval(() => {
+        const ts = [...document.querySelectorAll(".nb-toast")].map((x) => x.textContent ?? "");
+        if (ts.some((x) => /did not answer in time/.test(x))) { clearInterval(iv); res({ gap, seen }); return; }
+        if (ts.some((x) => /Running Framed slow/.test(x))) seen++; else gap++;
+        if (Date.now() - t0 > 20000) { clearInterval(iv); res({ gap, seen, timedOut: true }); }
+      }, 100);
+    }));
+    expect(gaps.timedOut, "the timeout toast came").toBeUndefined();
+    expect(gaps.seen, "Running stayed up for several seconds, past the usual 3 s toast").toBeGreaterThan(50);
+    expect(gaps.gap, "no moment without a toast while it ran").toBe(0);
+    await expect(late).toBeVisible({ timeout: 20000 });
     await expect(f.getByTestId("cmd-out")).toContainText("ran=100", { timeout: 15000 }); // the page finished and answered late
     await page.waitForTimeout(1500);
     expect(sandboxFrames(page).length, "a late honest answer is ignored, not a violation").toBe(1);
@@ -395,7 +410,9 @@ test("R174-01: the first run of a framed command asks once, naming the extension
     await ask.waitFor({ timeout: 10000 });
     const dlg = page.getByTestId("automation-confirm-allow").locator("xpath=ancestor::*[@role='dialog' or @role='alertdialog'][1]");
     await expect(dlg).toContainText("acme.page-sbx-commands");
-    await expect(dlg).toContainText("kv");
+    await expect(dlg).toContainText(/keep its own small data/); // X25.p32-1: "kv" in plain words
+    await expect(dlg).not.toContainText(/\bkv\b/);
+    expect((await dlg.innerText()).match(/Framed ok/g)?.length, "X25.p32-3: the command title once").toBe(1);
     await expect(dlg).toContainText(/third-party/);
     await page.waitForTimeout(450);
     await page.getByTestId("automation-confirm-cancel").click();
@@ -417,6 +434,23 @@ test("R174-01: the first run of a framed command asks once, naming the extension
 
 
 // X25.p31-1/2: at 390 the page name AND the whole marker are in the top bar (not only the marker box), and the marker is whole in the nav drawer.
+// X25.p32-5: the name is not cut to a few letters: it wraps to two lines and nothing is clipped.
+test("X25.p32-5: at 390 the crumb name wraps instead of being cut to an ellipsis", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const t = page.locator(".nb-crumbs li[data-tp] > [aria-current=page]");
+    await expect(t).toBeVisible();
+    // lines of laid out text (a clamped line is still laid out): the whole name fits in two, so none is hidden behind an ellipsis
+    const m = await t.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const tops = new Set([...r.getClientRects()].map((x) => Math.round(x.top))); return { lines: tops.size, sw: e.scrollWidth, cw: e.clientWidth, text: e.textContent }; });
+    expect(m.lines, "the whole name is laid out on at most two lines, none clamped away").toBeLessThanOrEqual(2);
+    expect(m.sw).toBeLessThanOrEqual(m.cw + 1);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
 test("X25.p31-1/2: at 390 the top bar shows the page name and the whole third-party marker, and the nav drawer shows the marker whole", async ({ browser }) => {
   const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
   try {

@@ -16,7 +16,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
-import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey } from "./ext/frameroute";
+import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, plainPermissions } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -308,7 +308,8 @@ const notify = (m: { level: string; title: string; body?: string }) => {
   if (waiting.length < 5) waiting.push(m);
   waitTimer ??= setInterval(() => { if (dialogOpen()) return; clearInterval(waitTimer); waitTimer = undefined; for (const w of waiting.splice(0)) showToast(w); }, 400);
 };
-const showToast = (m: { level: string; title: string; body?: string }) => {
+/** `hold`: the toast stays until the caller removes it (X25.p32-2: "Running..." stays up for as long as the command runs, so there is no gap before the answer). Returns the toast. */
+const showToast = (m: { level: string; title: string; body?: string; hold?: boolean }) => {
   const t = el("div", "nb-toast");
   t.dataset.level = m.level;
   t.setAttribute("role", m.level === "error" ? "alert" : "status");
@@ -321,15 +322,16 @@ const showToast = (m: { level: string; title: string; body?: string }) => {
   close.addEventListener("click", () => t.remove());
   // short by default (errors stay longer), paused while the pointer or focus is on it, never longer than the person needs
   const ms = m.level === "error" ? 6000 : 3000;
-  let timer = setTimeout(() => t.remove(), ms);
+  let timer = m.hold ? undefined : setTimeout(() => t.remove(), ms);
   // a pointer resting where the toast appears (or focus left in it) must not keep it up for ever (R8): holding is capped
-  setTimeout(() => t.remove(), ms * 3);
+  if (!m.hold) setTimeout(() => t.remove(), ms * 3);
   const hold = () => clearTimeout(timer);
-  const resume = () => { clearTimeout(timer); timer = setTimeout(() => t.remove(), 1500); };
+  const resume = () => { if (m.hold) return; clearTimeout(timer); timer = setTimeout(() => t.remove(), 1500); };
   t.addEventListener("pointerenter", hold); t.addEventListener("pointerleave", resume);
   t.addEventListener("focusin", hold); t.addEventListener("focusout", resume);
   t.append(iconEl(m.level === "error" ? "alert-circle" : m.level === "success" ? "check-circle" : m.level === "warning" ? "alert-triangle" : "info", 18), body, close);
   toasts.append(t);
+  return t;
 };
 
 // ---- registry, routing ----
@@ -792,16 +794,15 @@ async function loadVizLoader() {
 async function firstRunConfirm(e: { id: string; name?: string; version: string; grantedPermissions: string[] }, c: { id: string; title: string }) {
   const key = framedConsentKey(boot.tenant.id, boot.user.id, e.id, c.id, e.version, e.grantedPermissions); // R175-03: version and permissions are part of the question
   try { if (localStorage.getItem(key) === "1") return; } catch { /* storage blocked: ask every time */ }
-  const perms = e.grantedPermissions.length ? e.grantedPermissions.join(", ") : "none";
-  const ok = await confirmReq({ id: "framed.command.first_run", label: c.title, heading: "Run a command of a third-party page?", description: `"${c.title}" belongs to ${(e.name ?? e.id).slice(0, 80)} (${e.id}), a third-party page. Running it runs that page's own code with what it may do: ${perms}. The name of a command says nothing about what it does. Run it? You are asked once for each command.`, input: {} });
+  // X25.p32-1 and p32-3: the permissions in plain words, and the title once (the dialog shows it as the label)
+  const ok = await confirmReq({ id: "framed.command.first_run", label: c.title, heading: "Run a command of a third-party page?", description: `This command belongs to ${(e.name ?? e.id).slice(0, 80)} (${e.id}), a third-party page. Running it runs that page's own code, which may: ${plainPermissions(e.grantedPermissions)}. The name of a command says nothing about what it does. Run it? You are asked once for each command.`, input: {} });
   if (!ok) throw new Error("You chose not to run it.");
   try { localStorage.setItem(key, "1"); } catch { /* storage blocked */ }
 }
 /** R175-03: what the script and agent dialog says about a framed command: whose code runs and with which permissions, not only the title. */
 function framedOwnerText(extId: string, title: string): string {
   const e = boot.extensions.find((x) => x.id === extId);
-  const perms = e?.grantedPermissions?.length ? e.grantedPermissions.join(", ") : "none";
-  return `${title}: runs the code of ${(e?.name ?? extId).slice(0, 60)} (${extId}), a third-party page, which may use: ${perms}`;
+  return `${title}: runs the code of ${(e?.name ?? extId).slice(0, 60)} (${extId}), a third-party page, which may: ${plainPermissions(e?.grantedPermissions ?? [])}`;
 }
 const framedLiveCheck = new Map<string, () => boolean>(); // "<extension>/<command id>" -> whether its page is open (a framed command runs only then)
 async function loadFramePages() {
@@ -821,8 +822,9 @@ async function loadFramePages() {
           if (!m.framedLive(e.id)) throw new Error("Open its page first: this command runs while the page is open.");
           await firstRunConfirm(e, c); // R174-01: the person agrees once per command, knowing whose code runs and with which permissions
           // X25.p31-3: a click that shows nothing feels broken: say it is running if it takes a moment, and say it is done
-          const slow = setTimeout(() => notify({ level: "info", title: "Running " + c.title + "..." }), 1000);
-          try { await direct(); } finally { clearTimeout(slow); }
+          let running: HTMLElement | undefined; // X25.p32-2: one toast stays up while it runs (a framed command may take up to its timeout), gone when the answer comes
+          const slow = setTimeout(() => { running = showToast({ level: "info", title: "Running " + c.title + "...", hold: true }); }, 1000);
+          try { await direct(); } finally { clearTimeout(slow); running?.remove(); }
           notify({ level: "success", title: "Done", body: c.title });
         },
         runConfirmed: direct, // the agent or a script path asks the person already (the command is destructive for automation): one dialog, not two

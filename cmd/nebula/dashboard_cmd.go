@@ -16,8 +16,8 @@ const dashboardUsage = `usage: nebula dashboard validate [--json] FILE...
             the embedded schema (closed objects, no references, caps on lengths and counts), the limits of the text (256 KiB, 32 levels of nesting,
             no duplicate key, no __proto__, constructor, prototype or schema reference key anywhere) and the rules a schema cannot say (unique panel
             ids and variable names, the 12 column grid). This is the strict check of the write paths (provisioning, an agent, an import file); a
-            dashboard stored by an older build is read more leniently by the Dashboards page. FILE - reads the standard input.
-            It prints "FILE: ok", or one line per problem "FILE: /path: what is wrong" (the place and the rule, never the value). --json prints one
+            dashboard stored by an older build is read more leniently by the Dashboards page. A FILE of - reads the standard input.
+            It prints "FILE: ok", or one line per problem "FILE: /path: what is wrong" (the place and the rule, never the value; a problem with no place is just "FILE: what is wrong"). A closed set lists the values it allows. --json prints one
             JSON object per file instead. Exit code 0: every file is valid; 1: a file is not valid or could not be read; 2: usage.
             It needs no server and no data directory.`
 

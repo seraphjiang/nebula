@@ -32,7 +32,10 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     box.className = "box";
     box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "t"); box.setAttribute("aria-describedby", "d");
     const h = document.createElement("h2"); h.id = "t"; h.textContent = (req.heading ?? "A script wants to run a destructive action").slice(0, 120);
-    const p = document.createElement("p"); p.id = "d"; p.textContent = req.description.slice(0, 300);
+    const p = document.createElement("p"); p.id = "d"; // X25.p32-3: the title is shown once, as the label below; a description that starts with it ("<title>: ...") loses that start here
+    const lead = req.label ? req.label + ": " : "";
+    const d = lead && req.description.startsWith(lead) ? req.description.slice(lead.length) : req.description;
+    p.textContent = (d.charAt(0).toUpperCase() + d.slice(1)).slice(0, 480);
     const id = document.createElement("code"); id.textContent = (req.label ?? req.id).slice(0, 120);
     const inp = document.createElement("pre"); inp.textContent = Object.keys(req.input ?? {}).length ? JSON.stringify(maskSecrets(req.input), null, 2).slice(0, 600) : "No input";
     const row = document.createElement("div"); row.className = "row";

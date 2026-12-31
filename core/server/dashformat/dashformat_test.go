@@ -421,3 +421,48 @@ func TestProblemsNeverEchoTerminalActiveCharacters(t *testing.T) {
 		t.Errorf("Shown does not cap: %q", got)
 	}
 }
+
+// X25.p32-4: what a person reads in the output of `nebula dashboard validate`.
+func TestProblemWithNoPlaceHasNoEmptyPath(t *testing.T) {
+	if s := (Problem{Path: "", Issue: "the document is not valid JSON"}).String(); s != "the document is not valid JSON" {
+		t.Fatalf("%q", s)
+	}
+	if s := (Problem{Path: "/name", Issue: "x"}).String(); s != "/name: x" {
+		t.Fatalf("%q", s)
+	}
+	for _, raw := range []string{"", `{"name":`, "[1]"} {
+		for _, p := range Validate([]byte(raw)) {
+			if strings.HasPrefix(p.String(), ":") {
+				t.Errorf("%q: %q starts with an empty place", raw, p.String())
+			}
+		}
+	}
+}
+
+func TestAnEnumErrorListsTheAllowedValues(t *testing.T) {
+	d := doc()
+	d["variables"].([]any)[0].(map[string]any)["kind"] = "datasource"
+	got := problems(marshal(t, d))
+	if !strings.Contains(got, "allowed values: custom, text, query") {
+		t.Fatalf("%s", got)
+	}
+	d = doc()
+	d["schemaVersion"] = 3
+	if got := problems(marshal(t, d)); !strings.Contains(got, "allowed values: 2") {
+		t.Fatalf("%s", got)
+	}
+}
+
+func TestOneRunListsTheSchemaProblemsAndTheDuplicateId(t *testing.T) {
+	d := doc()
+	d["variables"].([]any)[0].(map[string]any)["kind"] = "datasource" // a schema problem
+	p2 := map[string]any{}
+	for k, v := range d["panels"].([]any)[0].(map[string]any) {
+		p2[k] = v
+	}
+	d["panels"] = append(d["panels"].([]any), p2) // the same panel id twice: a rule the schema cannot say
+	got := problems(marshal(t, d))
+	if !strings.Contains(got, "allowed values") || !strings.Contains(got, "/panels/1/id") {
+		t.Fatalf("both problems are named in one run, got: %s", got)
+	}
+}

@@ -55,7 +55,13 @@ type Problem struct {
 	Issue string `json:"issue"`
 }
 
-func (p Problem) String() string { return p.Path + ": " + p.Issue }
+// String is "PATH: what is wrong"; a problem with no place (the text is not JSON, too large) is only the sentence, not ": :" (X25.p32-4).
+func (p Problem) String() string {
+	if p.Path == "" {
+		return p.Issue
+	}
+	return p.Path + ": " + p.Issue
+}
 
 // forbiddenKeys never appear in a document. The first three are the names that reach a prototype; the rest are the keywords of JSON Schema that make a
 // schema read something else.
@@ -117,7 +123,16 @@ func Validate(raw []byte) []Problem {
 		}
 		var ps []Problem
 		collect(ve, "", &ps)
-		return dedupe(ps)
+		// X25.p32-4: the rules a schema cannot say (a duplicate id, the grid) are checked in the same pass, so one run lists every problem, not the next one after each fix
+		dash := top
+		if d, ok := top["dashboard"].(map[string]any); ok && sch == envelope {
+			dash = d
+		}
+		ps = dedupe(append(ps, semantics(dash, prefix)...))
+		if len(ps) > MaxProblems {
+			ps = ps[:MaxProblems]
+		}
+		return ps
 	}
 	dash := top
 	if d, ok := top["dashboard"].(map[string]any); ok && sch == envelope {
@@ -277,8 +292,10 @@ func collect(e *jsonschema.ValidationError, base string, out *[]Problem) {
 		issue = "is missing: " + strings.Join(k.Missing, ", ")
 	case *kind.Type:
 		issue = "has the wrong type, expected " + strings.Join(k.Want, " or ")
-	case *kind.Const, *kind.Enum:
-		issue = "is not one of the allowed values"
+	case *kind.Enum:
+		issue = "is not one of the allowed values" + allowed(k.Want)
+	case *kind.Const:
+		issue = "is not one of the allowed values" + allowed([]any{k.Want})
 	case *kind.Pattern:
 		issue = "does not have the required form"
 	case *kind.MinLength, *kind.MaxLength:
@@ -296,6 +313,22 @@ func collect(e *jsonschema.ValidationError, base string, out *[]Problem) {
 	if len(*out) < MaxProblems {
 		*out = append(*out, Problem{p, issue})
 	}
+}
+
+// allowed lists the values a closed set takes (from the embedded schema, so trusted text): ": a, b, c", at most 12, so the person can fix it without opening the schema (X25.p32-4).
+func allowed(want []any) string {
+	var l []string
+	for i, w := range want {
+		if i == 12 {
+			l = append(l, "...")
+			break
+		}
+		l = append(l, fmt.Sprint(w))
+	}
+	if len(l) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(l, ", ")
 }
 
 func dedupe(ps []Problem) []Problem {

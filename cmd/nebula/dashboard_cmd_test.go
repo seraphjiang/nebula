@@ -130,3 +130,16 @@ func TestDashboardValidateNeverPrintsTerminalActiveCharacters(t *testing.T) {
 		}
 	}
 }
+
+// X25.p32-4: a problem with no place prints "FILE: sentence", the help says what "-" means, and the help names the enum rule.
+func TestDashboardValidatePrintsNoEmptyPlaceAndHelpsRead(t *testing.T) {
+	bad := writeTmp(t, "bad.json", `{"name":`)
+	c, out, _ := dashRun("validate", bad)
+	if c != 1 || strings.Contains(out, ": :") || !strings.Contains(out, bad+": the document is not valid JSON") {
+		t.Fatalf("%d %q", c, out)
+	}
+	_, _, errs := dashRun("validate")
+	if strings.Contains(errs, "FILE - reads") || !strings.Contains(errs, "A FILE of - reads the standard input") {
+		t.Fatalf("usage: %q", errs)
+	}
+}
