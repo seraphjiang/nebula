@@ -123,7 +123,7 @@ export function createCommands(policy: Policy) {
 
   return {
     register(spec: CommandSpec): { dispose(): void } {
-      if (!/^[a-z][a-z0-9_]*(\.[a-zA-Z0-9_-]+)+$/.test(spec.id)) throw new Error("command id must look like area.verb: " + spec.id);
+      if (!/^[a-z][a-z0-9_]*(\.[a-zA-Z0-9_-]+)+(\/[a-z0-9][a-z0-9_.-]{0,63})?$/.test(spec.id)) throw new Error("command id must look like area.verb: " + spec.id);
       reg.set(spec.id, spec);
       return { dispose: () => { if (reg.get(spec.id) === spec) reg.delete(spec.id); } };
     },

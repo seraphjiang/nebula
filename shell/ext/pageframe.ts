@@ -134,7 +134,22 @@ export class CommandSlot {
   private wait: { id: number; settle: (r: CmdResult) => void } | undefined;
   get busy(): boolean { return !!this.wait; }
   begin(settle: (r: CmdResult) => void): number | null { if (this.wait) return null; const id = ++this.seq; this.wait = { id, settle }; return id; }
-  answer(id: number, r: CmdResult): boolean { const w = this.wait; if (!w || w.id !== id) return false; this.wait = undefined; w.settle(r); return true; }
+  /** R173-03: ids whose deadline passed. An honest slow page answers them once, late; that is ignored (and reported as "late"), not a violation. */
+  private expired = new Set<number>();
+  /** "ok": the answer the shell waited for. "late": the one answer of a command whose deadline passed (ignored). "unsolicited": anything else. */
+  answer(id: number, r: CmdResult): "ok" | "late" | "unsolicited" {
+    const w = this.wait;
+    if (w && w.id === id) { this.wait = undefined; w.settle(r); return "ok"; }
+    if (this.expired.delete(id)) return "late";
+    return "unsolicited";
+  }
+  /** The deadline passed: settle what waits and remember its id as expired (at most 8 are kept; the oldest is forgotten). */
+  expire(id: number, r: CmdResult): boolean {
+    const w = this.wait; if (!w || w.id !== id) return false;
+    this.wait = undefined; w.settle(r);
+    this.expired.add(id); if (this.expired.size > 8) this.expired.delete(this.expired.values().next().value as number);
+    return true;
+  }
   /** The deadline passed or the frame closed: settle what waits. */
   abandon(id: number | undefined, r: CmdResult): boolean { const w = this.wait; if (!w || (id !== undefined && w.id !== id)) return false; this.wait = undefined; w.settle(r); return true; }
 }
@@ -197,7 +212,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
       let t: ReturnType<typeof setTimeout> | undefined;
       const id = slot.begin((r) => { clearTimeout(t); settle(r); });
       if (id === null) { settle({ ok: false, error: "It is still running the last command. Try again in a moment." }); return; }
-      t = setTimeout(() => { if (!slot.abandon(id, { ok: false, error: ext.name + " did not answer in time." })) return; d.audit?.(ext.id, routePath, "denied", "command " + cmd.slice(0, 64) + ": did not respond in time"); if (++silences >= LIMITS.commandSilences) chan()?.kill("did not respond to commands"); }, LIMITS.commandMs);
+      t = setTimeout(() => { if (!slot.expire(id, { ok: false, error: ext.name + " did not answer in time." })) return; d.audit?.(ext.id, routePath, "denied", "command " + cmd.slice(0, 64) + ": did not respond in time"); if (++silences >= LIMITS.commandSilences) chan()?.kill("did not respond to commands"); }, LIMITS.commandMs);
       chan()?.send("command", { id, cmd });
     }));
     const res: CmdResult = out.ok ? out.value : { ok: false, error: out.error.startsWith("too many") ? "It is busy. Try again in a moment." : "Slow down: " + out.error };
@@ -253,7 +268,12 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
         break;
       case "api": void apiCall(m); break;
       case "command.done":
-        if (!slot.answer(m.id, m.ok ? { ok: true } : { ok: false, error: plainCommandError(ext.name, m.error) })) chan()?.kill("unsolicited command reply"); else silences = 0;
+        {
+          const a = slot.answer(m.id, m.ok ? { ok: true } : { ok: false, error: plainCommandError(ext.name, m.error) });
+          if (a === "unsolicited") chan()?.kill("unsolicited command reply");
+          else if (a === "ok") silences = 0;
+          else d.audit?.(ext.id, routePath, "denied", "command reply after its deadline, ignored"); // R173-03: counted in the audit, the silence was already counted when the deadline passed
+        }
         break;
       case "exported": chan()?.kill("unsolicited export"); break; // a page asks for no export
       default: break; // heartbeat is handled by the channel; events, state and links mean nothing to a page and are dropped

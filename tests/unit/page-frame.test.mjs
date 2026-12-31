@@ -266,19 +266,44 @@ test("a framed command runs only through the shell's runner: with no page open i
   assert.equal(PF.framedLive("acme.page"), false);
 });
 
-test("CommandSlot: one command at a time, only the id the shell chose is answered, a late or unsolicited reply is refused", () => {
+test("CommandSlot: one command at a time, only the id the shell chose is answered, a late reply is ignored once, an unsolicited one is refused", () => {
   const s = new PF.CommandSlot(), got = [];
   const id = s.begin((r) => got.push(r));
   assert.equal(typeof id, "number");
   assert.equal(s.begin(() => {}), null, "a second command waits for the first");
-  assert.equal(s.answer(id + 1, { ok: true }), false, "an id the shell did not choose");
+  assert.equal(s.answer(id + 1, { ok: true }), "unsolicited", "an id the shell did not choose");
   assert.equal(got.length, 0);
-  assert.equal(s.answer(id, { ok: true }), true);
+  assert.equal(s.answer(id, { ok: true }), "ok");
   assert.deepEqual(got, [{ ok: true }]);
-  assert.equal(s.answer(id, { ok: true }), false, "the same reply twice is unsolicited");
-  assert.equal(new PF.CommandSlot().answer(1, { ok: true }), false, "nothing was asked");
+  assert.equal(s.answer(id, { ok: true }), "unsolicited", "the same reply twice is unsolicited");
+  assert.equal(new PF.CommandSlot().answer(1, { ok: true }), "unsolicited", "nothing was asked");
   const id2 = s.begin((r) => got.push(r));
-  assert.equal(s.abandon(id2 + 5, { ok: false, error: "x" }), false, "a timeout of an old command does not cancel a new one");
-  assert.equal(s.abandon(id2, { ok: false, error: "slow" }), true);
-  assert.equal(s.answer(id2, { ok: true }), false, "an answer after the deadline is unsolicited");
+  assert.equal(s.expire(id2 + 5, { ok: false, error: "x" }), false, "a timeout of an old command does not cancel a new one");
+  assert.equal(s.expire(id2, { ok: false, error: "slow" }), true);
+  assert.equal(s.answer(id2, { ok: true }), "late", "R173-03: the honest answer after the deadline is ignored, not a violation");
+  assert.equal(s.answer(id2, { ok: true }), "unsolicited", "but only once");
+  const id3 = s.begin(() => {});
+  assert.equal(s.abandon(id3, { ok: false, error: "closed" }), true);
+  assert.equal(s.answer(id3, { ok: true }), "unsolicited", "a closed frame's command is not a late one");
+  for (let i = 0; i < 12; i++) { const k = s.begin(() => {}); s.expire(k, { ok: false, error: "slow" }); }
+  assert.equal(s.answer(id2 + 3, { ok: true }), "unsolicited", "an old expired id is forgotten (bounded)");
+});
+
+test("R173-01: framed command keys and automation ids cannot collide with each other or with a first-party id", async () => {
+  const a = FR.framedAutomationId("acme.reports", "export.csv"), b = FR.framedAutomationId("acme.reports.export", "csv");
+  assert.notEqual(a, b, "the pair the reviewer named");
+  assert.notEqual(FR.framedCommandKey("acme.reports", "export.csv"), FR.framedCommandKey("acme.reports.export", "csv"));
+  assert.equal(a, "ext.acme.reports/export.csv");
+  // two honest extensions declaring the same command id stay apart; a first-party id has no "/" so it can never be taken over
+  assert.notEqual(FR.framedCommandKey("acme.one", "open"), FR.framedCommandKey("acme.two", "open"));
+  assert.ok(!FR.framedCommandKey("acme.page", "nebula.alerting.open").startsWith("nebula."));
+  assert.ok(FR.framedCommandKey("acme.page", "x").includes("/"));
+  // the command registry accepts exactly this shape of id
+  await build({ entryPoints: [join(root, "shell/automation/commands.ts")], outfile: join(out, "cm.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+  const CM = await import(pathToFileURL(join(out, "cm.mjs")).href);
+  const reg = CM.createCommands ? CM.createCommands({}) : null;
+  assert.ok(reg, "createCommands is exported");
+  for (const id of [a, b]) reg.register({ id, description: "x", input: { type: "object" }, run: async () => null });
+  assert.throws(() => reg.register({ id: "ext.acme.page/Bad Id", description: "x", input: { type: "object" }, run: async () => null }), /area\.verb/);
+  assert.throws(() => reg.register({ id: "ext.acme.page/a/b", description: "x", input: { type: "object" }, run: async () => null }), /area\.verb/);
 });

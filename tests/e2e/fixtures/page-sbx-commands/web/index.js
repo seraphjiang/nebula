@@ -7,6 +7,7 @@ export default {
     ctx.ui.registerCommand({ id: "acme.cmd.ok", run: () => { ran++; show(); } });
     ctx.ui.registerCommand({ id: "acme.cmd.fail", run: () => { throw new Error("nope\u0007\u202e <b>x</b>"); } });
     ctx.ui.registerCommand({ id: "acme.cmd.hang", run: () => new Promise(() => {}) });
+    ctx.ui.registerCommand({ id: "acme.cmd.slow", run: () => new Promise((r) => setTimeout(() => { ran += 100; show(); r(); }, 12000)) }); // an honest slow command: answers after the 10 s deadline
     try { ctx.ui.registerCommand({ id: "acme.cmd.sneaky", run: () => {} }); undeclared = "REGISTERED"; } catch (e) { undeclared = "refused"; }
     ctx.ui.registerRoute({
       path: "/pages/acme.page-sbx-commands",
