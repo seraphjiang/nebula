@@ -23,7 +23,7 @@ import (
 const (
 	aossCatDefault = `[{"health":"green","status":"open","index":"logs-1","uuid":"u1","pri":"1","rep":"0","docs.count":"12","docs.deleted":"0","store.size":"4.2kb","pri.store.size":"4.2kb"},{"health":"green","status":"open","index":"app-2","uuid":"u2","pri":"1","rep":"0","docs.count":"3","docs.deleted":"0","store.size":"900b","pri.store.size":"900b"}]`
 	aossNotOffered = `{"error":{"type":"illegal_argument_exception","reason":"request [/] is not supported"},"status":400}`
-	aossDenied     = `{"Message":"User: arn:aws:sts::111122223333:assumed-role/x/y is not authorized to perform: aoss:APIAccessAll"}`
+	aossDenied     = `{"Message":"User: arn:aws:sts::123456789012:assumed-role/x/y is not authorized to perform: aoss:APIAccessAll"}`
 )
 
 var aossCfg = func() map[string]any {
@@ -278,7 +278,7 @@ func TestEnvironmentCredentialChain(t *testing.T) {
 		hits string // the call prefix the source must have made
 	}{
 		"environment variables": {map[string]string{"AWS_ACCESS_KEY_ID": "AKIDENV", "AWS_SECRET_ACCESS_KEY": "s", "AWS_SESSION_TOKEN": "t"}, "AKIDENV", ""},
-		"web identity":          {map[string]string{"AWS_WEB_IDENTITY_TOKEN_FILE": "/var/run/token", "AWS_ROLE_ARN": "arn:aws:iam::111122223333:role/nebula"}, "ASIAWEB", "POST /sts"},
+		"web identity":          {map[string]string{"AWS_WEB_IDENTITY_TOKEN_FILE": "/var/run/token", "AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/nebula"}, "ASIAWEB", "POST /sts"},
 		"container":             {map[string]string{"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/v2/credentials/abc"}, "ASIAECS", "GET /v2/credentials/abc"},
 		"instance profile":      {map[string]string{}, "ASIAIMDS", "GET /latest/meta-data/iam/security-credentials/nebula-role"},
 	} {
@@ -357,7 +357,7 @@ func TestEnvironmentCredentialInputsAreChecked(t *testing.T) {
 	allowEnvCreds(t)
 	for name, env := range map[string]map[string]string{
 		"role arn":  {"AWS_WEB_IDENTITY_TOKEN_FILE": "/t", "AWS_ROLE_ARN": "not-an-arn", "AWS_EC2_METADATA_DISABLED": "true"},
-		"region":    {"AWS_WEB_IDENTITY_TOKEN_FILE": "/t", "AWS_ROLE_ARN": "arn:aws:iam::111122223333:role/r", "AWS_REGION": "evil.example/x#", "AWS_EC2_METADATA_DISABLED": "true"},
+		"region":    {"AWS_WEB_IDENTITY_TOKEN_FILE": "/t", "AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/r", "AWS_REGION": "evil.example/x#", "AWS_EC2_METADATA_DISABLED": "true"},
 		"uri path":  {"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/../../admin", "AWS_EC2_METADATA_DISABLED": "true"},
 		"uri host":  {"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "//evil.example/x", "AWS_EC2_METADATA_DISABLED": "true"},
 		"all gone":  {"AWS_EC2_METADATA_DISABLED": "true"},
