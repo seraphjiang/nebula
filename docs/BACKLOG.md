@@ -1669,7 +1669,7 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] R159-02 (nit) lane p73a: the environment-lookup error lists identity sources and reasons to the datasource editor; one plain sentence, detail to the log.
 - [ ] R159-03 (nit) lane p73a: `Anchor.Write` waits for the exclusive file lock without a timeout while `Log.mu` is held; bounded wait and retry.
 - [ ] R159-04 (nit) lane p73a: `Idempotency-Key` ignored on the unlock route; replay writes a second audit row.
-- [ ] R159-05 (nit, UI): the Notices bell interval is never cleared.
+- [x] R159-05 (nit, UI, p74a): the Notices bell interval is never cleared. `watchNotices` now returns a stop function (clears the poll, removes the listeners and the badge); sign-out calls it (shell/views/install.ts). Test: tests/views/bell.spec.tsx.
 - [ ] R159-06 (test): add a real second-process test for the audit chain (start the CLI as a child process against a running server), and replace the 250 ms polling of `waitNotice` by a deterministic wait on the loop tick.
 - [ ] flake-26 (nit): `tests/ui/workflows.spec.mjs:450` keyboard focus check failed once at 17 s under load ~20 (batch 128), passes alone in 139 s; make the focus wait poll on the real condition instead of a fixed window.
 

@@ -46,13 +46,14 @@ export interface InstalledViews {
 
 export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   let expiring = false;
+  let stopBell: (() => void) | null = null; // the notices poll ends with the session (R159-05)
   const api: Api = createApi({ fetchImpl: d.fetchImpl, base: d.base, headers: d.headers, onUnauthorized: () => { if (!expiring) { expiring = true; expireSession(); } } });
   const go = (to: string) => { if (d.navigate) d.navigate(to); else { history.pushState(null, "", d.base + to); dispatchEvent(new PopStateEvent("popstate")); } };
   const hasSession = () => readCookie(document.cookie, CSRF_COOKIE) !== "";
   const { registerViewCommands } = await import("./commands"); // shared with the lazy screens, not part of first paint
   registerViewCommands(getCommands(), api, {
     hasSession, navigate: d.navigate, selectDatasource: d.selectDatasource, selectedDatasource: d.selectedDatasource,
-    async signOut() { clearRecents(); try { sessionStorage.setItem("nebula.signedout", "1"); } catch { /* storage blocked: the sign-in page just shows no note */ } try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ } try { await api.request("DELETE", "/ext/_session"); } catch { /* no /ext/ cookie to clear */ } location.reload(); },
+    async signOut() { stopBell?.(); clearRecents(); try { sessionStorage.setItem("nebula.signedout", "1"); } catch { /* storage blocked: the sign-in page just shows no note */ } try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ } try { await api.request("DELETE", "/ext/_session"); } catch { /* no /ext/ cookie to clear */ } location.reload(); },
   });
   // The boot payload carries the roles and effective scopes (a custom role may carry the admin scope): no extra request.
   const admin = isAdmin({ roles: d.user.roles, scopes: d.user.scopes ?? [] });
@@ -102,7 +103,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
       return (root) => mountView(root, h(Notices, { api: a, navigate: go }));
     }));
     nav("shell.notices", "Notices", "/notices", 915, { icon: "inbox", section: "Workspace" });
-    if (d.bell) { const b = d.bell; void import("./bell").then((m) => m.watchNotices(api, b, go)); }
+    if (d.bell) { const b = d.bell; void import("./bell").then((m) => { stopBell = m.watchNotices(api, b, go); }); }
   } else { route("/settings", notAdmin); route("/notices", notAdmin); }
   if (admin) {
     route("/admin/extensions", view(async (a) => {
