@@ -86,6 +86,7 @@ type Config struct {
 
 	// interim security ratchet (security.go)
 	smu       sync.Mutex
+	noteFn    func() []Note
 	floors    map[string]any
 	floorPath string
 	// floorKey returns the key that authenticates the floor file (nil: no key, the file is not authenticated); hasHistory says whether the

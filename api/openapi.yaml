@@ -42,7 +42,7 @@ paths:
       summary: Liveness and readiness
       description: Unauthenticated. Returns only the status unless the operator turns on `server.health_version` (default off).
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [status], properties: { status: { enum: [ok, degraded] }, bootstrap: { enum: [skipped], description: "Only present when extensions.bootstrap_tree was configured and nothing from it was trusted (see the server log)" }, version: { type: string, description: "Only present when the operator sets server.health_version; read GET /v1/version (authenticated) instead" } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [status], properties: { status: { enum: [ok, degraded] }, version: { type: string, description: "Only present when the operator sets server.health_version; read GET /v1/version (authenticated) instead" } } } } } }
   /v1/version:
     get:
       operationId: getVersion
@@ -5490,6 +5490,10 @@ components:
       required: [items]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/ConfigEntry" } }
+        notes:
+          type: array
+          description: "Server wide facts for administrators in plain words (never on the unauthenticated /healthz), for example that the extension tree named by extensions.bootstrap_tree was not installed because it could not be trusted."
+          items: { type: object, required: [code, text], properties: { code: { type: string }, text: { type: string } } }
         security:
           type: object
           description: "Interim security ratchet (S-049): floors of the security settings, and alarms for ignored attempts to loosen one (platform value from file, environment, flag or reload, or a restored tenant override). Degraded is the same bit the public /healthz shows."

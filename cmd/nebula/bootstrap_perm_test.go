@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -20,6 +22,30 @@ func healthzBody(t *testing.T, s *distServer) string {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return string(b)
+}
+
+// adminNotes is what an administrator reads in GET /v1/config under "notes".
+func adminNotes(t *testing.T, s *distServer) []string {
+	t.Helper()
+	req, _ := http.NewRequest("GET", "http://"+s.addr+"/v1/config", nil)
+	req.Header.Set("Authorization", "Bearer "+distToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var out struct {
+		Notes []struct{ Code, Text string } `json:"notes"`
+	}
+	if resp.StatusCode != 200 || json.Unmarshal(b, &out) != nil {
+		t.Fatalf("GET /v1/config: %d %s", resp.StatusCode, tail(string(b), 300))
+	}
+	var codes []string
+	for _, n := range out.Notes {
+		codes = append(codes, n.Code+": "+n.Text)
+	}
+	return codes
 }
 
 // R161-02: a key file or tree that others can write is not trusted. The server still starts, installs nothing from the tree, logs the
@@ -48,8 +74,12 @@ func TestBootstrapRefusesATreeOrKeyOthersCanWrite(t *testing.T) {
 			if !strings.Contains(log, "extension bootstrap was skipped") || !strings.Contains(log, reason) {
 				t.Fatalf("no plain refusal (%q) in the log:\n%s", reason, log)
 			}
-			if !strings.Contains(healthzBody(t, s), `"bootstrap":"skipped"`) {
-				t.Fatalf("healthz does not list the bootstrap as skipped: %s", healthzBody(t, s))
+			// R162-02: the unauthenticated /healthz stays a status word; the fact is for administrators
+			if h := healthzBody(t, s); strings.Contains(h, "bootstrap") || strings.Contains(h, "skipped") {
+				t.Fatalf("healthz tells anyone that a tree was rejected: %s", h)
+			}
+			if n := adminNotes(t, s); len(n) != 1 || !strings.HasPrefix(n[0], "extension_bootstrap_skipped: The extension tree") {
+				t.Fatalf("the administrator is not told: %v", n)
 			}
 		})
 	}
@@ -101,8 +131,8 @@ func TestBootstrapRefusesATreeOrKeyOthersCanWrite(t *testing.T) {
 		if got := s.catalog(); strings.Join(got, ",") != "acme.a" {
 			t.Fatalf("a safe tree was not installed: %v\n%s", got, s.stderr.String())
 		}
-		if strings.Contains(healthzBody(t, s), "bootstrap") {
-			t.Fatalf("healthz lists a bootstrap note for a good tree: %s", healthzBody(t, s))
+		if n := adminNotes(t, s); len(n) != 0 {
+			t.Fatalf("a note for a good tree: %v", n)
 		}
 	})
 }
@@ -137,5 +167,65 @@ func TestDeletedStateFileDoesNotResetReplayProtection(t *testing.T) {
 	}
 	if !strings.Contains(s.stderr.String(), "was not installed") {
 		t.Fatalf("no refusal logged:\n%s", s.stderr.String())
+	}
+}
+
+// R162-01: a key file or tree directory (or a parent) owned by another account is refused even at mode 0644: its owner can rewrite it. There is no second
+// account in a test, so the owner comes through the fileOwner seam.
+func TestBootstrapRefusesAKeyOrTreeOwnedByAnotherAccount(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no owner rule")
+	}
+	root := t.TempDir()
+	tree := filepath.Join(root, "sub", "tree")
+	if err := os.MkdirAll(tree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(root, "index.pub")
+	if err := os.WriteFile(key, []byte("k"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := root
+	oldOwner, oldUID := fileOwner, serverUID
+	defer func() { fileOwner, serverUID = oldOwner, oldUID }()
+	serverUID = func() int { return 1000 }
+	owners := map[string]int{}
+	fileOwner = func(p string, _ os.FileInfo) (int, bool) {
+		if u, ok := owners[p]; ok {
+			return u, true
+		}
+		return 1000, true
+	}
+	if why := bootstrapUnsafe(key, tree, data); why != "" {
+		t.Fatalf("everything is the server's own and was refused: %s", why)
+	}
+	cases := []struct {
+		name, path, want string
+		uid              int
+	}{
+		{"key owned by another account", key, "the key file is owned by another account", 1234},
+		{"tree owned by another account", tree, "the tree directory is owned by another account", 1234},
+		{"parent owned by another account", filepath.Dir(tree), "a parent directory of the tree directory is owned by another account", 1234},
+	}
+	for _, c := range cases {
+		owners = map[string]int{c.path: c.uid}
+		if why := bootstrapUnsafe(key, tree, data); why != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, why, c.want)
+		}
+	}
+	// root owns it: fine (a package manager put it there); the server's own account too
+	owners = map[string]int{key: 0, tree: 0, filepath.Dir(tree): 0}
+	if why := bootstrapUnsafe(key, tree, data); why != "" {
+		t.Errorf("root owned files were refused: %s", why)
+	}
+	// the key file's own directory is walked too
+	other := t.TempDir()
+	key2 := filepath.Join(other, "index.pub")
+	if err := os.WriteFile(key2, []byte("k"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owners = map[string]int{other: 77}
+	if why := bootstrapUnsafe(key2, tree, data); !strings.Contains(why, "owned by another account") {
+		t.Errorf("the key's directory owned by another account: %q", why)
 	}
 }
