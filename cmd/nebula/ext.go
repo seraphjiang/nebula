@@ -15,7 +15,7 @@ import (
 	"nebula.dev/nebula/core/server/sign"
 )
 
-const extUsage = "usage:\n" + extLocalUsage + "\n" + extRemoteUsage
+const extUsage = "usage:\n" + extLocalUsage + "\n" + extTreeUsage + "\n" + extRemoteUsage
 
 const extLocalUsage = `
   nebula ext new <name> [--publisher acme] [--out dir]      scaffold an extension from the worked example (docs/EXTENSION-GUIDE.md)
@@ -71,6 +71,8 @@ func runExt(args []string, out io.Writer) error {
 		return extTest(args[1:], out)
 	case "scan":
 		return extScan(args[1:], out)
+	case "tree":
+		return extTree(args[1:], out)
 	}
 	return fmt.Errorf("unknown subcommand %q\n%s", args[0], extUsage)
 }

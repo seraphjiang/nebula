@@ -17,7 +17,7 @@ make build
 bin/nebula version
 ```
 
-`make build` writes `bin/nebula` (static, `CGO_ENABLED=0`, no VCS stamping; `make dist` cross-builds four platforms with `SHA256SUMS`). `bin/nebula version` prints `nebula 0.1.0`.
+`make build` writes `bin/nebula` (static, `CGO_ENABLED=0`, no VCS stamping; `make dist` cross-builds the core, all-in-one and Extension Center pack distributions with `SHA256SUMS`, `docs/RELEASING.md`). `bin/nebula version` prints `nebula 0.1.0`.
 
 First-party extensions (data sources, Explorer, Dashboards, and so on) are built separately and live in `extensions/`:
 
