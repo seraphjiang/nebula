@@ -38,3 +38,21 @@ test("a non-ok answer (null) is a failed read, retries stop after the given numb
   await r2(); await r2(); await later(60); // the second read succeeded and cancelled the retry of the first
   assert.equal(calls, 2);
 });
+
+test("a read that never answers is aborted after the limit and fails closed, then retries (R166-01)", async () => {
+  const applied: string[][] = []; let aborted = 0, calls = 0;
+  const read = pointsReader((signal) => { calls++; if (calls === 1) { signal.addEventListener("abort", () => aborted++); return new Promise(() => {}); } return Promise.resolve([item("x") as never]); },
+    (l) => applied.push(l.map((x) => (x as { id: string }).id)), 5, 3, 20);
+  await read();
+  assert.equal(aborted, 1, "the hung request was aborted");
+  assert.deepEqual(applied, [[]], "nothing shows after the hung read");
+  await later(40);
+  assert.deepEqual(applied, [[], ["x"]], "the retry applied the answer");
+});
+
+test("a hung newer read does not leave the older answer standing (R166-01)", async () => {
+  const applied: string[][] = []; let n = 0;
+  const read = pointsReader(() => (n++ === 0 ? Promise.resolve([item("old") as never]) : new Promise(() => {})), (l) => applied.push(l.map((x) => (x as { id: string }).id)), 1000, 0, 20);
+  await read(); await read();
+  assert.deepEqual(applied, [["old"], []], "the hung read ended with an empty list");
+});
