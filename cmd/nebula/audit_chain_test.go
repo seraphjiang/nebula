@@ -1131,3 +1131,60 @@ func TestUnlockRouteReplayWritesOneAuditRow(t *testing.T) {
 		t.Fatalf("audit rows after a second unlock: %d, want 2", n)
 	}
 }
+
+// X25.p25-2: a row edited while the server runs and then restored to the exact original. It is not latched: Security, /healthz and the notice follow
+// the check. A Check now right after the repair is answered from the last result (one new check per 30 seconds for the instance), and the answer says when
+// a new one runs (nextCheckAt); the first check after that finds the chain sound and everything clears without a restart.
+func TestAnEditedRowRestoredWhileTheServerRunsClearsEverywhere(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits out the 30 second bound between checks")
+	}
+	c := newChainSite(t)
+	var seq int64
+	var orig string
+	c.cutTo(func(db *sql.DB) {
+		if err := db.QueryRow(`SELECT seq, target FROM audit_events WHERE tenant='local' AND seq>3 LIMIT 1`).Scan(&seq, &orig); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE audit_events SET target='forged' WHERE seq=?`, seq); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r := c.s.Do("GET", "/v1/audit/verify?fresh=1", "", nil, c.root...)
+	if r.JSON["state"] != "broken" || c.healthz() != "degraded" {
+		t.Fatalf("not broken: %s / %s", r.Raw, c.healthz())
+	}
+	if st, _ := c.noticeStates(c.root); st["audit.chain_broken"] != "open" {
+		t.Fatalf("no open notice: %v", st)
+	}
+	c.cutTo(func(db *sql.DB) {
+		if _, err := db.Exec(`UPDATE audit_events SET target=? WHERE seq=?`, orig, seq); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// Check now at once: the last result, with the time a new check runs
+	r = c.s.Do("GET", "/v1/audit/verify?fresh=1", "", nil, c.root...)
+	next, _ := r.JSON["nextCheckAt"].(string)
+	at, err := time.Parse(time.RFC3339, next)
+	if r.JSON["state"] != "broken" || r.JSON["cached"] != true || err != nil {
+		t.Fatalf("a check right after the repair: %s", r.Raw)
+	}
+	if h := c.healthz(); h != "degraded" {
+		t.Fatalf("healthz moved without a new check: %s", h)
+	}
+	time.Sleep(time.Until(at.Add(500 * time.Millisecond)))
+	r = c.s.Do("GET", "/v1/audit/verify?fresh=1", "", nil, c.root...)
+	if r.JSON["state"] != "ok" || r.JSON["cached"] != false {
+		t.Fatalf("after the restore a new check says %s", r.Raw)
+	}
+	if _, has := r.JSON["nextCheckAt"]; has {
+		t.Fatalf("nextCheckAt on a check that ran: %s", r.Raw)
+	}
+	if h := c.healthz(); h != "ok" {
+		t.Fatalf("healthz after the restore and a new check: %s", h)
+	}
+	waitPasses(t, c.s, 2)
+	if st, _ := c.noticeStates(c.root); st["audit.chain_broken"] != "resolved" {
+		t.Fatalf("the notice after the restore: %v", st)
+	}
+}

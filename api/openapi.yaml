@@ -5088,6 +5088,7 @@ components:
         state: { type: string, enum: [ok, broken] }
         checkedAt: { type: string, format: date-time, description: When the check this answer comes from ran. }
         cached: { type: boolean, description: The answer is the result of an earlier check (checkedAt says when), not of one this request ran or waited for. }
+        nextCheckAt: { type: string, format: date-time, description: "Only on a cached answer: the time from which fresh=1 runs a new check (one per 30 seconds for the instance). A check asked before then, for example right after repairing a row, gets the earlier result." }
         full: { type: boolean, description: The whole chain from the first row was recomputed. }
         anchor: { type: string, enum: [none, ok, mismatch], description: "What the checkpoints said: none found, all match, or a mismatch." }
         checkpointKeyed: { type: boolean, description: Whether the checkpoint lines are keyed with a server secret. }
