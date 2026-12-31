@@ -235,3 +235,67 @@ test("M8.10: panels saved before the language field keep working and are not rew
   assert.equal(up.panels[0].queries[0].language, undefined, "no migration of stored data");
   assert.equal(Q.languageOf(up.panels[0].queries[0]), "promql");
 });
+
+// ---------- G11.2: schema/dashboard.schema.json and the two gaps of ADR 0012 ----------
+import { readdirSync } from "node:fs";
+const dashSchema = JSON.parse(readFileSync(join(root, "schema/dashboard.schema.json"), "utf8"));
+const validateDash = new Ajv2020({ strict: false, allErrors: true }).compile(dashSchema);
+const goldens = () => {
+  const dir = join(root, "core/migrate/dashboards/testdata");
+  return readdirSync(dir).filter((f) => f.endsWith(".golden")).map((f) => [f, JSON.parse(readFileSync(join(dir, f), "utf8").split("--- report")[0])]);
+};
+
+test("what this build writes validates against schema/dashboard.schema.json: the mapper's export and every shipped template", () => {
+  const out = JSON.parse(P.exportDashboardV2(P.upgradeDashboard(v1)));
+  assert.ok(validateDash(out), JSON.stringify(validateDash.errors));
+  const dir = join(root, "extensions/sample-data/templates");
+  const names = readdirSync(dir).filter((f) => f.endsWith(".json"));
+  assert.ok(names.length >= 7);
+  for (const f of names) {
+    const r = P.fromTemplate(JSON.parse(readFileSync(join(dir, f), "utf8")), "2026-12-31T00:00:00Z");
+    assert.ok(r.ok, f + " " + JSON.stringify(r.errors));
+    const exported = JSON.parse(P.exportDashboardV2(r.dashboard));
+    assert.ok(validateDash(exported), f + " " + JSON.stringify(validateDash.errors));
+  }
+});
+
+test("every importer output validates, and reading it and writing it again keeps what the format documents", () => {
+  const all = goldens();
+  assert.ok(all.length >= 4);
+  for (const [f, env] of all) {
+    assert.ok(validateDash(env), f + " " + JSON.stringify(validateDash.errors));
+    const r = P.importDashboardV2(JSON.stringify(env));
+    assert.ok(r.ok, f + " " + JSON.stringify(r.errors)); // a placeholder type such as splunk:map is a valid type id
+    const again = JSON.parse(P.exportDashboardV2(r.dashboard));
+    assert.ok(validateDash(again), f + " round trip: " + JSON.stringify(validateDash.errors));
+    assert.deepEqual(again.dashboard.migration, env.dashboard.migration, f + ": dashboard.migration survives the round trip");
+    assert.deepEqual(again.dashboard.datasources, env.dashboard.datasources, f + ": dashboard.datasources survives the round trip");
+    for (const [i, v] of (env.dashboard.variables ?? []).entries()) {
+      assert.equal(again.dashboard.variables[i].type, v.type, f + ": the legacy variable type survives");
+      assert.equal(again.dashboard.variables[i].query, v.query, f + ": the legacy variable query survives");
+    }
+  }
+});
+
+test("gap 2 of ADR 0012: an unknown variable kind is refused instead of being read as custom", () => {
+  const doc = { schemaVersion: 2, dashboard: { name: "X", panels: [], variables: [{ name: "ds", kind: "datasource", default: "a" }] } };
+  const r = P.importDashboardV2(JSON.stringify(doc));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /variables\[0\]\.kind is not one of custom, text, query/);
+  // an absent kind is still read as custom (the documents of the editor before the field existed)
+  const ok = P.importDashboardV2(JSON.stringify({ schemaVersion: 2, dashboard: { name: "X", panels: [], variables: [{ name: "a", options: ["1"], default: "1" }] } }));
+  assert.ok(ok.ok && ok.dashboard.variables[0].kind === "custom");
+});
+
+test("the schema is closed and refuses what the format does not have", () => {
+  const good = JSON.parse(P.exportDashboardV2(P.upgradeDashboard(v1)));
+  const bad = (f) => { const d = structuredClone(good); f(d); return !validateDash(d); };
+  assert.ok(bad((d) => { d.dashboard.extra = 1; }));
+  assert.ok(bad((d) => { d.dashboard.panels[0].viz.extra = 1; }));
+  assert.ok(bad((d) => { d.dashboard.panels[0].w = 13; }));
+  assert.ok(bad((d) => { d.dashboard.variables = [{ name: "v", kind: "datasource" }]; }));
+  assert.ok(bad((d) => { d.dashboard.schemaVersion = 3; }));
+  assert.ok(bad((d) => { d.schemaVersion = 1; }));
+  assert.ok(bad((d) => { d.dashboard.panels = new Array(201).fill(d.dashboard.panels[0]); }));
+  assert.ok(!JSON.stringify(dashSchema).includes('"$ref"'), "no references in the schema");
+});

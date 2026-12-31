@@ -1,0 +1,107 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const goodDashboard = `{"kind":"nebula.dashboard","schemaVersion":2,"dashboard":{"id":"demo","name":"Demo","timeRange":{"from":"now-6h","to":"now"},
+"panels":[{"id":"p1","title":"T","viz":{"type":"nebula.viz.stat","options":{}},"queries":[{"ref":"A","datasourceId":"prom","query":{"expr":"up"}}],"x":0,"y":0,"w":6,"h":4}],"schemaVersion":2}}`
+
+func dashRun(args ...string) (int, string, string) {
+	var out, errb bytes.Buffer
+	c := runDashboard(args, &out, &errb)
+	return c, out.String(), errb.String()
+}
+
+func writeTmp(t *testing.T, name, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestDashboardValidateCommand(t *testing.T) {
+	good := writeTmp(t, "good.json", goodDashboard)
+	bad := writeTmp(t, "bad.json", strings.Replace(goodDashboard, `"id":"demo"`, `"id":"demo","extra":"password=hunter2"`, 1))
+	proto := writeTmp(t, "proto.json", strings.Replace(goodDashboard, `"options":{}`, `"options":{"__proto__":{"x":1}}`, 1))
+
+	if c, out, _ := dashRun("validate", good); c != 0 || strings.TrimSpace(out) != good+": ok" {
+		t.Fatalf("valid file: %d %q", c, out)
+	}
+	c, out, _ := dashRun("validate", good, bad)
+	if c != 1 || !strings.Contains(out, good+": ok") || !strings.Contains(out, bad+": /dashboard: has a key that is not part of the format: extra") {
+		t.Fatalf("one bad file: %d %q", c, out)
+	}
+	if strings.Contains(out, "hunter2") {
+		t.Fatalf("a value was echoed: %q", out)
+	}
+	if c, out, _ := dashRun("validate", proto); c != 1 || !strings.Contains(out, "prototype") {
+		t.Fatalf("a prototype key: %d %q", c, out)
+	}
+	if c, out, _ := dashRun("validate", filepath.Join(t.TempDir(), "missing.json")); c != 1 || !strings.Contains(out, "could not be read") {
+		t.Fatalf("a missing file: %d %q", c, out)
+	}
+	if c, out, _ := dashRun("validate", t.TempDir()); c != 1 || !strings.Contains(out, "could not be read") {
+		t.Fatalf("a directory: %d %q", c, out)
+	}
+	huge := writeTmp(t, "huge.json", `{"a":"`+strings.Repeat("x", 300<<10)+`"}`)
+	if c, out, _ := dashRun("validate", huge); c != 1 || !strings.Contains(out, "larger than 256 KiB") {
+		t.Fatalf("a huge file: %d %q", c, out)
+	}
+
+	c, out, _ = dashRun("validate", "--json", good, bad)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if c != 1 || len(lines) != 2 {
+		t.Fatalf("json: %d %q", c, out)
+	}
+	var r struct {
+		File     string
+		Valid    bool
+		Problems []struct{ Path, Issue string }
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &r); err != nil || !r.Valid || r.Problems == nil || len(r.Problems) != 0 {
+		t.Fatalf("json valid: %v %+v", err, r)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &r); err != nil || r.Valid || len(r.Problems) != 1 || r.Problems[0].Path != "/dashboard" {
+		t.Fatalf("json invalid: %v %+v", err, r)
+	}
+
+	for _, args := range [][]string{nil, {"check", good}, {"validate"}, {"validate", "--nope", good}} {
+		if c, _, _ := dashRun(args...); c != 2 {
+			t.Errorf("usage %v: exit %d", args, c)
+		}
+	}
+	if _, _, e := dashRun(); !strings.Contains(e, "nebula dashboard validate") {
+		t.Errorf("the usage text names the command: %q", e)
+	}
+}
+
+func TestDashboardValidateReadsStandardInput(t *testing.T) {
+	r, w, _ := os.Pipe()
+	old := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = old }()
+	go func() { w.WriteString(goodDashboard); w.Close() }()
+	if c, out, _ := dashRun("validate", "-"); c != 0 || strings.TrimSpace(out) != "-: ok" {
+		t.Fatalf("stdin: %d %q", c, out)
+	}
+}
+
+// The usage line of the program names the command, and the shipped help documents it.
+func TestDashboardCommandIsListedAndDocumented(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil || !strings.Contains(string(src), "nebula dashboard validate") || !strings.Contains(string(src), `case "dashboard":`) {
+		t.Fatal("main.go does not register the dashboard command")
+	}
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "INTERFACES.md"))
+	if err != nil || !strings.Contains(string(doc), "nebula dashboard validate") {
+		t.Fatal("docs/INTERFACES.md does not document nebula dashboard validate")
+	}
+}

@@ -1,0 +1,355 @@
+// Package dashformat validates the dashboard document, schema version 2 (docs/adr/0012-dashboard-format.md, G11.2).
+//
+// It is the strict, write-path validator: provisioning (G7.1), the API write of an agent and `nebula dashboard validate` use it, and the stored
+// documents of older builds are read leniently by their readers instead (the ADR's decision 4). A document is checked in four steps, and the problems of
+// the first step that fails are returned:
+//
+//  1. Limits and shape of the JSON text: size, valid UTF-8 and one JSON object, nesting depth, token count, a duplicate key anywhere, and the keys that
+//     must never appear anywhere in a document, whatever object they are in: __proto__, constructor, prototype (prototype pollution when a reader
+//     merges the document into a plain object) and the reference keywords of JSON Schema ($ref, $dynamicRef, $recursiveRef, $id, $anchor, $schema,
+//     $defs). The open objects of the format (viz.options and a query) are the only places a document carries text of another system, and these
+//     rules reach into them too.
+//  2. The embedded schema (schema/dashboard.schema.json): closed objects, types, patterns, enums and the caps on lengths and counts.
+//  3. The rules a schema cannot say: panel ids and variable names are unique, a panel fits the 12 column grid.
+//
+// A problem names a place and a rule, never the value that broke it: the value can be a credential, and the text of a document is untrusted.
+package dashformat
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+
+	"nebula.dev/nebula/core/schemasafe"
+	"nebula.dev/nebula/schema"
+)
+
+// Limits.
+const (
+	// MaxDocBytes is the size of one document: the default of extstorage.max_value_bytes, the cap of the stored value.
+	MaxDocBytes = 256 << 10
+	// MaxDepth is the deepest nesting of the JSON text. The closed part of the format is 6 levels; a query of a datasource type can be deeper.
+	MaxDepth = 32
+	// MaxTokens bounds the work of the checks (every key, value and bracket is a token).
+	MaxTokens = 100000
+	// MaxProblems bounds the answer.
+	MaxProblems = 50
+	// Cols is the width of the dashboard grid.
+	Cols = 12
+
+	schemaURL = "https://nebula.local/schema/dashboard.schema.json"
+)
+
+// Problem is one thing wrong with a document: a JSON path and what rule it breaks.
+type Problem struct {
+	Path  string `json:"path"`
+	Issue string `json:"issue"`
+}
+
+func (p Problem) String() string { return p.Path + ": " + p.Issue }
+
+// forbiddenKeys never appear in a document. The first three are the names that reach a prototype; the rest are the keywords of JSON Schema that make a
+// schema read something else.
+var forbiddenKeys = map[string]string{
+	"__proto__": "a key that reaches the prototype of an object", "constructor": "a key that reaches the prototype of an object", "prototype": "a key that reaches the prototype of an object",
+	"$ref": "a reference", "$dynamicRef": "a reference", "$recursiveRef": "a reference", "$id": "a reference", "$anchor": "a reference", "$schema": "a reference", "$defs": "a reference",
+}
+
+var (
+	once     sync.Once
+	envelope *jsonschema.Schema
+	bare     *jsonschema.Schema
+	compErr  error
+)
+
+func compile() {
+	once.Do(func() {
+		c := schemasafe.NewCompiler()
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema.Dashboard))
+		if err != nil {
+			compErr = err
+			return
+		}
+		if err = c.AddResource(schemaURL, doc); err != nil {
+			compErr = err
+			return
+		}
+		if envelope, err = c.Compile(schemaURL); err != nil {
+			compErr = err
+			return
+		}
+		bare, compErr = c.Compile(schemaURL + "#/properties/dashboard")
+	})
+}
+
+// Validate checks one document, an export file (`{"kind": "nebula.dashboard", "schemaVersion": 2, "dashboard": {...}}`) or a bare dashboard object, and
+// returns what is wrong with it (none: it is valid).
+func Validate(raw []byte) []Problem {
+	if ps := checkText(raw); len(ps) > 0 {
+		return ps
+	}
+	compile()
+	if compErr != nil {
+		return []Problem{{"", "the dashboard schema could not be loaded"}}
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return []Problem{{"", "the document is not valid JSON"}}
+	}
+	top, _ := inst.(map[string]any)
+	sch, prefix := bare, ""
+	if _, ok := top["kind"]; ok || top["dashboard"] != nil {
+		sch, prefix = envelope, "/dashboard"
+	}
+	if err := sch.Validate(inst); err != nil {
+		ve, ok := err.(*jsonschema.ValidationError)
+		if !ok {
+			return []Problem{{"", "the document does not match the format"}}
+		}
+		var ps []Problem
+		collect(ve, "", &ps)
+		return dedupe(ps)
+	}
+	dash := top
+	if d, ok := top["dashboard"].(map[string]any); ok && sch == envelope {
+		dash = d
+	}
+	return semantics(dash, prefix)
+}
+
+// checkText is step 1. It walks the tokens once, so no tree of the document is built before the limits have held.
+func checkText(raw []byte) []Problem {
+	if len(raw) == 0 {
+		return []Problem{{"", "the document is empty"}}
+	}
+	if len(raw) > MaxDocBytes {
+		return []Problem{{"", fmt.Sprintf("the document is larger than %d KiB", MaxDocBytes>>10)}}
+	}
+	if !utf8.Valid(raw) {
+		return []Problem{{"", "the document is not valid UTF-8"}}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	type level struct {
+		obj       bool
+		expectKey bool
+		keys      map[string]bool
+		name      string // the key this container is the value of (for a path), or the array index counter
+		index     int
+	}
+	var stack []level
+	var ps []Problem
+	add := func(p, issue string) {
+		if len(ps) < MaxProblems {
+			ps = append(ps, Problem{p, issue})
+		}
+	}
+	path := func() string {
+		var b strings.Builder
+		for _, l := range stack {
+			if l.name != "" {
+				b.WriteString("/" + shown(l.name))
+			}
+		}
+		return b.String()
+	}
+	tokens := 0
+	pending := "" // the key (or index) the next container or scalar is the value of
+	valueDone := func() {
+		if n := len(stack); n > 0 {
+			if stack[n-1].obj {
+				stack[n-1].expectKey = true
+			} else {
+				stack[n-1].index++
+			}
+		}
+	}
+	first := true
+	for {
+		t, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return []Problem{{"", "the document is not valid JSON"}}
+		}
+		if tokens++; tokens > MaxTokens {
+			return []Problem{{"", "the document has too many values"}}
+		}
+		if first {
+			first = false
+			if d, ok := t.(json.Delim); !ok || d != '{' {
+				return []Problem{{"", "the document must be a JSON object"}}
+			}
+		} else if len(stack) == 0 {
+			return []Problem{{"", "the document must be one JSON object"}}
+		}
+		switch x := t.(type) {
+		case json.Delim:
+			switch x {
+			case '{', '[':
+				name := pending
+				if n := len(stack); n > 0 && !stack[n-1].obj {
+					name = fmt.Sprint(stack[n-1].index)
+				}
+				if len(stack)+1 > MaxDepth {
+					return []Problem{{path(), fmt.Sprintf("is nested deeper than %d levels", MaxDepth)}}
+				}
+				stack = append(stack, level{obj: x == '{', expectKey: x == '{', keys: map[string]bool{}, name: name})
+				pending = ""
+			default:
+				stack = stack[:len(stack)-1]
+				valueDone()
+			}
+		case string:
+			if n := len(stack); n > 0 && stack[n-1].obj && stack[n-1].expectKey {
+				if stack[n-1].keys[x] {
+					add(path(), fmt.Sprintf("has the key %s twice", shown(x)))
+				}
+				stack[n-1].keys[x] = true
+				stack[n-1].expectKey = false
+				if why, bad := forbiddenKeys[x]; bad {
+					add(path()+"/"+shown(x), "is "+why+" and is not allowed anywhere in a dashboard")
+				}
+				pending = x
+				continue
+			}
+			valueDone()
+		default:
+			valueDone()
+		}
+	}
+	if len(stack) != 0 {
+		return []Problem{{"", "the document is not valid JSON"}}
+	}
+	return ps
+}
+
+// shown makes a key or an index fit one line of an answer: never more than 40 characters, no control characters.
+func shown(s string) string {
+	r := []rune(s)
+	if len(r) > 40 {
+		r = append(r[:40], '…')
+	}
+	return strings.Map(func(c rune) rune {
+		if c < 0x20 || c == 0x7f {
+			return '?'
+		}
+		return c
+	}, string(r))
+}
+
+// collect turns the leaves of a schema error into problems that say a place and a rule.
+func collect(e *jsonschema.ValidationError, base string, out *[]Problem) {
+	if len(e.Causes) > 0 {
+		for _, c := range e.Causes {
+			collect(c, base, out)
+		}
+		return
+	}
+	p := base
+	for _, s := range e.InstanceLocation {
+		p += "/" + shown(s)
+	}
+	var issue string
+	switch k := e.ErrorKind.(type) {
+	case *kind.AdditionalProperties:
+		names := make([]string, 0, len(k.Properties))
+		for _, n := range k.Properties {
+			names = append(names, shown(n))
+		}
+		sort.Strings(names)
+		issue = "has a key that is not part of the format: " + strings.Join(names, ", ")
+	case *kind.Required:
+		issue = "is missing: " + strings.Join(k.Missing, ", ")
+	case *kind.Type:
+		issue = "has the wrong type, expected " + strings.Join(k.Want, " or ")
+	case *kind.Const, *kind.Enum:
+		issue = "is not one of the allowed values"
+	case *kind.Pattern:
+		issue = "does not have the required form"
+	case *kind.MinLength, *kind.MaxLength:
+		issue = "has a length outside the allowed range"
+	case *kind.MinItems, *kind.MaxItems:
+		issue = "has a number of items outside the allowed range"
+	case *kind.Minimum, *kind.Maximum:
+		issue = "is outside the allowed range"
+	default:
+		issue = "does not match the format"
+	}
+	if p == "" {
+		p = "/"
+	}
+	if len(*out) < MaxProblems {
+		*out = append(*out, Problem{p, issue})
+	}
+}
+
+func dedupe(ps []Problem) []Problem {
+	seen := map[Problem]bool{}
+	out := ps[:0]
+	for _, p := range ps {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// semantics is step 3: what a schema cannot say.
+func semantics(d map[string]any, base string) []Problem {
+	var ps []Problem
+	add := func(p, issue string) {
+		if len(ps) < MaxProblems {
+			ps = append(ps, Problem{base + p, issue})
+		}
+	}
+	ids := map[string]bool{}
+	panels, _ := d["panels"].([]any)
+	for i, p := range panels {
+		pm, _ := p.(map[string]any)
+		at := fmt.Sprintf("/panels/%d", i)
+		if id, _ := pm["id"].(string); id != "" {
+			if ids[id] {
+				add(at+"/id", "is used by another panel")
+			}
+			ids[id] = true
+		}
+		x, w := num(pm["x"]), num(pm["w"])
+		if x+w > Cols {
+			add(at, fmt.Sprintf("does not fit the %d column grid (x plus w is over %d)", Cols, Cols))
+		}
+	}
+	names := map[string]bool{}
+	vars, _ := d["variables"].([]any)
+	for i, v := range vars {
+		vm, _ := v.(map[string]any)
+		if n, _ := vm["name"].(string); n != "" {
+			if names[n] {
+				add(fmt.Sprintf("/variables/%d/name", i), "is used by another variable")
+			}
+			names[n] = true
+		}
+	}
+	return ps
+}
+
+// num reads a number of a decoded document (the schema decoder keeps numbers as json.Number).
+func num(v any) float64 {
+	switch n := v.(type) {
+	case json.Number:
+		f, _ := n.Float64()
+		return f
+	case float64:
+		return n
+	}
+	return 0
+}

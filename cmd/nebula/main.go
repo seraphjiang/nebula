@@ -94,6 +94,8 @@ func main() {
 		os.Exit(runAccess(os.Args[2:], os.Stdout, os.Stderr))
 	case "migrate":
 		os.Exit(runMigrate(os.Args[2:], os.Stdout, os.Stderr))
+	case "dashboard":
+		os.Exit(runDashboard(os.Args[2:], os.Stdout, os.Stderr))
 	case "workflow-worker":
 		// the child side of the workflow process executor (X41.2b); it is started by the server, not by hand
 		os.Exit(workflow.WorkerMain(os.Args[2:]))
@@ -106,7 +108,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula audit verify | nebula auth unlock <username> | nebula access migrate [--dry-run] | nebula access snapshot purge | nebula identity list|show|binding|disable|revoke | nebula provision | nebula migrate plan|run|resume|verify|types | nebula center keygen|inspect|review | nebula ext new|validate|build|dev|pack|sign|verify|publish|keygen|scan|test | nebula scan repo|rules | nebula healthcheck | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula audit verify | nebula auth unlock <username> | nebula access migrate [--dry-run] | nebula access snapshot purge | nebula identity list|show|binding|disable|revoke | nebula provision | nebula migrate plan|run|resume|verify|types | nebula dashboard validate FILE... | nebula center keygen|inspect|review | nebula ext new|validate|build|dev|pack|sign|verify|publish|keygen|scan|test | nebula scan repo|rules | nebula healthcheck | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {

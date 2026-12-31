@@ -43,6 +43,8 @@ export interface Variable {
   multi?: boolean;
   /** Value used until someone picks another (comma separated for multi). */
   default: string;
+  /** Legacy keys of the importers (informational, never run): the variable's type and query text in the source product. */
+  type?: string; query?: string;
 }
 export interface Requirement { id: string; version?: string }
 
@@ -55,6 +57,9 @@ export interface DashboardV2 {
   requires: Requirement[];
   schemaVersion: 2;
   updatedAt: string;
+  /** Documented extension keys written by the importers (core/migrate/dashboards): where the dashboard came from and the datasource placeholders. Kept on a round trip. */
+  migration?: Record<string, unknown>;
+  datasources?: unknown[];
 }
 
 type Obj = Record<string, unknown>;
@@ -135,7 +140,7 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
   (Array.isArray(d.panels) ? d.panels : []).forEach((p: unknown, i: number) => {
     if (!isObj(p)) { errors.push(`panels[${i}] must be an object.`); return; }
     if (!isV2Panel(p)) { errors.push(`panels[${i}].viz must be {type, options}.`); return; }
-    if (!/^[a-z][a-z0-9.-]{2,80}$/.test(p.viz.type)) errors.push(`panels[${i}].viz.type is not a valid type id.`);
+    if (!/^[a-z][a-z0-9.:-]{2,80}$/.test(p.viz.type)) errors.push(`panels[${i}].viz.type is not a valid type id.`);
     if (p.viz.options !== undefined && !isObj(p.viz.options)) errors.push(`panels[${i}].viz.options must be an object.`);
     const qs = p.queries as unknown;
     if (qs !== undefined && !Array.isArray(qs)) errors.push(`panels[${i}].queries must be an array.`);
@@ -149,12 +154,14 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
   (Array.isArray(d.variables) ? d.variables : []).forEach((v: unknown, i: number) => {
     if (!isObj(v) || typeof v.name !== "string" || !VAR_NAME.test(v.name)) { errors.push(`variables[${i}].name must be a letter or underscore followed by letters, digits or underscores.`); return; }
     if (vars.some((x) => x.name === v.name)) { errors.push(`variables[${i}].name "${v.name}" is used twice.`); return; }
+    // G11.2: a kind this build does not know is refused, not read as "custom": a document of a newer format would lose its meaning without a word (ADR 0012)
+    if (v.kind !== undefined && v.kind !== "custom" && v.kind !== "text" && v.kind !== "query") { errors.push(`variables[${i}].kind is not one of custom, text, query.`); return; }
     const kind = v.kind === "text" ? "text" : v.kind === "query" ? "query" : "custom";
     const src = isObj(v.source) && typeof v.source.datasourceId === "string" && typeof v.source.text === "string" && typeof v.source.language === "string" && /^[a-z][a-z0-9_-]{0,20}$/.test(v.source.language) && v.source.text.length <= 4096
       ? { datasourceId: v.source.datasourceId, language: v.source.language, text: v.source.text } : undefined;
     if (kind === "query" && !src) { errors.push(`variables[${i}] is a query variable and needs source {datasourceId, language, text}.`); return; }
     const options = Array.isArray(v.options) ? v.options.filter((o): o is string => typeof o === "string").slice(0, 200) : undefined;
-    vars.push({ name: v.name, ...(typeof v.label === "string" ? { label: v.label } : {}), kind, ...(kind === "query" ? { source: src } : {}), ...(kind === "custom" ? { options: options ?? [] } : {}), ...(v.multi === true && kind !== "text" ? { multi: true } : {}), default: typeof v.default === "string" ? v.default : (options?.[0] ?? "") });
+    vars.push({ name: v.name, ...(typeof v.label === "string" ? { label: v.label } : {}), kind, ...(kind === "query" ? { source: src } : {}), ...(kind === "custom" ? { options: options ?? [] } : {}), ...(v.multi === true && kind !== "text" ? { multi: true } : {}), ...(typeof v.type === "string" ? { type: v.type } : {}), ...(typeof v.query === "string" ? { query: v.query } : {}), default: typeof v.default === "string" ? v.default : (options?.[0] ?? "") });
   });
   if (errors.length) return { ok: false, errors };
   const idOk = typeof d.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(d.id);
@@ -167,6 +174,8 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     timeRange: isObj(tr) ? { from: String(tr.from), to: String(tr.to) } : { from: "now-1h", to: "now" },
     panels: settled, variables: vars, requires: requiresOf(settled), schemaVersion: 2,
     updatedAt: opts.now ?? new Date().toISOString(),
+    // G11.2: the two documented extension keys of the importers survive a round trip (where it came from, which placeholders were bound)
+    ...(isObj(d.migration) ? { migration: d.migration } : {}), ...(Array.isArray(d.datasources) ? { datasources: d.datasources } : {}),
   } };
 }
 

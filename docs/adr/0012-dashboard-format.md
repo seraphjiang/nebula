@@ -93,8 +93,22 @@ Not an alternative to A but its extension: keep A as the canonical format, and a
 
 | Task | Size | What | Needs |
 |---|---|---|---|
-| G11.2 | M | `schema/dashboard.schema.json` embedded like the manifest schema; contract tests (golden dashboards, importer outputs, the two gaps of section 1); `nebula dashboard validate` | this ADR |
+| G11.2 | M | **Done (p107a, section 7):** `schema/dashboard.schema.json` embedded like the manifest schema; contract tests (golden dashboards, importer outputs, the two gaps of section 1); `nebula dashboard validate` | this ADR |
 | G7.1 | M | `dashboards:` in the provisioning file (decision 7) | G11.2 |
 | G11.3 | M | datasource variable kind and repeat panel as `schemaVersion: 3` with the 2 to 3 upgrader | G11.2 |
 | G10.1 | M | typed objects; the dashboard becomes a kind with this schema (decision 8) | G11.2 |
 | (later) | S | Perses importer as an extension on the existing points (option D) | demand |
+
+## 7. Decisions taken while building G11.2 (2026-12-31)
+
+`schema/dashboard.schema.json` (embedded as `schema.Dashboard`, validated by `core/server/dashformat`, checked by `nebula dashboard validate`) describes the document as it is, strictly. What was decided on the way:
+
+1. **Closed, without references.** Every object that has properties says `additionalProperties: false`, and the schema file holds no `$ref` or `$defs` at all (a test fails if one appears). The two open places are `viz.options` and a query; the validator's text rules (size, depth, duplicate and forbidden keys) reach into them.
+2. **The text rules are in code, not in the schema.** 256 KiB, 32 levels of nesting, 100,000 values, no duplicate key anywhere, and no `__proto__`, `constructor`, `prototype`, `$ref`, `$dynamicRef`, `$recursiveRef`, `$id`, `$anchor`, `$schema` or `$defs` key anywhere (also inside `viz.options` and a query). The answer names a place and a rule and never the value (a value can be a credential); at most 50 problems.
+3. **The caps of decision 6** are in the schema: 200 panels, 20 queries per panel, 50 variables, 200 options per variable, 200 `requires`, 50 tags, strings from 40 to 8192 characters by field. The grid rule (x plus w at most 12) and the uniqueness of panel ids and variable names are checked after the schema.
+4. **Documented extension keys.** `dashboard.migration` and `dashboard.datasources` (decision 4), `panel.migration`, and on a variable the two legacy keys the importers write, `type` and `query` (informational, never run). They are optional and closed. Nothing else is allowed. The importers did not change.
+5. **Two spellings a strict reading would have refused, now documented.** A `viz.type` may carry a colon (`splunk:map`, `osd:vega`): the alias an importer writes for a type no pack provides. A `datasourceId` may be `placeholder:<name>` (an importer's output) or `@logs` and `@metrics` (the symbolic names of the shipped templates, which the page binds).
+6. **Only version 2 is a valid write.** `schemaVersion` is the constant 2 in the envelope and in the dashboard; a version 1 file is a stored or imported old format and is not written again. A document of version 3 will arrive with its own schema file section and the upgrader of decision 3.
+7. **The two gaps are closed in the extension code** (`extensions/_shared/src/panel-model.ts`, tests in `tests/ext/panel-model.test.mjs`): `parseV2` keeps `migration` and `datasources` and the legacy variable keys on a round trip, and an unknown variable kind is an error (an absent kind is still `custom`). A third gap found while writing the schema is closed with them: `parseV2` refused an importer's placeholder type (`splunk:map`) as "not a valid type id", so a downloaded importer file could not be imported again; the pattern now allows the colon.
+8. **No copy in `packages/testkit/schema`.** That copy exists because the test kit is published without the repository and an extension author validates a manifest with it. Dashboards are not authored through the kit, so there is nothing to keep in step. The Go validator and the Ajv based test read the file in `schema/`.
+9. **Lenient reading of stored data stays with the readers.** `Validate` is the strict write-path check and has no lenient mode: a dashboard stored by an older build is opened by `upgradeDashboard`, which does not validate. `nebula dashboard validate` therefore answers "would this be accepted on a write", which is what provisioning (G7.1) and an agent write need.

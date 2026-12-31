@@ -1,4 +1,4 @@
-// Package schema embeds the extension manifest and workflow definition JSON Schemas.
+// Package schema embeds the extension manifest, workflow definition and dashboard JSON Schemas.
 package schema
 
 import _ "embed"
@@ -10,3 +10,8 @@ var Manifest []byte
 //
 //go:embed workflow.schema.json
 var Workflow []byte
+
+// Dashboard is the strict write-path schema of the dashboard document, schema version 2 (docs/adr/0012-dashboard-format.md, G11.2).
+//
+//go:embed dashboard.schema.json
+var Dashboard []byte
