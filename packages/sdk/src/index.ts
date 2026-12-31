@@ -360,7 +360,7 @@ export interface AgentApi {
 // ---------- Storage, API, events, logging ----------
 
 export type StorageScope = "user" | "tenant";
-export interface StorageEntry<T = unknown> { key: string; value: T; updatedAt: string }
+export interface StorageEntry<T = unknown> { key: string; value: T; updatedAt: string; /** Read only: `nebula provision` manages this document (G7.2); an ordinary change or delete is refused with 409 dashboard_provisioned. */ provisioned?: boolean }
 
 export interface StorageApi {
   /** Scoped to this extension. "user" = current user, "tenant" = shared (needs admin role to write). Needs permission `kv`. */

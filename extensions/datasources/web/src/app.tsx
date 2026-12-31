@@ -289,7 +289,7 @@ function Datasources(p: { api: Api }) {
                 const caps = (d.queryLanguages ?? t?.queryLanguages ?? []).join(", ");
                 return (
                   <tr key={d.id} data-ds={d.id} data-testid={`ds-row-${d.name}`}>
-                    <td data-label="Name"><span class="nbv-title">{d.name}</span>{d.default && <span class="nbv-default" title={`The default ${t?.label ?? d.type}`}>Default</span>}</td>
+                    <td data-label="Name"><span class="nbv-title">{d.name}</span>{d.default && <span class="nbv-default" title={`The default ${t?.label ?? d.type}`}>Default</span>}{d.provisioned && <span class="nbv-default" data-testid={`ds-managed-${d.name}`} title="Managed by provisioning: change it in the provisioning file and run nebula provision">Read only (provisioned)</span>}{d.provisioned && <span class="nbv-sub">Change it in the provisioning file, then run <code>nebula provision</code>.</span>}</td>
                     <td data-label="Type">{t?.label ?? d.type}{caps && <span class="nbv-sub">{caps}</span>}</td>
                     <td data-label="Connection"><span class="nbv-conn" title={cfgSummary(d.config)}>{cfgSummary(d.config) || "-"}</span></td>
                     <td data-label="Health" data-testid={`ds-health-${d.name}`}>
@@ -298,11 +298,11 @@ function Datasources(p: { api: Api }) {
                     <td class="nbv-act"><div class="nbv-actions">
                       <Button size="sm" variant="outline" data-testid={`ds-test-${d.name}`} aria-label={`Test ${d.name}`} loading={testing === d.id} onClick={() => test(d)}>Test</Button>
                       <RowMenu label={`More actions for ${d.name}`} testId={`ds-menu-${d.name}`} items={[
-                        { id: "edit", label: "Edit", icon: "settings", testId: `ds-edit-${d.name}`, onSelect: () => setDlg({ kind: "edit", ds: d }) },
-                        ...(!d.default ? [{ id: "default", label: "Make default", icon: "check", testId: `ds-default-${d.name}`, onSelect: () => void makeDefault(d) }] : []),
+                        // X25.p33-7: a provisioned data source cannot be changed or deleted here (the server answers 409); nothing is offered that would fail
+                        ...(d.provisioned ? [] : [{ id: "edit", label: "Edit", icon: "settings", testId: `ds-edit-${d.name}`, onSelect: () => setDlg({ kind: "edit", ds: d }) }]),
+                        ...(!d.default && !d.provisioned ? [{ id: "default", label: "Make default", icon: "check", testId: `ds-default-${d.name}`, onSelect: () => void makeDefault(d) }] : []),
                         { id: "copy", label: "Copy ID", icon: "copy", testId: `ds-copy-${d.name}`, onSelect: () => void copyId(d) },
-                        "separator",
-                        { id: "delete", label: "Delete", icon: "trash", danger: true, testId: `ds-delete-${d.name}`, onSelect: () => { setDelErr(undefined); setDlg({ kind: "delete", ds: d }); } },
+                        ...(d.provisioned ? [] : ["separator" as const, { id: "delete", label: "Delete", icon: "trash", danger: true, testId: `ds-delete-${d.name}`, onSelect: () => { setDelErr(undefined); setDlg({ kind: "delete", ds: d }); } }]),
                       ]} />
                     </div></td>
                   </tr>

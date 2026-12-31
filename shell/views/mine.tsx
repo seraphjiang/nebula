@@ -10,7 +10,7 @@ import type { Ext } from "./types";
 import { bundleGroups, canToggle, isEnabled, myExtensions, signedBadge } from "./logic";
 import { uiOps } from "./commands";
 
-function Mine(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean; reload(): void }) {
+function Mine(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean; reload(): void; canWrite?: boolean; emit?(topic: string, v: unknown): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const list = useAsync(() => o.extensions().then(myExtensions), []);
   const { toast } = useToast();
@@ -71,10 +71,25 @@ function Mine(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean;
         })()}
         </>
       )}
+      {!list.error && (list.data ?? []).length > 0 && <MySettings api={p.api} emit={p.emit} readOnly={p.canWrite === false} />}
     </div>
   );
 }
 
-export function MyExtensions(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean; reload(): void }) {
+/** X25.p33-1: the settings that belong to each person ("You change yours") are changed here, by whoever they are, not only on the administrators' Settings page. */
+function MySettings(p: { api: Api; readOnly?: boolean; emit?(topic: string, v: unknown): void }) {
+  const m = useAsync(() => import("./extsettings"), []);
+  if (!m.data) return null;
+  const E = m.data.ExtSettings;
+  return (
+    <section class="nbv-mysettings" data-testid="mine-settings" aria-labelledby="mine-settings-h">
+      <h2 id="mine-settings-h" class="nbv-h2" style="margin:24px 0 4px;font-size:var(--nb-text-lg)">Your settings</h2>
+      <p class="nbv-muted" style="margin:0 0 8px">Settings your extensions let each person choose. Only you see and change yours.</p>
+      <E api={p.api} mine readOnly={p.readOnly} emit={p.emit} />
+    </section>
+  );
+}
+
+export function MyExtensions(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean; reload(): void; canWrite?: boolean; emit?(topic: string, v: unknown): void }) {
   return <ToastProvider><Mine {...p} /></ToastProvider>;
 }
