@@ -218,7 +218,7 @@ func (s *Service) refreshTenant(ctx context.Context, tn string, res *RefreshResu
 			s.noteSourceFailure(ctx, tn, src.Name(), err)
 			continue
 		}
-		s.noteSourceOK(tn, src.Name())
+		s.noteSourceOK(ctx, tn, src.Name())
 		res.Registries++
 		if err := s.applyTenantRevocations(ctx, tn, src, revs, res); err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %s: %v", tn, src.Name(), err))
@@ -247,10 +247,15 @@ func (s *Service) noteSourceFailure(ctx context.Context, tn, name string, cause 
 	}
 }
 
-func (s *Service) noteSourceOK(tn, name string) {
+// noteSourceOK ends the failure count and closes the notice of the incident. It closes it on every good read, not only after a failure this
+// process counted: the process may have restarted since the notice was raised (R158-01).
+func (s *Service) noteSourceOK(ctx context.Context, tn, name string) {
 	s.mu.Lock()
 	delete(s.srcFail, tn+"|"+name)
 	s.mu.Unlock()
+	if s.cfg.ResolveNotice != nil {
+		s.cfg.ResolveNotice(ctx, tn, "store-source-unreachable:"+tn+":"+name, false)
+	}
 }
 
 func prefixAll(p string, in []string) []string {
@@ -285,6 +290,13 @@ func (s *Service) applyTenantRevocations(ctx context.Context, tn string, src ext
 		if rv.Withdrawn {
 			if _, err := s.db.ExecContext(ctx, `DELETE FROM tenant_revocations WHERE tenant = ? AND registry = ? AND ext_id = ? AND version = ?`, tn, src.Name(), rv.ID, rv.Version); err != nil {
 				return err
+			}
+			if s.cfg.ResolveNotice != nil { // the block is lifted: its notice is over
+				if rv.Version == "*" { // every version of the extension was blocked: every notice of it is over
+					s.cfg.ResolveNotice(ctx, tn, "store-revoked:"+tn+":"+rv.ID+"@", true)
+				} else {
+					s.cfg.ResolveNotice(ctx, tn, "store-revoked:"+tn+":"+revKey(rv.ID, rv.Version), false)
+				}
 			}
 			continue
 		}

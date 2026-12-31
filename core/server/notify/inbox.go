@@ -48,12 +48,12 @@ func (s *Service) writeInbox(ctx context.Context, tn, key, template string, vars
 	title, text := Fill(tp, vars)
 	link, _ := vars["link"].(string)
 	now := s.o.Now().UTC()
-	// A repeat of an open incident is the same row. A repeat after the notice was resolved is a new incident: the row opens again, unread, with
-	// the new time (R157-02). Without this a second break of the same kind (the key carries no sequence for a missing or altered checkpoint)
+	// A repeat of an unread open incident is the same row. A repeat after the notice was resolved is a new incident: the row opens again, unread,
+	// with the new time (R157-02). A repeat after the row was read opens it again too (R158-01): the notice was seen, so the repeat is news. Without this a second break of the same kind (the key carries no sequence for a missing or altered checkpoint)
 	// was silent.
 	_, err := s.db.ExecContext(ctx, `INSERT INTO nt_inbox (tenant,id,kind,title,text,link,key,created_at) VALUES (?,?,?,?,?,?,?,?)
 		ON CONFLICT(tenant,key) DO UPDATE SET resolved=0, read_at=0, created_at=excluded.created_at, title=excluded.title, text=excluded.text, link=excluded.link
-		WHERE nt_inbox.resolved=1`,
+		WHERE nt_inbox.resolved=1 OR nt_inbox.read_at>0`,
 		tn, newID("ni_"), template, title, text, link, key, ms(now))
 	if err != nil {
 		return
@@ -125,6 +125,21 @@ func (s *Service) MarkNoticeRead(ctx context.Context, id string) error {
 // ResolveNotices marks the notices of one kind in a workspace resolved (the condition ended: the audit log checks sound again).
 func (s *Service) ResolveNotices(ctx context.Context, tn, kind string) {
 	_, _ = s.db.ExecContext(ctx, `UPDATE nt_inbox SET resolved=1 WHERE tenant=? AND kind=? AND resolved=0`, tn, kind)
+}
+
+// ResolveNoticeKey marks the notice of one incident (its key, or with prefix every key that starts with it) of a workspace resolved: the incident
+// ended (a source answers again, a block is lifted). Idempotent; a key that has no row is nothing.
+func (s *Service) ResolveNoticeKey(ctx context.Context, tn, key string, prefix bool) {
+	if prefix {
+		s.resolveNoticePrefix(ctx, tn, key)
+		return
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE nt_inbox SET resolved=1 WHERE tenant=? AND key=? AND resolved=0`, tn, key)
+}
+
+// resolveNoticePrefix resolves every notice of a workspace whose key starts with prefix (the channel notices carry the channel version in the key).
+func (s *Service) resolveNoticePrefix(ctx context.Context, tn, prefix string) {
+	_, _ = s.db.ExecContext(ctx, `UPDATE nt_inbox SET resolved=1 WHERE tenant=? AND substr(key,1,?)=? AND resolved=0`, tn, len(prefix), prefix)
 }
 
 func inboxAdmin(ctx context.Context) (tenant.Principal, error) {

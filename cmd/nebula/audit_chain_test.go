@@ -962,3 +962,63 @@ func TestAuditNoticesResolveAfterARestart(t *testing.T) {
 		t.Fatalf("after the key is back: %s", c.healthz())
 	}
 }
+
+// R158-03: `nebula auth unlock <username>` on the server host clears a sign-in lock while the server runs, writes the audit row (keyed like the
+// others, so the chain still verifies), refuses an unknown name, and never creates a database.
+func TestAuthUnlockCommandClearsALockAndAuditsIt(t *testing.T) {
+	c := newChainSite(t)
+	login := func(pw string) int {
+		return c.s.Do("POST", "/auth/login", "", map[string]string{"username": "ann", "password": pw}).Status
+	}
+	for i := 0; i < 5; i++ {
+		if st := login("wrong-password-x"); st != 401 {
+			t.Fatalf("try %d: %d", i, st)
+		}
+	}
+	if st := login(chainPass); st != 429 {
+		t.Fatalf("not locked: %d", st)
+	}
+	run := func(args ...string) (int, string) {
+		var o, e bytes.Buffer
+		code := runAuth(append([]string{"unlock"}, args...), &o, &e)
+		return code, o.String() + e.String()
+	}
+	site := []string{"--home", c.home, "--db", filepath.Join(c.dir, "nebula.db"), "--auth-tenant", "local"}
+	code, out := run(append([]string{"ann"}, site...)...) // the server keeps running
+	if code != 0 || !strings.Contains(out, "UNLOCKED") || strings.Contains(out, chainPass) {
+		t.Fatalf("unlock: %d\n%s", code, out)
+	}
+	if st := login(chainPass); st != 200 {
+		t.Fatalf("still locked after the unlock: %d", st)
+	}
+	if code, out := run(append([]string{"nobody-here"}, site...)...); code != 1 || !strings.Contains(out, "no person") {
+		t.Fatalf("unknown name: %d\n%s", code, out)
+	}
+	if code, out := run("ann", "--data", t.TempDir()); code != 2 || !strings.Contains(out, "cannot open") {
+		t.Fatalf("no database: %d\n%s", code, out)
+	}
+	empty := t.TempDir()
+	run("ann", "--data", empty)
+	if _, err := os.Stat(filepath.Join(empty, "auth.db")); err == nil {
+		t.Fatal("the command created a database")
+	}
+	// the audit row is there, by the cli, naming the opaque id and not the name; the chain verifies
+	var n int
+	var actor, target, detail string
+	rd, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "audit.db")+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	_ = rd.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE action='access.user.unlock'`).Scan(&n)
+	_ = rd.QueryRow(`SELECT actor, target, detail FROM audit_events WHERE action='access.user.unlock'`).Scan(&actor, &target, &detail)
+	if n != 1 || actor != "cli" || !strings.HasPrefix(target, "user/") || strings.Contains(target+detail, "ann") && strings.Contains(detail, `"ann"`) || !strings.Contains(detail, `"signInLocked":true`) {
+		t.Fatalf("audit rows %d: %s %s %s", n, actor, target, detail)
+	}
+	if code, out := c.cli(); code != 0 {
+		t.Fatalf("the chain after the unlock: %d\n%s", code, out)
+	}
+	if c.healthz() != "ok" {
+		t.Fatal("the server is not sound after the unlock row")
+	}
+}

@@ -253,7 +253,7 @@ func (s *Service) hLogin(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &le):
 		w.Header().Set("Retry-After", retrySeconds(le.until.Sub(s.now())))
 		s.log.Warn("auth: login blocked by lockout", "tenant", tid, "ip", clientIP(r))
-		writeErr(w, apierr.New(http.StatusTooManyRequests, "locked", "too many failed logins; try again later", "Wait or ask an admin to unlock the account."))
+		writeErr(w, apierr.New(http.StatusTooManyRequests, "locked", "too many failed logins; try again later", "The lock lasts 15 minutes. If you cannot wait, ask an administrator to unlock the account; the only administrator runs \"nebula auth unlock <username>\" on the server."))
 		return
 	case errors.Is(err, errBadLogin):
 		s.log.Warn("auth: login failed", "tenant", tid, "ip", clientIP(r))
@@ -549,6 +549,28 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 				return nil, nil
 			}
 			return s.UpdateUserBy(ctx, p, r.Path["id"], UserPatch{Roles: b.Roles, Disabled: b.Disabled, Password: b.Password, Unlock: b.Unlock})
+		},
+		"unlockUser": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, err
+			}
+			b, err := decodeBody[struct {
+				Password string `json:"password"`
+			}](r)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.requireSession(ctx, p, "access.user.unlock"); err != nil { // a token or a service identity never clears a lock
+				return nil, err
+			}
+			if b.Password == "" || len(b.Password) > maxPassword {
+				return nil, apierr.Forbidden("step_up_required", "confirm your identity again with your own current password", "Send your password as `password`.")
+			}
+			if err := s.ConfirmPassword(ctx, p, b.Password); err != nil { // counted like a sign-in, dry or not
+				return nil, err
+			}
+			return s.UnlockUser(ctx, p, r.Path["id"], r.DryRun)
 		},
 		"deleteUser": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)

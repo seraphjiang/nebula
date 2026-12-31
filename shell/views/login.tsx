@@ -22,7 +22,7 @@ export function validateSetup(f: { token: string; username: string; password: st
 /** The text under a failed sign-in (or setup): a held back attempt is one shared sentence with the time to wait (X25.p22-2), anything else the server's own words as a sentence. */
 export function signInError(x: unknown): string {
   if (x instanceof ApiError && x.status === 429 && (x.code === "locked" || x.code === "rate_limited")) {
-    return heldBackText(x.code === "locked" ? "locked" : "rate", x.wait) + (x.code === "locked" ? " If you cannot wait, ask an administrator to unlock the account." : "");
+    return heldBackText(x.code === "locked" ? "locked" : "rate", x.wait) + (x.code === "locked" && x.hint ? " " + x.hint : "");
   }
   return sentence(describeError(x));
 }

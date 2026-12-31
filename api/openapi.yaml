@@ -1432,6 +1432,23 @@ paths:
       responses:
         "200": { description: "With ?dryRun=true every check ran and nothing was changed: `counts` is what the real call would erase or hand over. Without it the person is removed and `counts` is what was erased or handed over. Numbers only, never a name.", content: { application/json: { schema: { $ref: "#/components/schemas/UserRemoval" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/auth/users/{id}/unlock:
+    post:
+      operationId: unlockUser
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [auth]
+      summary: Clear another person's sign-in lock and confirmation counter (admin, confirm with your own password)
+      description: |
+        Five wrong passwords for a sign-in name lock that name for 15 minutes, whoever sent them, and a sole administrator can be kept out this way. This clears the lock and the wrong-password count of the sign-in name and the confirmation counter of the person (the one `deleteUser` uses). Needs a signed-in administrator session (never an API token or a service identity) and the administrator's own current password (step-up, counted on the confirmation's own counter), the same hold rule as every other change to a person (you must hold what the person holds), and an audit row `access.user.unlock` written before anything is cleared. A person of another tenant answers 404. With `?dryRun=true` every check runs and nothing is cleared or audited as an unlock. On the server host `nebula auth unlock <username>` does the same without a session (docs/SECURITY-DESIGN-REVIEW.md, the sign-in lock).
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserUnlock" } } }
+      responses:
+        "200": { description: "`signInLocked` and `stepUpLocked` say whether a lock was holding (it is cleared, or with dryRun would be). A count without a lock is cleared too.", content: { application/json: { schema: { $ref: "#/components/schemas/UserUnlockResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M4 (vault, datasources)
   # >>> paths:M5 (wasm)
   /v1/x/{extId}/{path}:
@@ -5240,6 +5257,20 @@ components:
       properties:
         password: { type: string, writeOnly: true, maxLength: 1024, description: The signed-in administrator's own current password (step-up). }
         successor: { type: string, maxLength: 128, description: "The active administrator who takes over shared content the person owned. Default: the caller." }
+    UserUnlock:
+      type: object
+      required: [password]
+      additionalProperties: false
+      properties:
+        password: { type: string, writeOnly: true, maxLength: 1024, description: The signed-in administrator's own current password (step-up). }
+    UserUnlockResult:
+      type: object
+      required: [dryRun, signInLocked, stepUpLocked]
+      additionalProperties: false
+      properties:
+        dryRun: { type: boolean }
+        signInLocked: { type: boolean, description: A sign-in lock was holding for this person's name. }
+        stepUpLocked: { type: boolean, description: The person's confirmation was locked. }
     UserRemoval:
       type: object
       required: [dryRun, counts]

@@ -3,6 +3,7 @@ package extstore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,8 +71,26 @@ func (c *stubCenter) seal(revoked ...registry.Revocation) {
 }
 
 type noticeLog struct {
-	mu   sync.Mutex
-	rows []map[string]any
+	mu       sync.Mutex
+	rows     []map[string]any
+	resolved []string // "tenant|key|prefix" of every ResolveNotice call
+}
+
+func (n *noticeLog) resolve(_ context.Context, tn, key string, prefix bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.resolved = append(n.resolved, fmt.Sprintf("%s|%s|%v", tn, key, prefix))
+}
+
+func (n *noticeLog) resolvedCount(want string) (c int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, r := range n.resolved {
+		if r == want {
+			c++
+		}
+	}
+	return
 }
 
 func (n *noticeLog) add(_ context.Context, tn, key, tpl string, vars map[string]any) {
@@ -85,7 +104,7 @@ func (n *noticeLog) add(_ context.Context, tn, key, tpl string, vars map[string]
 func tenantCenterHarness(t *testing.T) (*harness, *stubCenter, *noticeLog) {
 	nl := &noticeLog{}
 	h := newHarnessWith(t, func(c *Config) {
-		c.Notice = nl.add
+		c.Notice, c.ResolveNotice = nl.add, nl.resolve
 		c.SourceEnv.AllowInsecureTenantCenter = true
 		c.SourceEnv.HTTP = func() *http.Client { return netguard.NewClient(netguard.Options{AllowLoopback: true}) }
 	})
@@ -312,7 +331,7 @@ func slowServer(t *testing.T) *httptest.Server {
 func slowHarness(t *testing.T) (*harness, *stubCenter, *noticeLog) {
 	nl := &noticeLog{}
 	h := newHarnessWith(t, func(c *Config) {
-		c.Notice = nl.add
+		c.Notice, c.ResolveNotice = nl.add, nl.resolve
 		c.SourceTimeout, c.TenantTimeout = 300*time.Millisecond, 600*time.Millisecond
 		c.SourceEnv.AllowInsecureTenantCenter = true
 		c.SourceEnv.HTTP = func() *http.Client { return netguard.NewClient(netguard.Options{AllowLoopback: true}) }
@@ -416,7 +435,7 @@ func TestFailingSourceKeepsRowsAndIsReportedOnce(t *testing.T) {
 	if _, err := h.svc.db.Exec(`DELETE FROM sources WHERE name = 'down'`); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.noteSourceOK("A", "down")
+	h.svc.noteSourceOK(bg, "A", "down")
 	h.addRawSource("A", "down", deadURL, c)
 	for i := 0; i < 3; i++ {
 		h.svc.Refresh(bg)
@@ -441,5 +460,36 @@ func TestTenantOrderRotatesFromTickToTick(t *testing.T) {
 	}
 	if got := rotateTenants(ts, 4); got[0] != "0" || ts[0] != "0" {
 		t.Fatal("wraps and does not modify its input")
+	}
+}
+
+// R158-01: the notice of a source is closed when the source answers again (on every good read, so also after a restart), and the notice of a
+// block when the source withdraws it (a wildcard withdrawal closes every version of the extension).
+func TestSourceRecoveryAndWithdrawalCloseTheirNotices(t *testing.T) {
+	h, c, nl := slowHarness(t)
+	bg := context.Background()
+	c.pub.Release(ext, "1.0.0", []string{"kv"}, &h.key)
+	c.seal()
+	h.subscribe("A", "ctr", c, "acme.")
+	if r := h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "registry": "ctr", "grantPermissions": []string{"kv"}}); r.Status != 201 {
+		t.Fatalf("install: %s", r.Raw)
+	}
+	if _, err := h.svc.Refresh(bg); err != nil {
+		t.Fatal(err)
+	}
+	if nl.resolvedCount("A|store-source-unreachable:A:ctr|false") == 0 {
+		t.Fatalf("a good read did not close the source notice: %v", nl.resolved)
+	}
+	c.seal(registry.Revocation{ID: ext, Version: "1.0.0", Reason: "bad"})
+	_, _ = h.svc.Refresh(bg)
+	c.seal(registry.Revocation{ID: ext, Version: "1.0.0", Withdrawn: true})
+	_, _ = h.svc.Refresh(bg)
+	if nl.resolvedCount("A|store-revoked:A:"+ext+"@1.0.0|false") != 1 {
+		t.Fatalf("a withdrawal did not close the block notice: %v", nl.resolved)
+	}
+	c.seal(registry.Revocation{ID: ext, Version: "*", Withdrawn: true})
+	_, _ = h.svc.Refresh(bg)
+	if nl.resolvedCount("A|store-revoked:A:"+ext+"@|true") != 1 {
+		t.Fatalf("a wildcard withdrawal did not close every version: %v", nl.resolved)
 	}
 }

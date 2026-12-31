@@ -4,7 +4,7 @@ package httpapi
 // enabled they are reported as not implemented, exactly like the other planned operations.
 func init() {
 	for _, id := range []string{"listTokens", "revokeToken", "rotateToken", "getMe", "listRoles", "putRole", "deleteRole",
-		"listGroupMappings", "putGroupMapping", "deleteGroupMapping", "listUsers", "createUser", "updateUser", "deleteUser"} {
+		"listGroupMappings", "putGroupMapping", "deleteGroupMapping", "listUsers", "createUser", "updateUser", "deleteUser", "unlockUser"} {
 		Planned[id] = "M3"
 	}
 }

@@ -169,13 +169,17 @@ func TestARepeatedIncidentAfterResolveRaisesAFreshUnreadNotice(t *testing.T) {
 			t.Fatalf("%s: %+v", tpl.kind, pg)
 		}
 	}
-	// a repeat while the incident is still open stays one row and does not undo a read
+	// a repeat while the incident is open and unread stays one row; after a read it opens the notice again (R158-01)
 	pg, _ := e.svc.Inbox(a, 0)
 	for _, it := range pg.Items {
 		_ = e.svc.MarkNoticeRead(a, it.ID)
 	}
 	e.svc.Notice(ctx, "A", "audit-rowkey:A", "audit.row_key_unreadable", map[string]any{"link": "/"}, "", true)
-	if pg, _ = e.svc.Inbox(a, 0); pg.Unread != 0 || len(pg.Items) != 2 {
+	if pg, _ = e.svc.Inbox(a, 0); pg.Unread != 1 || len(pg.Items) != 2 {
+		t.Fatalf("a repeat after a read: %+v", pg)
+	}
+	e.svc.Notice(ctx, "A", "audit-rowkey:A", "audit.row_key_unreadable", map[string]any{"link": "/"}, "", true)
+	if pg, _ = e.svc.Inbox(a, 0); pg.Unread != 1 || len(pg.Items) != 2 {
 		t.Fatalf("an open incident was raised twice: %+v", pg)
 	}
 }
@@ -212,5 +216,107 @@ func TestAFloodOfOneKindDoesNotEvictAnUnreadNoticeOfAnother(t *testing.T) {
 	e.svc.Notice(ctx, "B", "kb", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
 	if pgB, _ := e.svc.Inbox(as(admin("B", "bob")), 0); len(pgB.Items) != 1 {
 		t.Fatalf("%+v", pgB)
+	}
+}
+
+// R158-01: one rule for all five kinds: a notice resolves when its incident ends, and a repeat after a read opens it again.
+func TestARepeatAfterAReadOpensTheNoticeAgain(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	a := as(admin("A", "alice"))
+	e.svc.Notice(ctx, "A", "store-source-unreachable:A:down", "store.source_unreachable", map[string]any{"source": "down", "link": "/store"}, "", true)
+	pg, _ := e.svc.Inbox(a, 0)
+	_ = e.svc.MarkNoticeRead(a, pg.Items[0].ID)
+	e.now = e.now.Add(24 * time.Hour)
+	e.svc.Notice(ctx, "A", "store-source-unreachable:A:down", "store.source_unreachable", map[string]any{"source": "down", "link": "/store"}, "", true)
+	pg, _ = e.svc.Inbox(a, 0)
+	if len(pg.Items) != 1 || pg.Unread != 1 || pg.Items[0].Read || pg.Items[0].Created.Before(e.now.Add(-time.Second)) {
+		t.Fatalf("a repeat after a read stayed silent: %+v", pg)
+	}
+}
+
+func TestResolveNoticeKeyAndPrefixTouchOnlyTheirWorkspaceAndKey(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	v := map[string]any{"extension": "acme.reports", "version": "1.0.0", "link": "/store"}
+	e.svc.Notice(ctx, "A", "store-revoked:A:acme.reports@1.0.0", "store.version_blocked", v, "", true)
+	e.svc.Notice(ctx, "A", "store-revoked:A:acme.reports@1.1.0", "store.version_blocked", v, "", true)
+	e.svc.Notice(ctx, "B", "store-revoked:B:acme.reports@1.0.0", "store.version_blocked", v, "", true)
+	e.svc.ResolveNoticeKey(ctx, "A", "store-revoked:A:acme.reports@1.0.0", false)
+	n := func(tn string) (open int) {
+		_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_inbox WHERE tenant=? AND resolved=0`, tn).Scan(&open)
+		return
+	}
+	if n("A") != 1 || n("B") != 1 {
+		t.Fatalf("exact key: A open %d, B open %d", n("A"), n("B"))
+	}
+	e.svc.ResolveNoticeKey(ctx, "A", "store-revoked:A:acme.reports@", true)
+	if n("A") != 0 || n("B") != 1 {
+		t.Fatalf("prefix: A open %d, B open %d", n("A"), n("B"))
+	}
+}
+
+// A channel emptied by a removal raises its notice; adding a recipient or deleting the channel ends it.
+func TestAChannelNoticeEndsWhenTheChannelHasARecipientAgainOrIsDeleted(t *testing.T) {
+	e := newEnv(t, "open")
+	a := admin("A", "alice")
+	ctx := context.Background()
+	mk := func(name string) *Channel {
+		c := e.mk(a, name)
+		r := Recipients{Users: []string{"carol"}, Domains: []string{}, External: []External{}}
+		if _, err := e.svc.Update(as(a), c.ID, UpdateRequest{Recipients: &r}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	open := func(name string) bool {
+		var r int
+		err := e.svc.db.QueryRow(`SELECT resolved FROM nt_inbox WHERE tenant='A' AND kind='notify.channel_no_recipients' AND text LIKE ?`, "%"+name+"%").Scan(&r)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return r == 0
+	}
+	one, two := mk("Alpha"), mk("Beta")
+	if err := e.svc.EraseUser(ctx, "A", "carol", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !open("Alpha") || !open("Beta") {
+		t.Fatal("the emptied channels raised no open notice")
+	}
+	r := Recipients{Users: []string{"dave"}, Domains: []string{}, External: []External{}}
+	if _, err := e.svc.Update(as(a), one.ID, UpdateRequest{Recipients: &r}); err != nil {
+		t.Fatal(err)
+	}
+	if open("Alpha") || !open("Beta") {
+		t.Fatalf("a recipient again must end only that channel's notice: Alpha open %v, Beta open %v", open("Alpha"), open("Beta"))
+	}
+	if err := e.svc.Delete(as(a), two.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if open("Beta") {
+		t.Fatal("a deleted channel's notice stayed open")
+	}
+}
+
+// R158-01 across two processes: incident, read, recovery, restart, second incident, unread again.
+func TestNoticeLifecycleCrossesARestart(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	a := as(admin("A", "alice"))
+	key, vars := "store-source-unreachable:A:down", map[string]any{"source": "down", "link": "/store"}
+	e.svc.Notice(ctx, "A", key, "store.source_unreachable", vars, "", true)
+	pg, _ := e.svc.Inbox(a, 0)
+	_ = e.svc.MarkNoticeRead(a, pg.Items[0].ID)
+	e.svc.ResolveNoticeKey(ctx, "A", key, false) // the source answers again
+	e.restart()
+	if pg, _ = e.svc.Inbox(a, 0); len(pg.Items) != 1 || !pg.Items[0].Resolved || pg.Unread != 0 {
+		t.Fatalf("after the restart: %+v", pg)
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	e.svc.Notice(ctx, "A", key, "store.source_unreachable", vars, "", true)
+	pg, _ = e.svc.Inbox(a, 0)
+	if len(pg.Items) != 1 || pg.Unread != 1 || pg.Items[0].Read || pg.Items[0].Resolved {
+		t.Fatalf("the second incident is silent: %+v", pg)
 	}
 }
