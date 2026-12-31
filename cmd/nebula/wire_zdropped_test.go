@@ -198,3 +198,22 @@ func TestDropKeyIsStableAcrossScansAndDistinguishesDrops(t *testing.T) {
 		t.Error("the reason text or the path changed the key of a drop with an id")
 	}
 }
+
+// R174-04: a second, different refusal of the same category (two titles taken one after another) is its own notice; the same refusal worded again is not.
+func TestDropKeyNamesWhatWasRefused(t *testing.T) {
+	a := manifest.Dropped{ID: "acme.x", Version: "1.0.0", Category: "title", Reason: `contributes.nav[0].title: "Search" reads as a first-party page`}
+	b := manifest.Dropped{ID: "acme.x", Version: "1.0.0", Category: "title", Reason: `contributes.nav[1].title: "Metrics" reads as a first-party page`}
+	if dropKey(a) == dropKey(b) {
+		t.Error("two different titles refused in turn are one key")
+	}
+	a2 := a
+	a2.Reason = `contributes.nav[0].title: it must not read as a first-party page: "Search"`
+	if dropKey(a) != dropKey(a2) {
+		t.Error("the same refusal worded another way is a new key")
+	}
+	s1 := manifest.Dropped{ID: "acme.x", Version: "1.0.0", Category: "schema", Reason: `jsonschema validation failed: "a" "b"`}
+	s2 := manifest.Dropped{ID: "acme.x", Version: "1.0.0", Category: "schema", Reason: `jsonschema validation failed: "b" "c"`}
+	if dropKey(s1) != dropKey(s2) {
+		t.Error("a schema drop must stay keyed by its category (its findings come in map order)")
+	}
+}

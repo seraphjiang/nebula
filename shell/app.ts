@@ -380,12 +380,20 @@ for (const e of boot.extensions) for (const n of e.pageFrame === true ? frameNav
  */
 let selectedDsType: string | undefined;
 const whenContext = (): WhenContext => ({ route: currentPath(), "user.roles": [...(boot.user.roles ?? [])], ...(selectedDsType ? { "datasource.type": selectedDsType } : {}) });
+const WHEN_LOAD_MS = 8000;
 let whenMod: typeof import("./when-holds") | null = null; // the evaluator is a lazy chunk, loaded only when a manifest declares a `when`; until it is there every condition is false (hidden)
 const whenHolds = (src: unknown): boolean => (src === undefined ? true : whenMod?.holds(src, whenContext()) ?? false);
 const manifestCmdWhen = new Map<string, unknown>(); // "<extension>/<command id>" -> the `when` the manifest declared
 for (const e of boot.extensions) for (const c of ((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands ?? []) as { id?: string; when?: unknown }[]) if (c && typeof c.id === "string" && "when" in c) manifestCmdWhen.set(e.id + "/" + c.id, c.when);
 const manifestTopbar = boot.extensions.flatMap((e) => (e.manifest?.contributes?.topbar ?? []).map((t) => ({ ...t, ext: e.id })));
-if (manifestNav.some((n) => "when" in n) || manifestTopbar.some((t) => "when" in t) || manifestCmdWhen.size) void import("./when-holds").then((m) => { whenMod = m; renderNav(); renderTopbarExt(); route(); });
+if (manifestNav.some((n) => "when" in n) || manifestTopbar.some((t) => "when" in t) || manifestCmdWhen.size) {
+  // R174-02: the evaluator is a lazy chunk. If it does not arrive in 8 s, or fails, every condition stays false (fail closed): a page whose entries all carry a `when`
+  // answers Not found instead of waiting for ever. A chunk that arrives later replaces the fallback and the page is decided again.
+  const dead = { holds: () => false } as unknown as typeof import("./when-holds");
+  const giveUp = (why: unknown) => { if (whenMod) return; console.warn("[nebula] the condition evaluator did not load; pages and commands with a `when` stay hidden", why); whenMod = dead; renderNav(); renderTopbarExt(); route(); };
+  const timer = setTimeout(() => giveUp("timeout"), WHEN_LOAD_MS);
+  import("./when-holds").then((m) => { clearTimeout(timer); whenMod = m; renderNav(); renderTopbarExt(); route(); }, (e) => { clearTimeout(timer); giveUp(e); });
+}
 function renderTopbarExt() {
   const items = manifestTopbar.filter((t) => { const c = registry.commands.get(t.command); return c && c.extensionId === t.ext && whenHolds((t as { when?: unknown }).when); })
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
@@ -780,6 +788,15 @@ async function loadVizLoader() {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - last > 30_000) { last = Date.now(); void vizLoader?.refresh(); } });
 }
 // G3.1: the server decides (BootExtension.pageFrame): such an extension's entry is never imported here; its manifest routes open a sandboxed frame (shell/ext/pageframe.ts, lazy).
+/** R174-01: the first time a person runs a given framed command, the shell says whose code it is and what that code may do, and asks. Remembered per person (tenant, user, command) in this browser; a page cannot reach it. */
+async function firstRunConfirm(e: { id: string; name?: string; grantedPermissions: string[] }, c: { id: string; title: string }) {
+  const key = `nebula.framedcmd:${boot.tenant.id}:${boot.user.id}:${framedCommandKey(e.id, c.id)}`;
+  try { if (localStorage.getItem(key) === "1") return; } catch { /* storage blocked: ask every time */ }
+  const perms = e.grantedPermissions.length ? e.grantedPermissions.join(", ") : "none";
+  const ok = await confirmReq({ id: "framed.command.first_run", description: `"${c.title}" belongs to ${(e.name ?? e.id).slice(0, 80)} (${e.id}), a third-party page. Running it runs that page's own code with what it may do: ${perms}. The name of a command says nothing about what it does. Run it? You are asked once for each command.`, input: {} });
+  if (!ok) throw new Error("You chose not to run it.");
+  try { localStorage.setItem(key, "1"); } catch { /* storage blocked */ }
+}
 const framedLiveCheck = new Map<string, () => boolean>(); // "<extension>/<command id>" -> whether its page is open (a framed command runs only then)
 async function loadFramePages() {
   const fx = boot.extensions.filter((e) => e.pageFrame === true);
@@ -792,7 +809,15 @@ async function loadFramePages() {
     const cmds = frameCommands((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands);
     if (entry) for (const c of cmds) { // G3.1 slice 2: the shell owns the command; it runs the page's own code only while the page is open (pageframe.ts runFramedCommand)
       if (registry.commands.has(framedCommandKey(e.id, c.id))) { console.warn("[nebula] frame page", e.id, "command", c.id, "is taken"); continue; }
-      registry.commands.set(framedCommandKey(e.id, c.id), { id: framedCommandKey(e.id, c.id), title: shownTitle({ title: c.title, ext: e.id }), extensionId: e.id, run: async () => { const r = await m.runFramedCommand(e.id, c.id); if (!r.ok) throw new Error(r.error); } } as never);
+      const direct = async () => { const r = await m.runFramedCommand(e.id, c.id); if (!r.ok) throw new Error(r.error); };
+      registry.commands.set(framedCommandKey(e.id, c.id), { id: framedCommandKey(e.id, c.id), title: shownTitle({ title: c.title, ext: e.id }), extensionId: e.id,
+        run: async () => {
+          if (!m.framedLive(e.id)) throw new Error("Open its page first: this command runs while the page is open.");
+          await firstRunConfirm(e, c); // R174-01: the person agrees once per command, knowing whose code runs and with which permissions
+          await direct();
+        },
+        runConfirmed: direct, // the agent or a script path asks the person already (the command is destructive for automation): one dialog, not two
+      } as never);
       framedLiveCheck.set(framedCommandKey(e.id, c.id), () => m.framedLive(e.id));
     }
     if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry, commands: cmds.map((c) => c.id) }, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
@@ -800,7 +825,7 @@ async function loadFramePages() {
 }
 const loadExtensions = () => Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined))]);
 let selectedDatasource: string | null = null;
-bus.on("core.datasource.selected", (v) => { const o = v as { id?: string; type?: unknown } | null, x = typeof v === "string" ? v : o?.id; selectedDatasource = x ? x.slice(0, 128) : null; selectedDsType = typeof o?.type === "string" && o.type ? o.type.slice(0, 64) : undefined; renderNav(); renderTopbarExt(); });
+bus.on("core.datasource.selected", (v) => { const o = v as { id?: string; type?: unknown } | null, x = typeof v === "string" ? v : o?.id; selectedDatasource = x ? x.slice(0, 128) : null; selectedDsType = typeof o?.type === "string" && o.type ? o.type.slice(0, 64) : undefined; renderNav(); renderTopbarExt(); route(); /* R174-02: an open page whose `when` stopped holding is decided again */ });
 views = await installViews({ bell: bellBtn, fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
@@ -816,6 +841,7 @@ document.addEventListener("nebula:session-changed", () => {
     boot.user.roles = Array.isArray(me.roles) ? me.roles.map(String) : boot.user.roles;
     boot.user.scopes = Array.isArray(me.scopes) ? me.scopes.map(String) : boot.user.scopes;
     renderNav();
+    route(); // R174-02: the roles changed, so a gated page is decided again
     document.dispatchEvent(new CustomEvent("nebula:session-refreshed"));
   }).catch(() => undefined).finally(() => { refreshingSession = false; });
 });
@@ -855,7 +881,7 @@ function syncExtCommands() {
     const id = fr ? framedAutomationId(c.extensionId, c.id.slice(c.extensionId.length + 1)) : `ext.${slug(c.extensionId)}.${slug(c.id)}`;
     const k = fr ? c.id : c.extensionId + "/" + c.id, w = manifestCmdWhen.get(k), has = manifestCmdWhen.has(k);
     const live = framedLiveCheck.get(k);
-    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, ...(fr ? { destructive: true } : {}), run: async () => { await c.run(); return null; },
+    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, ...(fr ? { destructive: true } : {}), run: async () => { await ((c as { runConfirmed?: () => Promise<void> }).runConfirmed ?? c.run)(); return null; },
       ...(has ? { when: typeof w === "string" ? w : "(invalid)", whenHolds: () => whenHolds(w) } : {}),
       ...(has || live ? { available: () => (live && !live() ? "open its page first" : whenHolds(w) ? true : "its condition does not hold here") } : {}) }); // G6.2: hidden and refused while the condition is false
   }

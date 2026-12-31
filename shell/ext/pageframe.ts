@@ -136,18 +136,20 @@ export class CommandSlot {
   begin(settle: (r: CmdResult) => void): number | null { if (this.wait) return null; const id = ++this.seq; this.wait = { id, settle }; return id; }
   /** R173-03: ids whose deadline passed. An honest slow page answers them once, late; that is ignored (and reported as "late"), not a violation. */
   private expired = new Set<number>();
+  private floor = 0; // R174-04: ids up to this one fell out of the remembered window; a reply to one is ignored, not a violation
   /** "ok": the answer the shell waited for. "late": the one answer of a command whose deadline passed (ignored). "unsolicited": anything else. */
   answer(id: number, r: CmdResult): "ok" | "late" | "unsolicited" {
     const w = this.wait;
     if (w && w.id === id) { this.wait = undefined; w.settle(r); return "ok"; }
     if (this.expired.delete(id)) return "late";
+    if (id > 0 && id <= this.floor) return "late";
     return "unsolicited";
   }
-  /** The deadline passed: settle what waits and remember its id as expired (at most 8 are kept; the oldest is forgotten). */
+  /** The deadline passed: settle what waits and remember its id as expired (at most 64 are kept; older ones are ignored when answered, never a violation). */
   expire(id: number, r: CmdResult): boolean {
     const w = this.wait; if (!w || w.id !== id) return false;
     this.wait = undefined; w.settle(r);
-    this.expired.add(id); if (this.expired.size > 8) this.expired.delete(this.expired.values().next().value as number);
+    this.expired.add(id); if (this.expired.size > 64) { const o = this.expired.values().next().value as number; this.expired.delete(o); this.floor = Math.max(this.floor, o); }
     return true;
   }
   /** The deadline passed or the frame closed: settle what waits. */
@@ -161,8 +163,9 @@ export async function runFramedCommand(ext: string, cmd: string): Promise<{ ok: 
 }
 
 /** What the page said went wrong, attributed to it (text only, control characters and bidi marks dropped); the shell never takes it as a status. */
-const plainCommandError = (name: string, raw: string | undefined): string => {
-  const t = (raw ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim();
+export const plainCommandError = (name: string, raw: string | undefined): string => {
+  // R174-03: control (Cc), format (Cf: zero-width, bidi, word joiner, BOM, soft hyphen, tag characters), line and paragraph separators become a space, then runs of space collapse
+  const t = (raw ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/gu, " ").replace(/\s+/g, " ").trim();
   return t ? `${name} says: ${t}`.slice(0, 240) : `${name} could not do that.`;
 };
 
@@ -208,7 +211,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   const runner = async (cmd: string): Promise<CmdResult> => {
     if (done || !mounted || !(ext.commands ?? []).includes(cmd)) return { ok: false, error: "Open its page first: this command runs while the page is open." };
     if (slot.busy) return { ok: false, error: "It is still running the last command. Try again in a moment." };
-    const out = await gate.run(true, 0, () => new Promise<CmdResult>((settle) => {
+    const out = await gate.run(false, 0, () => new Promise<CmdResult>((settle) => {
       let t: ReturnType<typeof setTimeout> | undefined;
       const id = slot.begin((r) => { clearTimeout(t); settle(r); });
       if (id === null) { settle({ ok: false, error: "It is still running the last command. Try again in a moment." }); return; }
@@ -272,7 +275,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
           const a = slot.answer(m.id, m.ok ? { ok: true } : { ok: false, error: plainCommandError(ext.name, m.error) });
           if (a === "unsolicited") chan()?.kill("unsolicited command reply");
           else if (a === "ok") silences = 0;
-          else d.audit?.(ext.id, routePath, "denied", "command reply after its deadline, ignored"); // R173-03: counted in the audit, the silence was already counted when the deadline passed
+          else { silences = Math.max(0, silences - 1); d.audit?.(ext.id, routePath, "denied", "command reply after its deadline, ignored"); } // R174-04: an answer, however late, undoes the silence it caused // R173-03: counted in the audit, the silence was already counted when the deadline passed
         }
         break;
       case "exported": chan()?.kill("unsolicited export"); break; // a page asks for no export

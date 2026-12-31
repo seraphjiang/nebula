@@ -381,25 +381,39 @@ var latinLigatures = strings.NewReplacer("ß", "ss", "ẞ", "ss", "æ", "ae", "�
 
 var skeletonPairs = strings.NewReplacer("rn", "m", "vv", "w", "cl", "d")
 
-// destructiveVerbs are what a command whose title starts or contains one of them does to someone's data. A framed command is run from the palette (and by
-// the agent) with the person's own authority, so a third party page may not word one as a deletion (R173-05): the title would be trusted by its wording
-// alone. Each entry gives the forms to match (the verb, its third person, its past and its -ing form).
+// R174-01: this is ADVICE and a guard against the plainest wording, not protection. A framed command runs the page's own code under the extension's
+// permissions whatever it is called, so a title can say "Refresh" and do anything the extension may; synonyms ("Nuke", "Zap data") and other languages
+// pass, and that is accepted. What protects the person is the shell: a first-run confirm per framed command that names the extension and its permissions,
+// the confirm every agent or script run needs, the third-party marker, and the permissions themselves. The list is kept short on purpose so an honest
+// title ("Clear filters", "Reset view", "Format JSON", "Drop zone", "Disable dark mode", "Remove tag") is not refused.
+//
+// destructiveVerbs are the verbs that are destructive on their own. Each entry gives the forms to match (the verb, its third person, its past and its -ing form).
 var destructiveVerbs = [][]string{
-	{"delete", "deletes", "deleted", "deleting"}, {"remove", "removes", "removed", "removing"}, {"erase", "erases", "erased", "erasing"},
-	{"wipe", "wipes", "wiped", "wiping"}, {"purge", "purges", "purged", "purging"}, {"drop", "drops", "dropped", "dropping"},
-	{"destroy", "destroys", "destroyed", "destroying"}, {"truncate", "truncates", "truncated", "truncating"}, {"revoke", "revokes", "revoked", "revoking"},
-	{"reset", "resets", "resetting"}, {"uninstall", "uninstalls", "uninstalled", "uninstalling"}, {"disable", "disables", "disabled", "disabling"},
-	{"clear", "clears", "cleared", "clearing"}, {"shutdown", "shutdowns"}, {"format", "formats", "formatted", "formatting"}, {"overwrite", "overwrites", "overwriting"},
+	{"delete", "deletes", "deleted", "deleting"}, {"erase", "erases", "erased", "erasing"}, {"wipe", "wipes", "wiped", "wiping"},
+	{"purge", "purges", "purged", "purging"}, {"destroy", "destroys", "destroyed", "destroying"}, {"truncate", "truncates", "truncated", "truncating"},
+	{"uninstall", "uninstalls", "uninstalled", "uninstalling"}, {"revoke", "revokes", "revoked", "revoking"}, {"overwrite", "overwrites", "overwriting"}, {"shutdown", "shutdowns"},
 }
 
-// DestructiveCommandTitle reports whether the title of a framed command is worded as a destructive action: a word of it, or a few adjacent pieces joined
-// ("De lete"), is a form of one of the verbs above.
+// destructiveSoftVerbs are everyday UI verbs; they count only when the words right after them name the person's data or the whole workspace.
+var destructiveSoftVerbs = []string{"remove", "removes", "removing", "drop", "drops", "dropping", "reset", "resets", "resetting", "clear", "clears", "clearing", "disable", "disables", "disabling", "format", "formats", "formatting"}
+var destructiveObjects = map[string]bool{"all": true, "everything": true, "data": true, "database": true, "databases": true, "table": true, "tables": true, "workspace": true, "dashboards": true, "history": true, "logs": true, "users": true, "tokens": true}
+
+// DestructiveCommandTitle reports whether the title of a framed command is worded as one of the clearest destructive actions: a word of it, or a few
+// adjacent pieces joined ("De lete"), is a form of one of the verbs above, or an everyday verb is followed by an object that names the person's data.
 func DestructiveCommandTitle(title string) bool {
 	forms := map[string]bool{}
 	for _, v := range destructiveVerbs {
 		for _, f := range v {
 			forms[titleSkeleton(f)] = true
 		}
+	}
+	soft := map[string]bool{}
+	for _, f := range destructiveSoftVerbs {
+		soft[titleSkeleton(f)] = true
+	}
+	objs := map[string]bool{}
+	for o := range destructiveObjects {
+		objs[titleSkeleton(o)] = true
 	}
 	toks := skeletonTokens(title)
 	for i := range toks {
@@ -408,6 +422,13 @@ func DestructiveCommandTitle(title string) bool {
 			joined += toks[j]
 			if forms[joined] {
 				return true
+			}
+		}
+		if soft[toks[i]] {
+			for j := i + 1; j < len(toks) && j <= i+2; j++ {
+				if objs[toks[j]] {
+					return true
+				}
 			}
 		}
 	}

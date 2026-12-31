@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -127,8 +129,27 @@ func dropKey(d manifest.Dropped) string {
 	if d.ID == "" {
 		where = filepath.Base(d.Dir)
 	}
-	sum := sha256.Sum256([]byte(d.ID + "\x00" + d.Version + "\x00" + d.Category + "\x00" + where))
+	sum := sha256.Sum256([]byte(d.ID + "\x00" + d.Version + "\x00" + d.Category + "\x00" + where + "\x00" + reasonClass(d)))
 	return hex.EncodeToString(sum[:4])
+}
+
+var (
+	reasonPath   = regexp.MustCompile(`contributes\.[A-Za-z]+\[\d+\]\.[A-Za-z]+`)
+	reasonQuoted = regexp.MustCompile(`"[^"]{1,80}"`)
+)
+
+// reasonClass is the part of the reason that names WHAT was refused, for the categories whose error has one cause (name, title, route): the manifest path
+// it points at and the quoted values it names, sorted. A second, different title taken after the first (R174-04) is then its own notice. The categories whose
+// text lists several findings in map order (schema, manifest, package) have no class: their key stays the category (R173-02).
+func reasonClass(d manifest.Dropped) string {
+	switch d.Category {
+	case "name", "title", "route":
+	default:
+		return ""
+	}
+	parts := append(reasonPath.FindAllString(d.Reason, 2), reasonQuoted.FindAllString(d.Reason, 4)...)
+	sort.Strings(parts)
+	return strings.Join(parts, "\x01")
 }
 
 // noticeExtID keeps an extension id to what a notice variable accepts; no id (a manifest that could not be read) is a fixed phrase, never a directory name.
