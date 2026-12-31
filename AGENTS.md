@@ -244,11 +244,11 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Journey telemetry, replay, AI model extensions (design, X33) | `docs/adr/0003-replay-journey-telemetry-ai-models.md`, `docs/REPLAY.md`, `docs/AI-MODELS.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
-| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md`, `docs/SAMPLE-DATA.md` |
+| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/IAC.md`, `docs/DEVDATA.md`, `docs/SAMPLE-DATA.md` |
 | Feedback (screenshot, paste, page context, inbox) | `docs/FEEDBACK.md` |
 | Help, quick tours, `contributes.help` | `docs/HELP.md` |
 | Provisioning after deploy (and required core extensions) | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
-| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
+| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/IAC.md`, `docs/DEVDATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |
 
 ## 11. Reviewer duty: security (top priority)

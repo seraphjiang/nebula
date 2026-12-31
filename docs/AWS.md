@@ -154,3 +154,7 @@ Pool onboarding (future): create tenant row, KMS key and role, S3 prefix policy,
 One CloudFormation template for a single silo: KMS key (rotation on), versioned SSE-KMS S3 bucket with TLS-only policy, ALB with `authenticate-oidc`, Fargate service (init, nebula, nginx sidecar), encrypted gp3 EBS volume, log group, least-privilege roles.
 
 Validation: passes `cfn-lint` 1.64 (schema and reference checks). It has NOT been deployed, so runtime behaviour is unverified, in particular: the ECS-managed EBS volume lifecycle, the nginx envsubst template wiring, the busybox init command, that the ALB ARN from `!Ref Alb` is accepted by `--alb-signer`, and Fn::Sub resolution of the Secrets Manager dynamic reference. Treat it as a starting point. Not covered: RDS, WAF, Network Firewall, ADOT collector, Route 53, Backup plans, multi-account vending.
+
+## Install and update with one command
+
+For a ready-made install and update path in Helm, CloudFormation, Terraform and CDK (one instance, persistent encrypted volume, snapshot before update), see [IAC.md](IAC.md) and the `iac/` folder.

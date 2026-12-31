@@ -1,0 +1,30 @@
+{
+  "name": "nebula-cdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nebula on one EC2 instance behind an HTTPS load balancer (AWS CDK). Its own dependencies; nothing here is part of the repository's root package.",
+  "scripts": {
+    "build": "tsc",
+    "synth": "cdk synth",
+    "test": "jest",
+    "cdk": "cdk"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.280.1",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.10.0",
+    "aws-cdk": "2.1153.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "ts-node": "^10.9.2",
+    "typescript": "~5.6.3"
+  },
+  "jest": {
+    "preset": "ts-jest",
+    "testEnvironment": "node",
+    "roots": ["<rootDir>/test"]
+  }
+}

@@ -1,0 +1,110 @@
+{{- if .Values.backup.volumeSnapshot.enabled }}
+{{- $name := printf "%s-pre-%d" (include "nebula.fullname" .) .Release.Revision }}
+{{- $image := required "backup.volumeSnapshot.kubectlImage is required when snapshots are enabled" .Values.backup.volumeSnapshot.kubectlImage }}
+# A snapshot of the data volume before the pods change, as a pre-upgrade hook: the Job creates a VolumeSnapshot of the claim and waits until
+# it is ready. If it fails, the upgrade stops before anything is touched. (On a first install there is nothing to snapshot, so the hook is
+# pre-upgrade only.) Snapshots are kept; delete the old ones yourself.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "nebula.fullname" . }}-snapshot
+  labels: {{- include "nebula.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "nebula.fullname" . }}-snapshot
+  labels: {{- include "nebula.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [create, get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "nebula.fullname" . }}-snapshot
+  labels: {{- include "nebula.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "-9"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "nebula.fullname" . }}-snapshot
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "nebula.fullname" . }}-snapshot
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nebula.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "-8"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+data:
+  snapshot.yaml: |
+    apiVersion: snapshot.storage.k8s.io/v1
+    kind: VolumeSnapshot
+    metadata:
+      name: {{ $name }}
+      labels: {{- include "nebula.selector" . | nindent 8 }}
+    spec:
+      {{- if .Values.backup.volumeSnapshot.className }}
+      volumeSnapshotClassName: {{ .Values.backup.volumeSnapshot.className }}
+      {{- end }}
+      source:
+        persistentVolumeClaimName: data-{{ include "nebula.fullname" . }}-0
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nebula.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "nebula.fullname" . }}-snapshot
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: create
+          image: {{ $image | quote }}
+          args: [create, -f, /snap/snapshot.yaml]
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: snap, mountPath: /snap, readOnly: true }]
+      containers:
+        - name: wait
+          image: {{ $image | quote }}
+          args: [wait, "--for=jsonpath={.status.readyToUse}=true", "volumesnapshot/{{ $name }}", "--timeout={{ .Values.backup.volumeSnapshot.timeout }}"]
+          securityContext: *sc
+      volumes:
+        - name: snap
+          configMap: { name: {{ $name }} }
+{{- end }}

@@ -50,3 +50,12 @@ cmd/nebula/allinone/tree/*
 !cmd/nebula/allinone/tree/.gitkeep
 # the distribution scripts are source, not build output
 !/scripts/dist/
+iac/cloudformation/params.txt
+iac/cdk/node_modules/
+iac/cdk/cdk.out/
+iac/terraform/**/.terraform/
+iac/terraform/**/*.tfstate*
+iac/terraform/**/*.tfvars
+!iac/terraform/**/*.tfvars.example
+iac/dist/
+!iac/cdk/bin/

@@ -1,0 +1,219 @@
+# Rendered from k8s/helm/nebula with default values and an ingress. Apply into a namespace: kubectl apply -n nebula -f nebula.yaml
+# Edit the image, host and storage first. Use the chart for upgrades with snapshots; this bundle has no hooks.
+---
+# Source: nebula/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nebula
+  labels:
+    app.kubernetes.io/name: nebula
+    app.kubernetes.io/instance: nebula
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "nebula-0.1.0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nebula
+      app.kubernetes.io/instance: nebula
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - { protocol: TCP, port: 8210 }
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# Source: nebula/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nebula
+  labels:
+    app.kubernetes.io/name: nebula
+    app.kubernetes.io/instance: nebula
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "nebula-0.1.0"
+automountServiceAccountToken: false
+---
+# Source: nebula/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nebula
+  labels:
+    app.kubernetes.io/name: nebula
+    app.kubernetes.io/instance: nebula
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "nebula-0.1.0"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: nebula
+    app.kubernetes.io/instance: nebula
+  ports:
+    - name: http
+      port: 8210
+      targetPort: http
+---
+# Source: nebula/templates/statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nebula
+  labels:
+    app.kubernetes.io/name: nebula
+    app.kubernetes.io/instance: nebula
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "nebula-0.1.0"
+spec:
+  # One replica: two servers on one data directory are unsafe. Do not raise this.
+  replicas: 1
+  serviceName: nebula
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nebula
+      app.kubernetes.io/instance: nebula
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nebula
+        app.kubernetes.io/instance: nebula
+        app.kubernetes.io/version: "0.1.0"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: "nebula-0.1.0"
+    spec:
+      serviceAccountName: nebula
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare
+          image: "busybox:1.37"
+          # Root, but only to chown the volume and copy the secret into a 0400 file; everything else is dropped.
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, FOWNER, DAC_OVERRIDE]
+            seccompProfile:
+              type: RuntimeDefault
+          command:
+            - sh
+            - -c
+            - |
+              chown 65532:65532 /data && chmod 700 /data
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: secrets, mountPath: /secrets }
+      containers:
+        - name: nebula
+          image: "registry.example.com/nebula:0.1.0"
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+            - --auth
+            - --auth-trusted-origins=https://nebula.example.com
+          env:
+            - { name: NEBULA_ADDR, value: "0.0.0.0:8210" }
+          ports:
+            - { name: http, containerPort: 8210 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+            - { name: secrets, mountPath: /secrets, readOnly: true }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        - name: secrets
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: nebula
+          app.kubernetes.io/instance: nebula
+      spec:
+        accessModes: 
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 20Gi
+---
+# Source: nebula/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nebula
+  labels:
+    app.kubernetes.io/name: nebula
+    app.kubernetes.io/instance: nebula
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "nebula-0.1.0"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["nebula.example.com"]
+      secretName: nebula-tls
+  rules:
+    - host: "nebula.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nebula
+                port: { name: http }
