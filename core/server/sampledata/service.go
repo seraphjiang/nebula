@@ -130,9 +130,11 @@ type Install struct {
 	To                string              `json:"to,omitempty"`
 	Progress          Progress            `json:"progress"`
 	Error             string              `json:"error,omitempty"`
-	InstalledBy       string              `json:"installedBy"`
-	CreatedAt         string              `json:"createdAt"`
-	UpdatedAt         string              `json:"updatedAt"`
+	// Signing is "region, service" of a SigV4 datasource the data was written through (X25.p26-5), so a wrong region or service is seen.
+	Signing     string `json:"signing,omitempty"`
+	InstalledBy string `json:"installedBy"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
 }
 
 // Progress of the running or last job.
@@ -206,9 +208,34 @@ func (s *Service) Status(ctx context.Context, datasourceID string) ([]Install, e
 		if err != nil {
 			return nil, err
 		}
+		in.Signing = s.signing(ctx, in)
 		out = append(out, *in)
 	}
 	return out, rows.Err()
+}
+
+// signing names the region and service a SigV4 install is signed for: those of the write datasource when one was used, else of the source itself.
+// It reads the stored configuration only (never a secret) and is empty for any other authentication or when the datasource is gone.
+func (s *Service) signing(ctx context.Context, in *Install) string {
+	if in.Type != "opensearch" || s.o.Datasources == nil {
+		return ""
+	}
+	id := in.DatasourceID
+	if in.WriteDatasourceID != "" {
+		id = in.WriteDatasourceID
+	}
+	r, err := s.o.Datasources.Resolve(ctx, id)
+	if err != nil || r == nil {
+		return ""
+	}
+	var c struct{ AuthType, Region, Service string }
+	if json.Unmarshal(r.Config, &c) != nil || c.AuthType != "sigv4" || c.Region == "" {
+		return ""
+	}
+	if c.Service == "" {
+		c.Service = "es"
+	}
+	return c.Region + ", " + c.Service
 }
 
 func (s *Service) byDatasource(ctx context.Context, tn, dsID string) (*Install, error) {

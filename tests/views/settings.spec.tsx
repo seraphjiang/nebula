@@ -63,10 +63,12 @@ test("X25.p25-1b: the Security row says when a new check runs, only while that t
   const open = async (v: unknown) => { const m = await mountShadow(<Settings api={fakeApi({ ...routes([]), "GET /v1/audit/verify": v })} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[]} />); await click(byText(m, '[role="tab"]', "Workspace")!); await settle(); return m; };
   const soon = at(20_000), a = await open(verify(soon));
   const hhmm = new Date(soon).toLocaleTimeString([], { timeStyle: "short" });
-  assert.equal(a.q('[data-testid="settings-audit-next"]').textContent!.trim(), `A new check runs from ${hhmm}.`);
+  assert.equal(a.q('[data-testid="settings-audit-next"]').textContent!.trim(), `a new check can run from ${hhmm}.`);
+  assert.match(a.q('[data-testid="settings-audit-when"]').textContent!, /^Showing the check from .+;$/, "the cached answer says it is the earlier check");
   a.unmount();
   const b = await open(verify());
   assert.equal(b.qa('[data-testid="settings-audit-next"]').length, 0, "no nextCheckAt, no sentence");
+  assert.match(b.q('[data-testid="settings-audit-when"]').textContent!, /^Checked just now\.$/);
   b.unmount();
   const c = await open(verify(at(-60_000)));
   assert.equal(c.qa('[data-testid="settings-audit-next"]').length, 0, "a time already passed is not announced");

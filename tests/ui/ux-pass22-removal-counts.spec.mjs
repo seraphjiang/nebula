@@ -62,7 +62,15 @@ for (const [i, vp] of VIEWS.entries()) {
     await page.getByTestId("remove-check").click();
     await expect(page.getByTestId("remove-checked")).toContainText("Nothing has been erased yet");
     await expect(page.getByTestId("remove-counts")).toContainText("This will erase or hand over: 1 sign-in");
-    await expect(page.getByTestId("remove-routes")).toContainText("Alert routes:"); // X25.p25-3: a route's Mail to is plain text and stays
+    await expect(page.getByTestId("remove-routes")).toHaveCount(0); // X25.p26-3: no route holds an address, so there is nothing to warn about
+    // a route with a Mail to address: the dialog says those stay until changed (X25.p25-3)
+    await page.route("**/v1/alerting/policy", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ receivers: [{ id: "default", recipients: ["ops@example.com"] }], routes: [], default: "default", builtin: false, version: 1 }) }));
+    await page.getByTestId("remove-cancel").click();
+    await page.getByTestId("remove-open").click();
+    await expect(page.getByTestId("remove-routes")).toContainText("Alert routes:");
+    await page.getByTestId("remove-password").fill(PW);
+    await page.getByTestId("remove-check").click();
+    await expect(page.getByTestId("remove-counts")).toContainText("This will erase or hand over: 1 sign-in");
     expect((await api("GET", "/v1/auth/users")).json.items.map((u) => u.id)).toContain(id); // nothing erased by the check
     await page.waitForTimeout(400);
     await shot(page, testInfo, `r150-counts-${vp[0]}-${vp[1]}.png`);

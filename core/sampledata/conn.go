@@ -251,13 +251,25 @@ func ConnFromDatasource(typ string, cfg json.RawMessage, sec map[string]string) 
 	return out, nil
 }
 
-// SameEndpoint reports whether two connections point at the same server (scheme, host and path), which is what a
-// separate write credential must match: it may only change who writes, never where.
+// SameEndpoint reports whether two connections point at the same server (scheme, host, port and path), which is what a
+// separate write credential must match: it may only change who writes, never where. The port counts: two sources on one host with
+// different ports are different servers. A default port written out (https://h:443) equals the one left out (https://h).
 func SameEndpoint(a, b Conn) bool {
 	ua, e1 := url.Parse(a.BaseURL)
 	ub, e2 := url.Parse(b.BaseURL)
 	if e1 != nil || e2 != nil {
 		return false
 	}
-	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host) && strings.TrimRight(ua.Path, "/") == strings.TrimRight(ub.Path, "/")
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Hostname(), ub.Hostname()) && portOf(ua) == portOf(ub) && strings.TrimRight(ua.Path, "/") == strings.TrimRight(ub.Path, "/")
+}
+
+// portOf is the port of a URL, the scheme's default when it is not written.
+func portOf(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
 }

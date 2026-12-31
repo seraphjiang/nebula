@@ -16,7 +16,7 @@ export interface Plan { kind: string; mode: string; seed: number; preset: string
 export interface Install {
   id: string; datasourceId: string; datasourceName: string; type: string; state: string; datasets: string[]; preset: string; mode: string; seed: number;
   options: Record<string, string>; writeDatasourceId?: string; targets: { signal: string; kind: string; name: string }[]; rows: number; from?: string; to?: string;
-  progress: { stage: string; done: number; total: number }; error?: string; installedBy: string; updatedAt: string;
+  progress: { stage: string; done: number; total: number }; error?: string; signing?: string; installedBy: string; updatedAt: string;
 }
 export interface State {
   loading: boolean; setupError: string; setupWait: number; isAdmin: boolean; catalog: Catalog | null; datasources: Ds[]; installs: Install[];

@@ -5730,6 +5730,7 @@ components:
         progress: { type: object, properties: { stage: { type: string }, done: { type: integer }, total: { type: integer } } }
         error: { type: string }
         installedBy: { type: string }
+        signing: { type: string, description: "region and service a SigV4 install is signed for (empty otherwise)" }
         createdAt: { type: string }
         updatedAt: { type: string }
     # >>> schemas:X26

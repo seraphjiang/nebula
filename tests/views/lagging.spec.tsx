@@ -133,9 +133,21 @@ test("Sample data: an installed source shows a plain success state with links to
   const { x, went } = storeOf({}, [inst]);
   const m = await mountShadow(<SampleData x={x} />);
   assert.match(m.q('[data-testid="success-d1"]').textContent!, /Sample data is ready/);
-  await click(m.q('[data-testid="go-explorer"]')); await click(m.q('[data-testid="go-metrics"]')); await click(m.q('[data-testid="go-traces"]'));
-  assert.deepEqual(went, ["/explorer", "/metrics", "/traces"]);
+  // X25.p26-2: only what the install holds is offered: logs alone give Explorer, no Metrics and no Traces
+  assert.equal(m.qa('[data-testid="go-metrics"]').length + m.qa('[data-testid="go-traces"]').length, 0);
+  await click(m.q('[data-testid="go-explorer"]'));
+  assert.doesNotMatch(m.text(), /Signed for/, "no signing line without SigV4");
   m.unmount();
+  const sg = await mountShadow(<SampleData x={storeOf({}, [{ ...inst, signing: "eu-west-1, aoss" }]).x} />);
+  assert.match(sg.text(), /Installed by .*\. Signed for eu-west-1, aoss\./, "X25.p26-5: the region and service of a SigV4 install");
+  sg.unmount();
+  const both = storeOf({}, [{ ...inst, datasets: ["logs", "traces"] }, { ...inst, id: "i2", datasourceId: "d2", type: "prometheus", datasets: ["metrics"] }]);
+  const b = await mountShadow(<SampleData x={both.x} />);
+  assert.equal(b.qa('[data-testid="go-metrics"]').length, 1, "Metrics for the Prometheus install only");
+  assert.equal(b.qa('[data-testid="go-traces"]').length, 1, "Traces when traces were installed");
+  await click(b.q('[data-testid="go-metrics"]')); await click(b.q('[data-testid="go-traces"]'));
+  assert.deepEqual(went.concat(both.went), ["/explorer", "/metrics", "/traces"]);
+  b.unmount();
   const run = storeOf({}, [{ ...inst, state: "installing", progress: { stage: "logs", done: 300, total: 1200 } }]);
   const r = await mountShadow(<SampleData x={run.x} />);
   const bar = r.q('[data-testid="progress-d1"] [role="progressbar"]');
