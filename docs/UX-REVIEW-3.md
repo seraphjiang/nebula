@@ -1912,3 +1912,52 @@ None.
 3. Verify p24-5 (tokens Loading text), p24-6 (resolved notice wording), p24-7 (Add channel message).
 4. Walk store.source_unreachable, store.version_blocked and notify.channel_no_recipients on a drill setup.
 5. Zero serious axe, ratchet holds.
+
+## Pass 26 (2026-12-31)
+
+Merged main (b491f51d and CI-only changes), rebuilt the shell, the extensions and the binary (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port, auth on, notify-email installed. Never the live address.
+
+### Method and limits
+
+- Bundles: `make build` alone does not rebuild the shell or the extension bundles. Before I rebuilt them the Security row had no "A new check runs from" line, so any check made on a stale `dist` is not a check of main. Pass 25 closed-item checks ran with the server I had built then; nothing in them contradicts this pass.
+- SigV4 fake store: a small Go server outside the repo (removed again) that reuses the fake OpenSearch from `core/sampledata` behind `core/sampledata/awsverify`, one port as `es` and one as `aoss` (region eu-west-1, stored keys). The `aoss` port also refuses `GET /`, the refresh parameter, document ids in bulk and index settings. Its log showed 0 refused and 0 limit hits.
+- Not walked: Remove for a sample install (see "Not reached"), `notify.channel_no_recipients`, `store.source_unreachable`, `store.version_blocked`.
+
+### Metrics against pass 25
+
+Density (74 screens): median content 0.25, 390 minimum target 40, 1440 minimum 18, ratchet run reported 0 failed. Identical to pass 25. Axe sweep: 84 loads (21 routes, light and dark, 1440 and 390), 0 serious, 0 sideways scroll, 0 console errors (only the known moderate "region" on Home).
+
+### Closed since pass 25 (verified)
+
+- Sample data into SigV4: a full successful install for both `es` and `aoss`. Preview lists the targets (otel-logs-nebula-sample and otel-traces-nebula-sample with row counts), Install goes prepare, installed, "Sample data is ready, 2,131 rows in 2 objects", and Refresh worked. The fake log shows signed `PUT` index create, `POST /_bulk`, `GET _mapping`, with no refused request. Evidence `shots/p26-01-es-installed.jpg`, `p26-02-aoss-installed.jpg`, `p26-05-es-2.jpg`, `video/p26-sigv4-install-es.webm`, `video/p26-sigv4-install-aoss.webm`.
+- X25.p25-4: an OpenSearch source starts with Logs and Traces checked and Metrics unchecked.
+- Security row: after Check now it reads "Checked just now. A new check runs from 8:32 AM." `shots/p26-03-security-check.jpg`, `video/p26-security-check-now.webm`.
+- Remove person dialog: "Alert routes: addresses in a route's "Mail to" stay until you change them under Notifications." `shots/p26-04-remove-person.jpg`, `video/p26-remove-person-routes.webm`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p26-1 | minor | "Check now" gives no sign that it did or did not run a new check: when the answer is the cached one the only change is "Checked just now" and the same "A new check runs from" time, and the button stays enabled. A second press looks identical to the first. | `video/p26-security-check-now.webm` |
+| X25.p26-2 | nit | The "Explore it" row after an install of Logs and Traces still offers a Metrics button, with no metrics installed. | `shots/p26-01-es-installed.jpg` |
+| X25.p26-3 | nit | The "Alert routes:" line shows for every person, also when no route mentions them, so it reads as a warning with nothing to warn about. "None of the routes mention them" would be better when true. | `shots/p26-04-remove-person.jpg` |
+| X25.p26-4 | nit | Write credential offers "aoss-fake" while installing into "es-fake" (two sources on different ports of the same host). Hint says "same URL"; whether the match ignores the port I did not verify. | `shots/p26-05-es-2.jpg` |
+| X25.p26-5 | nit | After the SigV4 install the page shows no hint of which signing region and service were used. Useful for a person who typed them wrong. Not checked against a wrong region (no negative run). | `shots/p26-02-aoss-installed.jpg` |
+
+### Not reached
+
+- Remove of an installed sample set: an earlier click (before the rebuild) ran the DELETE against the fake at once, with no confirmation dialog I could find, then my script failed reading a dialog that was not there. After the rebuild I could not repeat the walk; so the Remove wording and whether a confirm exists are not verified on the current build.
+- `notify.channel_no_recipients`: the people-allowlist of a channel (the only case that raises it) cannot be set from the Notifications screen (only domains), so the notice is not reachable from the UI.
+- `store.source_unreachable` / `store.version_blocked`: a tenant registry only checks revocations when its revokeNamespaces is set, and that is an operator setting (the API refuses it); `POST /v1/store/revocations/refresh` returned `registries: 0`. Needs an operator-configured center subscription.
+
+### Regressions
+
+None.
+
+### Raised bar for pass 27
+
+1. Check now says what it did (X25.p26-1).
+2. Remove for an installed sample set: wording, confirmation, and a successful DELETE on both `es` and `aoss`.
+3. A wrong region or service (SigV4 negative run) gives a plain sentence naming the setting to fix.
+4. Walk the three unseen notice kinds with an operator-configured center.
+5. Zero serious axe, ratchet holds.
