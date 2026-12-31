@@ -549,7 +549,7 @@ async function route() {
   for (const w of ["40%", "100%", "100%", "70%"]) { const s = el("span", "nb-skeleton"); s.style.width = w; loading.append(s); }
   main.append(host, loading);
   // R168-04: a page that runs in a frame is never shown without the shell's own label: a badge and the page's title, outside the frame and its closed root, so the page cannot style or hide them
-  if (hit && ext?.pageFrame === true) { const bar = el("div", "nb-frame-bar"); bar.dataset.testid = "frame-bar"; bar.append(el("span", "nb-frame-badge", "Third-party page"), el("strong", undefined, manifestNav.find((n) => n.route === path && n.ext === ext.id)?.title ?? ext.name ?? ext.id), el("span", "nbv-muted", " from " + (ext.name ?? ext.id))); main.prepend(bar); }
+  if (hit && ext?.pageFrame === true) { const bar = el("div", "nb-frame-bar"); bar.dataset.testid = "frame-bar"; bar.append(el("span", "nb-frame-badge", "Third-party page"), el("strong", undefined, manifestNav.find((n) => n.route === path && n.ext === ext.id)?.title ?? ext.name ?? ext.id), el("span", "nbv-muted", " from " + String(ext.name ?? ext.id).slice(0, 40) + " (" + ext.id.slice(0, 64) + ")")); main.prepend(bar); }
   window.scrollTo(0, 0);
   const ac = new AbortController();
   const rec = { path, key, host, root: root2, ac } as Mounted;

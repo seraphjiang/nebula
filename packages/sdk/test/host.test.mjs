@@ -52,6 +52,17 @@ test("an extension cannot take over another extension's route", () => {
   assert.throws(() => other.ctx.ui.registerRoute({ path: "/a", mount() {} }), /already registered by a\.b/);
 });
 
+// R169-04: the router drops empty segments, so `//pages/x` is the same route as `/pages/x`; the registry keys on the collapsed form.
+test("a route with empty segments cannot dodge another extension's route", () => {
+  const { hc, registry } = mk();
+  hc.ctx.ui.registerRoute({ path: "/pages/a.b", mount() {} });
+  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
+  for (const p of ["//pages/a.b", "///pages//a.b"]) assert.throws(() => other.ctx.ui.registerRoute({ path: p, mount() {} }), /already registered by a\.b/, p);
+  assert.deepEqual([...registry.routes.keys()], ["/pages/a.b"]);
+  other.ctx.ui.registerRoute({ path: "//mine//x", mount() {} });
+  assert.ok(registry.routes.has("/mine/x"));
+});
+
 test("events: own and core topics are free, foreign topics need the events:<topic> permission", () => {
   const { hc } = mk();
   const seen = [];

@@ -596,5 +596,52 @@
    "src": "'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a'",
    "ok": true
   }
+ ],
+ "errors": [
+  {
+   "src": "route == 'éé' && x",
+   "at": 17,
+   "msg": "unknown name"
+  },
+  {
+   "src": "'日本語' == route )",
+   "at": 15,
+   "msg": "unexpected )"
+  },
+  {
+   "src": "route == '😀' ||",
+   "at": 15,
+   "msg": "expected a value"
+  },
+  {
+   "src": "route == '😀' 'a'",
+   "at": 13,
+   "msg": "unexpected a"
+  },
+  {
+   "src": "é",
+   "at": 0,
+   "msg": "unexpected"
+  },
+  {
+   "src": "route == 'é",
+   "at": 9,
+   "msg": "not closed"
+  },
+  {
+   "src": "'😀😀' in [ 'a' 'b' ]",
+   "at": 14,
+   "msg": "expected \"]\""
+  },
+  {
+   "src": "route == ",
+   "at": 9,
+   "msg": "expected a value"
+  },
+  {
+   "src": "route = 'a'",
+   "at": 6,
+   "msg": "unexpected"
+  }
  ]
 }

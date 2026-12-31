@@ -109,7 +109,7 @@ export function parseWhen(src: string): WhenParse {
     if (p < toks.length) throw new Bad("unexpected " + (toks[p]!.v ?? toks[p]!.k), at());
     return { ok: true, ast };
   } catch (e) {
-    if (e instanceof Bad) return { ok: false, error: e.message, at: e.at };
+    if (e instanceof Bad) return { ok: false, error: e.message, at: e.message.startsWith("the condition is longer") ? e.at : Array.from(src.slice(0, e.at)).length }; // R169-05: code points, as the Go twin reports
     throw e;
   }
 }

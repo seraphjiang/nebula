@@ -476,6 +476,9 @@ func Scan(dir string) (*Catalog, []error) {
 			continue
 		}
 		c.entries[m.ID] = &Entry{Manifest: m, Dir: p, Rev: m.Version}
+		if IsReservedID(m.ID) { // R169-02: the first-party names are the ones this server really has, not only a list written once
+			reserveFirstPartyTitles(m.Raw)
+		}
 	}
 	return c, errs
 }
@@ -769,24 +772,74 @@ var (
 	reservedNavTitles = map[string]bool{"home": true, "settings": true, "extensions": true, "my extensions": true, "publish extensions": true, "access": true, "help": true,
 		"feedback": true, "notices": true, "workflows": true, "jobs": true, "data sources": true, "dashboards": true, "explorer": true, "metrics": true, "traces": true,
 		"alerting": true, "audit log": true, "audit": true, "security": true, "admin": true, "administration": true, "account": true, "sign in": true, "sign out": true,
-		"log in": true, "log out": true, "login": true, "logout": true, "store": true, "integrations": true, "webhooks": true, "tokens": true, "agent": true, "workspace": true}
+		"log in": true, "log out": true, "login": true, "logout": true, "store": true, "integrations": true, "webhooks": true, "tokens": true, "agent": true, "workspace": true, "search": true, "migration": true, "sample data": true, "send feedback": true}
 )
 
-var reservedSkeletons = func() map[string]bool {
-	m := map[string]bool{}
-	for t := range reservedNavTitles {
-		m[titleSkeleton(t)] = true
+var (
+	reservedMu        sync.RWMutex
+	reservedSkeletons = func() map[string]bool {
+		m := map[string]bool{}
+		for t := range reservedNavTitles {
+			m[titleSkeleton(t)] = true
+		}
+		return m
+	}()
+)
+
+// maxReservedTitles bounds what first-party manifests can add (a first-party manifest is trusted, a bug is not).
+const maxReservedTitles = 2000
+
+// ReserveTitles adds first-party navigation names to the set a framed page may not copy (R169-02).
+func ReserveTitles(titles ...string) {
+	reservedMu.Lock()
+	defer reservedMu.Unlock()
+	for _, t := range titles {
+		if k := titleSkeleton(t); k != "" && len(reservedSkeletons) < maxReservedTitles {
+			reservedSkeletons[k] = true
+		}
 	}
-	return m
-}()
+}
+
+// reserveFirstPartyTitles reads the navigation and topbar titles of a first-party manifest.
+func reserveFirstPartyTitles(raw []byte) {
+	var v struct {
+		Contributes struct {
+			Nav []struct {
+				Title string `json:"title"`
+			} `json:"nav"`
+			Topbar []struct{ Title, Label string } `json:"topbar"`
+		} `json:"contributes"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return
+	}
+	var ts []string
+	for _, n := range v.Contributes.Nav {
+		ts = append(ts, n.Title)
+	}
+	for _, n := range v.Contributes.Topbar {
+		ts = append(ts, n.Title, n.Label)
+	}
+	ReserveTitles(ts...)
+}
 
 // ReservedNavTitle reports whether title reads as a first-party navigation name: its confusable skeleton (no case, spacing, punctuation, accents or
 // look-alike letters, R168-04) is one of the names'.
 func ReservedNavTitle(title string) bool {
+	reservedMu.RLock()
+	defer reservedMu.RUnlock()
 	return reservedSkeletons[titleSkeleton(title)]
 }
 
 func framePageNavProblems(id string, raw []byte) error {
+	var nm struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(raw, &nm) == nil && nm.Name != "" {
+		if err := ValidFrameName(nm.Name); err != nil { // R169-03: the shell shows it in the third-party bar
+			return fmt.Errorf("name: %v", err)
+		}
+	}
 	if len(raw) > MaxFramePageManifestBytes {
 		return fmt.Errorf("a framed page manifest is at most %d KB (this one is %d KB)", MaxFramePageManifestBytes>>10, len(raw)>>10)
 	}
@@ -888,9 +941,34 @@ func (m *Manifest) validateReservedPagesRoutes() error {
 		return nil
 	}
 	for i, n := range v.Contributes.Nav {
-		if r := strings.ToLower(n.Route); r == "/pages" || strings.HasPrefix(r, "/pages/") || strings.HasPrefix(r, "/pages?") || strings.HasPrefix(r, "/pages#") {
+		if first := routeFirstSegment(n.Route); first == "pages" {
 			return fmt.Errorf("contributes.nav[%d].route %q: /pages is reserved for pages that run in a sandboxed frame (web.isolation \"iframe\")", i, truncate(n.Route, 60))
 		}
 	}
 	return nil
+}
+
+// routeFirstSegment is the first path segment of a route the way the shell's router reads it: lower case, the query and fragment dropped, a backslash
+// is a slash, empty and `.` segments vanish and `..` removes the segment before it (R169-04: `//pages/x` and `/a/../pages/x` are /pages/x).
+func routeFirstSegment(route string) string {
+	r := strings.ToLower(strings.TrimSpace(route))
+	if i := strings.IndexAny(r, "?#"); i >= 0 {
+		r = r[:i]
+	}
+	var out []string
+	for _, seg := range strings.Split(strings.ReplaceAll(r, "\\", "/"), "/") {
+		switch seg {
+		case "", ".":
+		case "..":
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+		default:
+			out = append(out, seg)
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return out[0]
 }

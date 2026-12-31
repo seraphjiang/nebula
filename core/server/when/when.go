@@ -4,9 +4,11 @@
 package when
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const (
@@ -294,13 +296,23 @@ func (p *parser) atom(d int) (*Node, error) {
 }
 
 // Parse parses a condition. The error is an *Error.
+// codePoints turns the byte offset of an error into a count of code points, the unit the TypeScript twin reports too (R169-05): the same text gives the
+// same `at` in both, whatever its encoding.
+func codePoints(src string, err error) error {
+	var e *Error
+	if errors.As(err, &e) && e.At >= 0 && e.At <= len(src) {
+		return &Error{Msg: e.Msg, At: utf8.RuneCountInString(src[:e.At])}
+	}
+	return err
+}
+
 func Parse(src string) (*Node, error) {
 	if len(utf16.Encode([]rune(src))) > MaxLength { // counted in UTF-16 units, as the TypeScript twin does
 		return nil, bad(MaxLength, "the condition is longer than %d characters", MaxLength)
 	}
 	toks, err := lex(src)
 	if err != nil {
-		return nil, err
+		return nil, codePoints(src, err)
 	}
 	if len(toks) == 0 {
 		return nil, bad(0, "the condition is empty")
@@ -308,7 +320,7 @@ func Parse(src string) (*Node, error) {
 	p := &parser{toks: toks, n: len(src)}
 	n, err := p.or(0)
 	if err != nil {
-		return nil, err
+		return nil, codePoints(src, err)
 	}
 	if p.p < len(toks) {
 		t := toks[p.p]
@@ -316,7 +328,7 @@ func Parse(src string) (*Node, error) {
 		if w == "" {
 			w = t.k
 		}
-		return nil, bad(t.at, "unexpected %s", w)
+		return nil, codePoints(src, bad(t.at, "unexpected %s", w))
 	}
 	return n, nil
 }

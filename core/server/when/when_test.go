@@ -17,6 +17,11 @@ type vectors struct {
 		Src  string `json:"src"`
 		OK   bool   `json:"ok"`
 	} `json:"limits"`
+	Errors []struct {
+		Src string `json:"src"`
+		At  int    `json:"at"`
+		Msg string `json:"msg"`
+	} `json:"errors"`
 	Eval []struct {
 		Src  string                     `json:"src"`
 		Ctx  map[string]json.RawMessage `json:"ctx"`
@@ -99,6 +104,27 @@ func TestRefusalsSayWhyAndWhere(t *testing.T) {
 		e, ok := err.(*Error)
 		if !ok || !strings.Contains(e.Msg, c.msg) || e.At != c.at {
 			t.Errorf("%q: got %v, want %q at %d", c.src, err, c.msg, c.at)
+		}
+	}
+}
+
+// R169-05: the offsets of an error are code points, the same numbers as the TypeScript twin reports for the same text.
+func TestErrorOffsetsAreCodePointsLikeTheTwin(t *testing.T) {
+	raw, err := os.ReadFile("../../../tests/unit/fixtures/when-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v vectors
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Errors) < 5 {
+		t.Fatalf("error vectors: %d", len(v.Errors))
+	}
+	for _, c := range v.Errors {
+		e, ok := Check(c.Src).(*Error)
+		if !ok || e.At != c.At || !strings.Contains(e.Msg, c.Msg) {
+			t.Errorf("%q: got %v, want %q at %d", c.Src, e, c.Msg, c.At)
 		}
 	}
 }

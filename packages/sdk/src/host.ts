@@ -355,7 +355,7 @@ export function createHostContext(d: HostDeps): HostContext {
   };
 
   const ui: UiApi = {
-    registerRoute: (def) => put(reg.routes, def.path, { ...def, extensionId: id }),
+    registerRoute: (def) => { const path = def.path.replace(/\/{2,}/g, "/"); return put(reg.routes, path, { ...def, path, extensionId: id }); }, // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
     registerNav: (item) => put(reg.nav, item.id, { ...item, extensionId: id }),
     registerCommand: (cmd) => put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
     registerPanel: (def) => put(reg.panels, def.id, { ...def, extensionId: id }),

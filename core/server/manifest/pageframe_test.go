@@ -151,7 +151,7 @@ func TestPagesRoutesAreReservedForFramedPages(t *testing.T) {
 	realm := func(route string) []byte {
 		return []byte(`{"id":"acme.page","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"nav":[{"id":"p","title":"Mine","route":` + jsonStr(route) + `}]}}`)
 	}
-	for _, r := range []string{"/pages/acme.victim", "/pages/acme.victim/a", "/pages", "/Pages/acme.victim", "/PAGES/x", "/pages?x=1"} {
+	for _, r := range []string{"/pages/acme.victim", "/pages/acme.victim/a", "/pages", "/Pages/acme.victim", "/PAGES/x", "/pages?x=1", "//pages/acme.victim", "///pages/acme.victim", "/./pages/acme.victim", "/a/../pages/acme.victim", "\\pages\\acme.victim", " /pages/acme.victim", "/pages/", "//pages", "/pages#x"} {
 		if _, err := Parse(realm(r)); err == nil {
 			t.Errorf("a realm extension must not declare %q", r)
 		}

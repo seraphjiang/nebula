@@ -17,6 +17,9 @@ test("a refusal says why and where", () => {
   const u = W.parseWhen("user.name == 'a'"); assert.match(u.error, /unknown name "user\.name".*route, datasource\.type, user\.roles, selection\.kind/); assert.equal(u.at, 0);
   assert.match(W.parseWhen("route = 'a'").error, /unexpected "="/);
 });
+test("an error's `at` counts code points, the same as the Go twin (R169-05)", () => {
+  for (const v of vectors.errors) { const r = W.parseWhen(v.src); assert.equal(r.ok, false, v.src); assert.equal(r.at, v.at, v.src); assert.ok(r.error.includes(v.msg), v.src + ": " + r.error); }
+});
 test("every evaluation vector holds", () => {
   for (const v of vectors.eval) { const p = W.parseWhen(v.src); assert.ok(p.ok, v.src); assert.equal(W.evalWhen(p.ast, v.ctx), v.want, v.src + " with " + JSON.stringify(v.ctx)); }
 });
