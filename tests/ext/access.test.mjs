@@ -524,3 +524,15 @@ test("X25.p16-3: an alert identity starts with Run queries ticked; the approval 
   assert.doesNotMatch(A.approvedText({ ...g, schedule: { state: "waiting" } }), /being checked/);
   assert.match(A.approvedText({ ...g, schedule: { state: "waiting" } }), /waiting for approval/);
 });
+
+test("X25.p63: a wrong confirmation password says how many tries are left; a lock says it is separate from signing in", async () => {
+  assert.match(M.plainError({ status: 403, code: "step_up_required", triesLeft: 2 }).text, /That password is not right\..* 2 tries left before this confirmation locks for 5 minutes\. Signing in is not affected\./);
+  assert.match(M.plainError({ status: 403, code: "step_up_required", triesLeft: 1 }).text, / 1 try left /);
+  assert.match(M.plainError({ status: 403, code: "step_up_required", triesLeft: 0 }).text, /now locked for 5 minutes/);
+  assert.doesNotMatch(M.plainError({ status: 403, code: "step_up_required" }).text, /tries? left|locked/);
+  const lock = M.plainError({ status: 429, code: "locked", wait: 300 }).text;
+  assert.match(lock, /Try again in 5 minutes\. This lock only stops this confirmation\. Signing in is separate; a sign-in lock lasts 15 minutes per name\./);
+  const ctx = { user: { id: "u_ann", roles: ["admin"], scopes: ["admin"] }, log: { warn() {} },
+    api: { fetch: async () => new Response(JSON.stringify({ code: "step_up_required", message: "x", triesLeft: 3 }), { status: 403, headers: { "Content-Type": "application/json" } }) } };
+  await assert.rejects(() => S.createStore(ctx).removePerson("u_x", "pw", "u_ann", true), (e) => /3 tries left/.test(e.text));
+});

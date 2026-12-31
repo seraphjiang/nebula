@@ -28,6 +28,8 @@ export interface ViewDeps {
   settingsEntries?: () => { title: string; route: string; ext: string }[];
   /** The fetch the views use (the shell passes its recording wrapper, shell/diagnostics.ts). */
   fetchImpl?: typeof fetch;
+  /** The notices button of the top bar; an administrator gets it switched on and kept up to date (X25.p63a). */
+  bell?: HTMLButtonElement;
 }
 export const SHELL_ID = "nebula.shell";
 const CSRF_COOKIE = "nebula_csrf";
@@ -95,7 +97,13 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
       return (root) => mountView(root, h(Settings, { help, api: a, tenant: d.tenant, user: d.user, navigate: go, entries: d.settingsEntries?.() ?? [] }));
     }));
     nav("shell.settings", "Settings", "/settings", 920, { icon: "settings", section: "Workspace" });
-  } else route("/settings", notAdmin);
+    route("/notices", view(async (a) => {
+      const [{ mountView }, { Notices }, { h }] = await Promise.all([import("./mountview"), import("./notices"), import("preact")]);
+      return (root) => mountView(root, h(Notices, { api: a, navigate: go }));
+    }));
+    nav("shell.notices", "Notices", "/notices", 915, { icon: "inbox", section: "Workspace" });
+    if (d.bell) { const b = d.bell; void import("./bell").then((m) => m.watchNotices(api, b, go)); }
+  } else { route("/settings", notAdmin); route("/notices", notAdmin); }
   if (admin) {
     route("/admin/extensions", view(async (a) => {
       const [{ mountView }, { AdminExtensions }, { h }] = await Promise.all([import("./mountview"), import("./admin"), import("preact")]);

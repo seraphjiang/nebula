@@ -184,6 +184,8 @@ const agentBtn = iconButton("sparkles", "Open agent panel", "nb-iconbtn", "agent
 agentBtn.dataset.nebulaCommand = "agent.open";
 agentBtn.hidden = true;
 agentBtn.setAttribute("aria-pressed", "false");
+const bellBtn = iconButton("inbox", "Notices", "nb-iconbtn nb-bell", "notices-bell"); // administrators only: switched on by the views (shell/views/bell.ts)
+bellBtn.hidden = true;
 const themeWrap = el("div", "nb-menu-wrap");
 const themeBtn = iconButton("sun", "Theme", "nb-iconbtn", "theme-menu");
 themeBtn.setAttribute("aria-haspopup", "menu");
@@ -210,7 +212,7 @@ navCollapse.setAttribute("aria-expanded", "true");
 // extension is active and has registered the command; the click runs the command itself, so it counts as the user gesture.
 const topbarSlot = el("div", "nb-topbar-ext");
 topbarSlot.style.display = "contents";
-topbar.append(navToggle, navCollapse, crumbs, grow, journeyBadge, automationBadge, palette, topbarSlot, agentBtn, themeWrap);
+topbar.append(navToggle, navCollapse, crumbs, grow, journeyBadge, automationBadge, palette, topbarSlot, bellBtn, agentBtn, themeWrap);
 
 const appMain = el("div", "nb-app-main");
 appMain.append(topbar, main);
@@ -749,7 +751,7 @@ async function loadVizLoader() {
 const loadExtensions = () => Promise.all(boot.extensions.filter((e) => !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined)));
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
-views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
+views = await installViews({ bell: bellBtn, fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
 // P11-11: a page that changed who the person is (Access, after taking away their own admin role) asks the shell to read the session again, so the

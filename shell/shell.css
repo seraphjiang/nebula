@@ -39,3 +39,5 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 /* P9-15: the Sign out button in the nav footer looks like the other footer entries */
 .nb-signout { width: 100%; border: 0; background: none; font: inherit; cursor: pointer; text-align: left; }
 .nb-signout:disabled { opacity: .6; cursor: default; }
+
+.nb-bell{position:relative}.nb-bell .nb-nav-badge{position:absolute;top:-5px;right:-5px;margin:0}.nb-bell .nb-nav-badge[hidden]{display:none}

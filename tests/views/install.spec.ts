@@ -22,14 +22,15 @@ async function install(scopes: string[], roles: string[], cookie = "") {
 
 test("admins get the admin route and nav entry; everyone gets My extensions", async () => {
   const { registry } = await install(["admin", "read"], ["admin"]);
-  assert.deepEqual([...registry.nav.values()].map((n) => n.title).sort(), ["Extensions", "My extensions", "Settings"]);
-  assert.ok(registry.routes.has("/admin/extensions") && registry.routes.has("/me/extensions") && registry.routes.has("/settings") && registry.routes.has("/settings/me"));
+  assert.deepEqual([...registry.nav.values()].map((n) => n.title).sort(), ["Extensions", "My extensions", "Notices", "Settings"]);
+  assert.ok(registry.routes.has("/notices") && registry.routes.has("/admin/extensions") && registry.routes.has("/me/extensions") && registry.routes.has("/settings") && registry.routes.has("/settings/me"));
   assert.equal(registry.routes.get("/admin/extensions")!.extensionId, "nebula.shell");
 });
 
 test("non-admins get no admin nav and the admin route renders only a notice", async () => {
   const { registry } = await install(["read", "query"], ["viewer"]);
   assert.deepEqual([...registry.nav.values()].map((n) => n.title), ["My extensions"]);
+  assert.ok(registry.routes.has("/notices"), "a deep link to the notices gets the administrators-only notice, never data");
   const root = doc.createElement("div").attachShadow({ mode: "open" });
   const d = await registry.routes.get("/admin/extensions")!.mount({ root, route: { path: "/admin/extensions", params: {}, query: new URLSearchParams() }, theme: { mode: "light", subscribe: () => ({ dispose() {} }) }, signal: new AbortController().signal });
   assert.equal((root as unknown as Element).textContent, "This page is for administrators.");

@@ -235,7 +235,7 @@ export function plainError(e: unknown): Plain {
   const hint = x.hint ? " " + x.hint : "";
   if (code === "locked") { // R152-01, X25.p22-1: too many wrong passwords (the sign-in lockout counts the password check of a removal too); say when to try again
     const w = (e as { wait?: number }).wait ?? 0;
-    return { code, field: "form", text: heldBackText("locked", w), wait: w };
+    return { code, field: "form", text: heldBackText("locked", w) + " This lock only stops this confirmation. Signing in is separate; a sign-in lock lasts 15 minutes per name.", wait: w };
   }
   const rl = rateLimited(e); if (rl) return { code, field: "form", text: rl.text, retryAfter: rl.retryAfter }; // R126-02
   if (x.status === 501 || code === "not_implemented") return { code: "not_implemented", field: "form", text: "This is not available on this server yet. Ask your administrator." };
@@ -243,7 +243,7 @@ export function plainError(e: unknown): Plain {
     case "escalation_refused": return { code, field: "role", text: "You cannot give access you do not have yourself. Choose something you hold, or ask an administrator who holds it." };
     case "last_admin": return { code, field: "form", text: "This would leave the workspace without an administrator, so it was not done. Make someone else an administrator first." };
     case "unknown_principal": return { code, field: "person", text: "That person or group was not found. Only active people and existing groups of this workspace can be added." };
-    case "step_up_required": return { code, field: "form", text: "That password is not right. Enter the password you sign in with, and try again." };
+    case "step_up_required": { const n = (e as { triesLeft?: number }).triesLeft; return { code, field: "form", text: "That password is not right. Enter the password you sign in with, and try again." + (typeof n === "number" ? n > 0 ? ` ${n} ${n === 1 ? "try" : "tries"} left before this confirmation locks for 5 minutes. Signing in is not affected.` : " This confirmation is now locked for 5 minutes. Signing in is not affected." : "") }; }
     case "step_up_unavailable": return { code, field: "form", text: "Your account signs in through your identity provider and has no password here. Ask an administrator with a local password to remove this person." };
     case "cannot_delete_self": return { code, field: "form", text: "You cannot remove your own account. Ask another administrator to do it." };
     case "audit_unavailable": return { code, field: "form", text: "The removal could not be recorded, so nothing was erased. Try again in a moment." };
