@@ -1,0 +1,55 @@
+// G4.1: the Explorer provides the point explorer.row-actions; an extension that only has a manifest adds an entry to the row menu, and disabling it removes the entry without a reload.
+import { fileURLToPath } from "node:url";
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer, installExtension } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
+import { runCommand, openOn } from "../harness/agent.mjs";
+import { startFakeOpenSearch, ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
+import { checkA11y } from "../harness/a11y.mjs";
+
+test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /\b50[234]\b/] } });
+const CONTRIB = "nebula.explorer-actions-sample";
+
+test.describe("Explorer row actions (explorer.row-actions)", () => {
+  let srv, fake, token;
+  const call = async (method, path, body) => {
+    const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
+    const t = await r.text();
+    return { status: r.status, body: t ? JSON.parse(t) : null };
+  };
+  test.beforeAll(async () => {
+    fake = await startFakeOpenSearch();
+    srv = await startServer({ env: { ...ALLOW_LOOPBACK }, extensions: ["explorer"], fixtures: [fileURLToPath(new URL("../../extensions/explorer-actions-sample", import.meta.url))] }); // manifest only: nothing to build
+    ({ token } = await httpLogin(srv.url, "admin", "acme"));
+    await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv", "agent:contribute"]);
+    await call("POST", "/v1/datasources", { name: "fake-logs", type: "opensearch", config: { baseUrl: fake.url } });
+    expect((await call("POST", "/v1/extensions", { id: CONTRIB, allowUnsigned: true })).status).toBe(201); // the dependency is installed: no plan needed
+    expect((await call("PATCH", "/v1/extensions/" + CONTRIB, { policy: "default-on" })).status).toBe(200);
+  });
+  test.afterAll(async () => { await srv?.stop(); await fake?.stop(); });
+
+  test("the contributed action is in the row menu, opens its route filled from the row, and goes when the contributor is disabled, without a reload", async ({ browser }, testInfo) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/explorer");
+    await page.getByTestId("explorer").waitFor();
+    const first = page.getByTestId("event-row").first();
+    await expect(first).toBeVisible();
+    await first.hover();
+    await page.getByTestId("row-actions-0").click();
+    const entry = page.getByTestId("row-action-find-traces");
+    await expect(entry).toHaveText("Find traces for this service");
+    await page.waitForTimeout(300);
+    await checkA11y(page, testInfo);
+    await entry.click();
+    await expect(page).toHaveURL(/\/traces\?service=[^&]+/);
+    await page.goBack();
+    await page.getByTestId("explorer").waitFor();
+    // disabling the contributor from this page (the same command the Extensions screen runs) takes the entry away; the page is not reloaded
+    await page.evaluate(() => { window.__noReload = true; });
+    await runCommand(page, "extension.policy", { id: CONTRIB, policy: "blocked" });
+    await expect(page.getByTestId("row-actions-0")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__noReload)).toBe(true);
+    await runCommand(page, "extension.policy", { id: CONTRIB, policy: "default-on" });
+    await expect(page.getByTestId("row-actions-0")).toHaveCount(1);
+    await context.close();
+  });
+});

@@ -10,5 +10,43 @@
     "nav": [{ "id": "explorer", "title": "Explorer", "route": "/explorer", "icon": "compass", "order": 15, "pageDensity": "dense", "navMode": "rail" }],
     "agentContext": ["explorer"]
   },
-  "permissions": ["datasource:*", "kv", "journey:emit", "agent:contribute"]
+  "permissions": ["datasource:*", "kv", "journey:emit", "agent:contribute"],
+  "provides": {
+    "apiVersion": "1.0.0",
+    "points": [
+      {
+        "id": "explorer.row-actions",
+        "version": "1.0.0",
+        "title": "Row action",
+        "description": "An action in the menu of a log row. The route is a template: each {field} is filled with that field of the row (for example /traces?service={service}); a row without the field does not offer the action.",
+        "maxContributions": 20,
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "label",
+            "route"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "route": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^/[^/ ]"
+            }
+          }
+        }
+      }
+    ]
+  }
 }

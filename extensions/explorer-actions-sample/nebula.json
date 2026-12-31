@@ -1,0 +1,34 @@
+{
+  "id": "nebula.explorer-actions-sample",
+  "name": "Explorer row actions (sample)",
+  "version": "1.0.0",
+  "categories": [
+    "sample"
+  ],
+  "description": "Sample contributor to the Explorer row menu: adds Find traces for this service by manifest only, no code.",
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0"
+  },
+  "dependencies": [
+    {
+      "id": "nebula.explorer",
+      "range": "^0.1.0",
+      "api": "^1.0.0",
+      "points": {
+        "explorer.row-actions": "^1.0.0"
+      }
+    }
+  ],
+  "contributes": {
+    "points": {
+      "explorer.row-actions": [
+        {
+          "id": "find-traces",
+          "label": "Find traces for this service",
+          "route": "/traces?service={service}"
+        }
+      ]
+    }
+  }
+}

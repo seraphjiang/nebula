@@ -711,8 +711,10 @@ async function loadExtensionPoints() {
     const { attachPoints } = await import("../packages/sdk/src/points");
     const points = attachPoints(registry);
     if (!boot.extensions.some((e) => (e.manifest?.provides?.points ?? []).length > 0)) return; // contributors only: nothing to resolve
-    const r = await fetch(base + "/v1/extension-points", { headers: G.headers(), credentials: "same-origin" });
-    if (r.ok) points.setResolved(((await r.json()) as { items: import("../packages/sdk/src/points").ResolvedPointDTO[] }).items);
+    const read = () => fetch(base + "/v1/extension-points", { headers: G.headers(), credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j: { items: import("../packages/sdk/src/points").ResolvedPointDTO[] } | null) => j && points.setResolved(j.items));
+    await read();
+    // G4.1: after an install, approval, policy change or removal the contributions are read again, so a page shows or drops them without a reload
+    addEventListener("nebula:extensions-changed", () => void read().catch(() => 0));
   } catch (err) { console.error("[nebula] extension points failed to load", err); }
 }
 // Visualization types (ADR 0002, shell/viz/loader.ts). Only a deployment with an enabled extension that declares a visualization pays for the loader or

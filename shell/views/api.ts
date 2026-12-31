@@ -61,6 +61,7 @@ export function createApi(d: ApiDeps): Api {
       if (res.status === 401) d.onUnauthorized?.();
       throw err;
     }
+    if (method !== "GET" && path.startsWith("/v1/ext")) globalThis.dispatchEvent?.(new Event("nebula:extensions-changed")); // G4.1: the shell reads the extension points again
     return data as T;
   }
   return { request, get: (path, query, signal) => request("GET", path, { query, signal }) };

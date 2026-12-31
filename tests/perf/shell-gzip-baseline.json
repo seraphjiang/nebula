@@ -1,6 +1,7 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 279080,
+  "gzipBytes": 279145,
+  "_raised94": "279145: p88a (G4.1: the shell reads GET /v1/extension-points again after an extension write on the admin screens, one listener in shell/app.ts and one dispatch in shell/views/api.ts, so a page shows or drops a contribution without a reload) measured 279,141 B gzip, 61 B over 279,080; under the 307200 budget.",
   "_raised93": "279080: p82a (X25.p25-1b, the Security row says \"A new check runs from HH:MM\" when the verify answer carries nextCheckAt: one conditional span in shell/views/settings.tsx) measured 279,072 B gzip, 72 B over 279,000; the coordinator allowed up to 120 B; under the 307200 budget.",
   "_lowered_x481": "279000: X48.1 (the kit stylesheet text is no longer embedded a second time in the scripts; shell.css is the page's own sheet and the views copy from it) measured 278,886 B gzip against 291,085 before; baseline 291,200 -> 279,000",
   "measuredOn": "2026-12-28",
