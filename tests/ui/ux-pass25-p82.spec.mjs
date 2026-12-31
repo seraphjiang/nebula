@@ -54,7 +54,8 @@ test("X25.p25-1b: Check now answered from the cache says when a new check runs",
   await page.goto(srv.url + "/settings?tab=workspace"); await page.waitForSelector("html[data-ready]");
   await expect(page.getByTestId("settings-audit-state")).toBeVisible();
   await page.getByTestId("settings-audit-again").click();
-  await expect(page.getByTestId("settings-audit-next")).toHaveText(new RegExp("A new check runs from " + next.toLocaleTimeString("en-US", { timeStyle: "short" }).replace(/[ \u202f]/g, "\\s") + "\\."));
+  await expect(page.getByTestId("settings-audit-next")).toHaveText(new RegExp("a new check can run from " + next.toLocaleTimeString("en-US", { timeStyle: "short" }).replace(/[ \u202f]/g, "\\s") + "\\."));
+  await expect(page.getByTestId("settings-audit-when")).toContainText("Showing the check from"); // X25.p26-1
   await shot(page, testInfo, "p25-1b-next-check.png");
   await checkA11y(page, testInfo);
   await context.close();

@@ -69,13 +69,13 @@ function Installs({ x, st }: { x: Store; st: State }) {
                     <div class="sd-row">
                       {(i.type === "prometheus" || i.datasets.includes("logs")) && <Button size="sm" data-testid="go-dashboards" onClick={() => x.go("/dashboards")}>Open dashboards</Button>}
                       <Button size="sm" variant="outline" data-testid="go-explorer" onClick={() => x.go("/explorer")}>Explorer</Button>
-                      <Button size="sm" variant="outline" data-testid="go-metrics" onClick={() => x.go("/metrics")}>Metrics</Button>
-                      <Button size="sm" variant="outline" data-testid="go-traces" onClick={() => x.go("/traces")}>Traces</Button>
+                      {i.type === "prometheus" && <Button size="sm" variant="outline" data-testid="go-metrics" onClick={() => x.go("/metrics")}>Metrics</Button>}
+                      {i.datasets.includes("traces") && <Button size="sm" variant="outline" data-testid="go-traces" onClick={() => x.go("/traces")}>Traces</Button>}
                     </div>
                   </div>
                 </div>
               )}
-              <p class="sd-hint">{i.datasets.join(", ")}, {i.preset} size{i.rows ? `, ${i.rows.toLocaleString()} rows` : ""}. Installed by {i.installedBy}.</p>
+              <p class="sd-hint">{i.datasets.join(", ")}, {i.preset} size{i.rows ? `, ${i.rows.toLocaleString()} rows` : ""}. Installed by {i.installedBy}.{i.signing ? ` Signed for ${i.signing}.` : ""}</p>
               <Progress i={i} />
               {i.error && <Alert tone="danger" title="Last job failed"><span data-testid={`error-${i.datasourceId}`}><ErrText error={i.error} /></span></Alert>}
               <ul class="sd-targets" aria-label={`Created in ${i.datasourceName}`}>{i.targets.map((t) => <li key={t.name}><code>{t.name}</code> <span class="nb-hint">{t.kind}</span></li>)}</ul>
@@ -129,7 +129,7 @@ export function SampleData({ x }: { x: Store }) {
           <Step n={1} title="Choose where it goes" hint="Only data in this source is written, under sample names." state={stateOf(1)}>
             <div class="sd-grid">
               <Select label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => x.select((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((o) => ({ value: o.id, label: `${o.name} (${o.type})` }))} />
-              {writeChoices.length > 0 && <Select label="Write credential" hint="Use another source with the same URL if this one's credential is read only." data-testid="write-select" value={st.writeDsId} onChange={(e) => x.setWrite((e.currentTarget as HTMLSelectElement).value)} options={[{ value: "", label: "The same data source" }, ...writeChoices.map((o) => ({ value: o.id, label: o.name }))]} />}
+              {writeChoices.length > 0 && <Select label="Write credential" hint="Use another source of the same type at the same address and port if this one's credential is read only." data-testid="write-select" value={st.writeDsId} onChange={(e) => x.setWrite((e.currentTarget as HTMLSelectElement).value)} options={[{ value: "", label: "The same data source" }, ...writeChoices.map((o) => ({ value: o.id, label: o.name }))]} />}
               {(sink?.options ?? []).map((o) => <Input key={o.name} label={o.label} data-testid={`opt-${o.name}`} value={st.options[o.name] ?? o.default} hint={o.description} onInput={(e) => x.setOption(o.name, (e.currentTarget as HTMLInputElement).value)} />)}
             </div>
           </Step>

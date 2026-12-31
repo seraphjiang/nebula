@@ -56,7 +56,7 @@ export function AccessApp({ x, tab, onTab, go, approvals, notify, focus }: { x: 
     {removed && <Alert tone="success"><span role="status" data-testid="person-removed">{removed}</span></Alert>}
     <div class="ac-split">
       <Matrix dir={dir} picked={pick} onPick={setPick} mode={mode} onMode={setMode} />
-      {subject && <SubjectPanel go={go} x={x} dir={dir} actor={actor} subject={subject} busy={busy} onClose={() => setPick(null)} onRemoved={(n) => setRemoved(`Removed ${n}. What they owned that others use was handed over; what was only theirs is erased.`)} />}
+      {subject && <SubjectPanel go={go} routes={notify ? () => notify.policy().then((p) => p.receivers.some((r) => r.recipients?.length)) : undefined} x={x} dir={dir} actor={actor} subject={subject} busy={busy} onClose={() => setPick(null)} onRemoved={(n) => setRemoved(`Removed ${n}. What they owned that others use was handed over; what was only theirs is erased.`)} />}
     </div>
     </>
   );

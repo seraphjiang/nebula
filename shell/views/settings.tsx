@@ -119,13 +119,14 @@ function SecurityRow(p: { api: Api }) {
   const [r, setR] = useState<AuditResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
+  const hm = (t: string) => new Date(t).toLocaleTimeString([], { timeStyle: "short" }), nx = r?.ok && Date.parse(r.audit.nextCheckAt ?? "") > Date.now() ? r.audit.nextCheckAt : "";
   const run1 = (fresh: boolean) => { setBusy(true); void checkAudit(p.api, fresh).then((x) => { setR(x); setBusy(false); }); };
   useEffect(() => { run1(false); const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
   return (
     <div data-testid="settings-security">
       {!r && <p class="nbv-muted">Checking the audit log.</p>}
       {r?.ok && <>
-        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : brokenText(r.audit)} <span data-testid="settings-audit-when" title={new Date(r.audit.checkedAt).toLocaleString()}>Checked {ago(r.audit.checkedAt)}.</span>{r.audit.nextCheckAt && Date.parse(r.audit.nextCheckAt) > Date.now() && <span data-testid="settings-audit-next"> A new check runs from {new Date(r.audit.nextCheckAt).toLocaleTimeString([], { timeStyle: "short" })}.</span>}</p>
+        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : brokenText(r.audit)} <span data-testid="settings-audit-when" title={new Date(r.audit.checkedAt).toLocaleString()}>{nx ? `Showing the check from ${hm(r.audit.checkedAt)};` : `Checked ${ago(r.audit.checkedAt)}.`}</span>{nx && <span data-testid="settings-audit-next"> a new check can run from {hm(nx)}.</span>}</p>
         <p class="nbv-muted" data-testid="settings-audit-anchor">{anchorText(r.audit)}</p>
       </>}
       {r && !r.ok && <p role="alert" data-testid="settings-audit-error">{r.text}</p>}

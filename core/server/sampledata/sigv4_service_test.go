@@ -122,6 +122,10 @@ func TestASigV4DatasourceThatPassesTestConnectionPassesSampleData(t *testing.T) 
 			if in.WriteDatasourceID != "oswr" {
 				t.Fatalf("%+v", in)
 			}
+			// X25.p26-5: the status says which region and service the data was signed for
+			if st3, _ := svc.Status(admin, "os"); len(st3) != 1 || st3[0].Signing != sigRegion+", "+service {
+				t.Fatalf("signing: %+v", st3)
+			}
 			if len(st.os.indices) != 3 {
 				t.Fatalf("indices: %d", len(st.os.indices))
 			}
