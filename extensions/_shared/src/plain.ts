@@ -4,7 +4,7 @@ export function plain(text: string | undefined): string {
   // split after sentence punctuation without a lookbehind (Safari before 16.4 fails to parse the whole bundle on one): the capture keeps the mark
   const parts = text.split(/([.!?])\s+/), sentences: string[] = [];
   for (let i = 0; i < parts.length; i += 2) sentences.push(parts[i] + (parts[i + 1] ?? ""));
-  return sentences.filter((t) => !/^\s*(GET|POST|PUT|PATCH|DELETE) \//.test(t)).join(" ").trim();
+  return sentences.filter((t) => !/\b(GET|POST|PUT|PATCH|DELETE) \/\w/.test(t)).join(" ").trim();
 }
 
 /** Seconds the server asked to wait (Retry-After, at most 60) for a 429 query-rate refusal; 0 for any other error, so a 503 with Retry-After never disables Try again (R125-02). */
@@ -71,10 +71,10 @@ function humanSentence(e: unknown): Human {
   // a query the data source refused: its own words ("1:1: parse error: unexpected ...") are what the person needs
   const rej = /^bad_request:\s*(?:bad_data:\s*)?(.+?)(?:\s*\(upstream status \d+\))?(?:\s+Check the datasource settings.*)?$/s.exec(raw);
   if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].replace(/(:\s*){2,}/g, ": ").replace(/^[:\s]+/, "").trim()}` /* X25.p15-9: an empty field left ": :" in the connector's text */, detail: raw };
-  const p = plain(raw);
+  const p = plain(raw).replace(/^(upstream|blocked): /i, ""); // X25.p24-2: the code word in front of a connection failure is not for a person
   const dev = /\/v1\/|[{}]|\bat \w+\.\w+|\b[0-9a-f]{8}-[0-9a-f]{4}\b|\bHTTP \d{3}\b|\bcode=/.test(p);
   if (!p || dev) return { summary: "Something went wrong. Try again, or open the details for more.", detail: raw };
-  return { summary: p, detail: p === raw ? "" : raw };
+  return { summary: p, detail: "" };
 }
 
 /** Whether asking again can help: the network, a timeout or a server-side failure. A rejected query (4xx) or a missing source is fixed by editing, not by retrying. */

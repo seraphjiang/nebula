@@ -173,7 +173,7 @@ test("server refusals become plain sentences", () => {
   assert.match(M.plainError({ status: 403, code: "owner_only_grant" }).text, /Only the owner can lend this access/, "a refusal with no text still says why");
   assert.equal(M.plainError({ code: "group_read_only" }).code, "group_read_only");
   assert.match(M.plainError({ status: 403, message: "x" }).text, /administrator/);
-  assert.match(M.plainError({ status: 422, message: "bad scope", hint: "use read" }).text, /bad scope use read/);
+  assert.match(M.plainError({ status: 422, message: "bad scope", hint: "use read" }).text, /bad scope\. use read\./);
   assert.match(M.plainError(new Error("boom")).text, /boom/);
   assert.ok(M.nameProblem("group", "") && M.nameProblem("group", "-x") && M.nameProblem("group", "a b") && !M.nameProblem("group", "platform-team"));
   assert.ok(!M.nameProblem("role", "ops@acme:x"));
@@ -559,4 +559,10 @@ test("X25.p23-3: a lock that still holds reads as a clock time with the time lef
   const dir = { people: [{ id: "u1", username: "una", roles: [], signInLockedUntil: "2026-12-31T10:12:00Z" }, { id: "u2", username: "bo", roles: [] }], groups: [] };
   assert.equal(M.subjects(dir).find((s) => s.id === "u1").lockedUntil, "2026-12-31T10:12:00Z");
   assert.equal(M.subjects(dir).find((s) => s.id === "u2").lockedUntil, undefined);
+});
+
+test("X25.p24-7: a server sentence and its hint are two sentences with a stop between them", () => {
+  const t = M.plainError({ status: 422, code: "validation_failed", message: "host: the name could not be resolved", hint: "Check the spelling, or try again." }).text;
+  assert.equal(t, "host: the name could not be resolved. Check the spelling, or try again.");
+  assert.equal(M.plainError({ status: 500, code: "x", message: "Broke." }).text, "Broke.");
 });

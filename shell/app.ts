@@ -508,7 +508,7 @@ async function route() {
     const params = matchRoute(def.path, path);
     if (params) { hit = { def, params }; break; }
   }
-  if (!hit && !views) return; // the built-in "not found" page is not ready yet; the final route() call below renders it
+  if (!hit && (!views || !extsLoaded)) return; // not found is drawn only once the extension list is in (a cold deep link would flash it); the final route() call below renders it
   const key = hit ? hit.def!.extensionId + "|" + hit.def!.path + "|" + location.pathname + location.search : "404|" + location.pathname;
   // Same page already shown (or still mounting): nothing to do. This must come before bumping the sequence, otherwise a second
   // call made while the first is still loading would mark the first mount stale and leave the page blank.

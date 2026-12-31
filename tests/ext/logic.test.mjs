@@ -250,6 +250,7 @@ test("search extension: activates without ctx.agent and reports unreadable sourc
 
 // ---- punch list 2: plain language instead of developer text
 const PLN = await load("extensions/_shared/src/plain.ts");
+const RSN = await load("extensions/_shared/src/reason.ts");
 test("X25.71: humanError maps not_implemented to a product sentence and keeps the original in detail", () => {
   const e = Object.assign(new Error("operation listUsers is defined in the API but not implemented yet"), { code: "not_implemented" });
   const h = PLN.humanError(e);
@@ -280,4 +281,14 @@ test("search docs: result summaries come from titles and counts, never indexed J
   assert.doesNotMatch(doc.summary, /[{}]/);
   assert.equal(D.dashboardDoc({ ...d, panels: [] }).summary, "No panels yet");
   assert.match(D.queryDoc({ id: "q", name: "Q", datasourceId: "x", query: {} }, { id: "x", name: "Logs", type: "t" }).summary, /Saved query on Logs/);
+});
+
+test("X25.p24-2/3: a failed connection reads as a plain sentence, with no code prefix, config key or API route", () => {
+  const e = Object.assign(new Error("upstream: The connection was refused. Check the address and the port."), { hint: "Check the datasource settings with POST /v1/datasources/{id}/test." });
+  const h = PLN.humanError(e);
+  assert.equal(h.summary, "The connection was refused. Check the address and the port.");
+  assert.doesNotMatch(h.summary + h.detail, /upstream|POST|\/v1\//);
+  const b = RSN.cleanReason("blocked: destination address is blocked: private address 10.1.2.3; an operator must allow its range in connectors.allowed_address_ranges");
+  assert.equal(b, "This address is not allowed: private address 10.1.2.3. Ask the person who runs this server to allow its range.");
+  assert.equal(RSN.cleanReason(""), "");
 });

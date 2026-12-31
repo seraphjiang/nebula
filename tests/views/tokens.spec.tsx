@@ -122,3 +122,14 @@ test("tokens: no controls are drawn before the first answer, so a 501 never pull
   assert.equal(w.q('[data-testid="token-all"]'), box, "the same element after a reload: it is not replaced");
   w.unmount();
 });
+
+test("X25.p24-5: while the tokens load, the panel says Loading in words", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const api = fakeApi({ "GET /v1/tokens": async () => { await gate; return { items: [] }; } });
+  const m = await mountShadow(<Tokens api={api} scopes={["read"]} />);
+  assert.match(m.q('[data-testid="settings-tokens"]').textContent!, /Loading/);
+  release(); await settle();
+  assert.doesNotMatch(m.text(), /Loading/);
+  m.unmount();
+});

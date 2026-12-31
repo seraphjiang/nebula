@@ -23,7 +23,7 @@ function AddDialog({ api, nav, onClose, onDone }: { api: NotifyApi; nav?: (path:
   const set = (k: keyof ChannelForm, v: string) => setF((x) => ({ ...x, [k]: v }));
   const at = (k: string) => (err?.field === k ? err.text : undefined);
   const go = async () => {
-    const bad = checkChannel(f); if (bad) { setErr(bad); return; }
+    const bad = checkChannel(f); if (bad) { setErr(bad); return; } // the message shows at the field and again beside the button, so it is seen whatever part of the dialog is on screen
     setBusy(true); setErr(null);
     let made: Channel | null = null;
     try {
@@ -58,7 +58,7 @@ function AddDialog({ api, nav, onClose, onDone }: { api: NotifyApi; nav?: (path:
         {t.domains && <Input label="Allowed domains" hint="Only addresses at these domains are mailed, for example example.com, corp.example" value={f.domains} onInput={(e: Event) => set("domains", (e.target as HTMLInputElement).value)} error={at("domains")} data-testid="channel-domains" />}
         <Input label={t.secretLabel} type="password" autoComplete="off" hint={t.secretHint} value={f.secret} onInput={(e: Event) => set("secret", (e.target as HTMLInputElement).value)} error={at("secret")} data-testid="channel-secret" />
         {step && <p class="ac-note" role="status" data-testid="channel-step">{step}...</p>}
-        <Err e={err && !err.field ? err.text : ""} id="channel-error" />
+        <Err e={err ? err.text : ""} id="channel-error" />
       </div>
       )}
     </Dialog>
