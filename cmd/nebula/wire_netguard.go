@@ -25,7 +25,7 @@ func init() {
 		config.Key{Name: "connectors.aws_environment_tenants", Type: config.List, Env: "NEBULA_CONNECTORS_AWS_ENVIRONMENT_TENANTS", Hot: true,
 			Description: "The workspaces (tenant ids) whose datasources may use awsCredentials \"environment\". Empty (the default): none, so connectors.allow_aws_environment_credentials alone lends the server's role to nobody."},
 		config.Key{Name: "connectors.aws_environment_hosts", Type: config.List, Env: "NEBULA_CONNECTORS_AWS_ENVIRONMENT_HOSTS", Hot: true,
-			Description: "Host patterns (an exact name, or *.suffix) that may receive a request signed with the server's own AWS identity, in addition to the AWS OpenSearch endpoints of the datasource's region and service (*.<region>.es.amazonaws.com, *.<region>.aoss.amazonaws.com, and the .cn forms). Empty: the AWS endpoints only. Never an IP address."},
+			Description: "Host patterns (an exact name, or *.suffix) that may receive a request signed with the server's own AWS identity, in addition to the AWS OpenSearch endpoints of the datasource's region and service (the OpenSearch Service and Serverless endpoint names, one label in front of the region and service, as listed in docs/AWS.md). Empty: the AWS endpoints only. Never an IP address."},
 		config.Key{Name: "connectors.aws_environment_identity", Type: config.String, Env: "NEBULA_CONNECTORS_AWS_ENVIRONMENT_IDENTITY", Hot: true,
 			Description: "The operator's name for the role that awsCredentials \"environment\" lends (for example search-reader-prod). A datasource that uses it must carry the same awsIdentityLabel, and the audit rows of that datasource name it. Empty: environment credentials are refused."},
 	)
