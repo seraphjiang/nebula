@@ -217,8 +217,9 @@ test("R177-07: an integer beyond 2^53 is refused in plain words and never sent",
   await type(m.q("#xs-refreshSeconds"), "9007199254740993"); await submit(m.q('[data-testid="xs-form"]'));
   assert.match(m.q('[data-testid="xs-error-refreshSeconds"]').textContent!, /9007199254740991/);
   assert.equal(api.calls.filter((c) => c.method === "PUT").length, 0);
-  await type(m.q("#xs-refreshSeconds"), "9007199254740991"); await submit(m.q('[data-testid="xs-form"]'));
-  assert.ok(api.calls.some((c) => c.method === "PUT"), "the largest exact one goes");
+  // the field's own limit (5 to 3600) now refuses 9007199254740991 while typing (X25.p33-2); a corrected value goes
+  await type(m.q("#xs-refreshSeconds"), "90"); await submit(m.q('[data-testid="xs-form"]'));
+  assert.ok(api.calls.some((c) => c.method === "PUT"), "a corrected value goes");
   m.unmount();
 });
 test("X25.p33-1: readOnly shows the values, disables every control and says why", async () => {
