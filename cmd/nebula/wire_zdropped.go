@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"io"
 	"log/slog"
@@ -16,7 +18,7 @@ import (
 
 // R171-01: an extension the catalog would not keep (Scan found its manifest invalid or its title taken, or a first-party extension installed later took
 // the title) is never dropped silently: every workspace's administrators get the inbox notice store.extension_not_loaded, once per extension (the
-// key makes a repeat after a restart one row). The notice names the extension id only; the reason stays in the log.
+// key makes a repeat after a restart one row, and a different drop of the same id its own row). The notice names the extension id only; the reason stays in the log.
 const droppedNoticeTemplate = "store.extension_not_loaded"
 
 func init() {
@@ -31,7 +33,6 @@ func init() {
 			}
 			al := env.Services.Audit
 			ctx, cancel := context.WithCancel(context.Background())
-			var wg sync.WaitGroup
 			r := &dropNotices{
 				tenants: func(c context.Context) []string { return al.Tenants(c) },
 				ready:   func() bool { return currentNotify != nil },
@@ -42,18 +43,14 @@ func init() {
 				},
 				log: log, wait: 500 * time.Millisecond, giveUp: 5 * time.Minute,
 			}
-			raise := func(d manifest.Dropped) {
-				wg.Add(1)
-				go func() { defer wg.Done(); r.raise(ctx, d) }()
-			}
-			for _, d := range env.Cat.Dropped() {
-				raise(d)
+			for _, d := range append(env.Cat.Dropped(), wasmDrops...) {
+				r.start(ctx, d)
 			}
 			env.Cat.OnDrop(func(d manifest.Dropped) {
 				log.Warn("extension dropped", "id", d.ID, "reason", d.Reason)
-				raise(d)
+				r.start(ctx, d)
 			})
-			return httpapi.Module{}, closerFunc(func() error { cancel(); wg.Wait(); return nil }), nil
+			return httpapi.Module{}, closerFunc(func() error { cancel(); r.wait2(); return nil }), nil
 		}
 	}})
 }
@@ -65,10 +62,37 @@ type dropNotices struct {
 	log     *slog.Logger
 	wait    time.Duration
 	giveUp  time.Duration
+
+	mu     sync.Mutex
+	wg     sync.WaitGroup
+	closed bool
 }
 
-// raise waits for the notification service (it starts after the catalog is scanned) and then writes one notice per workspace.
+// start raises one drop in the background. After the closer ran it does nothing (R172-05: Add never races with Wait).
+func (r *dropNotices) start(ctx context.Context, d manifest.Dropped) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	r.wg.Add(1)
+	go func() { defer r.wg.Done(); r.raise(ctx, d) }()
+}
+
+func (r *dropNotices) wait2() {
+	r.mu.Lock()
+	r.closed = true
+	r.mu.Unlock()
+	r.wg.Wait()
+}
+
+// raise waits for the notification service (it starts after the catalog is scanned) and then writes the notice for the workspaces that ran the extension
+// (R172-03): the listed tenants; every workspace for an entry of the server's own extension directory; nobody for one no workspace ran (log only).
+// A duplicate id says nothing: the other copy loaded, so nothing is missing.
 func (r *dropNotices) raise(ctx context.Context, d manifest.Dropped) {
+	if d.Duplicate || (!d.Local && len(d.Tenants) == 0) {
+		return
+	}
 	deadline := time.Now().Add(r.giveUp)
 	for !r.ready() {
 		if time.Now().After(deadline) {
@@ -82,16 +106,25 @@ func (r *dropNotices) raise(ctx context.Context, d manifest.Dropped) {
 		}
 	}
 	id := noticeExtID(d.ID)
-	for _, tn := range r.tenants(ctx) {
+	sum := sha256.Sum256([]byte(d.Version + "\x00" + d.Reason))
+	suffix := hex.EncodeToString(sum[:4]) // a different drop of the same id is a different notice (R172-03)
+	tns := d.Tenants
+	if d.Local {
+		tns = r.tenants(ctx)
+	}
+	for _, tn := range tns {
 		if tn == audit.SystemTenant {
 			continue
 		}
-		r.notice(ctx, tn, "ext-dropped:"+tn+":"+id, map[string]any{"extension": id, "link": "/admin/extensions"})
+		r.notice(ctx, tn, "ext-dropped:"+tn+":"+id+":"+suffix, map[string]any{"extension": id, "link": "/admin/extensions"})
 	}
 }
 
-// noticeExtID keeps an extension id or directory name to what a notice variable accepts.
+// noticeExtID keeps an extension id to what a notice variable accepts; no id (a manifest that could not be read) is a fixed phrase, never a directory name.
 func noticeExtID(s string) string {
+	if s == "" {
+		return "an extension directory"
+	}
 	var b strings.Builder
 	for _, c := range s {
 		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_' {

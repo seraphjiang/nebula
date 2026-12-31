@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func TestDroppedExtensionRaisesANoticePerWorkspace(t *testing.T) {
 	if err := os.MkdirAll(d, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(d, manifest.FileName), []byte(`{"id":"acme.bad"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(d, manifest.FileName), []byte(`not json`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cat, _ := manifest.Scan(dir)
@@ -44,6 +45,9 @@ func TestDroppedExtensionRaisesANoticePerWorkspace(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() { r.raise(context.Background(), drops[0]); close(done) }()
+	if drops[0].ID != "" || !drops[0].Local {
+		t.Fatalf("a manifest without an id has no id, and a scanned drop is local: %+v", drops[0])
+	}
 	time.Sleep(30 * time.Millisecond)
 	mu.Lock()
 	if len(got) != 0 {
@@ -58,13 +62,96 @@ func TestDroppedExtensionRaisesANoticePerWorkspace(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 2 || got["ext-dropped:t1:bad"]["extension"] != "bad" || got["ext-dropped:t2:bad"] == nil {
+	if len(got) != 2 || keyed(got, "t1") == nil || keyed(got, "t1")["extension"] != "an extension directory" || keyed(got, "t2") == nil {
 		t.Errorf("notices %v (one per workspace, none for the system workspace)", got)
+	}
+}
+
+func keyed(m map[string]map[string]any, tn string) map[string]any {
+	for k, v := range m {
+		if strings.HasPrefix(k, "ext-dropped:"+tn+":") {
+			return v
+		}
+	}
+	return nil
+}
+
+func newRaiser(tenants []string) (*dropNotices, *map[string]map[string]any, *sync.Mutex) {
+	var mu sync.Mutex
+	got := map[string]map[string]any{}
+	return &dropNotices{
+		tenants: func(context.Context) []string { return tenants },
+		ready:   func() bool { return true },
+		notice: func(_ context.Context, tn, key string, vars map[string]any) {
+			mu.Lock()
+			got[key] = vars
+			mu.Unlock()
+		},
+		log: slog.New(slog.NewTextHandler(io.Discard, nil)), wait: time.Millisecond, giveUp: time.Second,
+	}, &got, &mu
+}
+
+// R172-03: a drop of one workspace's content goes to that workspace only; a duplicate and a drop nobody ran say nothing; two different drops of one id are two notices.
+func TestDropNoticesAreScopedToTheWorkspacesThatRanTheExtension(t *testing.T) {
+	r, got, mu := newRaiser([]string{"A", "B", "C"})
+	ctx := context.Background()
+	r.raise(ctx, manifest.Dropped{ID: "acme.priv", Reason: "r1", Version: "1.0.0-x", Tenants: []string{"A"}})
+	r.raise(ctx, manifest.Dropped{ID: "acme.dup", Reason: "duplicate", Duplicate: true, Local: true})
+	r.raise(ctx, manifest.Dropped{ID: "acme.staged", Reason: "r", Version: "2"})
+	mu.Lock()
+	if len(*got) != 1 || keyed(*got, "A")["extension"] != "acme.priv" || keyed(*got, "B") != nil {
+		t.Errorf("notices %v", *got)
+	}
+	mu.Unlock()
+	r.raise(ctx, manifest.Dropped{ID: "acme.priv", Reason: "r2", Version: "1.1.0-y", Tenants: []string{"A"}})
+	mu.Lock()
+	if len(*got) != 2 {
+		t.Errorf("a second, different drop of the same id must be a second notice: %v", *got)
+	}
+	mu.Unlock()
+	r.raise(ctx, manifest.Dropped{ID: "acme.local", Reason: "bad", Local: true})
+	mu.Lock()
+	n := 0
+	for k := range *got {
+		if strings.Contains(k, ":acme.local:") {
+			n++
+		}
+	}
+	mu.Unlock()
+	if n != 3 {
+		t.Errorf("an entry of the server's own directory goes to every workspace: %d", n)
+	}
+}
+
+// R172-05: starting a drop after the closer ran does nothing, and the closer does not race with a start.
+func TestDropStartAfterCloseIsANoOpAndRaceFree(t *testing.T) {
+	r, got, mu := newRaiser([]string{"A"})
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.start(context.Background(), manifest.Dropped{ID: "a.b", Reason: "x", Local: true})
+		}()
+	}
+	r.wait2()
+	wg.Wait()
+	r.start(context.Background(), manifest.Dropped{ID: "late.one", Reason: "y", Local: true})
+	r.wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	for k := range *got {
+		if strings.Contains(k, "late.one") {
+			t.Errorf("a notice was started after close: %s", k)
+		}
 	}
 }
 
 func TestNoticeExtIDKeepsToWhatAVariableAccepts(t *testing.T) {
 	if g := noticeExtID("acme.a b\n<x>"); g != "acme.a?b??x?" {
+		t.Errorf("%q", g)
+	}
+	if g := noticeExtID(""); g != "an extension directory" {
 		t.Errorf("%q", g)
 	}
 	if g := noticeExtID(string(make([]byte, 200))); len(g) != 80 {

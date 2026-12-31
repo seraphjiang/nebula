@@ -307,18 +307,38 @@ func (s *Service) publish(tn, id, dir string) error {
 	if s.cfg.Catalog == nil {
 		return nil
 	}
-	m, err := manifest.Load(dir)
+	// R172-01: this is content that was installed (the install paths hold the name rules); restoring it must not apply a rule that is newer than the install
+	m, err := manifest.LoadLenient(dir)
 	if err != nil {
-		return fmt.Errorf("catalog: %s: %w", dir, err)
+		err = fmt.Errorf("catalog: %s: %w", dir, err)
+		s.notLoaded(tn, id, dir, err)
+		return err
 	}
 	if m.ID != id {
-		return fmt.Errorf("catalog: %s holds %s, expected %s", dir, m.ID, id)
+		err := fmt.Errorf("catalog: %s holds %s, expected %s", dir, m.ID, id)
+		s.notLoaded(tn, id, dir, err)
+		return err
 	}
 	if err := s.cfg.Catalog.Put(&manifest.Entry{Manifest: m, Dir: dir, Rev: filepath.Base(dir)}); err != nil {
+		s.notLoaded(tn, id, dir, err)
 		return err
 	}
 	s.cfg.Catalog.Assign(tn, id, filepath.Base(dir))
 	return nil
+}
+
+func (s *Service) logf(msg string, args ...any) {
+	if s.cfg.Log != nil {
+		s.cfg.Log(msg, args...)
+	}
+}
+
+// notLoaded records a version of an extension that could not be put into the catalog for one workspace, so the administrators of that workspace are told
+// (R172-01, R172-03) and the log has the reason. The extension id is the one the store knows, never text from the package.
+func (s *Service) notLoaded(tn, id, dir string, err error) {
+	if s.cfg.Catalog != nil {
+		s.cfg.Catalog.RecordDrop(manifest.Dropped{ID: id, Dir: dir, Reason: err.Error(), Version: filepath.Base(dir), Tenants: []string{tn}})
+	}
 }
 
 // ensure makes sure dir holds exactly the stored package: it reads the package from the package store (digest
@@ -335,7 +355,7 @@ func (s *Service) ensure(ctx context.Context, id, version, digest, dir string) e
 	if err != nil {
 		return err
 	}
-	pk, err := pkg.Read(b, s.cfg.Limits)
+	pk, err := pkg.ReadInstalled(b, s.cfg.Limits) // R172-01: a package already installed is read the way a restart reads it
 	if err != nil {
 		return err
 	}
@@ -353,6 +373,7 @@ func (s *Service) ensure(ctx context.Context, id, version, digest, dir string) e
 // activate verifies the stored version, then points the tenant at it in the runtime catalog.
 func (s *Service) activate(ctx context.Context, tn, id, version, digest, dir string) error {
 	if err := s.ensure(ctx, id, version, digest, dir); err != nil {
+		s.notLoaded(tn, id, dir, err)
 		return err
 	}
 	return s.publish(tn, id, dir)
@@ -1335,15 +1356,24 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		if still := missing(pend.perms, granted); len(still) > 0 {
 			return apierr.Validation("the update needs new permissions that were not granted: "+strings.Join(still, ", "), "List them in grantPermissions to approve.")
 		}
-		if pm, merr := manifest.Load(pend.dir); merr == nil {
-			// Another pack may have taken a type id since the update was staged.
-			if err := s.runChecks(ctx, pm); err != nil {
-				return err
-			}
-			// The graph may have changed since the update was staged (a dependency was updated or removed).
-			if err := s.checkUpdate(ctx, id, pm); err != nil {
-				return err
-			}
+		// R172-01: the checks fail closed. A manifest that cannot be read is a refusal, never a reason to skip the checks.
+		eerr := s.ensure(ctx, id, pend.version, pend.digest, pend.dir) // the run cache may have been cleared: the stored package is the source
+		var pm *manifest.Manifest
+		var merr error = eerr
+		if eerr == nil {
+			pm, merr = manifest.LoadLenient(pend.dir)
+		}
+		if merr != nil {
+			s.logf("update approval refused: the staged version cannot be loaded", "tenant", p.TenantID, "id", id, "version", pend.version, "err", merr.Error())
+			return apierr.Conflict("version_unavailable", id+"@"+pend.version+" cannot be read from the package store or no longer passes the checks, so it cannot be approved", "Stage a fixed version.")
+		}
+		// Another pack may have taken a type id since the update was staged.
+		if err := s.runChecks(ctx, pm); err != nil {
+			return err
+		}
+		// The graph may have changed since the update was staged (a dependency was updated or removed).
+		if err := s.checkUpdate(ctx, id, pm); err != nil {
+			return err
 		}
 		if dry {
 			out, err = s.view(ctx, p.TenantID, id)
@@ -1453,13 +1483,21 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 		if why, rv := s.tenantRevokedCtx(ctx, id, prev.version); rv {
 			return apierr.Forbidden("revoked", target+" is revoked by one of your sources: "+why, "")
 		}
-		if pm, merr := manifest.Load(prev.dir); merr == nil {
-			if err := s.runChecks(ctx, pm); err != nil {
-				return err
-			}
-			if err := s.checkUpdate(ctx, id, pm); err != nil { // going back changes the graph like any update
-				return err
-			}
+		eerr := s.ensure(ctx, id, prev.version, prev.digest, prev.dir)
+		var pm *manifest.Manifest
+		var merr error = eerr
+		if eerr == nil {
+			pm, merr = manifest.LoadLenient(prev.dir) // R172-01: fail closed, as at approval
+		}
+		if merr != nil {
+			s.logf("rollback refused: the previous version cannot be loaded", "tenant", p.TenantID, "id", id, "version", prev.version, "err", merr.Error())
+			return apierr.Conflict("version_unavailable", target+" cannot be read from the package store or no longer passes the checks, so it cannot be restored", "Stage a fixed version.")
+		}
+		if err := s.runChecks(ctx, pm); err != nil {
+			return err
+		}
+		if err := s.checkUpdate(ctx, id, pm); err != nil { // going back changes the graph like any update
+			return err
 		}
 		if dry {
 			out, err = s.view(ctx, p.TenantID, id)

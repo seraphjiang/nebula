@@ -438,7 +438,7 @@ function SettingsTab(p: { o: Ops }) {
 
 export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
-  const [tab, setTab] = useState(() => { try { const t = sessionStorage.getItem(TAB); if (t) { sessionStorage.removeItem(TAB); return t; } } catch { /* storage blocked */ } return p.initialTab ?? "installed"; });
+  const [tab, setTab] = useState(() => { let kept: string | undefined; try { kept = sessionStorage.getItem(TAB) ?? undefined; sessionStorage.removeItem(TAB); } catch { /* storage blocked */ } return p.initialTab ?? kept ?? "installed"; }); // R172-05: a tab the link asked for beats the one kept for a reload
   const [version, setVersion] = useState(0);
   const [newNav, setNewNav] = useState(false); // an extension was turned on: its page joins the navigation at the next page load, which the person chooses
   // the scan mode is an operator setting; it is read once and shown above the Installed and Store tabs (the Trust tab shows it with the policy)

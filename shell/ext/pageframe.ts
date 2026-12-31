@@ -129,7 +129,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   const note = doc.createElement("div");
   note.setAttribute("role", "alert");
   note.style.cssText = "display:none;border:1px solid var(--nb-danger-border);background:var(--nb-danger-bg);color:var(--nb-fg);border-radius:10px;padding:10px 14px;margin:8px 0";
-  const say = (text: string, why?: string) => { note.textContent = text; note.title = why ? why.slice(0, 300) : ""; note.style.display = "block"; }; // `why` is the raw reason, for whoever debugs: a tooltip, not the sentence
+  const say = (text: string, why?: string) => { note.textContent = text; note.title = why ? "Reason given by the page: " + why.slice(0, 300) : ""; note.style.display = "block"; }; // `why` is the raw reason, for whoever debugs: a tooltip, not the sentence
   root.append(note);
   if (!d.frameUrl) { say("This server does not run sandboxed extensions, so " + ext.name + " cannot be shown."); return { dispose() { /* nothing mounted */ } }; }
   try { acquireFrame(d, ext.id, ext.name); } catch (e) { const w = String((e as Error).message); say(/stopped twice/.test(w) ? plainFrameText(ext.name, w) : w, w); return { dispose() { /* nothing mounted */ } }; }

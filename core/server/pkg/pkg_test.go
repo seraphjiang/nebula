@@ -270,3 +270,23 @@ func TestWebTreeRefusesDocumentsAndUnknownTypes(t *testing.T) {
 		}
 	}
 }
+
+// R172-01: a package already installed is read the way a restart reads it: the name rule of install does not apply, everything else does.
+func TestReadInstalledSkipsOnlyTheNameRule(t *testing.T) {
+	legacy := strings.Replace(goodManifest, `"name":"Hello"`, `"name":"Certified Tools"`, 1)
+	arc := rawTar(t, []ent{{name: "nebula.json", body: legacy}, {name: "web/index.js", body: "export default {}"}}, true)
+	if _, err := Read(arc, Limits{}); err == nil {
+		t.Error("an install must refuse a name that claims to be certified")
+	}
+	if _, err := ReadInstalled(arc, Limits{}); err != nil {
+		t.Errorf("an installed package keeps loading: %v", err)
+	}
+	bad := rawTar(t, []ent{{name: "nebula.json", body: `{"id":"acme.x"}`}, {name: "web/index.js", body: "x"}}, true)
+	if _, err := ReadInstalled(bad, Limits{}); err == nil {
+		t.Error("an invalid manifest is still refused")
+	}
+	extra := rawTar(t, []ent{{name: "nebula.json", body: legacy}, {name: "web/index.js", body: "x"}, {name: "../evil", body: "x"}}, true)
+	if _, err := ReadInstalled(extra, Limits{}); err == nil {
+		t.Error("hostile archives are still refused")
+	}
+}

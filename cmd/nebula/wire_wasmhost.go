@@ -79,6 +79,7 @@ func init() {
 				root = filepath.Join(env.Home, "extensions")
 			}
 			cat, errs := manifest.Scan(root)
+			wasmDrops = cat.Dropped() // R172-05: what this scan left out is told to the administrators too (wire_zdropped.go)
 			for _, e := range errs {
 				env.Log.Warn("wasm: skipping extension", "err", e)
 			}
@@ -93,6 +94,9 @@ func init() {
 		}
 	}})
 }
+
+// wasmDrops is what the wasm host's own Scan of the extensions directory left out; wire_zdropped.go raises the notices for them.
+var wasmDrops []manifest.Dropped
 
 // wasmCeilings reads the operator's server limit ceilings (wasm.max_*); extstore admission uses the same values.
 func wasmCeilings(c *config.Config) manifest.ServerCeilings {

@@ -26,7 +26,7 @@ export function frameNav(id: string, nav: readonly unknown[] | undefined): Frame
     const o = n as Partial<FrameNav> | null;
     if (!o || typeof o !== "object" || typeof o.title !== "string" || typeof o.id !== "string" || !frameRouteOk(id, o.route) || seen.has(o.route)) continue;
     seen.add(o.route);
-    out.push({ id: o.id.slice(0, 64), title: o.title.trim().slice(0, MAX_FRAME_TITLE) || "Page", route: o.route, icon: typeof o.icon === "string" ? o.icon.slice(0, 32) : undefined, adminOnly: o.adminOnly === true });
+    out.push({ id: o.id.slice(0, 64), title: o.title.trim().slice(0, MAX_FRAME_TITLE) || "Page", route: o.route, icon: typeof o.icon === "string" ? o.icon.slice(0, 32) : undefined, adminOnly: o.adminOnly === true, ...("when" in o ? { when: typeof o.when === "string" && o.when.length <= 512 ? o.when : "(invalid)" } : {}) }); // R172-02: a `when` is kept, and one that is not a short string fails closed
   }
   return out;
 }

@@ -91,7 +91,7 @@ func claimsBrand(text string, words, phrases []string) bool {
 	for i := range toks {
 		k := toks[i]
 		if strings.Contains(k, nebula) {
-			if rest := k[strings.Index(k, nebula)+len(nebula):]; rest != "e" && rest != "s" { // Nebulae and Nebulas are the plural
+			if rest := k[strings.Index(k, nebula)+len(nebula):]; rest != "e" { // Nebulae (the plural) is the one word that holds the name; Nebulas Tools is not
 				return true
 			}
 		}
@@ -103,10 +103,14 @@ func claimsBrand(text string, words, phrases []string) bool {
 				return true
 			}
 		}
-		// one letter wrong in a six-letter or longer word (Verifed, Trvsted), unless only the ending differs (Trustee, Officials, Verifier)
+		// one letter wrong, added or missing in a six-letter or longer word (Verifed, Trvsted, Nebulo, Officiak, Trustd), unless the token is one of the
+		// ordinary words that sit one edit away (R172-04: a list of honest words, not a guard on how the word ends)
+		if honestNearWords[k] {
+			continue
+		}
 		for _, w := range words {
 			wk := titleSkeleton(w)
-			if len(wk) >= 6 && k != wk && editDistanceAtMostOne(k, wk) && lastTwo(k) == lastTwo(wk) {
+			if len(wk) >= 6 && k != wk && editDistanceAtMostOne(k, wk) {
 				return true
 			}
 		}
@@ -114,13 +118,14 @@ func claimsBrand(text string, words, phrases []string) bool {
 	return false
 }
 
-func lastTwo(s string) string {
-	r := []rune(s)
-	if len(r) > 2 {
-		r = r[len(r)-2:]
+// honestNearWords are real words one edit from a brand word, as skeletons.
+var honestNearWords = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range []string{"nebulae", "trustee", "trustees", "trussed", "rusted", "crusted", "verifier", "verify", "verifies", "versified", "certify", "certifies", "certifier", "officials", "officially"} {
+		m[titleSkeleton(w)] = true
 	}
-	return string(r)
-}
+	return m
+}()
 
 func editDistanceAtMostOne(a, b string) bool {
 	x, y := []rune(a), []rune(b)
@@ -316,7 +321,7 @@ func skeletonOf(title string, keepMarks bool) string {
 	rs := []rune(norm.NFKD.String(latinLigatures.Replace(norm.NFKC.String(title))))
 	alnum := func(i int) bool { return i >= 0 && i < len(rs) && (unicode.IsLetter(rs[i]) || unicode.IsDigit(rs[i])) }
 	for i, r := range rs {
-		if keepMarks && strings.ContainsRune("._'&,", r) && alnum(i-1) && alnum(i+1) {
+		if keepMarks && strings.ContainsRune("._'&,-", r) && alnum(i-1) && alnum(i+1) {
 			b.WriteByte('.')
 			continue
 		}
