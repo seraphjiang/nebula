@@ -94,6 +94,21 @@ test("a framed page draws in the sandbox frame, calls only mapped operations wit
     // navigation entry comes from the manifest, and the page is a landmark region the person can reach
     await expect(page.locator("nav a[href$='/pages/acme.page-sbx-benign']").first()).toBeVisible();
     expect(sandboxFrames(page).length).toBe(1);
+    // R168-04: the shell labels the page outside the frame: a fixed badge and the page's title, before the frame, in the shell's own DOM
+    const bar = page.getByTestId("frame-bar");
+    await expect(bar).toContainText("Third-party page");
+    await expect(bar.locator("strong")).not.toHaveText("");
+    expect(await bar.evaluate((e) => e.nextElementSibling?.dataset.extension)).toBe("acme.page-sbx-benign"); // directly above the page host
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("R168-04: a first-party page has no third-party badge", async ({ browser }) => {
+  const b = await boot();
+  try {
+    const { page, context } = await open(browser, b, "/settings");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByTestId("frame-bar")).toHaveCount(0);
     await context.close();
   } finally { await b.srv.stop(); }
 });
