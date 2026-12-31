@@ -704,15 +704,26 @@ export function createHostContext(d: HostDeps): HostContext {
 
 /**
  * The route that answers a path: of all the patterns that match it, the one with the fewest `:param` segments (a literal route beats a parameter route,
- * whoever registered first), and the first registered among equals (R170-04: `/:a/x.y` cannot shadow `/pages/x.y`).
+ * whoever registered first; R170-04: `/:a/x.y` cannot shadow `/pages/x.y`). A tie is decided by the pattern itself, not by registration order (R171-06): the
+ * one with a literal segment further left wins (`/x/:b` beats `/:a/b` for `/x/b`), then the one that sorts first. The answer is the same in any order.
  */
 export function bestRoute<T extends { path: string }>(routes: Iterable<T>, path: string): { def: T; params: Record<string, string> } | null {
   let hit: { def: T; params: Record<string, string> } | null = null;
   for (const def of routes) {
     const params = matchRoute(def.path, path);
-    if (params && (!hit || Object.keys(params).length < Object.keys(hit.params).length)) hit = { def, params };
+    if (params && (!hit || routeBefore(def.path, params, hit.def.path, hit.params))) hit = { def, params };
   }
   return hit;
+}
+function routeBefore(a: string, ap: Record<string, string>, b: string, bp: Record<string, string>): boolean {
+  const na = Object.keys(ap).length, nb = Object.keys(bp).length;
+  if (na !== nb) return na < nb;
+  const sa = a.split("/").filter(Boolean), sb = b.split("/").filter(Boolean);
+  for (let i = 0; i < sa.length; i++) {
+    const pa = sa[i]!.startsWith(":"), pb = sb[i]!.startsWith(":");
+    if (pa !== pb) return !pa; // the literal on the left is the more specific route
+  }
+  return a < b;
 }
 
 /** Matches "/a/:id/b" against a path. Returns params or null. */
@@ -721,7 +732,7 @@ export function matchRoute(pattern: string, path: string): Record<string, string
   if (a.length !== b.length) return null;
   const params: Record<string, string> = {};
   for (let i = 0; i < a.length; i++) {
-    if (a[i]!.startsWith(":")) params[a[i]!.slice(1)] = decodeURIComponent(b[i]!);
+    if (a[i]!.startsWith(":")) { try { params[a[i]!.slice(1)] = decodeURIComponent(b[i]!); } catch { return null; } } // a malformed % escape matches nothing (R171-06)
     else if (a[i] !== b[i]) return null;
   }
   return params;

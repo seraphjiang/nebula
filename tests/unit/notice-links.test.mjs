@@ -39,3 +39,11 @@ test("the checker does catch a dead link (the old /store, /notifications and /se
   for (const l of ["/store", "/notifications", "/settings/notifications"]) assert.equal(resolves(l), false, l);
   for (const l of ["/admin/extensions", "/access/notifications", "/alerting?rule=r1", "/reports/r1/runs/u1"]) assert.equal(resolves(l), true, l);
 });
+
+test("X25.p29-2: a link into the extension administration names a tab that exists, and the blocked version goes to Revocations", () => {
+  const tabs = new Set(readFileSync(join(root, "shell/views/install.ts"), "utf8").match(/\^\(([a-z|]+)\)\$/)?.[1].split("|"));
+  const admin = readFileSync(join(root, "shell/views/admin.tsx"), "utf8");
+  for (const t of tabs) assert.match(admin, new RegExp(`id: "${t}"`), "the tab " + t + " exists in the page");
+  for (const l of links.filter((x) => x.link.startsWith("/admin/extensions?"))) assert.ok(tabs.has(new URLSearchParams(l.link.split("?")[1]).get("tab")), "tab of " + l.link);
+  assert.ok(links.some((l) => l.f.endsWith("revoke_tenant.go") && l.link === "/admin/extensions?tab=revocations"), "store.version_blocked deep links to Revocations");
+});

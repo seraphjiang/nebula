@@ -608,3 +608,27 @@ test("a 429 with Retry-After reaches the caller as error.retryAfter; without the
   const e2 = await hc.ctx.data.query("s1", { query: {}, timeRange: { from: "now-15m", to: "now" } }).catch((e) => e);
   assert.equal(e2.retryAfter, undefined);
 });
+
+// R171-06: a malformed % escape matches nothing instead of throwing, and a tie between routes with the same number of parameters does not depend on registration order.
+test("matchRoute: a malformed percent escape in a parameter segment is no match, not an exception", () => {
+  for (const bad of ["/dash/%E0%A4%A", "/dash/%", "/dash/%zz", "/dash/%E0%A4%A/", "/dash/a%"]) assert.equal(H.matchRoute("/dash/:id", bad), null, bad);
+  assert.deepEqual(H.matchRoute("/dash/:id", "/dash/a%20b"), { id: "a b" });
+  assert.equal(H.matchRoute("/dash/x", "/dash/x%"), null, "a literal segment never decoded");
+  assert.equal(H.bestRoute([{ path: "/dash/:id" }, { path: "/other/:id" }], "/dash/%E0%A4%A"), null, "bestRoute does not throw either");
+  assert.equal(H.bestRoute([{ path: "/:a/b", id: 1 }, { path: "/x/:b", id: 2 }], "/x/%zz"), null);
+});
+
+test("bestRoute: the same answer in any registration order, the literal further left wins a tie", () => {
+  const A = { path: "/:a/b", id: "a" }, B = { path: "/x/:b", id: "b" };
+  assert.equal(H.bestRoute([A, B], "/x/b").def.id, "b");
+  assert.equal(H.bestRoute([B, A], "/x/b").def.id, "b");
+  const C = { path: "/:p/:q/z", id: "c" }, D = { path: "/y/:q/:r", id: "d" }, E = { path: "/:p/y/:r", id: "e" };
+  for (const order of [[C, D, E], [E, D, C], [D, C, E], [C, E, D], [D, E, C], [E, C, D]]) assert.equal(H.bestRoute(order, "/y/y/z").def.id, "d", order.map((x) => x.id).join());
+  const P = { path: "/:b/x", id: "p" }, Q = { path: "/:a/x", id: "q" };
+  assert.equal(H.bestRoute([P, Q], "/k/x").def.id, "q");
+  assert.equal(H.bestRoute([Q, P], "/k/x").def.id, "q", "same pattern shape: the pattern text decides, not the order");
+  const same = [{ path: "/a/:x", id: 1 }, { path: "/a/:x", id: 2 }];
+  assert.equal(H.bestRoute(same, "/a/q").def.id, 1, "an identical pattern keeps the first registered");
+  assert.equal(H.bestRoute([{ path: "/pages/x.y", id: "lit" }, { path: "/:a/x.y", id: "par" }], "/pages/x.y").def.id, "lit", "R170-04 still holds");
+  assert.deepEqual(H.bestRoute([A], "/q/b").params, { a: "q" });
+});

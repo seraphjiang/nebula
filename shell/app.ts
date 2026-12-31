@@ -367,6 +367,9 @@ addEventListener("popstate", () => route());
 
 interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; adminOnly?: boolean; when?: unknown; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];
+/** R171-05: a page that runs in a frame is named as third-party on every surface that names a page (sidebar chip, palette and agent lists, the crumb, recent pages, the tab title). */
+const framedExt = new Set(boot.extensions.filter((e) => e.pageFrame === true).map((e) => e.id));
+const shownTitle = (n: { title: string; ext?: string }) => (n.ext && framedExt.has(n.ext) ? n.title + " (third-party)" : n.title);
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.pageFrame === true ? frameNav(e.id, e.manifest?.contributes?.nav) : e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id } as NavEntry); // R167-01/02: a framed page's nav is its own routes only
 
@@ -424,7 +427,7 @@ const navLink = (title: string, route: string, icon: string, ext?: string, owner
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";
   if (ext) a.dataset.ext = ext;
-  if (ext && boot.extensions.some((e) => e.id === ext && e.pageFrame === true)) { const t = el("span", "nb-nav-tp", "third-party"); t.title = "A third-party page: it runs in a sandboxed frame and is not part of Nebula."; a.append(" ", t); a.setAttribute("aria-label", title + ", third-party page"); } // X25.p28-3
+  if (ext && framedExt.has(ext)) { const t = el("span", "nb-nav-tp", "third-party"); t.title = "A third-party page: it runs in a sandboxed frame and is not part of Nebula."; a.append(" ", t); a.setAttribute("aria-label", title + ", third-party page"); } // X25.p28-3
   if (route === "/alerting" && alertNow) { // X25.p13-2, X25.p14-1: the number of alerts firing, or "!" when nothing is being checked, on the entry that leads to them
     const l = alertLine(alertNow), t = alertNow.firing > 0 ? String(alertNow.firing) : l.tone === "ok" || !alertNow.groups ? "" : "!"; // X25.p17-8: no "!" before any group exists (a badge is for something that went wrong)
     if (t) { const b = el("span", "nb-nav-badge", t); b.dataset.testid = "nav-alerting-firing"; b.title = l.text; if (t === "!") b.dataset.tone = "warning"; a.append(" ", b); a.setAttribute("aria-label", `${title} ${t}, ${l.text}`); } // the name holds the visible text "Alerting 1" (WCAG 2.5.3)
@@ -475,7 +478,7 @@ function renderCrumbs(items = allNav()) {
   const here = items.filter((n) => isHere(n.route, path)).sort((a, b) => b.route.length - a.route.length)[0];
   // The bar names the page and nothing else: pages draw their own heading, and nested pages (a trace, a dashboard) carry their own way back,
   // so a second trail up here only repeated the title or the back link.
-  const trail: { label: string; route?: string }[] = [{ label: path === "/" ? "Home" : here ? here.title : "Not found" }];
+  const trail: { label: string; route?: string }[] = [{ label: path === "/" ? "Home" : here ? shownTitle(here) : "Not found" }];
   crumbs.textContent = "";
   const ol = el("ol");
   trail.forEach((c, i) => {
@@ -779,7 +782,7 @@ const loadExtensions = () => Promise.all([loadFramePages().catch((err) => consol
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const o = v as { id?: string; type?: unknown } | null, x = typeof v === "string" ? v : o?.id; selectedDatasource = x ? x.slice(0, 128) : null; selectedDsType = typeof o?.type === "string" && o.type ? o.type.slice(0, 64) : undefined; renderNav(); renderTopbarExt(); });
 views = await installViews({ bell: bellBtn, fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
-  selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
+  selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
 // P11-11: a page that changed who the person is (Access, after taking away their own admin role) asks the shell to read the session again, so the
 // user chip and the navigation tell the truth without a page load. The answer comes from the server; the event carries nothing.
@@ -849,7 +852,7 @@ const context = createContext({
   theme: () => ({ name: themes.name, mode: mode() }),
   layout: () => ({ nav: layout.mode(), navWidth: layout.width() }),
   agentOpen: () => !!agentState?.open, agentPanel: () => ({ maximized: !!agentState?.maximized, width: agentState?.width ?? 0 }), datasource: () => selectedDatasource,
-  nav: () => [{ title: "Home", route: "/" }, ...allNav().map((n) => ({ title: n.title, route: n.route }))],
+  nav: () => [{ title: "Home", route: "/" }, ...allNav().map((n) => ({ title: shownTitle(n), route: n.route }))],
   commands: () => commands.runnable(),
   roots: () => [root, ...(mounted ? [mounted.root] : []), ...(agentRoot() ? [agentRoot()!] : [])],
 });
@@ -900,4 +903,4 @@ bus.on("core.agent.state", (v) => {
 agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
 palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
-import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ registerAsk: (f: typeof askHandler) => { askHandler = f; }, confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ registerAsk: (f: typeof askHandler) => { askHandler = f; }, confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));

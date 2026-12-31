@@ -105,6 +105,16 @@ test("a framed page draws in the sandbox frame, calls only mapped operations wit
     // X25.p28-3: the navigation entry carries a small third-party marker, and a first-party entry does not
     await expect(page.locator("nav a[href$='/pages/acme.page-sbx-benign'] .nb-nav-tp").first()).toHaveText("third-party");
     await expect(page.locator("nav a[href$='/settings'] .nb-nav-tp")).toHaveCount(0);
+    // R171-05: every surface that names the page says third-party, not only the sidebar link
+    await expect(page.locator(".nb-crumbs")).toContainText("Framed page (third-party)");
+    expect(await page.title()).toBe("Framed page (third-party) · Nebula");
+    expect(await page.evaluate(() => window.nebula.page.describe().navigation.find((n) => n.route.endsWith("/pages/acme.page-sbx-benign"))?.title)).toBe("Framed page (third-party)");
+    const recent = await page.evaluate(() => JSON.parse(localStorage.getItem("nebula.pages:" + document.documentElement.dataset.nebulaScope) ?? "[]"));
+    expect(recent.find((x) => x.route.endsWith("/pages/acme.page-sbx-benign"))?.title).toBe("Framed page (third-party)");
+    await page.getByTestId("palette-open").click();
+    await page.getByTestId("palette").locator("input").first().fill("Framed");
+    await expect(page.getByTestId("palette")).toContainText("Framed page (third-party)");
+    await page.keyboard.press("Escape");
     await context.close();
   } finally { await b.srv.stop(); }
 });
@@ -173,7 +183,10 @@ test("five calls to operations that were not granted stop the frame; the page sh
   try {
     await approve(b, "acme.page-sbx-hostile", ["kv"]);
     const { page, context } = await open(browser, b, "/pages/acme.page-sbx-hostile?flood=1");
-    await expect(page.locator("[role=alert]").filter({ hasText: /calls to operations it was not granted/ }).first()).toBeVisible({ timeout: 40000 });
+    const note = page.locator("[role=alert]").filter({ hasText: /has not been given permission/ }).first();
+    await expect(note).toBeVisible({ timeout: 40000 });
+    await expect(note).not.toContainText(/granted|malformed|operations|\/pages\//); // X25.p29-1: plain words; the raw reason is the tooltip for whoever debugs
+    expect(await note.getAttribute("title")).toMatch(/calls to operations it was not granted/);
     expect(sandboxFrames(page).length).toBe(0);
     await context.close();
   } finally { await b.srv.stop(); }
