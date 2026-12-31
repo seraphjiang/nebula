@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"nebula.dev/nebula/core/server/tenant"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	api "nebula.dev/nebula/api"
@@ -36,12 +39,19 @@ func newTokenEnvRec(t *testing.T, rec sbx.Recorder) (*httpapi.Server, func(tok, 
 // nothing, or a permission list the route does not need).
 func newTokenEnvSb(t *testing.T, rec sbx.Recorder) (*httpapi.Server, *sbx.Service, func(tok, method, path, body string, hdr ...string) (int, string)) {
 	t.Helper()
+	srv, sb, _, do := newTokenEnvL(t, rec, nil, 0)
+	return srv, sb, do
+}
+
+// newTokenEnvL is the same environment with the given limits and `people` extra sessions p0..p<n-1> in tenant A; it also returns the store.
+func newTokenEnvL(t *testing.T, rec sbx.Recorder, limits Limits, people int) (*httpapi.Server, *sbx.Service, *Service, func(tok, method, path, body string, hdr ...string) (int, string)) {
+	t.Helper()
 	cat, _ := manifest.Scan(t.TempDir())
 	sp, err := spec.Parse(api.Spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	kv, _ := Open("", nil)
+	kv, _ := Open("", limits)
 	t.Cleanup(func() { kv.Close() })
 	g := fakeGuard{"acme.a": {"kv", "viz:render"}, "acme.b": {"kv", "viz:render"}, "acme.novizkv": {"viz:render"}}
 	kv.SetGuard(g)
@@ -50,6 +60,9 @@ func newTokenEnvSb(t *testing.T, rec sbx.Recorder) (*httpapi.Server, *sbx.Servic
 		"u":   {TenantID: "A", UserID: "u", Scopes: []string{"read", "write"}},
 		"adm": {TenantID: "A", UserID: "adm", Scopes: []string{"admin"}, Roles: []string{"admin"}},
 		"v":   {TenantID: "B", UserID: "v", Scopes: []string{"read", "write"}},
+	}
+	for i := 0; i < people; i++ {
+		auth["p"+strconv.Itoa(i)] = tenant.Principal{TenantID: "A", UserID: "p" + strconv.Itoa(i), Scopes: []string{"read", "write"}}
 	}
 	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{kv.Module(), sb.Module()}}, sp,
 		extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
@@ -67,7 +80,7 @@ func newTokenEnvSb(t *testing.T, rec sbx.Recorder) (*httpapi.Server, *sbx.Servic
 		srv.ServeHTTP(w, r)
 		return w.Code, w.Body.String()
 	}
-	return srv, sb, do
+	return srv, sb, kv, do
 }
 
 func mintFor(t *testing.T, do func(tok, method, path, body string, hdr ...string) (int, string), session, ext string) string {
@@ -264,5 +277,75 @@ func TestSpecPermissionMapNamesRealPermissionsOnSelfOperations(t *testing.T) {
 	}
 	if n < 4 {
 		t.Errorf("the storage operations are in the map, found %d operations", n)
+	}
+}
+
+// R168-03: the key caps hold under parallel writers, through the real server path (HTTP handler, extension token, sandbox mint). One person with a
+// cap of 3 keys and a workspace total of 30 keys: 200 parallel puts from one person never store more than 3, and many people together never more than 30.
+func TestParallelPutsNeverExceedTheCaps(t *testing.T) {
+	const people, perPerson = 12, 40
+	_, _, kv, do := newTokenEnvL(t, nil, func() (int, int) { return 1 << 20, 3 }, people)
+	toks := make([]string, people)
+	for i := range toks {
+		toks[i] = mintFor(t, do, "p"+strconv.Itoa(i), "acme.a")
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	refused := map[string]int{}
+	for i := 0; i < people; i++ {
+		for j := 0; j < perPerson; j++ {
+			wg.Add(1)
+			go func(i, j int) {
+				defer wg.Done()
+				c, b := do(toks[i], "PUT", "/v1/ext-storage/acme.a/user/k"+strconv.Itoa(j), `{"value":1}`)
+				mu.Lock()
+				defer mu.Unlock()
+				if c == 200 {
+					return
+				}
+				if c != 409 {
+					t.Errorf("unexpected %d %s", c, b)
+				}
+				refused[b[strings.Index(b, `"code":"`)+8:][:strings.Index(b[strings.Index(b, `"code":"`)+8:], `"`)]]++
+			}(i, j)
+		}
+	}
+	wg.Wait()
+	var total int
+	if err := kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv WHERE tenant='A' AND ext='acme.a'`).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total > 30 || total < 30 {
+		t.Fatalf("keys stored by %d people against a total of 30: %d (refusals %v)", people, total, refused)
+	}
+	rows, _ := kv.db.Query(`SELECT owner, COUNT(*) FROM ext_kv WHERE tenant='A' AND ext='acme.a' GROUP BY owner`)
+	defer rows.Close()
+	for rows.Next() {
+		var o string
+		var n int
+		_ = rows.Scan(&o, &n)
+		if n > 3 {
+			t.Fatalf("%s stored %d keys against a per person cap of 3", o, n)
+		}
+	}
+}
+
+// the same for one person alone: 200 parallel puts, per person cap 3 (a gap that predates the workspace total)
+func TestParallelPutsOfOnePersonNeverExceedTheirCap(t *testing.T) {
+	var wg sync.WaitGroup
+	_, _, kv2, do2 := newTokenEnvL(t, nil, func() (int, int) { return 1 << 20, 3 }, 1)
+	tok := mintFor(t, do2, "p0", "acme.a")
+	for j := 0; j < 200; j++ {
+		wg.Add(1)
+		go func(j int) {
+			defer wg.Done()
+			do2(tok, "PUT", "/v1/ext-storage/acme.a/user/k"+strconv.Itoa(j), `{"value":1}`)
+		}(j)
+	}
+	wg.Wait()
+	var one int
+	_ = kv2.db.QueryRow(`SELECT COUNT(*) FROM ext_kv WHERE ext='acme.a'`).Scan(&one)
+	if one != 3 {
+		t.Fatalf("one person with 200 parallel puts stored %d keys, cap 3", one)
 	}
 }

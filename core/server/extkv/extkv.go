@@ -326,9 +326,16 @@ func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope,
 	if len(value) > maxBytes {
 		return nil, fmt.Errorf("%w: %d bytes, limit %d", errTooBig, len(value), maxBytes)
 	}
+	// R168-03: the counts and the write are one transaction. The database has one connection, so a transaction is also the lock: two writers
+	// can never both see room for the last key.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var n int
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(key=?),0) FROM ext_kv WHERE tenant=? AND ext=? AND owner=?`, key, p.TenantID, ext, o).Scan(&n, &exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(key=?),0) FROM ext_kv WHERE tenant=? AND ext=? AND owner=?`, key, p.TenantID, ext, o).Scan(&n, &exists); err != nil {
 		return nil, err
 	}
 	if exists == 0 && n >= maxKeys {
@@ -337,7 +344,7 @@ func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope,
 	// R167-03: the per person limits above do not bound an extension that many people use (a page is opened on purpose and stays open): the
 	// extension's whole share of this workspace is bounded too, at ten times the per person key limit and 64 MiB.
 	var tn, tbytes, old int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(value)),0), COALESCE(SUM(CASE WHEN owner=? AND key=? THEN LENGTH(value) ELSE 0 END),0) FROM ext_kv WHERE tenant=? AND ext=?`, o, key, p.TenantID, ext).Scan(&tn, &tbytes, &old); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(value AS BLOB))),0), COALESCE(SUM(CASE WHEN owner=? AND key=? THEN LENGTH(CAST(value AS BLOB)) ELSE 0 END),0) FROM ext_kv WHERE tenant=? AND ext=?`, o, key, p.TenantID, ext).Scan(&tn, &tbytes, &old); err != nil {
 		return nil, err
 	}
 	if (exists == 0 && tn >= maxKeys*ExtTotalKeysFactor) || tbytes-old+len(value) > ExtTotalBytes {
@@ -351,9 +358,12 @@ func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope,
 			sh = 1
 		}
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES(?,?,?,?,?,?,?)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, shared=CASE WHEN ?=1 THEN ext_kv.shared ELSE excluded.shared END`,
-		p.TenantID, ext, o, key, string(value), now, sh, keep)
+		p.TenantID, ext, o, key, string(value), now, sh, keep); err != nil {
+		return nil, err
+	}
+	err = tx.Commit()
 	return &Item{Key: key, Value: value, UpdatedAt: now, Shared: isShared(ext, key, sh)}, err
 }
 
