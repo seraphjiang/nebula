@@ -93,21 +93,22 @@ function Prop(p: { prop: SettingProp; value: unknown; stored: boolean; stale: bo
 let REV = 0;
 function Form(p: { api: Api; extId: string; name: string; isAdmin: boolean; emit?(topic: string, v: unknown): void }) {
   const [ds, setDs] = useState("");
+  const [saved, setSaved] = useState(false); // kept here: a save reloads the form (new key), which would drop it
   const dss = useAsync(() => p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 200 }).then((r) => r.items).catch(() => [] as Ds[]), []);
   const cur = useAsync(() => p.api.get<Settings>(`/v1/ext-settings/${enc(p.extId)}`, ds ? { datasource: ds } : undefined), [p.extId, ds]);
   const rev = useMemo(() => ++REV, [cur.data]); // a fresh load (after a save or a reset) starts the form from what the server now holds
   if (cur.error) return <LoadError a={cur} />;
   if (!cur.data) return <Loading rows={3} />;
-  return <FormBody key={p.extId + "|" + (cur.data.datasource ?? "") + "|" + rev} {...p} s={cur.data} ds={ds} setDs={setDs} datasources={dss.data ?? []} reload={cur.reload} />;
+  return <FormBody key={p.extId + "|" + (cur.data.datasource ?? "") + "|" + rev} {...p} s={cur.data} saved={saved} setSaved={setSaved} ds={ds} setDs={setDs} datasources={dss.data ?? []} reload={cur.reload} />;
 }
 
-function FormBody(p: { api: Api; extId: string; name: string; s: Settings; ds: string; setDs(v: string): void; datasources: Ds[]; reload(): void; emit?(topic: string, v: unknown): void }) {
+function FormBody(p: { saved: boolean; setSaved(v: boolean): void; api: Api; extId: string; name: string; s: Settings; ds: string; setDs(v: string): void; datasources: Ds[]; reload(): void; emit?(topic: string, v: unknown): void }) {
   const s = p.s, props = useMemo(() => s.schema.filter((x) => SAFE_KEY.test(x.key)), [s]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(props.map((x) => [x.key, toDraft(x, s.values[x.key])])));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [top, setTop] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const { saved, setSaved } = p;
   const hasDs = props.some((x) => x.scope === "datasource");
   const dirty = props.filter((x) => x.writable && drafts[x.key] !== toDraft(x, s.values[x.key]));
   const say = (e: unknown) => {
