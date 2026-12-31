@@ -134,6 +134,15 @@ func (l *Log) Close() error {
 	return l.db.Close()
 }
 
+// Detach closes the database without a last checkpoint. A command that is not the server (`nebula auth unlock`) uses it: the running server owns
+// the checkpoint file, and a line written from this process's start-up view of the file is what forked the chain (p69a).
+func (l *Log) Detach() error {
+	if l.anchor != nil {
+		l.anchor.Stop()
+	}
+	return l.db.Close()
+}
+
 func hashRow(prev string, e Event, detail string) string { return hashRowRef(prev, e, detail, "") }
 
 // hashRowRef is hashRow with the checkpoint reference of the row (R154-02). An empty reference hashes exactly as before the reference existed.
@@ -192,14 +201,25 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	tx, err := l.db.BeginTx(ctx, nil)
+	// BEGIN IMMEDIATE takes the write lock before the last row is read, so a second process writing the same database (the command line next to
+	// a running server) waits its turn (busy timeout) instead of reading the same last row and failing at the insert.
+	tx, err := l.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer tx.Close()
+	if _, err := tx.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = tx.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
 	var prev string
 	var seq, lastHV int64
-	err = tx.QueryRow(`SELECT seq, hash, hv FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&seq, &prev, &lastHV)
+	err = tx.QueryRowContext(ctx, `SELECT seq, hash, hv FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&seq, &prev, &lastHV)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -221,14 +241,15 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 		return err
 	}
 	// AUTOINCREMENT never reuses numbers, but deleting is impossible anyway, so seq+1 is the next rowid.
-	_, err = tx.Exec(`INSERT INTO audit_events (seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref, hv, kid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = tx.ExecContext(ctx, `INSERT INTO audit_events (seq, ts, tenant, actor, request_id, action, target, outcome, detail, prev_hash, hash, cp_ref, hv, kid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev.Seq, ev.Time.Format(time.RFC3339Nano), tn, actor, ev.RequestID, ev.Action, ev.Target, ev.Outcome, string(detail), prev, rowHash, ref, hv, kid)
 	if err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if _, err := tx.ExecContext(ctx, `COMMIT`); err != nil {
 		return err
 	}
+	committed = true
 	if a := l.anchor; a != nil && a.Every > 0 && ev.Seq%a.Every == 0 && l.State().State != StateBroken {
 		if err := a.Write(ev.Seq, rowHash); err != nil { // the row is written; a checkpoint that failed is reported, never undone
 			a.Log.Error("audit checkpoint not written", "err", err)

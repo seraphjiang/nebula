@@ -68,3 +68,5 @@ Restoring `audit.db` and its checkpoint file without the vault they were sealed 
 ## Settings
 
 `audit.verify_interval`, `audit.verify_startup_rows`, `audit.checkpoint_every`, `audit.anchor_file`, `audit.anchor_command` in docs/CONFIG.md.
+
+Several processes on one data directory (p69a): the command line (`nebula auth unlock`) writes an audit row next to a running server. Rows are written under `BEGIN IMMEDIATE`, so a second process waits (busy timeout) rather than failing. A checkpoint line is appended under an exclusive lock on the checkpoint file after re-reading its last valid line, so the MAC chain cannot fork however many writers there are. Commands that are not the server close the log with `Detach`, which writes no final checkpoint; the server's shutdown still does.
