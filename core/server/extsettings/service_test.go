@@ -528,3 +528,75 @@ func TestOnlyTheWrittenScopeBudgetIsChecked(t *testing.T) {
 		t.Fatalf("the shared budget no longer holds for a tenant value: %v", err)
 	}
 }
+
+// p112b: the operation needs only the read scope, so a viewer can set their own preferences; the handler decides what each credential may write.
+func TestWhoMayWriteWhichScopeByCredential(t *testing.T) {
+	s, rc, _ := setup(t, 0)
+	pr := func(user string, m tenant.AuthMethod, scopes ...string) context.Context {
+		p := tenant.Principal{TenantID: "t1", UserID: user, AuthMethod: m, Scopes: scopes}
+		if m == tenant.AuthExtBound {
+			p.ExtID = extID
+		}
+		return tenant.WithPrincipal(context.Background(), p)
+	}
+	const user, tenantW, ds = `{"values":{"theme":"dark"}}`, `{"values":{"title":"X"}}`, `{"values":{"region":"eu-1"},"datasource":"ds1"}`
+	cases := []struct {
+		name                 string
+		ctx                  context.Context
+		wantUser, wantTenant bool
+	}{
+		{"viewer session (read only)", pr("v", tenant.AuthSession, "read"), true, false},
+		{"member session (read, write)", pr("m", tenant.AuthSession, "read", "write"), true, false},
+		{"admin session", pr("a", tenant.AuthSession, "admin"), true, true},
+		{"read only API token", pr("v", tenant.AuthToken, "read"), false, false},
+		{"read only OAuth grant", pr("v", tenant.AuthOAuth, "read"), false, false},
+		{"read only extension token", pr("v", tenant.AuthExtBound, "read"), false, false},
+		{"read only static credential", pr("v", tenant.AuthUnset, "read"), false, false},
+		{"write API token", pr("w", tenant.AuthToken, "read", "write"), true, false},
+		{"write extension token", pr("w", tenant.AuthExtBound, "read", "write"), true, false},
+		{"admin API token", pr("a", tenant.AuthToken, "admin"), true, true},
+		{"admin extension token", pr("a", tenant.AuthExtBound, "admin"), true, false},
+		{"service identity", pr("svc", tenant.AuthService, "read", "write", "admin"), false, false},
+		{"session without a person", pr("", tenant.AuthSession, "read", "write"), false, false},
+	}
+	for _, c := range cases {
+		for scope, body := range map[string]string{"user": user, "tenant": tenantW, "datasource": ds} {
+			want := map[string]bool{"user": c.wantUser, "tenant": c.wantTenant, "datasource": c.wantTenant}[scope]
+			_, err := s.Put(c.ctx, extID, []byte(body), true) // a dry run decides exactly as the write
+			if want && err != nil {
+				t.Errorf("%s writes %s scope: %v", c.name, scope, err)
+			}
+			if !want && code(err) != "ext_settings_forbidden" {
+				t.Errorf("%s must not write %s scope: %v", c.name, scope, err)
+			}
+			if _, err := s.Put(c.ctx, extID, []byte(body), false); (err == nil) != want {
+				t.Errorf("%s real write of %s scope: %v (want allowed=%v)", c.name, scope, err, want)
+			}
+		}
+	}
+	// a viewer's write is theirs alone: another person, another tenant, and the tenant value do not move
+	if g, _ := s.Get(who("t1", "v", "read"), extID, ""); g.Values["theme"] != "dark" || g.Values["title"] != "X" { // the title is the admin session's, written in the loop
+		t.Fatalf("the viewer's own values: %v", g.Values)
+	}
+	if g, _ := s.Get(who("t1", "other2", "read"), extID, ""); g.Values["theme"] != nil {
+		t.Fatalf("another person sees the viewer's value: %v", g.Values)
+	}
+	if g, _ := s.Get(who("t2", "v", "read"), extID, ""); g.Values["theme"] != nil {
+		t.Fatalf("another tenant sees the viewer's value: %v", g.Values)
+	}
+	// a refusal is audited as a denial and names no value
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	denied := 0
+	for _, e := range rc.es {
+		if e.Outcome == "denied" {
+			denied++
+		}
+		if strings.Contains(fmt.Sprint(e.Detail), "dark") {
+			t.Errorf("an audit row holds a value: %v", e.Detail)
+		}
+	}
+	if denied == 0 {
+		t.Error("refusals were not audited")
+	}
+}

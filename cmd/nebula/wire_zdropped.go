@@ -24,6 +24,9 @@ import (
 // key makes a repeat after a restart one row, and a different drop of the same id its own row). The notice names the extension id only; the reason stays in the log.
 const droppedNoticeTemplate = "store.extension_not_loaded"
 
+// idLongNoticeTemplate is the notice for an extension that loads although its id is longer than a new install may have (R177-02b).
+const idLongNoticeTemplate = "store.extension_id_long"
+
 func init() {
 	RegisterServeModule(ServeModule{Name: "zdropped", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
@@ -39,9 +42,9 @@ func init() {
 			r := &dropNotices{
 				tenants: func(c context.Context) []string { return al.Tenants(c) },
 				ready:   func() bool { return currentNotify != nil },
-				notice: func(c context.Context, tn, key string, vars map[string]any) {
+				notice: func(c context.Context, tn, key, tmpl string, vars map[string]any) {
 					if currentNotify != nil {
-						currentNotify.Notice(c, tn, key, droppedNoticeTemplate, vars, "", true)
+						currentNotify.Notice(c, tn, key, tmpl, vars, "", true)
 					}
 				},
 				log: log, wait: 500 * time.Millisecond, giveUp: 5 * time.Minute,
@@ -61,7 +64,7 @@ func init() {
 type dropNotices struct {
 	tenants func(context.Context) []string
 	ready   func() bool
-	notice  func(ctx context.Context, tn, key string, vars map[string]any)
+	notice  func(ctx context.Context, tn, key, tmpl string, vars map[string]any)
 	log     *slog.Logger
 	wait    time.Duration
 	giveUp  time.Duration
@@ -118,7 +121,11 @@ func (r *dropNotices) raise(ctx context.Context, d manifest.Dropped) {
 		if tn == audit.SystemTenant {
 			continue
 		}
-		r.notice(ctx, tn, "ext-dropped:"+tn+":"+id+":"+suffix, map[string]any{"extension": id, "link": "/admin/extensions"})
+		tmpl := droppedNoticeTemplate
+		if d.Loaded {
+			tmpl = idLongNoticeTemplate // the extension runs; the notice says only that its id is over the limit
+		}
+		r.notice(ctx, tn, "ext-dropped:"+tn+":"+id+":"+suffix, tmpl, map[string]any{"extension": id, "link": "/admin/extensions"})
 	}
 }
 

@@ -175,8 +175,15 @@ func mayAdmin(p tenant.Principal) bool {
 }
 
 // mayUser: a setting of user scope belongs to a person, so the caller must be one (or act for one); a service identity has no person.
+// p112b (ruling): the operation itself needs only the read scope, so a viewer or member can set their OWN preferences. What may then write is a
+// credential that holds the write scope (as before: a token or extension-bound token the person made with it) or the person's own interactive session
+// (AuthSession, whatever roles they hold). A read-only API token, OAuth grant or extension-bound token never writes, so a credential that was given
+// to read cannot change what an extension does for the person. Tenant and datasource scope are untouched: the admin scope, never a token of an extension.
 func mayUser(p tenant.Principal) bool {
-	return p.UserID != "" && p.AuthMethod != tenant.AuthService
+	if p.UserID == "" || p.AuthMethod == tenant.AuthService {
+		return false
+	}
+	return p.HasScope("write") || p.AuthMethod == tenant.AuthSession
 }
 
 func (s *Service) mayWrite(p tenant.Principal, pr *manifest.SettingProp) bool {

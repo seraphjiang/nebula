@@ -15,6 +15,7 @@ import (
 	"nebula.dev/nebula/core/server/sbx"
 	"nebula.dev/nebula/core/server/spec"
 	"nebula.dev/nebula/core/server/store"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 type grants map[string][]string
@@ -57,6 +58,9 @@ func TestOverHTTPWithExtensionBoundTokens(t *testing.T) {
 		"adm": {TenantID: "A", UserID: "adm", Scopes: []string{"admin"}, Roles: []string{"admin"}},
 		"v":   {TenantID: "B", UserID: "v", Scopes: []string{"read", "write"}},
 		"ro":  {TenantID: "A", UserID: "ro", Scopes: []string{"read"}},
+		"vs":  {TenantID: "A", UserID: "vs", Scopes: []string{"read"}, AuthMethod: tenant.AuthSession},
+		"vt":  {TenantID: "A", UserID: "vs", Scopes: []string{"read"}, AuthMethod: tenant.AuthToken},
+		"vsb": {TenantID: "B", UserID: "vs", Scopes: []string{"read"}, AuthMethod: tenant.AuthSession},
 	}
 	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{svc.Module(), sb.Module()}}, sp,
 		extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
@@ -99,6 +103,44 @@ func TestOverHTTPWithExtensionBoundTokens(t *testing.T) {
 	}
 	if c, body := do(ta, "PUT", a, `{"values":{"title":"hijack"}}`); c != 403 {
 		t.Fatalf("a token never writes tenant scope: %d %s", c, body)
+	}
+	// p112b: a signed-in viewer (read scope only) sets their OWN user scope values and nothing else; a read only token of the same person does not
+	if c, body := do("vs", "PUT", a, `{"values":{"dense":true}}`); c != 200 || !strings.Contains(body, `"dense":true`) {
+		t.Fatalf("a viewer session writes their own user scope: %d %s", c, body)
+	}
+	if c, body := do("vs", "PUT", a+"?dryRun=true", `{"values":{"dense":false}}`); c != 200 {
+		t.Fatalf("a viewer's dry run: %d %s", c, body)
+	}
+	if c, body := do("vs", "GET", a, ""); c != 200 || !strings.Contains(body, `"dense":true`) {
+		t.Fatalf("the dry run stored nothing: %d %s", c, body)
+	}
+	for _, body := range []string{`{"values":{"title":"hijack"}}`, `{"values":{"dense":false,"title":"hijack"}}`} {
+		if c, b := do("vs", "PUT", a, body); c != 403 || !strings.Contains(b, "ext_settings_forbidden") {
+			t.Fatalf("a viewer never writes tenant scope: %d %s", c, b)
+		}
+	}
+	for tok, name := range map[string]string{"vt": "a read only API token", "ro": "a read only static credential"} {
+		if c, b := do(tok, "PUT", a, `{"values":{"dense":false}}`); c != 403 || !strings.Contains(b, "ext_settings_forbidden") {
+			t.Fatalf("%s must not write: %d %s", name, c, b)
+		}
+	}
+	if c, body := do("vt", "GET", a, ""); c != 200 || !strings.Contains(body, `"dense":true`) {
+		t.Fatalf("the same person's token still reads it: %d %s", c, body)
+	}
+	if c, body := do("vsb", "GET", a, ""); c != 404 && !(c == 200 && !strings.Contains(body, `"dense":true`)) {
+		t.Fatalf("the same person id in another workspace: %d %s", c, body)
+	}
+	if c, b := do("vsb", "PUT", a, `{"values":{"dense":false}}`); c == 200 && strings.Contains(b, `"dense":true`) {
+		t.Fatalf("another workspace shares the row: %d %s", c, b)
+	}
+	if c, body := do("ro", "GET", a, ""); c != 200 || strings.Contains(body, `"dense":true`) {
+		t.Fatalf("another person sees the viewer's value: %d %s", c, body)
+	}
+	// an extension token the viewer is given can write only what the viewer holds: nothing without the write scope
+	if tv := mint("vs", "acme.a", `["settings"]`); true {
+		if c, b := do(tv, "PUT", a, `{"values":{"dense":false}}`); c != 403 {
+			t.Fatalf("a viewer's extension token writes: %d %s", c, b)
+		}
 	}
 	// another extension's settings, with the token or with the old header
 	if c, _ := do(ta, "GET", b, ""); c != 403 {
