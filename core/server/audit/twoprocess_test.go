@@ -89,3 +89,20 @@ func TestTwoWritersOnOneDatabaseNeverFailOrBreakTheChain(t *testing.T) {
 		t.Fatalf("check = %+v", r)
 	}
 }
+
+// p69b: the second process started while the checkpoint file was still empty (or older than now), and the first has written a checkpoint since. Its
+// rows must name the checkpoint that is in the file, or the chain reads as a downgrade ("names no checkpoint although the rows before it do").
+// This is what failed in batch 126 when the two writers of the test above ran in another order.
+func TestASecondWriterNamesTheCheckpointsWrittenAfterItStarted(t *testing.T) {
+	e := newChain(t, 5)
+	b := secondProcess(t, e) // starts on an empty checkpoint file
+	defer b.Detach()
+	e.fill(6) // the first process writes a checkpoint at seq 5; row 6 names it
+	if err := b.Record(context.Background(), Entry{Action: "cli.x", Target: "t", Tenant: "A", Actor: "cli"}); err != nil {
+		t.Fatal(err)
+	}
+	e.fill(1)
+	if r := e.check(0); r.State != StateOK {
+		t.Fatalf("check = %+v", r)
+	}
+}
