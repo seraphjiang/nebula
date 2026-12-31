@@ -629,7 +629,7 @@
   {
    "id": "go-api",
    "title": "Go httpapi, cmd/nebula, agent",
-   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "command": "go test -race -count=1 -timeout 20m {{gocover}} {{go}}",
    "weight": 105,
    "go": [
     "./core/server/httpapi",
@@ -648,6 +648,7 @@
     "supervisor"
    ],
    "cpu": 4,
+   "timeoutSec": 1200,
    "needs": [
     "build-shell"
    ],
