@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"time"
 
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/flags"
@@ -42,6 +43,8 @@ func init() {
 			Description: "Operator statement that this server is reachable only from this machine. Positive proof for every dev or test start: server.dev and testmode.enabled are refused unless this is on, whatever the proxy settings, because a local reverse proxy (even at the root, with no base path or proxy auth configured) makes remote clients look like loopback. nebula dev and the test harness set it themselves. Dev tokens and the test login also refuse any request with a forwarding header (Forwarded, X-Forwarded-*, X-Real-Ip, Via) or a non-loopback peer. Environment or flag only, never the config file. Logs a SECURITY alarm at start when it is used. Never set in production."},
 		config.Key{Name: KeyNoEffects, Type: config.Bool, Flag: "no-effects", Env: "NEBULA_NO_EFFECTS", Bootstrap: true,
 			Description: "Start with every outbound background effect off (R92-06): the scheduler clock does not run (so no job, report, workflow or alert evaluation starts) and the notify dispatcher sends nothing; queued messages stay queued. For a smoke start on a copy of live data (scripts/predeploy-smoke.sh), never for service."},
+		config.Key{Name: "server.data_lock_wait", Type: config.Duration, Default: 10 * time.Second, Min: ptr(int64(0)), Env: "NEBULA_DATA_LOCK_WAIT", Bootstrap: true,
+			Description: "How long a starting server waits for another server to release the data directory (the lock file next to store.db) before it refuses to start with exit code 2. It makes a restart work: the old process is still exiting when the new one starts. Two servers on one data directory would fail with database busy errors and both write the audit chain, so a server that cannot get the directory never runs. 0 refuses at once. Not available on Windows, where no lock is taken."},
 		config.Key{Name: "server.dev_child", Type: config.Bool, Flag: "dev-child", Bootstrap: true,
 			Description: "Set by the nebula dev supervisor on the server it starts: the SECURITY alarm for server.dev_local_only is skipped, because every local dev start would fire it. Flag only; never set it yourself."},
 		config.Key{Name: "auth.tokens_file", Type: config.String, Flag: "tokens-file", Env: "NEBULA_TOKENS_FILE",

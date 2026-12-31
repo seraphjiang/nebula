@@ -47,6 +47,10 @@ func main() {
 	case "serve":
 		if err := serve(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "nebula:", err)
+			var ce *exitCodeError
+			if errors.As(err, &ce) {
+				os.Exit(ce.code)
+			}
 			os.Exit(1)
 		}
 	case "dev":
@@ -259,6 +263,18 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	// X49.1: one server per data directory, taken before anything is opened or written (the extension directory, the databases). A restart waits a
+	// bounded time for the old process to exit; `nebula audit reseal` refuses while it is held.
+	if dbPath != "" {
+		lk, err := lockServerDir(filepath.Dir(dbPath), cfg.Duration("server.data_lock_wait"), 100*time.Millisecond)
+		if err != nil {
+			if errors.Is(err, errServerRunning) {
+				return &exitCodeError{code: 2, err: err}
+			}
+			return fmt.Errorf("data directory: %w", err)
+		}
+		defer lk.Close()
+	}
 	bootstrapTree(cfg, extDir, log)
 	cat, errs := manifest.Scan(extDir)
 	for _, e := range errs {
@@ -280,13 +296,6 @@ func serve(args []string) error {
 	dbDir := ""
 	if dbPath != "" {
 		dbDir = filepath.Dir(dbPath)
-	}
-	if dbDir != "" { // R156-01: offline commands that write (`nebula audit reseal`) refuse while this is held
-		lk, err := lockDataDir(dbDir, false)
-		if err != nil {
-			return fmt.Errorf("data directory: %w", err)
-		}
-		defer lk.Close()
 	}
 	late := &closers{}
 	defer late.Close() // declared before any module closer is deferred, so it runs after all of them: the vault outlives the modules that write at shutdown
@@ -355,3 +364,12 @@ func hasModuleAuth(mods []httpapi.Module) bool {
 	}
 	return false
 }
+
+// exitCodeError ends the process with a code of its own (a refusal that is not a crash, exit 2).
+type exitCodeError struct {
+	code int
+	err  error
+}
+
+func (e *exitCodeError) Error() string { return e.err.Error() }
+func (e *exitCodeError) Unwrap() error { return e.err }

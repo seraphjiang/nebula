@@ -16,9 +16,8 @@ import (
 
 // R159-06: the audit log with real second processes. A real server writes audit rows through the API while `nebula auth unlock` and `nebula audit
 // verify` run as child processes of the same binary on the same data directory. Every verify must be sound, so is the last one, and the command line
-// must never fork the checkpoint chain or write a row that reads as a downgrade (p69a, p69b). Two servers on one directory are legal (they share the
-// data lock), so a second server writes checkpoints from its own view too: the file lock and the re-read of the last line are what keep that chain
-// whole. The only waits are loops on real conditions (the checkpoint file's line count); nothing sleeps to order two processes.
+// must never fork the checkpoint chain or write a row that reads as a downgrade (p69a, p69b). A second server on the directory is refused since X49.1; the file lock and the
+// re-read of the last line still keep the chain whole for a command line beside the server. The only waits are loops on real conditions (the checkpoint file's line count); nothing sleeps to order two processes.
 //
 // What this cannot force: a command that starts before the very first checkpoint (its reference would be empty). The server writes that checkpoint
 // at start, before any person exists to unlock, so no real process can be in that state; that case is TestASecondWriterNamesTheCheckpointsWritten
@@ -66,8 +65,7 @@ func serverWrites(t *testing.T, s *authzServer, root []string, prefix string, n 
 }
 
 // serverUnlocks makes the server record n audit rows by unlocking a person through the API (one row each; the route writes nothing else a second
-// server on the same directory would collide with: two servers on one directory are not a supported way to run, only a state the audit log must
-// survive).
+// server on the same directory would collide with).
 func serverUnlocks(t *testing.T, s *authzServer, root []string, userID string, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
@@ -127,40 +125,15 @@ func TestRealSecondProcessesNeverBreakTheAuditChain(t *testing.T) {
 	}
 	c.verifyChild(t)
 
-	// 3. A second server on the same directory writes rows and checkpoints from its own view of the file, while the first does, and the command line runs.
-	annID := ""
-	for _, u := range items(c.s.Do("GET", "/v1/auth/users", "", nil, c.root...)) {
-		if u["username"] == "ann" {
-			annID, _ = u["id"].(string)
-		}
-	}
-	s2 := startRealServerAt(t, c.home, "NEBULA_DB="+filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=8")
-	root2 := s2.SignIn("root", chainPass)
+	// 3. A second server on the same directory is refused (X49.1: it would write the audit chain beside the first); the first goes on and the chain stays whole.
+	// The audit log's own two-writer cases (two handles on one directory, as a command line beside a server) are in core/server/audit.
 	before := lines(cp)
-	// The two servers write different modules' databases (datasources, sign-in) so that only the audit log is shared between them; the command line
-	// here is `audit verify`, which reads.
-	for round := 0; round < 8; round++ {
-		var wg sync.WaitGroup
-		errs := make(chan string, 8)
-		wg.Add(3)
-		go func() { defer wg.Done(); serverWrites(t, c.s, c.root, fmt.Sprintf("a%d", round), 3) }()
-		go func() { defer wg.Done(); serverUnlocks(t, s2, root2, annID, 6) }()
-		go func() {
-			defer wg.Done()
-			if code, out := runChild(t, bin, "audit", "verify", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db")); code != 0 {
-				errs <- fmt.Sprintf("two servers, round %d verify = %d\n%s", round, code, out)
-			}
-		}()
-		wg.Wait()
-		close(errs)
-		for e := range errs {
-			t.Fatal(e)
-		}
+	code, out := runChild(t, bin, "serve", "--addr", "127.0.0.1:0", "--home", c.home, "--db", filepath.Join(c.dir, "nebula.db"), "--no-effects")
+	if code != 2 || !strings.Contains(out, "another server is already running") {
+		t.Fatalf("a second server on the directory: exit %d\n%s", code, out)
 	}
-	if lines(cp) <= before {
-		t.Fatal("the two servers wrote no checkpoints")
-	}
-	s2.StopClean()
+	serverWrites(t, c.s, c.root, "after", 3)
+	_ = before
 	c.s.StopClean()
 	c.verifyChild(t) // the last one, with no server running
 }
