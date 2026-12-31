@@ -211,6 +211,7 @@
         } },
         "agentContext": { "type": "array", "description": "Context keys this extension publishes to the agent", "items": { "type": "string" } },
         "settings": { "type": "object", "description": "Settings this extension declares (G9.1): a closed JSON Schema subset, {type: object, properties: {key: {type, scope: tenant|user|datasource, default, enum, ...}}}. Values are read and written with GET/PUT /v1/ext-settings/{id} and ctx.settings; needs the settings permission in the extension code." },
+        "objects": { "type": "array", "maxItems": 16, "description": "Typed object kinds this extension declares (G10.1): [{id: <extension id>.<name>, version, title, description, maxBytes, maxObjects, schema: {type: object, properties: {...}, required: [...]}}]. The schema is the closed subset of contributes.settings (flat, bounded, no references). Objects are stored in the extension's own storage under the key <kind id>:<object id> (needs the kv permission); the server checks every write against the schema and manages owner and sharing like a dashboard. List them with GET /v1/ext-objects/{kind}.", "items": { "type": "object" } },
         "points": {
           "type": "object",
           "description": "Contributions to extension points owned by other extensions (or this one): point id -> list of contribution objects. Each is validated against the owner's provides.points[].schema; the owner must be a declared dependency.",

@@ -46,6 +46,7 @@ func init() {
 				}
 			}
 			if env.Ext != nil {
+				svc.SetKinds(env.Ext) // typed objects (G10.1): the kinds the installed extensions declare
 				svc.SetGuard(env.Ext) // cross-extension reads are checked against kv:read:<id> on the server (S-003)
 			}
 			if env.Services != nil {

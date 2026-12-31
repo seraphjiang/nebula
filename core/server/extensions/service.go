@@ -474,6 +474,46 @@ func (s *Service) SettingsFor(ctx context.Context, id string) (schema *manifest.
 	return entry.Manifest.Settings, te.Granted, true
 }
 
+// ObjectKindsFor returns the object kinds (contributes.objects, G10.1) the calling tenant's installed version of extension id declares. It answers
+// whether the extension is enabled or not, so a key of a declared kind is never stored as a plain document; nil when it is not installed or declares none.
+func (s *Service) ObjectKindsFor(ctx context.Context, id string) []*manifest.ObjectKind {
+	if _, err := principal(ctx); err != nil {
+		return nil
+	}
+	te, ok, err := s.st.GetExt(ctx, id)
+	if err != nil || !ok {
+		return nil
+	}
+	entry, _ := s.entryFor(ctx, te)
+	if entry == nil {
+		return nil
+	}
+	return entry.Manifest.Objects
+}
+
+// AllObjectKinds returns the kinds of every extension installed for the calling tenant that the caller may see (a blocked extension is seen by an
+// administrator only), in extension id order.
+func (s *Service) AllObjectKinds(ctx context.Context) []*manifest.ObjectKind {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil
+	}
+	all, err := s.st.ListExt(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []*manifest.ObjectKind
+	for _, te := range all {
+		if !s.visible(p, te) {
+			continue
+		}
+		if entry, _ := s.entryFor(ctx, te); entry != nil {
+			out = append(out, entry.Manifest.Objects...)
+		}
+	}
+	return out
+}
+
 // effectiveEnabled says whether the extension loads for the current user.
 func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
 	if entry == nil || te.Policy == "blocked" || s.revoked(ctx, te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {

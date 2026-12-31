@@ -61,6 +61,8 @@ type Manifest struct {
 	Raw json.RawMessage `json:"-"`
 	// Settings is contributes.settings parsed and validated (G9.1); nil when the extension declares none.
 	Settings *SettingsSchema `json:"-"`
+	// Objects is contributes.objects parsed and validated (G10.1); nil when the extension declares no kinds.
+	Objects []*ObjectKind `json:"-"`
 }
 
 // Dependency is one entry of dependencies[]. Range matches the dependency's version, API its provides.apiVersion
@@ -205,6 +207,7 @@ func parse(raw []byte, checkName bool) (*Manifest, error) {
 	var sc struct {
 		Contributes struct {
 			Settings json.RawMessage `json:"settings"`
+			Objects  json.RawMessage `json:"objects"`
 		} `json:"contributes"`
 	}
 	if json.Unmarshal(raw, &sc) == nil {
@@ -213,6 +216,14 @@ func parse(raw []byte, checkName bool) (*Manifest, error) {
 			return nil, fmt.Errorf("manifest invalid: %w", err)
 		}
 		m.Settings = st
+		kinds, err := ParseObjects(sc.Contributes.Objects, m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("manifest invalid: %w", err)
+		}
+		if len(kinds) > 0 && !slices.Contains(m.Permissions, "kv") {
+			return nil, fmt.Errorf("manifest invalid: contributes.objects needs the \"kv\" permission (the objects are stored in the extension's own storage)")
+		}
+		m.Objects = kinds
 	}
 	if err := m.validateGraphFields(checkName); err != nil {
 		return nil, fmt.Errorf("manifest invalid: %w", err)

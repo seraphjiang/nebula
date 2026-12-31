@@ -71,6 +71,8 @@ var migrations = []string{
 	`CREATE TABLE ext_kv_alias (tenant TEXT NOT NULL, ext TEXT NOT NULL, owner TEXT NOT NULL, key TEXT NOT NULL, internal TEXT NOT NULL, PRIMARY KEY (tenant, ext, owner, key))`,
 	// G7.2: a managed document written by a provisioning request (tenant.Provisioning) is marked; an ordinary request cannot change or delete it.
 	`ALTER TABLE ext_kv ADD COLUMN provisioned INTEGER NOT NULL DEFAULT 0`,
+	// G10.1: the version of the object kind the document was written under (0 for anything that is not a typed object).
+	`ALTER TABLE ext_kv ADD COLUMN kind_version INTEGER NOT NULL DEFAULT 0`,
 }
 
 // Guard tells the storage API which extensions the calling tenant runs and what they were granted. It is how a
@@ -95,6 +97,8 @@ type Service struct {
 	guard  Guard
 	audit  Auditor
 	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
+	kinds  KindSource    // declared object kinds (G10.1)
+	objMu  sync.Mutex    // serialises the writes of typed objects (quota and write are one step)
 
 	foldMu    sync.Mutex
 	folds     map[[32]byte]*foldRow // routine permitted cross reads folded into one audit row an hour (X25.p14-8, bounded by foldCap)
@@ -158,7 +162,14 @@ func (s *Service) Close() error {
 // PurgeExt deletes everything an extension stored in a tenant (user and tenant scope). The extensions service calls it
 // when the extension is uninstalled, so a later install of the same id starts empty.
 func (s *Service) PurgeExt(ctx context.Context, tenantID, ext string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=?`, tenantID, ext)
+	var err error
+	if s.acl != nil {
+		err = s.purgeObjects(ctx, tenantID, ext) // G10.1: the owners and grants of its typed objects (the rows are read before they are deleted)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=?`, tenantID, ext)
 	if err == nil { // R51-01: the pre-move copies of its documents go too
 		_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=? AND ext=?`, tenantID, ext)
 	}
@@ -184,6 +195,8 @@ type Item struct {
 	// Provisioned marks a managed document that `nebula provision` wrote (G7.2): an ordinary write or delete is refused with 409 dashboard_provisioned
 	// (the error of a managed document names the file to change). A property of the stored record, not a field of the document.
 	Provisioned bool `json:"provisioned,omitempty"`
+	// KindVersion is the version of the object kind the document was last written under (G10.1); 0 for a document that is not a typed object.
+	KindVersion int `json:"kindVersion,omitempty"`
 }
 
 var (
@@ -217,7 +230,7 @@ func (s *Service) GetShared(ctx context.Context, p tenant.Principal, ext, scope,
 }
 
 func (s *Service) get(ctx context.Context, p tenant.Principal, ext, scope, key string, sharedOnly bool) (*Item, error) {
-	if m, ok := managedFor(ext, key); ok {
+	if m, ok := s.managedForCtx(ctx, ext, key); ok {
 		return s.mGet(ctx, p, m, scope, key, sharedOnly)
 	}
 	o, err := owner(p, scope, false)
@@ -260,7 +273,7 @@ func (s *Service) ListShared(ctx context.Context, p tenant.Principal, ext, scope
 }
 
 func (s *Service) list(ctx context.Context, p tenant.Principal, ext, scope, prefix string, limit int, sharedOnly bool) ([]Item, error) {
-	if m, ok := managedForList(ext, prefix); ok {
+	if m, ok := s.managedForCtx(ctx, ext, prefix); ok {
 		return s.mList(ctx, p, m, scope, prefix, limit, sharedOnly)
 	}
 	if ms := managedUnder(ext, prefix); len(ms) > 0 { // a shorter prefix lists the managed documents too (the Search extension lists with none)
@@ -320,7 +333,7 @@ func (s *Service) Put(ctx context.Context, p tenant.Principal, ext, scope, key s
 
 // PutShared stores a document. shared nil keeps the key's current visibility (private for a new key); true or false sets it.
 func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope, key string, value json.RawMessage, shared *bool) (*Item, error) {
-	if m, ok := managedFor(ext, key); ok {
+	if m, ok := s.managedForCtx(ctx, ext, key); ok {
 		return s.mPut(ctx, p, m, scope, key, value, shared, false)
 	}
 	o, err := owner(p, scope, true)
@@ -373,7 +386,7 @@ func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope,
 }
 
 func (s *Service) Delete(ctx context.Context, p tenant.Principal, ext, scope, key string) error {
-	if m, ok := managedFor(ext, key); ok {
+	if m, ok := s.managedForCtx(ctx, ext, key); ok {
 		return s.mDelete(ctx, p, m, scope, key, false)
 	}
 	o, err := owner(p, scope, true)
@@ -606,6 +619,8 @@ func mapErr(err error) error {
 		return apierr.New(http.StatusRequestEntityTooLarge, "value_too_large", err.Error(), "Store less per key; the limit is the config key "+KeyMaxValueBytes+".")
 	case errors.Is(err, errTotal):
 		return apierr.Conflict("extension_storage_full", err.Error(), "Delete data this extension no longer needs, or ask the administrator to remove it.")
+	case errors.Is(err, errKindFull):
+		return apierr.Conflict("too_many_objects", err.Error(), "Delete objects of this kind you no longer need; the kind declares the limit (maxObjects).")
 	case errors.Is(err, errFull):
 		return apierr.Conflict("too_many_keys", err.Error(), "Delete keys you no longer need; the limit is the config key "+KeyMaxKeys+".")
 	}
@@ -647,6 +662,25 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return map[string]any{"items": items}, nil
 		},
+		"extObjectKinds": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			p, err := who(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return s.objectKinds(ctx, p, r.Query.Get("ext")), nil
+		},
+		"extObjectList": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			p, err := who(ctx)
+			if err != nil {
+				return nil, err
+			}
+			limit := 200
+			if v := r.Query.Get("limit"); v != "" {
+				fmt.Sscanf(v, "%d", &limit)
+				limit = max(1, min(limit, 500))
+			}
+			return s.objectList(ctx, p, r.Path["kind"], r.Query.Get("scope"), limit)
+		},
 		"extStorageGet": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := who(ctx)
 			if err != nil {
@@ -686,7 +720,7 @@ func (s *Service) Module() httpapi.Module {
 				return nil, apierr.Validation("the request body must be {\"value\": <json>}", "Send the document under the value key.")
 			}
 			if r.DryRun {
-				if m, ok := managedFor(r.Path["extId"], r.Path["key"]); ok {
+				if m, ok := s.managedForCtx(ctx, r.Path["extId"], r.Path["key"]); ok {
 					// G7.1: the rehearsal of a write to a managed document gives the answer the write would, access decision included
 					// (a document the caller may not change is refused now, not when it is written), and stores nothing.
 					it, err := s.mPut(ctx, p, m, r.Path["scope"], r.Path["key"], body.Value, body.Shared, true)
@@ -715,7 +749,7 @@ func (s *Service) Module() httpapi.Module {
 				return nil, err
 			}
 			if r.DryRun {
-				if m, ok := managedFor(r.Path["extId"], r.Path["key"]); ok { // G7.2: a dry run answers as the delete would (a provisioned document is refused)
+				if m, ok := s.managedForCtx(ctx, r.Path["extId"], r.Path["key"]); ok { // G7.2: a dry run answers as the delete would (a provisioned document is refused)
 					if err := s.mDelete(ctx, p, m, r.Path["scope"], r.Path["key"], true); err != nil {
 						return nil, mapErr(err)
 					}
@@ -728,4 +762,33 @@ func (s *Service) Module() httpapi.Module {
 			return nil, nil
 		},
 	}}
+}
+
+// purgeObjects removes the resources (owner and grants) of the typed objects an extension stored in a tenant. Every object key starts with
+// "<extension id>." and holds a colon; the first party documents (dashboards) are purged by type instead.
+func (s *Service) purgeObjects(ctx context.Context, tenantID, ext string) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT key FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND substr(key,1,?)=?`, tenantID, ext, managedOwner, len(ext)+1, ext+".")
+	if err != nil {
+		return err
+	}
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			rows.Close()
+			return err
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, k := range keys {
+		if err := s.acl.Remove(ctx, authz.Ref{Tenant: tenantID, Type: ObjectType, ID: k}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

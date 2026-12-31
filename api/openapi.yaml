@@ -2217,6 +2217,36 @@ paths:
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:G10.1 (typed objects: kinds declared by contributes.objects, docs/INTERFACES.md section 2k)
+  /v1/ext-objects/kinds:
+    get:
+      operationId: extObjectKinds
+      x-nebula-ext-permission: kv
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: The object kinds (contributes.objects) the installed extensions declare, with version, schema and limits. A token bound to an extension sees that extension's kinds only. Writing, reading and deleting one object are the ext-storage operations on the key "<kind id>:<object id>".
+      parameters:
+        - { name: ext, in: query, description: Only the kinds of this extension, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ObjectKind" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/ext-objects/{kind}:
+    parameters:
+      - { name: kind, in: path, required: true, description: "A kind id, the extension id plus a dot and a name", schema: { type: string, maxLength: 64, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+    get:
+      operationId: extObjectList
+      x-nebula-ext-permission: kv
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: The objects of one kind the caller may read. scope user lists the caller's own, scope tenant those shared with the caller and the workspace's; each object is listed only when the authorization engine allows the caller to read it. An extension other than the owner needs kv:read:<owner>.
+      parameters:
+        - { name: scope, in: query, schema: { enum: [user, tenant] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [kind, items], properties: { kind: { type: object, required: [id, version], properties: { id: { type: string }, version: { type: integer } } }, items: { type: array, items: { $ref: "#/components/schemas/ObjectItem" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:X18 (sample data)
   /v1/sampledata/datasets:
     get:
@@ -5793,7 +5823,31 @@ components:
         value: { description: Any JSON document }
         updatedAt: { type: string, format: date-time }
         shared: { type: boolean, description: Readable by extensions holding kv:read:<owner> }
+        kindVersion: { type: integer, readOnly: true, description: "G10.1: the version of the object kind (contributes.objects) the document was last written under; absent for a document that is not a typed object" }
         provisioned: { type: boolean, readOnly: true, description: "A managed document (a dashboard) written by `nebula provision` (an administrator sending X-Nebula-Source: provision, scope tenant). It cannot be sent in a request. A put or delete without a provisioning request answers 409 dashboard_provisioned, also with dryRun." }
+    ObjectKind:
+      type: object
+      required: [id, ext, version, title, maxBytes, maxObjects, schema]
+      properties:
+        id: { type: string }
+        ext: { type: string }
+        version: { type: integer }
+        title: { type: string }
+        description: { type: string }
+        maxBytes: { type: integer, description: The largest serialized object }
+        maxObjects: { type: integer, description: The most objects of the kind in one workspace }
+        schema: { type: object, description: "The closed schema subset: {type: object, properties: {...}, required: [...]}; an undeclared field is always refused" }
+    ObjectItem:
+      type: object
+      required: [id, scope, value, updatedAt, kindVersion]
+      properties:
+        id: { type: string, description: The object id (the key without the kind prefix) }
+        scope: { enum: [user, tenant], description: "user: the caller's own; tenant: shared with the caller or the workspace's" }
+        value: { type: object }
+        updatedAt: { type: string, format: date-time }
+        kindVersion: { type: integer }
+        stale: { type: boolean, description: Written under an older version of the kind than the installed one }
+        provisioned: { type: boolean }
     # >>> schemas:X18
     SampleDataRequest:
       type: object
