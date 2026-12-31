@@ -27,7 +27,7 @@ a:where(:not([class])) { color: var(--nb-link); } /* :where keeps this unlayered
 .nb-crumbs li[data-tp] { display: flex !important; align-items: center; gap: 6px; min-width: 0; }
 .nb-crumbs li[data-tp] > [aria-current] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* X25.p31-1: on a phone the bar has room for about one short word beside the buttons: the name goes on the first line (ellipsis) and the whole marker on the second */
-@media (max-width: 480px) { .nb-crumbs li[data-tp] { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; } .nb-crumbs li[data-tp] > [aria-current] { max-width: 100%; line-height: 1.25; } .nb-crumbs li[data-tp] > .nb-crumb-tp { font-size: 10px; line-height: 1.2; } }
+@media (max-width: 480px) { .nb-crumbs li[data-tp] { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; } .nb-crumbs li[data-tp] > [aria-current] { max-width: 100%; line-height: 1.15; font-size: 12px; white-space: normal; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* X25.p32-5: the name wraps to two lines instead of being cut to five letters */ .nb-crumbs li[data-tp] > .nb-crumb-tp { font-size: 10px; line-height: 1.1; } }
 .nb-crumb-tp { flex: none; color: var(--nb-muted-fg); white-space: nowrap; font-weight: 400; }
 .nb-nav-tp { margin-left: auto; padding: 0 5px; border: 1px solid var(--nb-border); border-radius: 9px; font-size: 10px; line-height: 16px; color: var(--nb-muted-fg); white-space: nowrap; }
 .nb-route-loading { display: grid; gap: 14px; max-width: 40rem; padding-top: 6px; }

@@ -62,6 +62,27 @@ export function addFrameRoute<T extends { extensionId: string }>(routes: Map<str
   return true;
 }
 
+/** X25.p32-1: a permission id in plain words for the consent and script dialogs ("kv" means nothing to a person). Short on purpose; the Extensions screen has the long text. */
+export function plainPermission(p: string): string {
+  const m = /^([a-z][a-z:-]*?)(?::(.{1,120}))?$/.exec(p);
+  const k = m?.[1] ?? "", a = m?.[2];
+  if (p === "kv") return "keep its own small data in this workspace";
+  if (p === "settings") return "read and change its own settings, as you";
+  if (k === "datasource") return a === "*" ? "query all data sources" : `query the data source "${a}"`;
+  if (k === "http" && a) return `call ${a} over the network`;
+  if (k === "secret" && a) return `use the stored secret "${a}"`;
+  if (k === "events" && a) return `listen to "${a}" events`;
+  if (p === "agent:invoke") return "ask the AI assistant to act";
+  if (p === "viz:render") return "see the data shown in panels of its charts";
+  return `use the permission "${p.slice(0, 60)}"`;
+}
+/** The permissions as one plain sentence tail: "keep its own small data in this workspace, and call x over the network". */
+export function plainPermissions(perms: readonly string[]): string {
+  const l = perms.slice(0, 12).map(plainPermission);
+  const more = perms.length > 12 ? ` and ${perms.length - 12} more` : "";
+  return l.length ? l.join(", ") + more : "nothing beyond showing its own page";
+}
+
 /** R175-03: the key of a person's "yes" to run a framed command. It carries the extension's version and a hash of the permissions it holds, so an update or a new grant asks again. */
 export function framedConsentKey(tenant: string, user: string, ext: string, cmd: string, version: string, perms: readonly string[]): string {
   const sorted = [...perms].sort().join(",");

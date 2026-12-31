@@ -1852,8 +1852,8 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] flake-ui-e2e-4: `tests/ui/layout.spec.mjs:34` (X25.22 hover label on the icon rail) failed once in batch 172 at load ~29 and passed alone (168 s). Watch; if it repeats at low load, give the hover a longer wait and find what delays the label.
 - [ ] flake-center-195: p109b saw `tests/ui/center.spec.mjs:195` ("the publisher submits a package...", `gate-result` never shows acme.tool@1.0.0) fail in ui-e2e-2 on its branch, also with its files reverted; it passed in batch 172 on main. Re-check in batch 173; if it fails again find the owner.
 
-- [ ] X25.p32-1 (nit, UX, lane p110a) the first-run consent and the script dialog show the raw permission id "kv"; say it in plain words (what the extension may store); evidence docs/ux/review3/shots/p32-*, video/p32-first-run-consent-390.webm
-- [ ] X25.p32-2 (nit, UX, lane p110a) an idle gap between the "Running" toast going away (~3 s) and the timeout toast (~11 s); keep one toast up while the command runs; evidence video/p32-script-dialog-dark-390.webm
-- [ ] X25.p32-3 (nit, UX, lane p110a) the command title appears twice in the script dialog; show it once
-- [ ] X25.p32-4 (minor, UX, lane p110a) `nebula dashboard validate`: problems with no place print ": :"; the help says "FILE - reads the standard input"; enum errors do not list the allowed values; a duplicate id shows only after other fixes
-- [ ] X25.p32-5 (nit, UX, lane p110a) at 390 the crumb name is cut to about 5 letters; keep more of it or wrap
+- [x] X25.p32-1 (nit, UX, lane p110a) the first-run consent and the script dialog show the raw permission id "kv"; say it in plain words (what the extension may store); evidence docs/ux/review3/shots/p32-*, video/p32-first-run-consent-390.webm
+- [x] X25.p32-2 (nit, UX, lane p110a) an idle gap between the "Running" toast going away (~3 s) and the timeout toast (~11 s); keep one toast up while the command runs; evidence video/p32-script-dialog-dark-390.webm
+- [x] X25.p32-3 (nit, UX, lane p110a) the command title appears twice in the script dialog; show it once
+- [x] X25.p32-4 (minor, UX, lane p110a) `nebula dashboard validate`: problems with no place print ": :"; the help says "FILE - reads the standard input"; enum errors do not list the allowed values; a duplicate id shows only after other fixes
+- [x] X25.p32-5 (nit, UX, lane p110a) at 390 the crumb name is cut to about 5 letters; keep more of it or wrap
