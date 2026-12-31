@@ -355,7 +355,7 @@ export function createHostContext(d: HostDeps): HostContext {
   };
 
   const ui: UiApi = {
-    registerRoute: (def) => { const path = def.path.replace(/\/{2,}/g, "/"); return put(reg.routes, path, { ...def, path, extensionId: id }); }, // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
+    registerRoute: (def) => { const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"); return put(reg.routes, path, { ...def, path, extensionId: id }); }, // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
     registerNav: (item) => put(reg.nav, item.id, { ...item, extensionId: id }),
     registerCommand: (cmd) => put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
     registerPanel: (def) => put(reg.panels, def.id, { ...def, extensionId: id }),
@@ -700,6 +700,19 @@ export function createHostContext(d: HostDeps): HostContext {
       }
     },
   };
+}
+
+/**
+ * The route that answers a path: of all the patterns that match it, the one with the fewest `:param` segments (a literal route beats a parameter route,
+ * whoever registered first), and the first registered among equals (R170-04: `/:a/x.y` cannot shadow `/pages/x.y`).
+ */
+export function bestRoute<T extends { path: string }>(routes: Iterable<T>, path: string): { def: T; params: Record<string, string> } | null {
+  let hit: { def: T; params: Record<string, string> } | null = null;
+  for (const def of routes) {
+    const params = matchRoute(def.path, path);
+    if (params && (!hit || Object.keys(params).length < Object.keys(hit.params).length)) hit = { def, params };
+  }
+  return hit;
 }
 
 /** Matches "/a/:id/b" against a path. Returns params or null. */
