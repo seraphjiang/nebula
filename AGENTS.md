@@ -248,6 +248,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Value and complexity evaluation, roadmap order of X33 to X36 | `docs/EVALUATION-X33-X36.md` |
 | Journey telemetry, replay, AI model extensions (design, X33) | `docs/adr/0003-replay-journey-telemetry-ai-models.md`, `docs/REPLAY.md`, `docs/AI-MODELS.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
+| Dashboard document format: own v2 versus Perses and Grafana JSON, the versioning rule, what stays out (G11.1) | `docs/adr/0012-dashboard-format.md`, `extensions/_shared/src/panel-model.ts`, `core/migrate/dashboards` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/IAC.md`, `docs/DEVDATA.md`, `docs/SAMPLE-DATA.md` |
 | Feedback (screenshot, paste, page context, inbox) | `docs/FEEDBACK.md` |
