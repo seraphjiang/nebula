@@ -45,3 +45,12 @@ tests/harness/fonts/.uuid
 # the worked example of docs/EXTENSION-GUIDE.md is built by the guide's commands
 docs/examples/hello-extension/web/index.js
 docs/examples/hello-extension/web/index.css
+iac/cloudformation/params.txt
+iac/cdk/node_modules/
+iac/cdk/cdk.out/
+iac/terraform/**/.terraform/
+iac/terraform/**/*.tfstate*
+iac/terraform/**/*.tfvars
+!iac/terraform/**/*.tfvars.example
+iac/dist/
+!iac/cdk/bin/

@@ -1,0 +1,148 @@
+{{- $oidcSecret := and .Values.auth.oidc.issuer .Values.auth.oidc.clientSecretRef.name -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "nebula.fullname" . }}
+  labels: {{- include "nebula.labels" . | nindent 4 }}
+spec:
+  # One replica: two servers on one data directory are unsafe. Do not raise this.
+  replicas: 1
+  serviceName: {{ include "nebula.fullname" . }}
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels: {{- include "nebula.selector" . | nindent 6 }}
+  {{- if .Values.persistence.retainOnUninstall }}
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  {{- end }}
+  template:
+    metadata:
+      labels: {{- include "nebula.labels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "nebula.fullname" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare
+          image: "{{ .Values.initImage.repository }}:{{ .Values.initImage.tag }}"
+          # Root, but only to chown the volume and copy the secret into a 0400 file; everything else is dropped.
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, FOWNER, DAC_OVERRIDE]
+            seccompProfile:
+              type: RuntimeDefault
+          command:
+            - sh
+            - -c
+            - |
+              chown 65532:65532 /data && chmod 700 /data
+              {{- if $oidcSecret }}
+              umask 077
+              cp /secret-in/{{ .Values.auth.oidc.clientSecretRef.key }} /secrets/oidc
+              chown 65532:65532 /secrets/oidc && chmod 400 /secrets/oidc
+              {{- end }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: secrets, mountPath: /secrets }
+            {{- if $oidcSecret }}
+            - { name: oidc-in, mountPath: /secret-in, readOnly: true }
+            {{- end }}
+      containers:
+        - name: nebula
+          image: {{ include "nebula.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --auth
+            {{- if .Values.auth.publicUrl }}
+            - --auth-trusted-origins={{ .Values.auth.publicUrl }}
+            {{- end }}
+            {{- if .Values.auth.oidc.issuer }}
+            - --oidc-issuer={{ .Values.auth.oidc.issuer }}
+            - --oidc-client-id={{ .Values.auth.oidc.clientId }}
+            {{- if .Values.auth.publicUrl }}
+            - --oidc-redirect-url={{ .Values.auth.publicUrl }}/auth/oidc/callback
+            {{- end }}
+            {{- if $oidcSecret }}
+            - --oidc-client-secret-file=/secrets/oidc
+            {{- end }}
+            {{- end }}
+          env:
+            - { name: NEBULA_ADDR, value: "0.0.0.0:8210" }
+          ports:
+            - { name: http, containerPort: 8210 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+            - { name: secrets, mountPath: /secrets, readOnly: true }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        - name: secrets
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        {{- if $oidcSecret }}
+        - name: oidc-in
+          secret:
+            secretName: {{ .Values.auth.oidc.clientSecretRef.name }}
+            defaultMode: 0400
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: {{- include "nebula.selector" . | nindent 10 }}
+      spec:
+        accessModes: {{ toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- if .Values.persistence.storageClassName }}
+        storageClassName: {{ .Values.persistence.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
