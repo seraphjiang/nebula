@@ -258,3 +258,43 @@ func TestLoadResolvesFileEntriesNextToTheFile(t *testing.T) {
 		t.Fatalf("%v %+v", err, f)
 	}
 }
+
+// Core runs without any particular extension (extension-first rule, tests/vanilla/guard.test.mjs): the package names no extension id; the id
+// of the extension behind the managed dashboard keys comes from the table in core/server/extkv.
+func TestProvisionPackageNamesNoExtensionID(t *testing.T) {
+	if dashboardsExt() == "" {
+		t.Fatal("the managed key prefix has no owner")
+	}
+	manifests, _ := filepath.Glob(filepath.Join("..", "..", "extensions", "*", "nebula.json"))
+	if len(manifests) < 5 {
+		t.Fatalf("found %d manifests", len(manifests))
+	}
+	var ids []string
+	for _, m := range manifests {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v struct{ ID string }
+		if json.Unmarshal(b, &v) == nil && v.ID != "" {
+			ids = append(ids, v.ID)
+		}
+	}
+	files, _ := filepath.Glob("*.go")
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, _ := os.ReadFile(f)
+		for _, id := range ids {
+			for _, q := range []string{`"` + id + `"`, "`" + id + "`", "/" + id + "/"} {
+				if strings.Contains(string(b), q) {
+					t.Errorf("%s names the extension %s", f, id)
+				}
+			}
+		}
+	}
+	if !strings.HasPrefix(dashPath("x"), "/v1/ext-storage/") || strings.Contains(dashPath("x"), "//") {
+		t.Fatalf("path: %s", dashPath("x"))
+	}
+}
