@@ -1,10 +1,11 @@
 package workflow
 
 import (
+	"errors"
 	"fmt"
-	"math"
-	"sort"
 	"strings"
+
+	"nebula.dev/nebula/core/server/frameops"
 )
 
 // Frame sets as steps see them: generic JSON values (maps and lists), so expressions can walk them. A table is the row view the
@@ -165,366 +166,49 @@ func frameOutput(frames []any) map[string]any {
 	return map[string]any{"frames": frames, "rows": float64(rows), "last": last}
 }
 
-// transform applies one operation. args are already rendered.
+// wfEval is the workflow expression language as the frameops Evaluator.
+type wfEval struct{}
+
+func (wfEval) Bool(expr string, row map[string]any) (bool, error) {
+	ok, err := EvalBool(expr, Env{Root: map[string]any{"row": row}})
+	if err != nil {
+		return false, errors.New(errText(err))
+	}
+	return ok, nil
+}
+
+func (wfEval) Value(expr string, row map[string]any) (any, error) {
+	v, err := Eval(expr, Env{Root: map[string]any{"row": row}})
+	if err != nil {
+		return nil, errors.New(errText(err))
+	}
+	return v, nil
+}
+
+func toOps(t *table) *frameops.Table {
+	return &frameops.Table{Cols: t.cols, Types: t.types, Rows: t.rows}
+}
+
+// transform applies one operation through the shared operator package (core/server/frameops), which enforces the row and cell caps.
+// args are already rendered.
 func transform(op string, ins []*table, args map[string]any, maxRows int) (*table, error) {
-	if len(ins) == 0 {
-		return nil, &stepErr{Class: ClassInvalid, Message: "a transform needs an input"}
+	ops := make([]*frameops.Table, len(ins))
+	for i, t := range ins {
+		ops[i] = toOps(t)
 	}
-	bad := func(msg string) error { return &stepErr{Class: ClassInvalid, Message: op + ": " + msg} }
-	strs := func(k string) []string {
-		var out []string
-		switch x := args[k].(type) {
-		case []any:
-			for _, e := range x {
-				if s, ok := e.(string); ok {
-					out = append(out, s)
-				}
+	out, err := frameops.Apply(op, ops, args, wfEval{}, frameops.Limits{MaxRows: maxRows})
+	if err != nil {
+		var fe *frameops.Error
+		if errors.As(err, &fe) {
+			class := ClassInvalid
+			if fe.Kind == frameops.KindLimit {
+				class = ClassLimit
 			}
-		case string:
-			out = []string{x}
+			return nil, &stepErr{Class: class, Message: fe.Msg}
 		}
-		return out
+		return nil, err
 	}
-	in := ins[0]
-	switch op {
-	case "union":
-		out := &table{}
-		for _, t := range ins {
-			for i, c := range t.cols {
-				if out.colIndex(c) < 0 {
-					out.cols = append(out.cols, c)
-					out.types = append(out.types, t.types[i])
-				}
-			}
-		}
-		for _, t := range ins {
-			for _, row := range t.rows {
-				nr := make([]any, len(out.cols))
-				for i, c := range t.cols {
-					nr[out.colIndex(c)] = row[i]
-				}
-				out.rows = append(out.rows, nr)
-				if len(out.rows) > maxRows {
-					return nil, &stepErr{Class: ClassLimit, Message: "the union has too many rows"}
-				}
-			}
-		}
-		return out, nil
-	case "join":
-		if len(ins) != 2 {
-			return nil, bad("a join needs two inputs")
-		}
-		on := strs("on")
-		if len(on) == 0 {
-			return nil, bad("name the columns to join on (args.on)")
-		}
-		l, r := ins[0], ins[1]
-		li, ri := make([]int, len(on)), make([]int, len(on))
-		for i, c := range on {
-			li[i], ri[i] = l.colIndex(c), r.colIndex(c)
-			if li[i] < 0 || ri[i] < 0 {
-				return nil, bad("a join column is missing")
-			}
-		}
-		left := args["kind"] == "left"
-		idx := map[string][][]any{}
-		for _, row := range r.rows {
-			idx[joinKey(row, ri)] = append(idx[joinKey(row, ri)], row)
-		}
-		out := &table{cols: append([]string{}, l.cols...), types: append([]string{}, l.types...)}
-		var extra []int
-		for i, c := range r.cols {
-			if !contains(on, c) {
-				name := c
-				if out.colIndex(name) >= 0 {
-					name = c + "_right"
-				}
-				out.cols = append(out.cols, name)
-				out.types = append(out.types, r.types[i])
-				extra = append(extra, i)
-			}
-		}
-		for _, lr := range l.rows {
-			ms := idx[joinKey(lr, li)]
-			if len(ms) == 0 && left {
-				nr := append(append([]any{}, lr...), make([]any, len(extra))...)
-				out.rows = append(out.rows, nr)
-			}
-			for _, m := range ms {
-				nr := append([]any{}, lr...)
-				for _, e := range extra {
-					nr = append(nr, m[e])
-				}
-				out.rows = append(out.rows, nr)
-				if len(out.rows) > maxRows {
-					return nil, &stepErr{Class: ClassLimit, Message: "the join has too many rows"}
-				}
-			}
-		}
-		return out, nil
-	case "project":
-		cols := strs("columns")
-		if len(cols) == 0 {
-			return nil, bad("name the columns to keep (args.columns)")
-		}
-		out := &table{}
-		var src []int
-		for _, c := range cols {
-			i := in.colIndex(c)
-			if i < 0 {
-				return nil, bad("a column is missing")
-			}
-			src = append(src, i)
-			out.cols, out.types = append(out.cols, c), append(out.types, in.types[i])
-		}
-		for _, row := range in.rows {
-			nr := make([]any, len(src))
-			for j, i := range src {
-				nr[j] = row[i]
-			}
-			out.rows = append(out.rows, nr)
-		}
-		return out, nil
-	case "filter":
-		where, _ := args["where"].(string)
-		if where == "" {
-			return nil, bad("give a condition (args.where)")
-		}
-		out := &table{cols: in.cols, types: in.types}
-		for _, row := range in.rows {
-			ok, err := EvalBool(where, Env{Root: map[string]any{"row": rowMap(in, row)}})
-			if err != nil {
-				return nil, &stepErr{Class: ClassInvalid, Message: "filter: " + errText(err)}
-			}
-			if ok {
-				out.rows = append(out.rows, row)
-			}
-		}
-		return out, nil
-	case "derive":
-		name, _ := args["as"].(string)
-		ex, _ := args["expr"].(string)
-		if name == "" || ex == "" {
-			return nil, bad("give a column name and an expression (args.as, args.expr)")
-		}
-		out := &table{cols: append(append([]string{}, in.cols...), name), types: append(append([]string{}, in.types...), "json")}
-		for _, row := range in.rows {
-			v, err := Eval(ex, Env{Root: map[string]any{"row": rowMap(in, row)}})
-			if err != nil {
-				return nil, &stepErr{Class: ClassInvalid, Message: "derive: " + errText(err)}
-			}
-			out.rows = append(out.rows, append(append([]any{}, row...), v))
-		}
-		if len(out.rows) > 0 {
-			if _, ok := out.rows[0][len(in.cols)].(float64); ok {
-				out.types[len(in.cols)] = "number"
-			} else if _, ok := out.rows[0][len(in.cols)].(string); ok {
-				out.types[len(in.cols)] = "string"
-			}
-		}
-		return out, nil
-	case "sort":
-		by := strs("by")
-		if len(by) == 0 {
-			return nil, bad("name the columns to sort by (args.by)")
-		}
-		desc := args["desc"] == true
-		var idx []int
-		for _, c := range by {
-			i := in.colIndex(c)
-			if i < 0 {
-				return nil, bad("a column is missing")
-			}
-			idx = append(idx, i)
-		}
-		out := &table{cols: in.cols, types: in.types, rows: append([][]any{}, in.rows...)}
-		sort.SliceStable(out.rows, func(a, b int) bool {
-			for _, i := range idx {
-				c := compareVals(out.rows[a][i], out.rows[b][i])
-				if c != 0 {
-					return (c < 0) != desc
-				}
-			}
-			return false
-		})
-		return out, nil
-	case "limit":
-		n, ok := args["rows"].(float64)
-		if !ok || n < 0 {
-			return nil, bad("give the number of rows (args.rows)")
-		}
-		out := &table{cols: in.cols, types: in.types, rows: in.rows}
-		if int(n) < len(out.rows) {
-			out.rows = out.rows[:int(n)]
-		}
-		return out, nil
-	case "rename":
-		m, _ := args["map"].(map[string]any)
-		if len(m) == 0 {
-			return nil, bad("give the new names (args.map)")
-		}
-		out := &table{cols: append([]string{}, in.cols...), types: in.types, rows: in.rows}
-		for i, c := range out.cols {
-			if nn, ok := m[c].(string); ok {
-				out.cols[i] = nn
-			}
-		}
-		return out, nil
-	case "aggregate":
-		by := strs("by")
-		aggs, _ := args["aggregations"].([]any)
-		if len(aggs) == 0 {
-			return nil, bad("give the aggregations (args.aggregations)")
-		}
-		var bi []int
-		for _, c := range by {
-			i := in.colIndex(c)
-			if i < 0 {
-				return nil, bad("a column is missing")
-			}
-			bi = append(bi, i)
-		}
-		type spec struct {
-			col int
-			fn  string
-			as  string
-		}
-		var specs []spec
-		out := &table{}
-		for _, i := range bi {
-			out.cols, out.types = append(out.cols, in.cols[i]), append(out.types, in.types[i])
-		}
-		for _, a := range aggs {
-			am, _ := a.(map[string]any)
-			fn, _ := am["fn"].(string)
-			col, _ := am["col"].(string)
-			as, _ := am["as"].(string)
-			ci := -1
-			if fn != "count" {
-				if ci = in.colIndex(col); ci < 0 {
-					return nil, bad("an aggregation column is missing")
-				}
-			}
-			switch fn {
-			case "count", "sum", "min", "max", "avg":
-			default:
-				return nil, bad("fn is count, sum, min, max or avg")
-			}
-			if as == "" {
-				as = fn
-				if col != "" {
-					as = fn + "_" + col
-				}
-			}
-			specs = append(specs, spec{ci, fn, as})
-			out.cols, out.types = append(out.cols, as), append(out.types, "number")
-		}
-		type acc struct {
-			key  []any
-			n    float64
-			sum  []float64
-			min  []float64
-			max  []float64
-			seen []bool
-		}
-		groups := map[string]*acc{}
-		var order []string
-		for _, row := range in.rows {
-			k := joinKey(row, bi)
-			g := groups[k]
-			if g == nil {
-				g = &acc{sum: make([]float64, len(specs)), min: make([]float64, len(specs)), max: make([]float64, len(specs)), seen: make([]bool, len(specs))}
-				for _, i := range bi {
-					g.key = append(g.key, row[i])
-				}
-				groups[k] = g
-				order = append(order, k)
-			}
-			g.n++
-			for si, sp := range specs {
-				if sp.col < 0 {
-					continue
-				}
-				f, ok := row[sp.col].(float64)
-				if !ok {
-					continue
-				}
-				g.sum[si] += f
-				if !g.seen[si] || f < g.min[si] {
-					g.min[si] = f
-				}
-				if !g.seen[si] || f > g.max[si] {
-					g.max[si] = f
-				}
-				g.seen[si] = true
-			}
-		}
-		for _, k := range order {
-			g := groups[k]
-			nr := append([]any{}, g.key...)
-			for si, sp := range specs {
-				switch sp.fn {
-				case "count":
-					nr = append(nr, g.n)
-				case "sum":
-					nr = append(nr, g.sum[si])
-				case "min":
-					nr = append(nr, g.min[si])
-				case "max":
-					nr = append(nr, g.max[si])
-				case "avg":
-					if g.n > 0 {
-						nr = append(nr, g.sum[si]/g.n)
-					} else {
-						nr = append(nr, nil)
-					}
-				}
-			}
-			out.rows = append(out.rows, nr)
-		}
-		return out, nil
-	}
-	return nil, bad("unknown operation")
-}
-
-func rowMap(t *table, row []any) map[string]any {
-	m := make(map[string]any, len(t.cols))
-	for i, c := range t.cols {
-		m[c] = row[i]
-	}
-	return m
-}
-
-func joinKey(row []any, idx []int) string {
-	var sb strings.Builder
-	for _, i := range idx {
-		sb.WriteString(fmt.Sprintf("%T:%v\x00", row[i], row[i]))
-	}
-	return sb.String()
-}
-
-func contains(l []string, s string) bool {
-	for _, e := range l {
-		if e == s {
-			return true
-		}
-	}
-	return false
-}
-
-func compareVals(a, b any) int {
-	af, aok := a.(float64)
-	bf, bok := b.(float64)
-	if aok && bok {
-		switch {
-		case af < bf || math.IsNaN(bf):
-			return -1
-		case af > bf:
-			return 1
-		}
-		return 0
-	}
-	return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+	return &table{cols: out.Cols, types: out.Types, rows: out.Rows}, nil
 }
 
 func errText(err error) string {
