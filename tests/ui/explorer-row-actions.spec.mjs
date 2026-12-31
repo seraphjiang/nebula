@@ -52,4 +52,15 @@ test.describe("Explorer row actions (explorer.row-actions)", () => {
     await expect(page.getByTestId("row-actions-0")).toHaveCount(1);
     await context.close();
   });
+
+  test("R165-01: the shell refuses a path with a dot segment (also encoded), a backslash or a leading //, and the address does not change", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/explorer");
+    await page.getByTestId("explorer").waitFor();
+    const before = await page.evaluate(() => location.pathname + location.search);
+    for (const path of ["/..//evil.example", "/a/%2e%2e//e.com", "/a/%2E%2e/b", "/a/./b", "/a/..", "/a\\b", "//evil.example", "evil"]) {
+      expect((await runCommand(page, "nav.go", { path })).ok, path).toBe(false);
+      expect(await page.evaluate(() => location.pathname + location.search), path).toBe(before);
+    }
+    await context.close();
+  });
 });
