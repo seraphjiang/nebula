@@ -398,6 +398,9 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 		if r.Header.Get("X-Nebula-Source") == "automation" {
 			ctx = tenant.WithSource(ctx, "automation") // audit label only, see tenant.WithSource
 		}
+		if authed && p.ExtID == "" && r.Header.Get("X-Nebula-Source") == "provision" && p.HasScope("admin") {
+			ctx = tenant.WithProvisioning(ctx) // G7.2: the one way to create, change or delete a provisioned object; ignored for everyone else
+		}
 		if authed && p.ExtID != "" {
 			// S-003/S-034: the extension id comes from the verified token. A header that names another extension is a forgery.
 			if x := r.Header.Get("X-Nebula-Ext"); x != "" && x != p.ExtID {

@@ -131,6 +131,12 @@ func (e *provEnv) run(tokenFile, file string, extra ...string) (int, string, str
 
 func (e *provEnv) api(method, path, token string, body any) (int, map[string]any) {
 	e.t.Helper()
+	return e.apiH(method, path, token, body)
+}
+
+// apiH is api with extra request headers (name, value pairs).
+func (e *provEnv) apiH(method, path, token string, body any, hdr ...string) (int, map[string]any) {
+	e.t.Helper()
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -139,6 +145,9 @@ func (e *provEnv) api(method, path, token string, body any) (int, map[string]any
 	r, _ := http.NewRequest(method, "http://"+e.addr+"/nb"+path, rd)
 	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("Content-Type", "application/json")
+	for i := 0; i+1 < len(hdr); i += 2 {
+		r.Header.Set(hdr[i], hdr[i+1])
+	}
 	resp, err := http.DefaultClient.Do(r)
 	if err != nil {
 		e.t.Fatal(err)
@@ -190,6 +199,17 @@ func TestProvisionEndToEnd(t *testing.T) {
 	}
 	if b, _ := json.Marshal(ds); strings.Contains(string(b), "super-secret") {
 		t.Fatal("the secret came back from the API")
+	}
+	// G7.2: what provisioning created is marked, and an ordinary change or delete is refused with a plain error naming the file
+	dsID := items[0].(map[string]any)["id"].(string)
+	if items[0].(map[string]any)["provisioned"] != true {
+		t.Fatalf("the provisioned datasource is not marked: %v", items[0])
+	}
+	if c, m := e.api("PATCH", "/v1/datasources/"+dsID, "dev-admin", map[string]any{"name": "renamed"}); c != 409 || m["code"] != "datasource_provisioned" || !strings.Contains(toJSON(m), "provisioning file") {
+		t.Fatalf("ordinary edit of a provisioned datasource: %d %v", c, m)
+	}
+	if c, m := e.api("DELETE", "/v1/datasources/"+dsID, "dev-admin", nil); c != 409 || m["code"] != "datasource_provisioned" {
+		t.Fatalf("ordinary delete of a provisioned datasource: %d %v", c, m)
 	}
 
 	// second run is a no-op, also with the datasource secrets untouched

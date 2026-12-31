@@ -4634,6 +4634,7 @@ components:
         config: { type: object, additionalProperties: true, description: Non-secret settings. Secrets are never returned. }
         createdAt: { type: string, format: date-time }
         credentialsDropped: { type: boolean, description: "Only on the answer to an update that changed the connection target and sent no new credentials: the stored credentials were removed (they are bound to the target they were given for)." }
+        provisioned: { type: boolean, readOnly: true, description: "True when `nebula provision` created or took over this datasource. It cannot be sent in a request. An update or delete without a provisioning request answers 409 datasource_provisioned; change it in the provisioning file instead. Only an administrator sending X-Nebula-Source: provision can change or delete it." }
     DatasourceCreate:
       type: object
       required: [name, type]
@@ -5792,6 +5793,7 @@ components:
         value: { description: Any JSON document }
         updatedAt: { type: string, format: date-time }
         shared: { type: boolean, description: Readable by extensions holding kv:read:<owner> }
+        provisioned: { type: boolean, readOnly: true, description: "A managed document (a dashboard) written by `nebula provision` (an administrator sending X-Nebula-Source: provision, scope tenant). It cannot be sent in a request. A put or delete without a provisioning request answers 409 dashboard_provisioned, also with dryRun." }
     # >>> schemas:X18
     SampleDataRequest:
       type: object

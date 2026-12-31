@@ -50,13 +50,30 @@ func TestProvisionDashboards(t *testing.T) {
 		t.Fatalf("rerun: %d\n%s", code, so)
 	}
 
-	// a person saves it (updatedAt appears): still no change
+	// G7.2: the document is marked, and an ordinary save or delete by the administrator is refused (also as a dry run); the answer names the file
+	if _, m := e.stored("dev-admin", "tenant", "ops"); m["provisioned"] != true {
+		t.Fatalf("the provisioned dashboard is not marked: %v", m)
+	}
 	var doc map[string]any
 	_ = json.Unmarshal([]byte(provDash), &doc)
 	doc["updatedAt"] = "2026-01-02T03:04:05Z"
-	if c, m := e.api("PUT", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:ops", "dev-admin", map[string]any{"value": doc}); c != 200 {
+	for _, q := range []string{"", "?dryRun=true"} {
+		if c, m := e.api("PUT", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:ops"+q, "dev-admin", map[string]any{"value": doc}); c != 409 || m["code"] != "dashboard_provisioned" || !strings.Contains(toJSON(m), "provisioning file") {
+			t.Fatalf("ordinary save%s: %d %v", q, c, m)
+		}
+		if c, m := e.api("DELETE", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:ops"+q, "dev-admin", nil); c != 409 || m["code"] != "dashboard_provisioned" {
+			t.Fatalf("ordinary delete%s: %d %v", q, c, m)
+		}
+	}
+	// a person who is not an administrator gains nothing from the header
+	if c, _ := e.apiH("PUT", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:ops", "dev-user", map[string]any{"value": doc}, "X-Nebula-Source", "provision"); c != 403 {
+		t.Fatalf("header from a reader: %d", c)
+	}
+	// a request marked as provisioning by an administrator is the way to change it by hand (a person's save in the editor never is)
+	if c, m := e.apiH("PUT", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:ops", "dev-admin", map[string]any{"value": doc}, "X-Nebula-Source", "provision"); c != 200 {
 		t.Fatalf("put: %d %v", c, m)
 	}
+	// (updatedAt appears): still no change
 	if code, so, _ = e.run(e.admin, f); code != 0 || !strings.Contains(so, "no changes") {
 		t.Fatalf("updatedAt made a difference: %d\n%s", code, so)
 	}
@@ -83,6 +100,14 @@ func TestProvisionDashboards(t *testing.T) {
 	}
 	if code, so, se = e.run(e.admin, e.file("version: 1\ndashboards:\n  - {file: ex.json}\n")); code != 0 || !strings.Contains(so, "applied dashboard exported") {
 		t.Fatalf("file entry: %d\n%s\n%s", code, so, se)
+	}
+
+	// releasing one by hand: an administrator's request marked as provisioning may delete it (the documented way out when it left the file)
+	if c, _ := e.apiH("DELETE", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:exported", "dev-admin", nil, "X-Nebula-Source", "provision"); c != 204 {
+		t.Fatalf("delete as provisioning: %d", c)
+	}
+	if c, _ := e.stored("dev-admin", "tenant", "exported"); c != 404 {
+		t.Fatalf("still stored: %d", c)
 	}
 
 	// a token without the admin scope is refused before anything is read
