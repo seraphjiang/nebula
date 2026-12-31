@@ -1870,3 +1870,45 @@ None against pass 23.
 4. A loading panel says it is loading (X25.p24-5).
 5. Raise `audit.checkpoint_late`, `store.source_unreachable` and `notify.channel_no_recipients` on a server that allows it, and walk them the way chain_broken was walked this pass.
 6. Zero serious axe, ratchet holds.
+
+## Pass 25 (2026-12-31)
+
+Merged main (p77a, SigV4 sample data work), built, own server on a free port (auth on, center on, `NEBULA_NOTIFY_THIRD_PARTY=1`, notify-email installed), fake OpenSearch for sample data. Never the live address.
+
+### Method and limits
+
+- Full `ux-metrics` run (74 screens, 78 task runs): one task failed (`add-panel:controls (viz-controls)@1440`, Apply wait timed out while another agent's batch ran); rerun alone passes, so it is load flake, not a regression.
+- Not done this pass: the axe sweep, the density ratchet run, and the tokens Loading and Add channel checks (p24-5, p24-7) and a Resolved notice (p24-6). Stated plainly, they are open for verification, not closed.
+- `store.source_unreachable` and `store.version_blocked` need a live center subscription failing three refreshes or a registry offering a blocked version; not reachable cheaply, not walked, not mocked.
+
+### Metrics against pass 24
+
+Identical: median content 0.25 at 1440 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18. No moved screens.
+
+### Closed since pass 24 (verified)
+
+- p24-1 cold deep link: an 8 ms poller found 0 "Page not found" frames on /alerting, /access, /, /settings, /notices; the control on a real 404 caught 403. Closed.
+- p24-2 Explorer source down: "logs did not answer / The connection was refused. Check the address and the port. / Your search is kept." with Try again and Open data sources. Closed. `shots/p25-01-explorer-down.jpg`, `video/p25-explorer-down.webm`.
+- p24-3 data source sentences: list rows read as plain sentences, no "upstream:" or "blocked:" prefix, no config key; the metadata address reads "not allowed. Ask the person who runs this server." Closed. `shots/p25-02-ds-list.jpg`.
+- p24-4 See details: opens Settings > Workspace > Security. Closed. `shots/p25-03-notice-details.jpg`, `video/p25-notices-see-details.webm`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p25-1 | minor | Sample data into a SigV4 (aoss) source: a failed job says "That item could not be found. It may have been removed." for what is a 404 on creating the index, with the real cause only under Details ("create otel-logs-nebula-sample: HTTP 404"). The headline sends the person looking for a removed item, not at the write. My fake OpenSearch has no PUT route, so the 404 is mine, but the sentence for any failed index create is wrong in the same way. The SigV4 path itself reached the write step (source accepted, "The same data source" offered as Write credential, no "authType not supported" error). A full successful install was not shown. | `shots/p25-05-sample-aoss-result.jpg`, `video/p25-sample-data-sigv4.webm` |
+| X25.p25-2 | minor | After the tampered audit row was restored, Security still showed Broken and /healthz stayed degraded, so no notice reached Resolved. Possibly latched until restart; I did not verify that. If latched, the screen should say a restart or an explicit acknowledge is needed. | `shots/p25-04-security-broken.jpg` |
+| X25.p25-3 | nit | Removing a person whose address is used in an alert route "Mail to": the dialog says "There is nothing stored about them to erase or hand over", the route keeps the address, and `notify.channel_no_recipients` never raised (route addresses are free text). The dialog could say routes may still mail them. | `shots/p25-06-route-saved.jpg`, `shots/p25-07-notices-norecip.jpg`, `video/p25-route-recipient.webm` |
+| X25.p25-4 | nit | Sample data preselects the metrics dataset for an OpenSearch source (unverified that this is wrong for aoss). | none |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 26
+
+1. A failed sample-data job names the write that failed in the headline (X25.p25-1).
+2. A broken audit state either resolves or says what clears it (X25.p25-2).
+3. Verify p24-5 (tokens Loading text), p24-6 (resolved notice wording), p24-7 (Add channel message).
+4. Walk store.source_unreachable, store.version_blocked and notify.channel_no_recipients on a drill setup.
+5. Zero serious axe, ratchet holds.
