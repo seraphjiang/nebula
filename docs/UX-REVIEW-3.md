@@ -2082,3 +2082,43 @@ None.
 1. A stopped or failed framed page says what happened in plain words and what to do (X25.p29-1).
 2. Walk the three still unseen notice kinds with an operator-configured center, and check their See details land on the right tab (X25.p29-2).
 3. Zero serious axe, ratchet holds.
+
+## Pass 30 (2026-12-31)
+
+Merged main (98c14e11: p100a when gates, p100b name authority, p100c third-party marker, plain frame wording, notice tab links), rebuilt shell and extension bundles (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port with scan mode warn (so the hostile fixture installs). Fixtures: `page-sbx-benign`, `page-sbx-hostile`, `when-demo` from the repo and a long-named reviewer fixture outside it. Never the live address.
+
+### Method and limits
+
+- Third-party marker walked on the framed page: nav, top bar title, document title, command palette. Stopped framed page walked with the hostile fixture, dark at 390.
+- `when` walked with the `when-demo` fixture as `first-admin` and as `viewer-one`: nav entries on several routes and the top bar button. The command `when` (palette hides and shows commands) I could not confirm: palette searches for "shown" and "never" returned only other, unrelated actions, so I do not know whether the fixture's commands are registered in this build; not verified.
+- Notices of the store kinds still not raised (they need an operator-configured center); their links were checked by opening the pages they point to.
+
+### Metrics against pass 29
+
+Median content 0.25 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18: unchanged. Task run: 75 runs, 0 failed. Sweep: 104 loads (light and dark, 1440 and 390, with the framed pages and a when page), 0 serious, 0 sideways scroll. The only bad responses are the hostile fixture's own forbidden storage calls.
+
+### Closed since pass 29 (verified)
+
+- X25.p29-1 plain wording: a stopped framed page now says "<name> did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved. Reload the page to try again. If it keeps happening, tell the person who installed it." No developer words; the bar stays above it. `shots/p30-01-h-dark-390.jpg`, `video/p30-framed-stopped-390.webm`.
+- X25.p29-2 notice tab links: the server now links to `/admin/extensions?tab=store` (source unreachable) and `/admin/extensions?tab=revocations` (version blocked); opening each selects that tab. (Read from `core/server/extstore/revoke_tenant.go` and opened by hand; the notices themselves were not raised.)
+- R171-05 third-party marker: document title "Framed page (third-party) · Nebula", top bar "Framed page (third-party)", palette rows "Framed page (third-party)" and "Hostile framed page (third-party)", nav accessible names ", third-party page". `shots/p30-02-pal-b-light-1440.jpg`.
+- p100a `when` on nav and top bar: as admin the nav shows "When admin" and "When always" and hides "When viewer"; as viewer-one it shows "When always" and "When viewer" and hides "When admin"; "When here" appears only on its own route; the "When button" in the top bar appears only on /when-always (1 there, 0 elsewhere). `video/p30-when-viewer.webm`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p30-1 | minor | A viewer who opens a route whose nav entry is hidden by `when` (`/when-admin`) gets a top bar that says "Not found" while the page body renders "Page /when-admin". Two answers on one screen: either the page is allowed (then the title should be its own) or it is not (then the body should not show). | `shots/p30-03-when-admin-viewer.jpg`, `video/p30-when-viewer.webm` |
+| X25.p30-2 | nit | In the sidebar the third-party mark is only an icon (layers) and the accessible name; no word, and a long title is cut at the sidebar edge ("A long page title for a narrow pho"), so the mark and the end of the name are not visible there. At 390 the top bar title is cut to "Hostile..." and loses "(third-party)" (the bar below carries it). | `shots/p30-04-when-viewer-one.jpg`, `shots/p30-01-h-dark-390.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 31
+
+1. A route hidden by `when` has one answer on screen (X25.p30-1).
+2. Third-party mark visible in words or a badge in the nav and at 390 in the title (X25.p30-2).
+3. Verify the command `when` in the palette (hide and show), with a fixture whose commands are registered.
+4. Walk the three unseen notice kinds with an operator-configured center.
+5. Zero serious axe, ratchet holds.
