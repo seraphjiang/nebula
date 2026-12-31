@@ -50,9 +50,9 @@ type Claims struct {
 	// Perms are the extension permissions the token holds (X32.2c): the tenant's grants, narrowed to what the shell asked for. The server lets
 	// the token call only operations whose x-nebula-ext-permission is one of them.
 	Perms []string `json:"p"`
-	Iat    int64    `json:"i"`
-	Exp    int64    `json:"x"`
-	ID     string   `json:"j"`
+	Iat   int64    `json:"i"`
+	Exp   int64    `json:"x"`
+	ID    string   `json:"j"`
 }
 
 var (
