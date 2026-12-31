@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"nebula.dev/nebula/core/server/dashformat"
+	"nebula.dev/nebula/core/server/extkv"
 )
 
 // Dashboards (G7.1). An entry of `dashboards:` is the Nebula dashboard document (schema version 2, docs/adr/0012-dashboard-format.md) written inline, or
@@ -28,7 +29,6 @@ import (
 const (
 	// dashboardsExt and dashboardsScope say where a provisioned dashboard lives: the managed key dashboards:<id> of the Dashboards extension, as a
 	// workspace document (everyone reads, admins change), because the token of a provisioning run belongs to no person whose private space it could be.
-	dashboardsExt   = "nebula.dashboards"
 	dashboardsScope = "tenant"
 	dashboardsKey   = "dashboards:"
 
@@ -224,13 +224,23 @@ type storedItem struct {
 	Value json.RawMessage `json:"value"`
 }
 
+// dashboardsExt is the extension that owns the managed key prefix. Core never names an extension id (tests/vanilla/guard.test.mjs): it asks the
+// one table that knows, in core/server/extkv.
+func dashboardsExt() string {
+	ext, _ := extkv.ManagedExtFor(dashboardsKey)
+	return ext
+}
+
 func dashPath(id string) string {
-	return "/v1/ext-storage/" + dashboardsExt + "/" + dashboardsScope + "/" + url.PathEscape(dashboardsKey+id)
+	return "/v1/ext-storage/" + dashboardsExt() + "/" + dashboardsScope + "/" + url.PathEscape(dashboardsKey+id)
 }
 
 // planDashboard compares one dashboard with the server. The server is asked (GET) what is stored, and for a change the write is rehearsed with
 // dryRun, so a refusal (a document the token may not change, a full store) is found while planning, before anything is written.
 func (c *Client) planDashboard(ctx context.Context, d Dashboard) (Step, error) {
+	if dashboardsExt() == "" {
+		return Step{}, errors.New("this build has no managed dashboard storage to write to")
+	}
 	var cur storedItem
 	err := c.Do(ctx, "GET", dashPath(d.ID), nil, nil, &cur)
 	var ae *APIError

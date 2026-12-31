@@ -37,6 +37,17 @@ type ManagedKey struct {
 
 var managedKeys = []ManagedKey{{Ext: "nebula.dashboards", Prefix: "dashboards:", Type: "nebula.dashboards.dashboard"}}
 
+// ManagedExtFor names the extension that owns the managed documents whose keys start with prefix (for example "dashboards:"). Callers outside
+// this package (the provisioning client) look the extension up here instead of naming it, so this table stays the only place core knows it.
+func ManagedExtFor(prefix string) (string, bool) {
+	for _, m := range managedKeys {
+		if m.Prefix == prefix {
+			return m.Ext, true
+		}
+	}
+	return "", false
+}
+
 // ManagedTypes are the resource types the managed keys need registered in the engine.
 func ManagedTypes() []authz.TypeDef {
 	var out []authz.TypeDef
