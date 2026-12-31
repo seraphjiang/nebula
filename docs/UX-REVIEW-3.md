@@ -1764,3 +1764,53 @@ None in product behaviour against pass 21. X25.p22-3 replaces the p21-2 wording 
 3. The brand-new administrator is told to make a group, not that none is shared (X25.p22-4).
 4. An administrator can see the state of the audit log and the notices they would have missed, in the product (X25.p22-5, p22-6).
 5. Zero serious axe, clean console, ratchet holds, first-run at least 12% at 1440.
+
+## Pass 23 (2026-12-31)
+
+### Method and limits
+
+Build: main c9efd79a plus b815fd77 (p63a and p67a), merged into this worktree and built here, run as my own real server (test mode off, auth on, fake data, Alerting installed and default-on). **I did not walk the live test site (build e0614457).** The standing rule for this review is never to touch 127.0.0.1:8210, I hold no sign-in for it, and the live site holds real data; the first-time Alerting path below was walked on my own server with the same installed state. Walked at 1440 light, 1440 dark and 390 (the sweep covers 21 routes in both schemes at both widths). One or two browser contexts at a time.
+
+To get a broken audit log I edited a row in my own server's `audit.db` (my own throwaway data directory) and pressed Check now. Not reachable: the notices for `store.source_unreachable`, `store.version_blocked` and `notify.channel_no_recipients` (no channel extension and no registry to break on this server), so the bell with an unread count and a notice list with rows were not seen.
+
+### Metrics against pass 22
+
+| Measure | Pass 22 | Pass 23 |
+|---|---|---|
+| Median content ratio (74 screens) | 38% | 38%, no screen moved 3 points |
+| Task steps, median (75 runs) | 2 | 2, none changed |
+| Task time, median | 318 ms | 318 ms |
+| Smallest target at 390 | 40 px | 40 px |
+| Sweep, 84 loads | 0 axe, no sideways scroll | 0 axe, no sideways scroll, one console error (X25.p23-5) |
+| Task failures | 1 (markdown panel, load) | 1 again: add-panel:markdown (viz-text) times out on "Apply" in the full run, passes on its own rerun (X25.p23-7) |
+
+### Findings (ranked)
+
+| Id | Severity | Rank | Where | What a user experiences | Evidence |
+|---|---|---|---|---|---|
+| X25.p23-1 | **major** | 1 | Notices page, bell, Settings > Workspace > Security | With the audit log broken, Settings says "Security: Broken. row 4 was changed after it was written ..." and Home shows a red banner "The audit log chain is broken", but the Notices page (and the bell, no badge) says "No notices. Nothing needs your attention. A broken audit log, a source that cannot be reached or a blocked extension version will show up here." The page that promises to hold exactly this says the opposite. Check now raises the Security row and the Home banner but not a notice; I did not test whether the scheduled or start-up check does. | shots/p23-01-security-broken.jpg, shots/p23-02-home-notice.jpg, shots/p23-03-notices-list.jpg, video/p23-audit-broken-notices-empty.webm |
+| X25.p23-2 | minor | 2 | Security row and Home banner copy | The sentences run together: "row 4 was changed after it was written Treat the log as altered and tell the person who runs this server." and, in the Home banner, "...after it was written Treat the log as altered." (no stop). | shots/p23-01-security-broken.jpg, shots/p23-02-home-notice.jpg |
+| X25.p23-3 | minor (gap) | 3 | Access, a person whose sign-in is locked | The sign-in screen tells the person to ask an administrator to unlock the account, but the administrator's person panel shows nothing about the lock and has no Unlock action. Unlocking exists only as `nebula auth unlock` on the server and `POST /v1/auth/users/{id}/unlock`. | shots/p23-06-person-locked.jpg |
+| X25.p23-4 | minor | 4 | Alerting and the identity wizard with no data source | Alerting says "Nothing is being checked because there is no rule group. Three steps set it up" and starts with a service identity; it never says a data source comes first (Home does: "Nothing is connected yet. Start with a data source"). Step 2 of the identity wizard says "There are no data sources yet ... an identity for alerts that may not read a data source can never check a rule" and then offers only Back and Next, with no way to add one from there. | shots/p23-07-identity-nods.jpg, shots/p23-08-alerting-nods.jpg |
+| X25.p23-5 | minor | 5 | Center, an administrator who is not a publisher | `/center` logs a console error: 404 on /v1/center/publishers/me. An answer that only means "you have not joined" should be a 200 (the same fix as p14-8b for a center that is off). Seen in the sweep log, not on screen. | sweep output in /tmp only (route /center, light and dark, both widths) |
+| X25.p23-6 | nit | 6 | Sign-in, locked | "Too many wrong passwords in a row. Try again in 15 minutes. The lock lasts 15 minutes." says the time twice, and the command is printed with a placeholder: `nebula auth unlock <username>`. Otherwise it is one clear message with the time and what to do. | shots/p23-05-signin-locked-390.jpg |
+| X25.p23-7 | nit (tooling) | 7 | `scripts/ux-metrics.mjs`, add-panel:markdown (viz-text) at 1440 | Fails on step "Apply" in the full run for the second pass running; passes alone (8 steps). | /tmp/p17/m23.log, not committed |
+
+### Closed since pass 22 (verified)
+
+- X25.p22-1 and p22-2: the Remove person dialog counts down the tries ("4 tries left before this confirmation locks for 5 minutes. Signing in is not affected." through "This confirmation is now locked for 5 minutes."), then "Too many wrong passwords in a row. Try again in 5 minutes. This lock only stops this confirmation. Signing in is separate; a sign-in lock lasts 15 minutes per name.", shows "Checks are available again in 5:00" and turns Check and continue off. The administrator's own sign-in still worked after the lock. Evidence: shots/p23-04-remove-try6.jpg, video/p23-remove-tries-left-lock.webm.
+- X25.p22-4: Home for a new administrator says "Nothing is being checked yet: no alert group exists. Create the first one in Alerting."
+- X25.p22-5 and p22-6, in part: Settings > Workspace has a Security row (Sound or Broken, "Checked just now" and "1 minute ago", the anchor sentence, Check now that works), the Home banner shows a broken chain, and a Notices page and bell exist; p23-1 is what is left.
+- Alerting for a first-time on-call engineer: Alerts, Rules and Silences each have an empty state that says what to do and in which order; New group without a service identity says why and links to Access ("There is no service identity for alerts yet"); the setup-person drill path was green in pass 22 and nothing in it changed.
+
+### Regressions
+
+None against pass 22.
+
+### Raised bar for pass 24
+
+1. The Notices page lists what the Security row and Home banner already say (X25.p23-1), and its empty sentence is only shown when nothing is wrong.
+2. The two-sentence copy is split with a stop (X25.p23-2).
+3. An administrator can unlock a person from Access (X25.p23-3).
+4. Alerting and the identity wizard start with "connect a data source" when there is none (X25.p23-4); /center is quiet in the console (X25.p23-5).
+5. Zero serious axe, clean console, ratchet holds, first-run at least 12% at 1440.
