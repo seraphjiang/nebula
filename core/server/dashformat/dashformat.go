@@ -384,15 +384,19 @@ func semantics(d map[string]any, base string) []Problem {
 	return ps
 }
 
-// blank reports a string with no visible character: only white space, control, format (zero width, bidi, BOM) and the few letters that draw nothing.
+// blank reports a string that shows nothing a person can read (R176-03, R177-06). It has to hold at least one base character: a letter, a number, a
+// punctuation mark or a symbol that is not one of the fillers that draw nothing. White space, control, format (zero width, bidi, BOM) and separator
+// characters and combining marks (a lone U+0301, U+034F, U+FE0F, U+17B4, U+180B, a tag or variation selector) are no base: a name made only of them is blank.
 func blank(s string) bool {
 	for _, r := range s {
-		switch {
-		case unicode.IsSpace(r), unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zs, unicode.Zl, unicode.Zp):
-		case r == 0x115F, r == 0x1160, r == 0x180E, r == 0x2800, r == 0x3164, r == 0xFFA0: // hangul fillers, mongolian vowel separator, braille blank
-		default:
-			return false
+		if !unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S) {
+			continue
 		}
+		switch r {
+		case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0xFFFC: // hangul fillers, braille blank, object replacement character
+			continue
+		}
+		return false
 	}
 	return true
 }

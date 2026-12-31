@@ -270,8 +270,10 @@ func TestHexIdShapeOnlyForIdFields(t *testing.T) {
 			}
 		}
 	}
-	if err := try("key", "123e4567-e89b-12d3-a456-4266141740ab"); err != nil {
-		t.Errorf("a UUID must keep passing in any field: %v", err)
+	for _, f := range []string{"request_id", "order", "correlationId", "trace_id", "key_id", "monkey", "turkey"} {
+		if err := try(f, "123e4567-e89b-12d3-a456-4266141740ab"); err != nil {
+			t.Errorf("a UUID must keep passing in the field %s: %v", f, err)
+		}
 	}
 	// {{value}} takes its name from the source field of the row
 	in.Target.Params = map[string]string{"q": "{{value}}"}
@@ -280,6 +282,46 @@ func TestHexIdShapeOnlyForIdFields(t *testing.T) {
 		_, err := in.Expand(Values{Datasource: "tempo", Field: field, Value: h32, From: "now-1h", To: "now"})
 		if (err == nil) != want {
 			t.Errorf("{{value}} of field %s: err %v, want ok %v", field, err, want)
+		}
+	}
+}
+
+// R177-07: a UUID is also the shape of many API keys, so it is refused in a field whose name says it holds a key, a token or another credential.
+func TestUUIDInAKeyLikeFieldIsRefused(t *testing.T) {
+	const u = "123e4567-e89b-12d3-a456-4266141740ab"
+	in := good()
+	try := func(field string) error {
+		v := Values{Datasource: "tempo", Field: "trace_id", Value: "abc", Row: map[string]string{field: u}, From: "now-1h", To: "now"}
+		in.Target.Params = map[string]string{"q": "{{row." + field + "}}"}
+		_, err := in.Expand(v)
+		return err
+	}
+	for _, f := range []string{"api_key", "x-api-key", "apiKey", "ApiKey", "apikey", "access_key", "accessToken", "access_token", "secret", "client_secret", "session_id", "sessionId", "key", "keys", "primaryKey", "auth", "authorization", "bearer", "cookie", "signature", "x.api.key", "passwd", "credential", "private_key", "aws_access_key"} {
+		// a name the template check already refuses as a credential name never gets as far as the value; both are a refusal
+		if err := try(f); err == nil {
+			t.Errorf("a UUID in the field %s was put into a link", f)
+		}
+	}
+	for _, f := range []string{"id", "request_id", "requestId", "span_id", "user_id", "order", "correlation_id", "key_id", "keyId", "api_key_id", "monkey", "turkey", "hockey"} {
+		if err := try(f); err != nil {
+			t.Errorf("a UUID in the field %s was refused: %v", f, err)
+		}
+	}
+	// the names the template check lets through are the ones the new rule decides: the answer is the credential refusal of the value
+	for _, f := range []string{"x-api-key", "x.api.key", "accessToken", "keys", "primaryKey", "authorization", "cookie", "signature", "aws_access_key", "private_key", "Key", "apikey"} {
+		if err := try(f); err != nil && strings.Contains(err.Error(), "template of q is not valid") {
+			continue // refused earlier, by name
+		} else if err == nil || !strings.Contains(err.Error(), "looks like a credential") {
+			t.Errorf("field %s: %v", f, err)
+		}
+	}
+	// {{value}} takes the name of the source field
+	in.Target.Params = map[string]string{"q": "{{value}}"}
+	for field, want := range map[string]bool{"api_key": false, "x-api-key": false, "x-key": false, "x.key": false, "my-token": false, "token": false, "session": false, "secret": false, "accesskey": false, "secretkey": false, "privatekey": false, "authtoken": false, "bearertoken": false, "sessiontoken": false, "accesstoken": false, "tokens": false, "secrets": false, "apiKey": false, "request_id": true, "trace_id": true, "key_id": true, "api_key_id": true} {
+		in.Source.Field = field
+		_, err := in.Expand(Values{Datasource: "tempo", Field: field, Value: u, From: "now-1h", To: "now"})
+		if (err == nil) != want {
+			t.Errorf("{{value}} of the field %s: err %v, want ok %v", field, err, want)
 		}
 	}
 }

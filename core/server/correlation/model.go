@@ -424,7 +424,7 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 			if f, ok := strings.CutPrefix(name, "row."); ok {
 				from = f
 			}
-			okShape := uuidShape.MatchString(s) || (idShape.MatchString(s) && idField(from))
+			okShape := (uuidShape.MatchString(s) && !keyLikeField(from)) || (idShape.MatchString(s) && idField(from))
 			if !okShape && (redact.LooksSecret(s) || redact.Credentials(s) != s) {
 				return "", fmt.Errorf("the value of %s looks like a credential, a key or an address and is not put into a link", shown(name))
 			}
@@ -455,6 +455,49 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 		return nil, fmt.Errorf("the link would be %d bytes, over the %d byte limit", l, MaxLink)
 	}
 	return out, nil
+}
+
+// keyLikeField reports whether a field name says its value is a key, a token, a secret or another credential (api_key, x-api-key, accessToken,
+// session_id, Authorization). A UUID is the shape of many such keys (Heroku, Snyk), so it is not let through in these fields (R177-07). A name that
+// says "key id" is the public identifier of a key, not the key.
+func keyLikeField(n string) bool {
+	var words []string
+	cur := []rune{}
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	for _, r := range n {
+		switch {
+		case r == '_' || r == '-' || r == '.' || r == ' ':
+			flush()
+		case unicode.IsUpper(r):
+			flush()
+			cur = append(cur, r)
+		default:
+			cur = append(cur, r)
+		}
+	}
+	flush()
+	strong, weak, joinedKey := false, false, false
+	for _, w := range words {
+		switch w {
+		case "token", "tokens", "secret", "secrets", "password", "passwd", "pwd", "pass", "credential", "credentials", "cred", "creds", "auth", "authorization", "bearer", "session", "cookie", "signature", "sig", "apikey", "privatekey", "accesskey", "secretkey", "passphrase", "jwt":
+			strong = true
+		case "key", "keys":
+			weak = true
+		}
+	}
+	j := strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(n))
+	for _, w := range []string{"apikey", "accesskey", "secretkey", "privatekey", "authtoken", "accesstoken", "sessiontoken", "bearertoken"} {
+		if strings.Contains(j, w) {
+			joinedKey = true
+		}
+	}
+	idLast := len(words) > 0 && (words[len(words)-1] == "id" || words[len(words)-1] == "ids")
+	return strong || ((weak || joinedKey) && !idLast)
 }
 
 // idField reports whether a field name is one of the known id fields (trace_id, traceId, span.id, trace-id ...).

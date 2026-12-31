@@ -26,7 +26,7 @@ const (
 	MaxSettingArray     = 50
 	MaxSettingPattern   = 120
 	MaxSettingRepeat    = 100 // largest counted repeat ({n,m}) inside a pattern
-	MaxSettingUnbounded = 2   // most * and + repeats in one pattern (R176-02): a sequence of them backtracks polynomially in the browser's engine
+	MaxSettingRepeats   = 2   // one budget for every repeat that can match a variable length: *, +, ?, {n,m} with n != m (R176-02, R177-01): a sequence of them backtracks polynomially in the browser's engine. A fixed {n} costs nothing
 	MaxSettingValueSize = 8 << 10
 	// settingsMaxDepth bounds the JSON nesting of the declaration (object > properties > key > items > keyword).
 	settingsMaxDepth = 6
@@ -132,10 +132,35 @@ func ParseSettings(raw json.RawMessage) (*SettingsSchema, error) {
 	}
 	sort.Strings(keys)
 	s := &SettingsSchema{byKey: map[string]*SettingProp{}}
+	for _, name := range []string{"title", "description"} { // the group's own title and description are drawn too
+		var t string
+		if r, ok := top[name]; ok {
+			if json.Unmarshal(r, &t) != nil || utf8.RuneCountInString(t) > map[string]int{"title": 120, "description": 500}[name] {
+				return nil, fmt.Errorf("contributes.settings.%s must be a string of at most %d characters", name, map[string]int{"title": 120, "description": 500}[name])
+			}
+			if name == "title" && t != "" {
+				if err := ValidSettingTitle(t); err != nil {
+					return nil, fmt.Errorf("contributes.settings.title: %w", err)
+				}
+			}
+			if name == "description" {
+				if err := ValidSettingDescription(t); err != nil {
+					return nil, fmt.Errorf("contributes.settings.description: %w", err)
+				}
+			}
+		}
+	}
+	titles := map[string]string{}
 	for _, k := range keys {
 		p, err := parseSettingProp(k, props[k])
 		if err != nil {
 			return nil, fmt.Errorf("contributes.settings.%s: %w", k, err)
+		}
+		if p.Title != "" { // two settings that read the same to a person are one setting to them
+			if other, dup := titles[titleKey(p.Title)]; dup {
+				return nil, fmt.Errorf("contributes.settings.%s: the title is the same as the title of %s; titles must be unique within an extension", k, other)
+			}
+			titles[titleKey(p.Title)] = k
 		}
 		s.Props = append(s.Props, p)
 		s.byKey[k] = p
@@ -190,6 +215,14 @@ func parseSettingProp(key string, raw json.RawMessage) (*SettingProp, error) {
 	}
 	if err := str("description", &p.Description, 500); err != nil {
 		return nil, err
+	}
+	if p.Title != "" {
+		if err := ValidSettingTitle(p.Title); err != nil {
+			return nil, fmt.Errorf("title: %w", err)
+		}
+	}
+	if err := ValidSettingDescription(p.Description); err != nil {
+		return nil, fmt.Errorf("description: %w", err)
 	}
 	switch p.Type {
 	case "string", "integer", "number", "boolean":
@@ -361,12 +394,12 @@ func CompileSettingPattern(pat string) (*regexp.Regexp, error) {
 	if err != nil {
 		return nil, fmt.Errorf("not a valid pattern: %v", err)
 	}
-	unbounded := 0
-	if err := walkRepeat(re, false, &unbounded); err != nil {
+	variable := 0
+	if err := walkRepeat(re, false, &variable); err != nil {
 		return nil, err
 	}
-	if unbounded > MaxSettingUnbounded {
-		return nil, fmt.Errorf("at most %d unbounded repeats (* or +) are allowed in a pattern, it has %d; use a counted repeat such as {1,64}", MaxSettingUnbounded, unbounded)
+	if variable > MaxSettingRepeats {
+		return nil, fmt.Errorf("at most %d repeats that can match a variable length (*, +, ?, {n,m}) are allowed in a pattern, it has %d; a fixed {n} is free", MaxSettingRepeats, variable)
 	}
 	c, err := regexp.Compile(pat)
 	if err != nil {
@@ -375,13 +408,14 @@ func CompileSettingPattern(pat string) (*regexp.Regexp, error) {
 	return c, nil
 }
 
-func walkRepeat(re *syntax.Regexp, inRepeat bool, unbounded *int) error {
+func walkRepeat(re *syntax.Regexp, inRepeat bool, variable *int) error {
 	rep := false
 	switch re.Op {
 	case syntax.OpStar, syntax.OpPlus:
 		rep = true
-		*unbounded++
+		*variable++
 	case syntax.OpQuest:
+		*variable++   // R177-01: a ? is a repeat of length 0 or 1 and costs like one
 		if inRepeat { // (?:a?){100}a{100} is as costly as a nested repeat
 			return fmt.Errorf("an optional part inside a repeat is not allowed")
 		}
@@ -390,6 +424,9 @@ func walkRepeat(re *syntax.Regexp, inRepeat bool, unbounded *int) error {
 			return fmt.Errorf("a counted repeat may not exceed %d", MaxSettingRepeat)
 		}
 		rep = re.Max != 1
+		if re.Min != re.Max { // R177-01: a counted repeat of a variable length is not linear in a sequence: five of {0,100} take seconds in a browser
+			*variable++
+		}
 	}
 	if rep && inRepeat {
 		return fmt.Errorf("a repeat inside a repeat is not allowed")
@@ -398,7 +435,7 @@ func walkRepeat(re *syntax.Regexp, inRepeat bool, unbounded *int) error {
 		return fmt.Errorf("an alternation inside a repeat is not allowed")
 	}
 	for _, sub := range re.Sub {
-		if err := walkRepeat(sub, inRepeat || rep, unbounded); err != nil {
+		if err := walkRepeat(sub, inRepeat || rep, variable); err != nil {
 			return err
 		}
 	}
