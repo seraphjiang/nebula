@@ -40,6 +40,9 @@ const open = async (browser, path, { width = 1280, height = 900, scheme = "light
   await o.page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   const id = path.split("/")[1];
   await o.page.getByTestId(id === "traces" ? "traces" : id).waitFor({ timeout: 30_000 }); // a loaded box renders the page late: wait for the condition, not 10 s
+  // flake-29b: the page loads in the default (light) scheme and follows the emulated one afterwards; under load the switch (data-theme, the token snapshot, the colour
+  // easing in the shadow roots) is still running when axe or a screenshot reads the colours. Wait until the scheme is applied and no colour transition is running.
+  await o.page.waitForFunction((want) => document.documentElement.dataset.theme === want && !document.documentElement.classList.contains("nb-theme-switch") && !document.getAnimations().some((a) => a instanceof CSSTransition), scheme, { timeout: 30_000 });
   return o;
 };
 const overflow = (page) => page.evaluate(() => {
