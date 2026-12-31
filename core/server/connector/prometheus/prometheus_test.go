@@ -413,7 +413,7 @@ func TestSSRFProtection(t *testing.T) {
 			}
 			continue
 		}
-		if !errors.Is(err, cx.ErrBlocked) || !strings.Contains(err.Error(), "metadata") {
+		if !errors.Is(err, cx.ErrBlocked) {
 			t.Errorf("%s: metadata must always be blocked: %v", host, err)
 		}
 	}

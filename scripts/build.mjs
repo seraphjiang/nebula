@@ -85,7 +85,9 @@ export async function buildShell(rootDir = root, opts = {}) {
   copyFileSync(join(rootDir, "shell/index.html"), join(out, "index.html"));
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
   // views share one source of truth) followed by the few shell-only rules.
-  writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n.nb-shell-rules{}\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
+  const kitSheet = readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8"), shellSheet = readFileSync(join(rootDir, "shell/shell.css"), "utf8");
+  if (!kitSheet.trim() || !shellSheet.trim()) throw new Error("the build would ship unstyled views: packages/ui/src/styles.css or shell/shell.css is empty or missing (the Go check core/server/shellassets.Check needs both sides of .nb-shell-rules{})");
+  writeFileSync(join(out, "shell.css"), kitSheet + "\n.nb-shell-rules{}\n" + shellSheet);
   // The bundled UI font (Inter, SIL OFL, latin subset, about 28 KB woff2): same origin, referenced from shell.css with a relative URL.
   mkdirSync(join(out, "fonts"), { recursive: true });
   for (const f of readdirSync(join(rootDir, "shell/fonts"))) copyFileSync(join(rootDir, "shell/fonts", f), join(out, "fonts", f));

@@ -36,7 +36,7 @@ func TestHTTPFetchRefusesEveryInternalAddress(t *testing.T) {
 		e := loadHostile(t, h, []string{"http:" + host + ":80"}, Limits{})
 		got := mustCall(t, e, "A", "fetch", map[string]string{"URL": "http://" + host + "/latest/meta-data/"})
 		msg, _ := got["err"].(string)
-		if !strings.Contains(msg, "permission_denied") || !strings.Contains(msg, "blocked") || got["body"] == "internal" {
+		if !strings.Contains(msg, "permission_denied") || !strings.Contains(msg, "not allowed") || got["body"] == "internal" {
 			t.Errorf("%s must be refused by the guard: %v", a, got)
 		}
 	}

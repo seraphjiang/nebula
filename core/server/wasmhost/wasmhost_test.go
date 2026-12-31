@@ -368,7 +368,7 @@ func TestHTTPBlocksPrivateAddressesByDefault(t *testing.T) {
 	h, _, _ := newHost(t, nil) // AllowPrivateNet false
 	e := loadHostile(t, h, []string{"http:" + strings.TrimPrefix(srv.URL, "http://")}, Limits{})
 	got := mustCall(t, e, "A", "fetch", map[string]string{"URL": srv.URL})
-	if got["body"] == "internal" || !strings.Contains(got["err"].(string), "blocked") {
+	if got["body"] == "internal" || !strings.Contains(got["err"].(string), "not allowed") {
 		t.Fatalf("an allowlisted loopback address must still be blocked (SSRF): %v", got)
 	}
 }

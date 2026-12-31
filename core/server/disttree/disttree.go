@@ -430,7 +430,10 @@ func (fileState) Record(context.Context, string, int64, string) error { return n
 type InstallOptions struct {
 	Keys   *sign.Keyring
 	ExtDir string // the server's extension directory (server.extensions_dir)
-	Log    *slog.Logger
+	// FloorFile, when set, is a second small file (serial and digest of the newest tree installed) kept outside the extension
+	// directory, in the data directory. Deleting ExtDir/.nebula-tree.json then does not reset replay protection (R161-02).
+	FloorFile string
+	Log       *slog.Logger
 }
 
 // InstallResult lists what happened to each extension.
@@ -456,7 +459,11 @@ func Install(ctx context.Context, fsys fs.FS, o InstallOptions) (*InstallResult,
 		return nil, err
 	}
 	st := loadState(filepath.Join(o.ExtDir, stateName))
-	rep, err := Verify(ctx, fsys, VerifyOptions{Keys: o.Keys, State: fileState{st}})
+	seen := &stateFile{Serial: st.Serial, Digest: st.Digest}
+	if fl := loadFloor(o.FloorFile); fl.Serial > seen.Serial {
+		seen = fl
+	}
+	rep, err := Verify(ctx, fsys, VerifyOptions{Keys: o.Keys, State: fileState{seen}})
 	if err != nil {
 		return nil, err
 	}
@@ -516,6 +523,11 @@ func Install(ctx context.Context, fsys fs.FS, o InstallOptions) (*InstallResult,
 	if firstErr != nil {
 		return res, firstErr
 	}
+	if o.FloorFile != "" {
+		if err := saveFloor(o.FloorFile, rep.Serial, rep.Digest); err != nil {
+			return res, fmt.Errorf("the replay floor was not written: %w", err)
+		}
+	}
 	if err := saveState(filepath.Join(o.ExtDir, stateName), next); err != nil {
 		return res, err
 	}
@@ -555,6 +567,29 @@ func loadState(p string) *stateFile {
 		s.Items = map[string]stateItem{}
 	}
 	return s
+}
+
+func loadFloor(p string) *stateFile {
+	s := &stateFile{}
+	if p == "" {
+		return s
+	}
+	if b, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(b, s)
+	}
+	return s
+}
+
+func saveFloor(p string, serial int64, digest string) error {
+	if cur := loadFloor(p); cur.Serial > serial {
+		return nil // never lowers
+	}
+	b, _ := json.Marshal(&stateFile{Serial: serial, Digest: digest})
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
 }
 
 func saveState(p string, s *stateFile) error {

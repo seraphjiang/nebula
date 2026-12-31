@@ -32,6 +32,11 @@ func (s *Server) buildHandlers() map[string]Handler {
 			if s.cfg.Degraded != nil && s.cfg.Degraded() {
 				out["status"] = "degraded"
 			}
+			if s.cfg.HealthNotes != nil {
+				for k, v := range s.cfg.HealthNotes() {
+					out[k] = v
+				}
+			}
 			if s.cfg.HealthVersion {
 				out["version"] = s.cfg.Version
 			}

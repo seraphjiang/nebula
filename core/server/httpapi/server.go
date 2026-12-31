@@ -57,10 +57,12 @@ type Config struct {
 	// Degraded, when set, turns the unauthenticated /healthz status to "degraded" (status only, no detail; the detail is in the
 	// authenticated listConfig answer). Used for ignored attempts to loosen a security setting (S-049).
 	Degraded func() bool
-	BasePath string // e.g. /host-app/nebula, no trailing slash
-	Auth     []Authenticator
-	Logger   *slog.Logger
-	Modules  []Module // feature areas that plug in handlers, routes and authenticators
+	// HealthNotes adds single word fields to the unauthenticated /healthz answer (for example "bootstrap": "skipped"). Words only.
+	HealthNotes func() map[string]string
+	BasePath    string // e.g. /host-app/nebula, no trailing slash
+	Auth        []Authenticator
+	Logger      *slog.Logger
+	Modules     []Module // feature areas that plug in handlers, routes and authenticators
 	// ShellDir serves the web shell from this directory instead of the embedded build (development only).
 	ShellDir string
 	// ResourceMetadataURL, when set, is advertised in the WWW-Authenticate header of 401 responses so OAuth clients

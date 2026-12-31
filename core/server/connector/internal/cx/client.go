@@ -51,11 +51,12 @@ func ParseRanges(in []string) ([]netip.Prefix, error) {
 func (p NetPolicy) Check(ip netip.Addr) error {
 	if p.NoLocal && !p.AllowLoopback {
 		if netguard.IsLocal(ip) {
-			return Errf(KindBlocked, "destination address is blocked: the server's own AWS identity is never sent to a local address")
+			slog.Warn("destination address blocked", "reason", "the server's own AWS identity is never sent to a local address")
+			return Errf(KindBlocked, "%s", netguard.BlockedSentence)
 		}
 	}
 	if err := netguard.Check(ip, netguard.Platform(), p.Narrow, p.AllowLoopback); err != nil {
-		return Errf(KindBlocked, "%v", err)
+		return Errf(KindBlocked, "%s", netguard.BlockedSentence) // the detail was logged by netguard
 	}
 	return nil
 }
@@ -175,6 +176,10 @@ func mapTransport(ctx context.Context, err error) error {
 	var ce *Error
 	if errors.As(err, &ce) {
 		return ce
+	}
+	if errors.Is(err, netguard.ErrBlocked) {
+		slog.Warn("datasource transport error", "class", string(netguard.DialBlocked), "detail", err.Error())
+		return Errf(KindBlocked, "%s", netguard.BlockedSentence)
 	}
 	var ne net.Error
 	switch {

@@ -317,7 +317,7 @@ func (s *Service) proxyBegin(ctx context.Context, a *proxyAudit, started time.Ti
 func mapProxyErr(ctx context.Context, err error, token string) (*apierr.Error, string, string) {
 	switch {
 	case errors.Is(err, netguard.ErrBlocked):
-		return proxyRefusal(http.StatusForbidden, "mcp_egress_blocked", "the network policy refuses this server address", "Ask the operator to review the outbound network policy."), "denied", "egress_blocked"
+		return proxyRefusal(http.StatusForbidden, "mcp_egress_blocked", netguard.BlockedSentence, ""), "denied", "egress_blocked"
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded || strings.Contains(err.Error(), "deadline exceeded") || strings.Contains(err.Error(), "Timeout"):
 		return proxyRefusal(http.StatusGatewayTimeout, "mcp_timeout", "the MCP server did not answer in time", "Try again, or ask the administrator about the server."), "failed", "timeout"
 	}

@@ -248,7 +248,7 @@ func (h *Host) httpFetch(ctx context.Context, st *callState, args json.RawMessag
 			return nil, he
 		}
 		if errors.Is(err, netguard.ErrBlocked) {
-			return nil, &hostErr{"permission_denied", "connections to private or loopback addresses are blocked"}
+			return nil, &hostErr{"permission_denied", netguard.BlockedSentence}
 		}
 		return nil, &hostErr{"fetch_failed", "request failed"}
 	}

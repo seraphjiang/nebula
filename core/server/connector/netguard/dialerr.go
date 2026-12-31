@@ -21,6 +21,7 @@ const (
 	DialRefused DialClass = "refused" // the port answered with a refusal
 	DialTimeout DialClass = "timeout"
 	DialTLS     DialClass = "tls"
+	DialBlocked DialClass = "blocked" // the address policy refused the destination
 	DialOther   DialClass = "other"
 )
 
@@ -29,6 +30,9 @@ func PlainDialError(err error) (string, DialClass) {
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		err = ue.Err
+	}
+	if errors.Is(err, ErrBlocked) {
+		return BlockedSentence, DialBlocked
 	}
 	var (
 		dns *net.DNSError

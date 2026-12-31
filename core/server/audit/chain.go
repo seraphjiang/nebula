@@ -884,6 +884,9 @@ func (l *Log) SetLateAfter(f func() time.Duration) {
 	l.stMu.Unlock()
 }
 
+// DefaultLateAfter is the default of audit.checkpoint_late_after: how long a head may wait for its checkpoint before /healthz says degraded.
+const DefaultLateAfter = 2 * time.Minute
+
 // CheckpointIsLate is CheckpointLate with the configured threshold: the instance wide condition /healthz and the notice use.
 func (l *Log) CheckpointIsLate() bool {
 	l.stMu.Lock()
