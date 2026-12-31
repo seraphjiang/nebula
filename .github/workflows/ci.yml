@@ -197,12 +197,33 @@ jobs:
           for i in $(seq 40); do curl -sf http://127.0.0.1:9090/-/ready && break; sleep 2; done
       - name: Seed demo data
         run: go run ./cmd/nebula-devdata seed
-      - name: Connector integration tests
+      # The integration tests of the connectors, the sample data path (install into each store, verify, remove), the query languages and the migration
+      # translators run against the three containers. They skip without a stack (NEBULA_DEVDATA unset) on a laptop; here the job fails when one
+      # fails AND when one named below was skipped or never ran, so an unreachable stack never reads as green. The results are kept as JSON, JUnit and the
+      # container logs in the artifact even on failure (M8.12).
+      - name: Integration tests
         shell: bash
         run: |
           mkdir -p reports
-          go test -count=1 -json ./core/server/connector/devdata/... | tee reports/devdata.json
+          set +e # the steps below must run after a failure; the exit code is the test run's, kept in $status
+          go test -count=1 -json \
+            ./core/server/connector/devdata/... ./core/server/sampledata/... ./core/server/datasource/... ./core/migrate/... \
+            -run '^(TestOpenSearch|TestPrometheus|TestClickHouse|TestLive.*|TestDevData.*)$' | tee reports/devdata.json
+          status=${PIPESTATUS[0]}
           node scripts/ci/gotest2junit.mjs reports/devdata.xml reports/devdata.json
+          node scripts/ci/require-ran.mjs reports/devdata.json \
+            core/server/connector/devdata:TestOpenSearch core/server/connector/devdata:TestPrometheus core/server/connector/devdata:TestClickHouse \
+            core/server/sampledata:TestLiveDevStack \
+            core/server/datasource:TestDevDataPPLAndTraceShapeAgainstOpenSearch core/server/datasource:TestDevDataPromQLAgainstPrometheus \
+            core/server/datasource:TestDevDataSQLAgainstClickHouse core/server/datasource:TestDevDataClickHouseStringParametersRoundTrip \
+            core/migrate/translate/all:TestLiveSPLToPPL core/migrate/translate/all:TestLivePromQL core/migrate/builtin:TestLiveClickHouseToOpenSearch || status=1
+          exit $status
+      - name: Container logs
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p reports
+          for id in $(docker ps -aq); do docker logs "$id" > "reports/container-$id.log" 2>&1 || true; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:

@@ -30,6 +30,9 @@ func devEnv(t *testing.T) *env {
 }
 
 func devPassword(t *testing.T) string {
+	if v := os.Getenv("NEBULA_DEV_CH_PASSWORD"); v != "" { // CI: the throwaway password of the service container, no env file (M8.12)
+		return v
+	}
 	path := os.Getenv("NEBULA_DEVDATA_ENV")
 	if path == "" {
 		home, _ := os.UserHomeDir()

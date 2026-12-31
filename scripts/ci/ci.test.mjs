@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { goTestToSuites, suitesToJUnit, parseJUnit, aggregate, summaryMarkdown, parseCoverProfile, badgeSvg, pushHistory, singleCaseJUnit } from "./lib.mjs";
+import { notPassed, goTestToSuites, suitesToJUnit, parseJUnit, aggregate, summaryMarkdown, parseCoverProfile, badgeSvg, pushHistory, singleCaseJUnit } from "./lib.mjs";
 import { buildSite, sparkline } from "./site.mjs";
 
 const ev = (o) => JSON.stringify(o);
@@ -160,4 +160,14 @@ test("site: size page is built from the git-kept history plus the measured build
   assert.match(s["size.html"], /<polyline/);
   assert.ok(!s["size.html"].includes("<img src=x"), "subjects must be escaped");
   assert.equal(buildSite({ prev: {}, maxHistory: 5 })["size.html"], undefined, "no size data, no page");
+});
+
+test("notPassed names the tests that were skipped or never ran", () => {
+  const out = [
+    ev({ Action: "pass", Package: "m/live/sample", Test: "TestA" }),
+    ev({ Action: "skip", Package: "m/live/sample", Test: "TestB" }),
+    ev({ Action: "pass", Package: "m/other", Test: "TestC" }),
+  ].join("\n");
+  assert.deepEqual(notPassed(out, ["TestA", "sample:TestA", "TestB", "TestMissing", "live/other:TestC"]), ["TestB", "TestMissing", "live/other:TestC"]);
+  assert.deepEqual(notPassed("", ["TestA"]), ["TestA"], "no output at all is a failure, not a pass");
 });
