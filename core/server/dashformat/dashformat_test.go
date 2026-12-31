@@ -168,25 +168,25 @@ func TestEachRuleRefusesItsViolation(t *testing.T) {
 	}{
 		"no id":               {func(d map[string]any) { delete(d, "id") }, "missing"},
 		"bad id":              {func(d map[string]any) { d["id"] = "../x" }, "required form"},
-		"empty name":          {func(d map[string]any) { d["name"] = "" }, "length"},
+		"empty name":          {func(d map[string]any) { d["name"] = "" }, "characters"},
 		"v1 document":         {func(d map[string]any) { d["schemaVersion"] = 1 }, "allowed values"},
 		"v3 document":         {func(d map[string]any) { d["schemaVersion"] = 3 }, "allowed values"},
-		"too many panels":     {func(d map[string]any) { d["panels"] = make([]any, 201) }, "items"},
-		"too many tags":       {func(d map[string]any) { d["tags"] = make([]any, 51) }, "items"},
+		"too many panels":     {func(d map[string]any) { d["panels"] = make([]any, 201) }, "items, at"},
+		"too many tags":       {func(d map[string]any) { d["tags"] = make([]any, 51) }, "items, at"},
 		"bad variable name":   {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["name"] = "1x" }, "required form"},
 		"unknown kind":        {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["kind"] = "datasource" }, "allowed values"},
 		"query var no source": {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["kind"] = "query" }, "missing"},
-		"too many options":    {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["options"] = make([]any, 201) }, "items"},
+		"too many options":    {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["options"] = make([]any, 201) }, "items, at"},
 		"viz type":            {func(d map[string]any) { panel(d)["viz"].(map[string]any)["type"] = "Bad Type" }, "required form"},
 		"viz options array":   {func(d map[string]any) { panel(d)["viz"].(map[string]any)["options"] = []any{1} }, "wrong type"},
-		"query ref":           {func(d map[string]any) { panel(d)["queries"].([]any)[0].(map[string]any)["ref"] = "" }, "length"},
+		"query ref":           {func(d map[string]any) { panel(d)["queries"].([]any)[0].(map[string]any)["ref"] = "" }, "characters"},
 		"datasource id":       {func(d map[string]any) { panel(d)["queries"].([]any)[0].(map[string]any)["datasourceId"] = "a;b" }, "required form"},
-		"too many queries":    {func(d map[string]any) { panel(d)["queries"] = make([]any, 21) }, "items"},
-		"maxRows":             {func(d map[string]any) { panel(d)["queries"].([]any)[0].(map[string]any)["maxRows"] = 10000000 }, "range"},
+		"too many queries":    {func(d map[string]any) { panel(d)["queries"] = make([]any, 21) }, "items, at"},
+		"maxRows":             {func(d map[string]any) { panel(d)["queries"].([]any)[0].(map[string]any)["maxRows"] = 10000000 }, "allowed is"},
 		"fractional x":        {func(d map[string]any) { panel(d)["x"] = 1.5 }, "wrong type"},
-		"negative y":          {func(d map[string]any) { panel(d)["y"] = -1 }, "range"},
-		"w too wide":          {func(d map[string]any) { panel(d)["w"] = 13 }, "range"},
-		"zero height":         {func(d map[string]any) { panel(d)["h"] = 0 }, "range"},
+		"negative y":          {func(d map[string]any) { panel(d)["y"] = -1 }, "allowed is"},
+		"w too wide":          {func(d map[string]any) { panel(d)["w"] = 13 }, "allowed is"},
+		"zero height":         {func(d map[string]any) { panel(d)["h"] = 0 }, "allowed is"},
 		"off the grid":        {func(d map[string]any) { panel(d)["x"] = 8; panel(d)["w"] = 6 }, "column grid"},
 		"duplicate panel id": {func(d map[string]any) {
 			d["panels"] = []any{panel(d), panel(d)}
@@ -196,7 +196,7 @@ func TestEachRuleRefusesItsViolation(t *testing.T) {
 		}, "another variable"},
 		"title type":       {func(d map[string]any) { panel(d)["title"] = 5 }, "wrong type"},
 		"time range":       {func(d map[string]any) { d["timeRange"] = map[string]any{"from": "now"} }, "missing"},
-		"long description": {func(d map[string]any) { d["description"] = strings.Repeat("a", 2001) }, "length"},
+		"long description": {func(d map[string]any) { d["description"] = strings.Repeat("a", 2001) }, "characters"},
 		"migration status": {func(d map[string]any) { panel(d)["migration"] = map[string]any{"source": "g", "status": "done"} }, "allowed values"},
 	}
 	for name, c := range cases {
@@ -464,5 +464,29 @@ func TestOneRunListsTheSchemaProblemsAndTheDuplicateId(t *testing.T) {
 	got := problems(marshal(t, d))
 	if !strings.Contains(got, "allowed values") || !strings.Contains(got, "/panels/1/id") {
 		t.Fatalf("both problems are named in one run, got: %s", got)
+	}
+}
+
+func TestRangeProblemsStateTheBounds(t *testing.T) {
+	d := doc()
+	pn := d["panels"].([]any)[0].(map[string]any)
+	pn["w"] = 99
+	if got := problems(marshal(t, d)); !strings.Contains(got, "w: is too large, the largest allowed is 12;") {
+		t.Fatal(got)
+	}
+	pn["w"] = 0
+	if got := problems(marshal(t, d)); !strings.Contains(got, "the smallest allowed is 1") {
+		t.Fatal(got)
+	}
+	pn["w"] = 6
+	pn["title"] = strings.Repeat("a", 500)
+	if got := problems(marshal(t, d)); !strings.Contains(got, "/panels/0/title: is too long, at most 200 characters") || strings.Contains(got, "aaaa") {
+		t.Fatal(got)
+	}
+	delete(pn, "title")
+	pn["title"] = "t"
+	d["panels"] = make([]any, 201)
+	if got := problems(marshal(t, d)); !strings.Contains(got, "/panels: has too many items, at most 200") {
+		t.Fatal(got)
 	}
 }

@@ -133,6 +133,7 @@ func resolveDashboards(entries []DashboardEntry, dir string) ([]Dashboard, []Das
 			}
 			label += " (" + shownName(e.File) + ")"
 		}
+		label = withID(label, raw)
 		if ps := dashformat.Validate(raw); len(ps) > 0 {
 			var lines []string
 			for _, p := range ps {
@@ -375,4 +376,27 @@ func limitPaths(ps []string) []string {
 		return ps
 	}
 	return append(ps[:maxShownPaths:maxShownPaths], fmt.Sprintf("and %d more", len(ps)-maxShownPaths))
+}
+
+// withID adds the dashboard's id to a label when the document has a plain one,
+// so a problem names the dashboard and not only its place in the file. Only an
+// id of the safe id form is echoed; anything else keeps the position alone.
+func withID(label string, raw []byte) string {
+	var probe struct {
+		ID        any `json:"id"`
+		Dashboard *struct {
+			ID any `json:"id"`
+		} `json:"dashboard"`
+	}
+	if json.Unmarshal(raw, &probe) != nil {
+		return label
+	}
+	v := probe.ID
+	if probe.Dashboard != nil {
+		v = probe.Dashboard.ID
+	}
+	if id, ok := v.(string); ok && idPattern.MatchString(id) {
+		return label + " id " + id
+	}
+	return label
 }
