@@ -326,3 +326,32 @@ func TestCorePrefixIsReserved(t *testing.T) {
 		t.Errorf("a core word later in the id is fine: %v", err)
 	}
 }
+
+// G6.1: the syntax of `when` is checked on nav, topbar and commands, and a refusal names the entry.
+func TestWhenSyntaxIsChecked(t *testing.T) {
+	mk := func(contrib string) []byte {
+		return []byte(`{"id":"acme.w","version":"1.0.0","engines":{"nebula":"^0.1.0"},"contributes":` + contrib + `}`)
+	}
+	good := []string{
+		`{"nav":[{"id":"a","title":"A","route":"/a","when":"'admin' in user.roles"}]}`,
+		`{"topbar":[{"id":"a","title":"A","command":"c","when":"route == '/a' || !selection.kind"}]}`,
+		`{"commands":[{"id":"c","title":"C","when":"datasource.type in ['opensearch','prometheus']"}]}`,
+	}
+	for _, g := range good {
+		if _, err := Parse(mk(g)); err != nil {
+			t.Errorf("%s: %v", g, err)
+		}
+	}
+	bad := map[string]string{
+		`{"nav":[{"id":"a","title":"A","route":"/a","when":"user.name == 'x'"}]}`: "contributes.nav[0].when",
+		`{"topbar":[{"id":"a","title":"A","command":"c","when":"route =="}]}`:     "contributes.topbar[0].when",
+		`{"commands":[{"id":"c","title":"C","when":"eval('1')"}]}`:                "contributes.commands[0].when",
+		`{"commands":[{"id":"c","title":"C","when":5}]}`:                          "when must be text",
+	}
+	for b, want := range bad {
+		_, err := Parse(mk(b))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", b, err, want)
+		}
+	}
+}

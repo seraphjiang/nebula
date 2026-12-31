@@ -160,10 +160,14 @@ async function end(p) {
 }
 
 /** Install and enable an extension in a tenant through the real API. `token` must be an admin token of that tenant. */
-export async function installExtension(url, token, id, grant = []) {
-  const call = (method, path, body) => fetch(url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: JSON.stringify(body) });
-  let r = await call("POST", "/v1/extensions", { id, allowUnsigned: true });
-  if (r.status !== 201) throw new Error(`install ${id}: ${r.status} ${await r.text()}`);
+export async function installExtension(url, token, id, grant = [], io = {}) {
+  const doFetch = io.fetch ?? fetch, wait = io.wait ?? 1500;
+  const call = (method, path, body) => doFetch(url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: JSON.stringify(body) });
+  // flake-31: a first call at load can fail to connect or time out. One retry after a wait; a 409 already_installed (the first call landed, or the id was installed before) counts as installed.
+  let r;
+  try { r = await call("POST", "/v1/extensions", { id, allowUnsigned: true }); } catch { await new Promise((res) => setTimeout(res, wait)); r = await call("POST", "/v1/extensions", { id, allowUnsigned: true }); }
+  if (r.status === 409 && /already_installed/.test(await r.text())) { /* installed: go on to enable it */ }
+  else if (r.status !== 201) throw new Error(`install ${id}: ${r.status} ${await r.text()}`);
   r = await call("PATCH", "/v1/extensions/" + id, { policy: "default-on", grantPermissions: grant });
   if (r.status !== 200) throw new Error(`enable ${id}: ${r.status} ${await r.text()}`);
 }

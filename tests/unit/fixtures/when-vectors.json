@@ -1,0 +1,600 @@
+{
+ "parse": [
+  {
+   "src": "route == '/explorer'",
+   "ok": true
+  },
+  {
+   "src": "route != \"/explorer\"",
+   "ok": true
+  },
+  {
+   "src": "!route",
+   "ok": true
+  },
+  {
+   "src": "!!route",
+   "ok": true
+  },
+  {
+   "src": "true",
+   "ok": true
+  },
+  {
+   "src": "false",
+   "ok": true
+  },
+  {
+   "src": "'a' == 'a'",
+   "ok": true
+  },
+  {
+   "src": "route == '/a' && user.roles",
+   "ok": true
+  },
+  {
+   "src": "route == '/a' || route == '/b'",
+   "ok": true
+  },
+  {
+   "src": "!(route == '/a')",
+   "ok": true
+  },
+  {
+   "src": "(route == '/a' || route == '/b') && !selection.kind",
+   "ok": true
+  },
+  {
+   "src": "'admin' in user.roles",
+   "ok": true
+  },
+  {
+   "src": "route in ['/a', '/b']",
+   "ok": true
+  },
+  {
+   "src": "route in []",
+   "ok": true
+  },
+  {
+   "src": "datasource.type == 'opensearch' && 'admin' in user.roles",
+   "ok": true
+  },
+  {
+   "src": "selection.kind == 'row'",
+   "ok": true
+  },
+  {
+   "src": "route == 'it\\'s'",
+   "ok": true
+  },
+  {
+   "src": "route == \"say \\\"x\\\"\"",
+   "ok": true
+  },
+  {
+   "src": "route == 'back\\\\slash'",
+   "ok": true
+  },
+  {
+   "src": "  route   ==   '/x'  ",
+   "ok": true
+  },
+  {
+   "src": "route == 'café'",
+   "ok": true
+  },
+  {
+   "src": "((((route))))",
+   "ok": true
+  },
+  {
+   "src": "user.roles",
+   "ok": true
+  },
+  {
+   "src": "[]",
+   "ok": true
+  },
+  {
+   "src": "'a'",
+   "ok": true
+  },
+  {
+   "src": "",
+   "ok": false
+  },
+  {
+   "src": "   ",
+   "ok": false
+  },
+  {
+   "src": "route ==",
+   "ok": false
+  },
+  {
+   "src": "== route",
+   "ok": false
+  },
+  {
+   "src": "route = '/a'",
+   "ok": false
+  },
+  {
+   "src": "route == '/a' &&",
+   "ok": false
+  },
+  {
+   "src": "&& route",
+   "ok": false
+  },
+  {
+   "src": "route || ",
+   "ok": false
+  },
+  {
+   "src": "(route",
+   "ok": false
+  },
+  {
+   "src": "route)",
+   "ok": false
+  },
+  {
+   "src": "()",
+   "ok": false
+  },
+  {
+   "src": "route == 'a",
+   "ok": false
+  },
+  {
+   "src": "route == 'a\\n'",
+   "ok": false
+  },
+  {
+   "src": "route == 'a\\",
+   "ok": false
+  },
+  {
+   "src": "unknown == 'a'",
+   "ok": false
+  },
+  {
+   "src": "Route == 'a'",
+   "ok": false
+  },
+  {
+   "src": "route.x == 'a'",
+   "ok": false
+  },
+  {
+   "src": "route == 1",
+   "ok": false
+  },
+  {
+   "src": "route == a",
+   "ok": false
+  },
+  {
+   "src": "route in",
+   "ok": false
+  },
+  {
+   "src": "route in ['a',]",
+   "ok": false
+  },
+  {
+   "src": "route in ['a' 'b']",
+   "ok": false
+  },
+  {
+   "src": "route in [a]",
+   "ok": false
+  },
+  {
+   "src": "[",
+   "ok": false
+  },
+  {
+   "src": "]",
+   "ok": false
+  },
+  {
+   "src": "!",
+   "ok": false
+  },
+  {
+   "src": "route ! 'a'",
+   "ok": false
+  },
+  {
+   "src": "route == 'a' 'b'",
+   "ok": false
+  },
+  {
+   "src": "route == 'a' route",
+   "ok": false
+  },
+  {
+   "src": "route @ 1",
+   "ok": false
+  },
+  {
+   "src": "route == 'a' ; 1",
+   "ok": false
+  },
+  {
+   "src": "eval('x')",
+   "ok": false
+  },
+  {
+   "src": "route == `a`",
+   "ok": false
+  },
+  {
+   "src": "route in 'a' in 'b'",
+   "ok": false
+  },
+  {
+   "src": "route == 'a' == 'b'",
+   "ok": false
+  }
+ ],
+ "eval": [
+  {
+   "src": "route == '/explorer'",
+   "ctx": {
+    "route": "/explorer"
+   },
+   "want": true
+  },
+  {
+   "src": "route == '/explorer'",
+   "ctx": {
+    "route": "/other"
+   },
+   "want": false
+  },
+  {
+   "src": "route == '/explorer'",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "route != '/explorer'",
+   "ctx": {
+    "route": "/other"
+   },
+   "want": true
+  },
+  {
+   "src": "route != '/explorer'",
+   "ctx": {},
+   "want": true
+  },
+  {
+   "src": "!route",
+   "ctx": {},
+   "want": true
+  },
+  {
+   "src": "!route",
+   "ctx": {
+    "route": "/a"
+   },
+   "want": false
+  },
+  {
+   "src": "route",
+   "ctx": {
+    "route": ""
+   },
+   "want": false
+  },
+  {
+   "src": "'admin' in user.roles",
+   "ctx": {
+    "user.roles": [
+     "viewer",
+     "admin"
+    ]
+   },
+   "want": true
+  },
+  {
+   "src": "'admin' in user.roles",
+   "ctx": {
+    "user.roles": [
+     "viewer"
+    ]
+   },
+   "want": false
+  },
+  {
+   "src": "'admin' in user.roles",
+   "ctx": {
+    "user.roles": []
+   },
+   "want": false
+  },
+  {
+   "src": "'admin' in user.roles",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "route in ['/a','/b']",
+   "ctx": {
+    "route": "/b"
+   },
+   "want": true
+  },
+  {
+   "src": "route in ['/a','/b']",
+   "ctx": {
+    "route": "/c"
+   },
+   "want": false
+  },
+  {
+   "src": "route in ['/a','/b']",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "route in []",
+   "ctx": {
+    "route": "/a"
+   },
+   "want": false
+  },
+  {
+   "src": "route == 'a' || route == 'b'",
+   "ctx": {
+    "route": "b"
+   },
+   "want": true
+  },
+  {
+   "src": "route == 'a' && user.roles",
+   "ctx": {
+    "route": "a",
+    "user.roles": [
+     "x"
+    ]
+   },
+   "want": true
+  },
+  {
+   "src": "route == 'a' && user.roles",
+   "ctx": {
+    "route": "a",
+    "user.roles": []
+   },
+   "want": false
+  },
+  {
+   "src": "(route == 'a' || route == 'b') && !selection.kind",
+   "ctx": {
+    "route": "a"
+   },
+   "want": true
+  },
+  {
+   "src": "(route == 'a' || route == 'b') && !selection.kind",
+   "ctx": {
+    "route": "a",
+    "selection.kind": "row"
+   },
+   "want": false
+  },
+  {
+   "src": "route == 'a' || route == 'b' && false",
+   "ctx": {
+    "route": "a"
+   },
+   "want": true
+  },
+  {
+   "src": "(route == 'a' || route == 'b') && false",
+   "ctx": {
+    "route": "a"
+   },
+   "want": false
+  },
+  {
+   "src": "true",
+   "ctx": {},
+   "want": true
+  },
+  {
+   "src": "false",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "!true",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "'a' == 'a'",
+   "ctx": {},
+   "want": true
+  },
+  {
+   "src": "'a' == 'b'",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "true == true",
+   "ctx": {},
+   "want": true
+  },
+  {
+   "src": "true == 'true'",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "user.roles == 'admin'",
+   "ctx": {
+    "user.roles": [
+     "admin"
+    ]
+   },
+   "want": false
+  },
+  {
+   "src": "user.roles != 'admin'",
+   "ctx": {
+    "user.roles": [
+     "admin"
+    ]
+   },
+   "want": true
+  },
+  {
+   "src": "route in user.roles",
+   "ctx": {
+    "route": "a",
+    "user.roles": [
+     "a"
+    ]
+   },
+   "want": true
+  },
+  {
+   "src": "'a' in 'abc'",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "datasource.type == 'opensearch' && 'admin' in user.roles",
+   "ctx": {
+    "datasource.type": "opensearch",
+    "user.roles": [
+     "admin"
+    ]
+   },
+   "want": true
+  },
+  {
+   "src": "datasource.type == 'opensearch' && 'admin' in user.roles",
+   "ctx": {
+    "datasource.type": "prometheus",
+    "user.roles": [
+     "admin"
+    ]
+   },
+   "want": false
+  },
+  {
+   "src": "selection.kind == 'row'",
+   "ctx": {
+    "selection.kind": "row"
+   },
+   "want": true
+  },
+  {
+   "src": "route == 'it\\'s'",
+   "ctx": {
+    "route": "it's"
+   },
+   "want": true
+  },
+  {
+   "src": "route == 'back\\\\slash'",
+   "ctx": {
+    "route": "back\\slash"
+   },
+   "want": true
+  },
+  {
+   "src": "route == 'café'",
+   "ctx": {
+    "route": "café"
+   },
+   "want": true
+  },
+  {
+   "src": "'' == ''",
+   "ctx": {},
+   "want": true
+  },
+  {
+   "src": "!''",
+   "ctx": {},
+   "want": true
+  },
+  {
+   "src": "[]",
+   "ctx": {},
+   "want": false
+  },
+  {
+   "src": "['a']",
+   "ctx": {},
+   "want": true
+  }
+ ],
+ "limits": [
+  {
+   "name": "512 chars is the longest",
+   "src": "route == 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+   "ok": true
+  },
+  {
+   "name": "513 chars is refused",
+   "src": "route == 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+   "ok": false
+  },
+  {
+   "name": "128 parts is the most",
+   "src": "!'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a'",
+   "ok": true
+  },
+  {
+   "name": "129 parts is refused",
+   "src": "!!'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a' || 'a'",
+   "ok": false
+  },
+  {
+   "name": "depth 16 of parentheses",
+   "src": "((((((((((((((((route))))))))))))))))",
+   "ok": true
+  },
+  {
+   "name": "depth 17 of parentheses",
+   "src": "(((((((((((((((((route)))))))))))))))))",
+   "ok": false
+  },
+  {
+   "name": "16 negations",
+   "src": "!!!!!!!!!!!!!!!!route",
+   "ok": true
+  },
+  {
+   "name": "17 negations",
+   "src": "!!!!!!!!!!!!!!!!!route",
+   "ok": false
+  },
+  {
+   "name": "32 list items",
+   "src": "route in ['a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a']",
+   "ok": true
+  },
+  {
+   "name": "33 list items",
+   "src": "route in ['a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a','a']",
+   "ok": false
+  },
+  {
+   "name": "a long chain is flat, not deep",
+   "src": "'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a' && 'a'",
+   "ok": true
+  }
+ ]
+}

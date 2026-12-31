@@ -123,6 +123,15 @@ Core owns the visualization contract (`packages/sdk/src/viz.ts`, `VIZ_API_VERSIO
 - Ownership of a clashing id (content installed before the hook): the first of verified, then earlier installed, then id; the rest are `blocked` with the reason. The enable/disable lists are written under an in-process mutex only; two nodes on one database can lose a concurrent write (audited, last writer wins). A failed audit write is logged as a warning.
 - Open edge: the per type usage count needs the Dashboards save path (`Options.Usage`).
 
+## 2f. The `when` condition (G6.1)
+
+A small condition language for manifests and, next, commands and points (G6.2). It is parsed by a hand written parser and never run as code.
+- **Grammar:** `or := and ("||" and)*`, `and := unary ("&&" unary)*`, `unary := "!" unary | cmp`, `cmp := atom [("==" | "!=") atom | "in" atom]`, `atom := "(" or ")" | text | name | true | false | list`. A text is `'a'` or `"a"` (a backslash escapes a backslash or a quote); a list is `['a', 'b']`.
+- **Names:** `route`, `datasource.type`, `user.roles` (a list), `selection.kind`. Any other name is refused. A name that is not set is false, never an error: `==` holds only for two texts (or two booleans) that are equal, `in` only for a text and a list that contains it, and `!`, `&&`, `||` read a value as true when it is a non empty text, a non empty list or `true`.
+- **Bounds:** 512 characters, 128 parts, 16 levels of parentheses or `!`, 32 items in a list. A refusal says why and the character offset.
+- **One grammar, two parsers:** `packages/sdk/src/when.ts` (`parseWhen`, `evalWhen`, `when`) and `core/server/when` (`Parse`, `Check`, `Eval`) read the same vectors, `tests/unit/fixtures/when-vectors.json` (parse, limits, evaluation), plus a fuzz run each, so both accept, refuse and evaluate the same inputs the same way. Offsets of a refusal are counted in the parser's own units (the Go twin counts the length in UTF-16 units like the TypeScript one).
+- **Manifest:** `when` is accepted on `contributes.nav[]`, `contributes.topbar[]` and `contributes.commands[]`; the validator refuses a condition that does not parse (`contributes.nav[0].when: unknown name ...`). Only the syntax is checked at install; showing and hiding by it is G6.2.
+
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.
 - **Contract tests.** Each operation has a fixture. The same fixtures run against REST and MCP.
