@@ -16,7 +16,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
-import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, plainPermissions } from "./ext/frameroute";
+import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, firstRunText, ownerText } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -794,15 +794,17 @@ async function loadVizLoader() {
 async function firstRunConfirm(e: { id: string; name?: string; version: string; grantedPermissions: string[] }, c: { id: string; title: string }) {
   const key = framedConsentKey(boot.tenant.id, boot.user.id, e.id, c.id, e.version, e.grantedPermissions); // R175-03: version and permissions are part of the question
   try { if (localStorage.getItem(key) === "1") return; } catch { /* storage blocked: ask every time */ }
-  // X25.p32-1 and p32-3: the permissions in plain words, and the title once (the dialog shows it as the label)
-  const ok = await confirmReq({ id: "framed.command.first_run", label: c.title, heading: "Run a command of a third-party page?", description: `This command belongs to ${(e.name ?? e.id).slice(0, 80)} (${e.id}), a third-party page. Running it runs that page's own code, which may: ${plainPermissions(e.grantedPermissions)}. The name of a command says nothing about what it does. Run it? You are asked once for each command.`, input: {} });
+  // X25.p32-1 and p32-3: the permissions in plain words, and the title once (the dialog shows it as the label). R177-02: the question and the permissions come FIRST and
+  // every part is cut on its own (name 40, id 60, permissions 150), so a long id cannot push them out of the 480 characters the dialog draws.
+  const ok = await confirmReq({ id: "framed.command.first_run", label: c.title, heading: "Run a command of a third-party page?", description: firstRunText(e.name ?? e.id, e.id, e.grantedPermissions), input: {} });
   if (!ok) throw new Error("You chose not to run it.");
   try { localStorage.setItem(key, "1"); } catch { /* storage blocked */ }
 }
 /** R175-03: what the script and agent dialog says about a framed command: whose code runs and with which permissions, not only the title. */
 function framedOwnerText(extId: string, title: string): string {
   const e = boot.extensions.find((x) => x.id === extId);
-  return `${title}: runs the code of ${(e?.name ?? extId).slice(0, 60)} (${extId}), a third-party page, which may: ${plainPermissions(e?.grantedPermissions ?? [])}`;
+  // R177-02: what it may do comes first and each part is cut on its own; the dialog shows the title and the automation id itself
+  return ownerText(title, e?.name ?? extId, extId, e?.grantedPermissions ?? []);
 }
 const framedLiveCheck = new Map<string, () => boolean>(); // "<extension>/<command id>" -> whether its page is open (a framed command runs only then)
 async function loadFramePages() {
@@ -825,7 +827,7 @@ async function loadFramePages() {
           let running: HTMLElement | undefined; // X25.p32-2: one toast stays up while it runs (a framed command may take up to its timeout), gone when the answer comes
           const slow = setTimeout(() => { running = showToast({ level: "info", title: "Running " + c.title + "...", hold: true }); }, 1000);
           try { await direct(); } finally { clearTimeout(slow); running?.remove(); }
-          notify({ level: "success", title: "Done", body: c.title });
+          notify({ level: "success", title: `${(e.name ?? e.id).slice(0, 40)} reports it is done`, body: c.title }); // R177-07: the page said so; the shell only relays it
         },
         runConfirmed: direct, // the agent or a script path asks the person already (the command is destructive for automation): one dialog, not two
       } as never);

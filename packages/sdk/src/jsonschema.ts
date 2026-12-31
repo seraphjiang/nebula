@@ -15,15 +15,16 @@ const typeOf = (v: unknown): string =>
 export const PATTERN_MAX_INPUT = 256;
 /**
  * R176-02: true when a pattern can be run by a backtracking engine without a polynomial or exponential blow-up on the main thread. The same limits as the server's subset
- * (core/server/manifest/settings.go): at most 2 unbounded repeats (`*`, `+`, `{n,}`) anywhere, at most 8 repeats in all, no repeat over a group that holds a repeat or an
- * alternation, no back reference and no look-around.
+ * (core/server/manifest/settings.go): R177-01: EVERY repeat that can match a variable length (`*`, `+`, `?`, `{n,}`, `{n,m}` with n != m) draws on one budget of 2 per pattern (counted
+ * repeats are not linear in a sequence: `a{0,100}` five times hangs a tab); a fixed `{n}` costs nothing. No repeat over a group that holds a repeat or an alternation, no back
+ * reference and no look-around.
  */
 export function patternIsSafe(p: string): boolean {
-  let unbounded = 0, repeats = 0, inClass = false;
+  let variable = 0, inClass = false;
   const groups: { rep: boolean; alt: boolean }[] = [];
   let last: { rep: boolean; alt: boolean } | undefined; // the group just closed, for a repeat that follows it
-  const count = (bounded: boolean) => {
-    repeats++; if (!bounded) unbounded++;
+  const count = (isVariable: boolean) => {
+    if (isVariable) variable++;
     if (last && (last.rep || last.alt)) return false;
     if (groups.length) groups[groups.length - 1]!.rep = true;
     last = undefined; return true;
@@ -33,22 +34,30 @@ export function patternIsSafe(p: string): boolean {
     if (c === "\\") { const n = p[i + 1]; if (n !== undefined && /[1-9k]/.test(n)) return false; i++; last = undefined; continue; }
     if (inClass) { if (c === "]") inClass = false; continue; }
     if (c === "[") { inClass = true; last = undefined; continue; }
-    if (c === "(") { if (p[i + 1] === "?" && /[=!<]/.test(p[i + 2] ?? "") && p[i + 2] !== ":") { if (p[i + 2] !== "<" || /[=!]/.test(p[i + 3] ?? "")) return false; } groups.push({ rep: false, alt: false }); last = undefined; continue; }
+    if (c === "(") {
+      if (p[i + 1] === "?") { // (?:  (?=  (?!  (?<=  (?<!  (?<name>
+        const k = p[i + 2];
+        if (k === ":") i += 2;
+        else if (k === "<" && p[i + 3] !== "=" && p[i + 3] !== "!") { const e = p.indexOf(">", i); if (e < 0) return false; i = e; }
+        else return false; // look-ahead, look-behind or a modifier group
+      }
+      groups.push({ rep: false, alt: false }); last = undefined; continue;
+    }
     if (c === ")") { const g = groups.pop(); if (!g) return false; last = g; if (groups.length && (g.rep)) groups[groups.length - 1]!.rep = true; continue; }
     if (c === "|") { if (groups.length) groups[groups.length - 1]!.alt = true; last = undefined; continue; }
-    if (c === "*" || c === "+") { if (!count(false)) return false; continue; }
-    if (c === "?") { if (p[i - 1] === "*" || p[i - 1] === "+" || p[i - 1] === "?" || p[i - 1] === "}") continue; if (!count(true)) return false; continue; }
+    if (c === "*" || c === "+") { if (!count(true)) return false; continue; }
+    if (c === "?") { if (p[i - 1] === "*" || p[i - 1] === "+" || p[i - 1] === "?" || p[i - 1] === "}") continue; if (!count(true)) return false; continue; } // a lazy marker after a repeat is not another repeat
     if (c === "{") {
       const m = /^\{(\d+)(,(\d*))?\}/.exec(p.slice(i));
       if (!m) { last = undefined; continue; }
       i += m[0].length - 1;
-      if (m[2] !== undefined && m[3] === "") { if (!count(false)) return false; }
-      else { if (!count(true)) return false; } // a counted repeat is bounded, so linear when nothing nests; its size is not limited here
+      const fixed = m[2] === undefined || m[3] === m[1]; // {n} and {n,n} match one length
+      if (!count(!fixed)) return false;
       continue;
     }
     last = undefined;
   }
-  return unbounded <= 2 && repeats <= 8 && groups.length === 0;
+  return variable <= 2 && groups.length === 0;
 }
 
 /** Returns undefined when `value` matches `schema`, else a short reason with a path. */

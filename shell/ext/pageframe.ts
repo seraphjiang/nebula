@@ -170,7 +170,7 @@ export async function runFramedCommand(ext: string, cmd: string): Promise<{ ok: 
  * fillers and the braille blank, variation selectors, the grapheme joiner, enclosing marks) becomes a space; a combining mark is kept only right after a
  * base and at most 2 in a row, so text cannot be stacked into a smear. The shell never takes this text as a status.
  */
-const BLANK_LOOKING = /[\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0\u034F]|[\u{E0100}-\u{E01EF}]/u;
+const BLANK_LOOKING = /[\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0\u034F\uFFFC]|[\u{E0100}-\u{E01EF}]/u;
 export function cleanPageText(raw: string): string {
   const out: string[] = [];
   let marks = 0, base = false;

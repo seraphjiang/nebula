@@ -634,9 +634,10 @@ test("bestRoute: the same answer in any registration order, the literal further 
 });
 
 test("ctx.settings reads and writes only this extension's settings, needs the settings permission and tells onChange", async () => {
+  let stored = "Hi"; // what the server holds
   const r = recorder([
-    [/GET \/base\/v1\/ext-settings\/a\.b(\?.*)?$/, (u) => ok({ values: u.includes("datasource=ds1") ? { region: "eu-1", title: "Hi" } : { title: "Hi", ["__proto__"]: 1 } })],
-    [/PUT \/base\/v1\/ext-settings\/a\.b$/, (_u, init) => ok({ values: { title: JSON.parse(init.body).values.title } })],
+    [/GET \/base\/v1\/ext-settings\/a\.b(\?.*)?$/, (u) => ok({ values: u.includes("datasource=ds1") ? { region: "eu-1", title: "Hi" } : { title: stored, ["__proto__"]: 1 } })],
+    [/PUT \/base\/v1\/ext-settings\/a\.b$/, (_u, init) => { stored = JSON.parse(init.body).values.title; return ok({ values: { title: stored } }); }],
   ]);
   const { hc } = mk({ grantedPermissions: ["settings"], fetchImpl: r.fetchImpl });
   const s = hc.ctx.settings;
@@ -650,10 +651,12 @@ test("ctx.settings reads and writes only this extension's settings, needs the se
   const sub = s.onChange((x) => heard.push(x.title));
   const nv = await s.set({ title: "New" });
   assert.equal(nv.title, "New");
-  assert.deepEqual(heard, ["New"]);
+  await new Promise((r2) => setTimeout(r2, 10));
+  assert.deepEqual(heard, ["New"], "onChange hands on what the server holds, read again after the signal");
   assert.deepEqual(r.calls.find((c) => c.method === "PUT").body, { values: { title: "New" } });
   sub.dispose();
   await s.set({ title: "Again" });
+  await new Promise((r2) => setTimeout(r2, 10));
   assert.deepEqual(heard, ["New"], "a disposed listener hears nothing");
   const { hc: no } = mk({ grantedPermissions: ["kv"], fetchImpl: r.fetchImpl });
   const before = r.calls.length;
@@ -663,4 +666,22 @@ test("ctx.settings reads and writes only this extension's settings, needs the se
   assert.equal(r.calls.length, before, "no call without the permission");
   assert.throws(() => hc.ctx.api.fetch("/v1/ext-settings/x.y"), /another extension/);
   assert.ok(await hc.ctx.api.fetch("/v1/ext-settings/a.b"));
+});
+
+// R177-04: settings.changed is not a topic an extension can forge or read by prefix, and onChange never trusts the payload it is signalled with.
+test("R177-04: a forged settings.changed does not reach onChange with its payload, cannot be emitted, and a prefix does not listen to another extension's", async () => {
+  let stored = "real";
+  const r = recorder([[/GET \/base\/v1\/ext-settings\/a\.b(\?.*)?$/, () => ok({ values: { title: stored } })]]);
+  const { hc, bus } = mk({ grantedPermissions: ["settings"], fetchImpl: r.fetchImpl });
+  const heard = [];
+  hc.ctx.settings.onChange((x) => heard.push(x.title));
+  bus.emit("a.b.settings.changed", { title: "FORGED" }); // any code on the page can put anything on the bus
+  await new Promise((r2) => setTimeout(r2, 10));
+  assert.deepEqual(heard, ["real"], "the payload of the bus is ignored; the server's values are read");
+  assert.throws(() => hc.ctx.events.emit("c.d.settings.changed", { title: "x" }), /cannot emit/);
+  assert.throws(() => hc.ctx.events.emit("a.b.settings.changed", { title: "x" }), /cannot emit/, "not even its own: the form and ctx.settings.set emit it");
+  assert.throws(() => hc.ctx.events.on("a.b.c.settings.changed", () => {}), /needs the "events:a\.b\.c\.settings\.changed" permission/, "acme.x does not hear acme.x.y.settings.changed");
+  assert.ok(hc.ctx.events.on("a.b.something.else", () => {}), "an ordinary topic under the own id still works");
+  const { hc: g } = mk({ grantedPermissions: ["settings", "events:a.b.c.settings.changed"], fetchImpl: r.fetchImpl });
+  assert.ok(g.ctx.events.on("a.b.c.settings.changed", () => {}), "an explicit events: permission still opens it");
 });

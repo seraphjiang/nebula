@@ -62,7 +62,7 @@
      "path": [
       "name"
      ],
-     "value": "😀🚀"
+     "value": "\ud83d\ude00\ud83d\ude80"
     }
    ]
   },
@@ -74,7 +74,7 @@
      "path": [
       "name"
      ],
-     "value": "a​"
+     "value": "a\u200b"
     }
    ]
   },
@@ -86,7 +86,7 @@
      "path": [
       "name"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 200
     }
    ],
@@ -100,7 +100,7 @@
      "path": [
       "name"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 201
     }
    ]
@@ -139,7 +139,7 @@
      "path": [
       "name"
      ],
-     "value": " "
+     "value": "\u00a0"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -152,7 +152,7 @@
      "path": [
       "name"
      ],
-     "value": "　"
+     "value": "\u3000"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -165,7 +165,7 @@
      "path": [
       "name"
      ],
-     "value": "​"
+     "value": "\u200b"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -178,7 +178,7 @@
      "path": [
       "name"
      ],
-     "value": "​⁠﻿"
+     "value": "\u200b\u2060\ufeff"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -191,7 +191,7 @@
      "path": [
       "name"
      ],
-     "value": " ​ "
+     "value": " \u200b "
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -204,7 +204,7 @@
      "path": [
       "name"
      ],
-     "value": "ㅤ"
+     "value": "\u3164"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -217,7 +217,7 @@
      "path": [
       "name"
      ],
-     "value": "⠀"
+     "value": "\u2800"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -230,7 +230,7 @@
      "path": [
       "name"
      ],
-     "value": "‮"
+     "value": "\u202e"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -259,7 +259,7 @@
       "source",
       "text"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 3000
     }
    ],
@@ -276,7 +276,7 @@
       "source",
       "text"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 4096
     }
    ]
@@ -292,7 +292,7 @@
       "source",
       "text"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 4097
     }
    ]
@@ -450,6 +450,307 @@
        "x": 1
       }
      }
+    }
+   ]
+  },
+  {
+   "name": "name of only U+034F (R177-06)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\u034f\u034f"
+    }
+   ],
+   "goPending": true
+  },
+  {
+   "name": "name of only variation selectors (R177-06)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\ufe0f\ufe0f"
+    }
+   ],
+   "goPending": true
+  },
+  {
+   "name": "name of only U+17B4 (R177-06)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\u17b4"
+    }
+   ],
+   "goPending": true
+  },
+  {
+   "name": "name of only a lone combining acute accent (R177-06)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\u0301"
+    }
+   ],
+   "goPending": true
+  },
+  {
+   "name": "name of only U+FFFC (R177-06)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\ufffc"
+    }
+   ],
+   "goPending": true
+  },
+  {
+   "name": "name of only a tag variation selector (R177-06)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\udb40\udd00"
+    }
+   ],
+   "goPending": true
+  },
+  {
+   "name": "name of a base letter and a combining acute accent (R177-06)",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "e\u0301"
+    }
+   ]
+  },
+  {
+   "name": "name of one punctuation mark (R177-06)",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "?"
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in the options at depth 3 (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "viz",
+      "options"
+     ],
+     "value": {
+      "a": {
+       "a": {
+        "a": {
+         "__proto__": {
+          "x": 1
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in the options at depth 13 (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "viz",
+      "options"
+     ],
+     "value": {
+      "a": {
+       "a": {
+        "a": {
+         "a": {
+          "a": {
+           "a": {
+            "a": {
+             "a": {
+              "a": {
+               "a": {
+                "a": {
+                 "a": {
+                  "a": {
+                   "__proto__": {
+                    "x": 1
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in the options at depth 20 (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "viz",
+      "options"
+     ],
+     "value": {
+      "a": {
+       "a": {
+        "a": {
+         "a": {
+          "a": {
+           "a": {
+            "a": {
+             "a": {
+              "a": {
+               "a": {
+                "a": {
+                 "a": {
+                  "a": {
+                   "a": {
+                    "a": {
+                     "a": {
+                      "a": {
+                       "a": {
+                        "a": {
+                         "a": {
+                          "__proto__": {
+                           "x": 1
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in a query (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "prom",
+       "query": {
+        "__proto__": {
+         "x": 1
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in a variable (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "variables",
+      0
+     ],
+     "value": {
+      "name": "env",
+      "kind": "custom",
+      "options": [
+       "a"
+      ],
+      "__proto__": {
+       "x": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "constructor key in a query (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "prom",
+       "query": {
+        "constructor": {
+         "x": 1
+        }
+       }
+      }
+     ]
     }
    ]
   }

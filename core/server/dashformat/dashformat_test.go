@@ -315,6 +315,7 @@ type sharedCase struct {
 	Name       string `json:"name"`
 	Valid      bool   `json:"valid"`
 	StrictOnly bool   `json:"strictOnly"`
+	GoPending  bool   `json:"goPending"`
 	Set        []struct {
 		Path  []any `json:"path"`
 		Value any   `json:"value"`
@@ -367,6 +368,9 @@ func TestSharedCaseTable(t *testing.T) {
 		t.Fatalf("only %d cases", len(table.Cases))
 	}
 	for _, c := range table.Cases {
+		if c.GoPending { // R177-06: the Go verdict of a case the TypeScript reader already gives is added by lane p111b
+			continue
+		}
 		var doc any
 		if err := json.Unmarshal(table.Base, &doc); err != nil {
 			t.Fatal(err)

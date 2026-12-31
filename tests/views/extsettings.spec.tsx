@@ -141,3 +141,25 @@ test("with no extension that declares settings the tab says so", async () => {
   assert.match(m.q('[data-testid="xs-none"]').textContent!, /declares settings/);
   m.unmount();
 });
+
+// R177-07: "Saved." is for the data source that was saved; a whole number the form cannot keep exactly is refused, not sent as another figure.
+test("R177-07: the Saved notice goes when the data source changes", async () => {
+  const withDs = (ds: string) => ({ ...state(), datasource: ds, schema: schema().map((x) => (x.key === "region" ? { ...x, writable: true } : x)), values: { refreshSeconds: 30, mode: "fast", dark: false, region: "eu-1" }, set: ["region"] });
+  const api = fakeApi({ ...routes(state()), "GET /v1/ext-settings/acme.reports": (o: { query?: Record<string, string> }) => (o.query?.datasource ? withDs(o.query.datasource) : state()), "PUT /v1/ext-settings/acme.reports": () => state() });
+  const m = await mountShadow(<ExtSettings api={api} isAdmin />);
+  await type(m.q("#xs-refreshSeconds"), "60"); await submit(m.q('[data-testid="xs-form"]'));
+  assert.ok(m.q('[data-testid="xs-saved"]'), "saved");
+  (m.q('[data-testid="xs-datasource"]') as HTMLSelectElement).value = "d1"; await fire(m.q('[data-testid="xs-datasource"]'), "change"); await settle();
+  assert.equal(m.qa('[data-testid="xs-saved"]').length, 0, "the notice is for the other source");
+  m.unmount();
+});
+test("R177-07: an integer beyond 2^53 is refused in plain words and never sent", async () => {
+  const api = fakeApi(routes(state(), state()));
+  const m = await mountShadow(<ExtSettings api={api} isAdmin />);
+  await type(m.q("#xs-refreshSeconds"), "9007199254740993"); await submit(m.q('[data-testid="xs-form"]'));
+  assert.match(m.q('[data-testid="xs-error-refreshSeconds"]').textContent!, /9007199254740991/);
+  assert.equal(api.calls.filter((c) => c.method === "PUT").length, 0);
+  await type(m.q("#xs-refreshSeconds"), "9007199254740991"); await submit(m.q('[data-testid="xs-form"]'));
+  assert.ok(api.calls.some((c) => c.method === "PUT"), "the largest exact one goes");
+  m.unmount();
+});
