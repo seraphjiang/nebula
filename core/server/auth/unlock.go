@@ -122,3 +122,38 @@ func UnlockOffline(ctx context.Context, db *sql.DB, tenantID, username string, n
 	done = true
 	return out, nil
 }
+
+// MarkLocks sets SignInLockedUntil on the users the actor may manage (the same hold rule as the unlock route) whose sign-in lock has not expired.
+// The lock row is the one sign-in itself reads; the tenant is the actor's, so another workspace's lock is never looked at.
+func (s *Service) MarkLocks(ctx context.Context, actor tenant.Principal, users []*User) error {
+	now := s.unix()
+	rows, err := s.db.QueryContext(ctx, `SELECT username, locked_until FROM login_failures WHERE tenant_id=? AND locked_until>?`, actor.TenantID, now)
+	if err != nil {
+		return err
+	}
+	locked := map[string]int64{}
+	for rows.Next() {
+		var n string
+		var u int64
+		if err := rows.Scan(&n, &u); err != nil {
+			rows.Close()
+			return err
+		}
+		locked[n] = u
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, u := range users {
+		until, ok := locked[u.Username]
+		if !ok {
+			continue
+		}
+		if err := s.holdsTargetQ(ctx, s.db, actor, u); err != nil {
+			continue // not a person this administrator may manage: the lock is not shown
+		}
+		u.SignInLockedUntil = time.Unix(until, 0).UTC().Format(time.RFC3339)
+	}
+	return nil
+}

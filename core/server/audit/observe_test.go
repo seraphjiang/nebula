@@ -10,7 +10,10 @@ func TestObserveRunsTheHookAndSaysWhenTheChainBecameBroken(t *testing.T) {
 	e := newChain(t, 5)
 	var got []bool
 	var states []string
-	e.l.SetCheckHook(func(_ context.Context, r Result, broke bool) { got = append(got, broke); states = append(states, r.State) })
+	e.l.SetCheckHook(func(_ context.Context, r Result, broke bool) {
+		got = append(got, broke)
+		states = append(states, r.State)
+	})
 	e.l.Observe(context.Background(), Result{State: StateOK})
 	e.l.Observe(context.Background(), Result{State: StateBroken})
 	e.l.Observe(context.Background(), Result{State: StateBroken})

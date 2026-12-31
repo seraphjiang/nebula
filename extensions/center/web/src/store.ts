@@ -29,7 +29,7 @@ export function createApi(ctx: ExtensionContext) {
   const items = async <T,>(path: string): Promise<T[]> => ((await call<{ items?: T[] }>("GET", path)).items ?? []);
   return {
     info: () => call<Info>("GET", P),
-    /** The caller's own account; a 404 without the code center_disabled means "none yet". */
+    /** The caller's own account, or null when there is none (optional=true answers 200 registered:false, so the console logs no 404). */
     me: async (): Promise<Publisher | null> => { // optional=true: no publisher account is a 200 { registered: false } (p23-5), not a 404 the console logs
       const r = await call<Publisher | { registered: false }>("GET", `${P}/publishers/me?optional=true`);
       return "registered" in r && r.registered === false ? null : (r as Publisher);

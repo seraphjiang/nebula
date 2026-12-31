@@ -5245,6 +5245,7 @@ components:
         groups: { type: array, items: { type: string } }
         disabled: { type: boolean }
         external: { type: boolean }
+        signInLockedUntil: { type: string, format: date-time, description: "Present only in the administrator's list and update answers, only for a person that administrator may manage, and only while the sign-in lock has not expired (UTC). Absent otherwise; clear it with POST /v1/auth/users/{id}/unlock." }
     UserCreate:
       type: object
       required: [username, password]
