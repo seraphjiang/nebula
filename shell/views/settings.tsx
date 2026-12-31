@@ -16,7 +16,7 @@ import { getCommands } from "../automation/instance";
 
 const DATASOURCES_PAGE = "/settings/datasources";
 export interface SettingsEntry { title: string; route: string; ext: string }
-interface Props { help?: () => HelpApi | undefined; api: Api; tenant?: string; user: { id: string; name?: string; roles: string[]; scopes?: string[] }; navigate(to: string): void; entries: SettingsEntry[] }
+interface Props { /** emits an event on the shell bus (the settings form announces <id>.settings.changed) */ emit?(topic: string, v: unknown): void; help?: () => HelpApi | undefined; api: Api; tenant?: string; user: { id: string; name?: string; roles: string[]; scopes?: string[] }; navigate(to: string): void; entries: SettingsEntry[] }
 
 const go = (path: string) => { getCommands().ui("nav.go", { path }).catch(() => {}); };
 const run = (id: string, input: Record<string, unknown>) => { getCommands().ui(id, input).catch(() => {}); };
@@ -176,6 +176,15 @@ function TokensTab(p: Props) {
   return <T api={p.api} scopes={p.user.scopes ?? []} isAdmin />;
 }
 
+/** Extension settings (G9.2) is its own lazy chunk (extsettings.tsx), loaded only when it is opened. */
+function ExtSettingsTab(p: Props) {
+  const m = useAsync(() => import("./extsettings"), []);
+  if (m.error) return <LoadError a={m} />;
+  if (!m.data) return <Loading rows={2} />;
+  const E = m.data.ExtSettings;
+  return <E api={p.api} isAdmin emit={p.emit} />;
+}
+
 interface Section { id: string; group: string; label: string; title: string; hint: string; render(p: Props): preact.ComponentChildren }
 export const SECTIONS: Section[] = [
   { id: "account", group: "You", label: "Account", title: "Your account", hint: "Who you are signed in as and what you can do.", render: (p) => <Account {...p} /> },
@@ -183,6 +192,7 @@ export const SECTIONS: Section[] = [
   { id: "appearance", group: "Interface", label: "Appearance and density", title: "Appearance and density", hint: "How this browser shows Nebula.", render: () => <Appearance /> },
   { id: "agent", group: "Workspace", label: "Agent provider", title: "Agent provider", hint: "The model provider the assistant uses in this workspace.", render: (p) => <AgentProvider {...p} /> },
   { id: "workspace", group: "Workspace", label: "Workspace", title: "Workspace", hint: "A summary, with links to where each part is managed.", render: (p) => <Overview {...p} /> },
+  { id: "extsettings", group: "Workspace", label: "Extension settings", title: "Extension settings", hint: "The settings installed extensions declare: defaults, and who can change each.", render: (p) => <ExtSettingsTab {...p} /> },
   { id: "more", group: "Workspace", label: "From extensions", title: "From extensions", hint: "Settings pages that installed extensions add.", render: (p) => <FromExtensions {...p} /> },
 ];
 const LEGACY: Record<string, string> = { datasources: "workspace" }; // the old Data sources tab is gone (its own page is in the navigation)

@@ -26,6 +26,8 @@ export interface ViewDeps {
   selectedDatasource?(): string | null;
   /** Pages extensions put in the Settings slot (a nav entry with section "Settings"). */
   settingsEntries?: () => { title: string; route: string; ext: string }[];
+  /** Emits on the shell bus: the generated settings form announces <extension>.settings.changed so ctx.settings.onChange hears it (G9.2). */
+  emitTopic?(topic: string, v: unknown): void;
   /** The fetch the views use (the shell passes its recording wrapper, shell/diagnostics.ts). */
   fetchImpl?: typeof fetch;
   /** The notices button of the top bar; an administrator gets it switched on and kept up to date (X25.p63a). */
@@ -95,7 +97,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   if (admin) {
     route("/settings", view(async (a) => {
       const [{ mountView }, { Settings }, { h }] = await Promise.all([import("./mountview"), import("./settings"), import("preact")]);
-      return (root) => mountView(root, h(Settings, { help, api: a, tenant: d.tenant, user: d.user, navigate: go, entries: d.settingsEntries?.() ?? [] }));
+      return (root) => mountView(root, h(Settings, { help, api: a, tenant: d.tenant, user: d.user, navigate: go, entries: d.settingsEntries?.() ?? [], emit: d.emitTopic }));
     }));
     nav("shell.settings", "Settings", "/settings", 920, { icon: "settings", section: "Workspace" });
     route("/notices", view(async (a) => {
