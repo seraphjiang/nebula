@@ -80,6 +80,9 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
       </section>
     </div>
   );
+  // flake-27: until the first answer is in, do not draw the controls. A server without token support answers 501 and the whole area becomes the notice above,
+  // so a checkbox and a New token button that were on screen a moment earlier would be pulled away from under the pointer.
+  if (!list.data && !list.error) return <div data-testid="settings-tokens" aria-busy="true"><Loading rows={3} /></div>;
   const items = list.data?.items;
   return (
     <div data-testid="settings-tokens">
@@ -94,7 +97,6 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
         <dl class="nbv-stats" data-testid="token-summary" aria-label="Token summary">
           <div><dt>Active</dt><dd>{c.active}</dd></div><div><dt>Expired</dt><dd>{c.expired}</dd></div><div><dt>Revoked</dt><dd>{c.revoked}</dd></div>
         </dl>); })()}
-      {list.loading && !list.data && <Loading rows={3} />}
       {items && items.length === 0 && <EmptyState icon="shield" title="No tokens yet" description="Create one for a script, the CLI or an MCP client." />}
       {items && items.length > 0 && (
         <div class="nbv-wrap"><Table caption="API tokens">
