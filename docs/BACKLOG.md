@@ -1702,3 +1702,6 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 
 - [x] X25.p25-1 DONE 2026-12-31 (lane p81a): a failed sample data install into aoss/es whose index create answered 404 says which step failed (see CHANGELOG).
 - [x] X25.p25-2 DONE 2026-12-31 (lane p81a): not a latch. A Check now within 30 seconds of the last check is answered with that result; the answer now carries nextCheckAt. The Security row does not show it yet (the shell gzip ratchet has 3 B of room and the sentence costs about 80 B).
+- [ ] X25.p25-1b (UI, lane p82a) Security row shows "A new check runs from HH:MM" from `nextCheckAt` when Check now answers from the cache (p81a left the UI text out: 77 B over the shell gzip baseline). Decision: raise `tests/perf/shell-gzip-baseline.json` by at most 120 B with a reason, or trim elsewhere first.
+- [ ] X25.p25-3 (nit, lane p82a) removing a person whose address is in an alert route's "Mail to" says nothing is stored about them; route addresses are free text. Say plainly that route addresses are kept, or list the routes that mention the person in the removal dialog.
+- [ ] X25.p25-4 (nit, lane p82a) Sample data preselects metrics for an OpenSearch source; check it is right for aoss and es, else preselect logs.
