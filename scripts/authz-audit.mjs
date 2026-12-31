@@ -59,6 +59,8 @@ export const RESOURCE = {
   deleteCorrelation: ["admin", "own workspace only; audited"],
   listFlags: ["admin", ""], evaluateFlags: ["self", "subject is the caller"], upsertFlag: ["admin", ""], deleteFlag: ["admin", ""],
   extStorageList: ["self", "owner key from principal; tenant scope readable by every reader; X-Nebula-Ext claim (S-033, S-034)"],
+  getExtSettings: ["self", "a signed in reader sees the settings of an installed, approved extension: tenant values, their own user values, datasource values only for a datasource the credential may use; an extension (token or header) reads only its own id and needs the settings permission; other workspaces and other people's values are never read"],
+  putExtSettings: ["self", "checked in the handler: user scope is the caller's own row (never another person's, none for a service identity); tenant and datasource scope need the admin scope, never an extension-bound token; the extension may touch only its own id; keys must be declared (prototype names cannot be), values are validated against the closed schema subset, credential shaped text refused, body and per extension size capped; all or none; audited (extsettings.put, denied too) with key names, never values"],
   extStorageGet: ["self", "same"], extStoragePut: ["self", "tenant scope needs admin"], extStorageDelete: ["self", "tenant scope needs admin"],
   // extension center (X45.2a, EXTENSION-CENTER 13): everything session only; the center must be on (config center.enabled)
   getCenterInfo: ["admin", "administrators only; the public index key and counts, never a secret"],

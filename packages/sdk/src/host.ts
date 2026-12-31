@@ -3,7 +3,7 @@
 import type {
   AgentToolDef, ContextProviderDef, RendererDef, SlashCommandDef, SidePanelViewDef,
   AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Datasource, DatasourceType, Disposable, EventsApi, ExtensionContext, Logger, MountFn,
-  NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
+  NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, SettingsApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
 import type { AlertsApi, AlertRule, RuleGroup, AlertInstance, Silence } from "./alerting";
@@ -153,8 +153,8 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
   }
   // Extension storage is per extension: ctx.api may only reach this extension's own namespace.
   // (Cross-extension reads go through ctx.storage.listFrom, which checks the kv:read:<id> permission.)
-  if (path.startsWith("/v1/ext-storage/") && path.split("?")[0]!.split("/")[3] !== extId) {
-    throw new Error(`ctx.api.fetch: ${path} is another extension's storage; use ctx.storage.listFrom with the kv:read:<id> permission`);
+  if (/^\/v1\/ext-(storage|settings)\//.test(path) && path.split("?")[0]!.split("/")[3] !== extId) {
+    throw new Error(`ctx.api.fetch: ${path} is another extension's storage or settings; use ctx.storage.listFrom with the kv:read:<id> permission`);
   }
   return basePath + path;
 }
@@ -496,6 +496,21 @@ export function createHostContext(d: HostDeps): HostContext {
     },
   };
 
+  // G9.1: the values of the settings this extension declares (contributes.settings). The server checks every value against the declaration and
+  // decides who may write which scope; set() only sends. onChange hears this extension's own topic, which set() and the settings form emit.
+  const settingsTopic = id + ".settings.changed";
+  const settingsVals = (r?: { values?: Record<string, unknown> }): Readonly<Record<string, unknown>> => Object.freeze(Object.assign(Object.create(null), r?.values));
+  const settings: SettingsApi = {
+    async get(o) { need("settings", "ctx.settings"); return settingsVals(await json("GET", `/v1/ext-settings/${enc(id)}` + (o?.datasource ? "?datasource=" + enc(o.datasource) : ""))); },
+    async set(values, o) {
+      need("settings", "ctx.settings");
+      const v = settingsVals(await json("PUT", `/v1/ext-settings/${enc(id)}`, o?.datasource ? { values, datasource: o.datasource } : { values }));
+      d.bus.emit(settingsTopic, v);
+      return v;
+    },
+    onChange(fn) { need("settings", "ctx.settings"); return track(d.bus.on(settingsTopic, (v) => fn(v as Readonly<Record<string, unknown>>))); },
+  };
+
   // R107-01: an extension may listen to its own topics, to the few content-free core topics below, and to what it holds an `events:<topic>` permission for.
   // Every other core.* topic is the shell's own (the agent panel's layout and toggles, the audit stream, a draft being prefilled) and is closed to extensions.
   const canOn = (topic: string) =>
@@ -681,7 +696,7 @@ export function createHostContext(d: HostDeps): HostContext {
     tenant: Object.freeze({ ...d.tenant }),
     permissions: Object.freeze([...d.grantedPermissions]),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
-    signal: ac.signal, ui, data, agent, storage, api, events, log,
+    signal: ac.signal, ui, data, agent, storage, settings, api, events, log,
     time: timeH.api, page, journey,
     notify: notifyApi,
     alerts: alertsApi,

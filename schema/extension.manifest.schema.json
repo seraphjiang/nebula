@@ -210,7 +210,7 @@
           "views": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "title": {"type":"string"} } } }
         } },
         "agentContext": { "type": "array", "description": "Context keys this extension publishes to the agent", "items": { "type": "string" } },
-        "settings": { "type": "object" },
+        "settings": { "type": "object", "description": "Settings this extension declares (G9.1): a closed JSON Schema subset, {type: object, properties: {key: {type, scope: tenant|user|datasource, default, enum, ...}}}. Values are read and written with GET/PUT /v1/ext-settings/{id} and ctx.settings; needs the settings permission in the extension code." },
         "points": {
           "type": "object",
           "description": "Contributions to extension points owned by other extensions (or this one): point id -> list of contribution objects. Each is validated against the owner's provides.points[].schema; the owner must be a declared dependency.",
@@ -221,7 +221,7 @@
     },
     "permissions": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:admin|center:admin|agent:contribute|page:capture|page:context|help:viewer|viz:render|notify:provide|notify:send|alerts:read|alerts:write|alerts:silence|access:share|access:admin|journey:emit|mcp:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|settings|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:admin|center:admin|agent:contribute|page:capture|page:context|help:viewer|viz:render|notify:provide|notify:send|alerts:read|alerts:write|alerts:silence|access:share|access:admin|journey:emit|mcp:[a-z0-9-]+)$" }
     },
     "dependencies": {
       "type": "array",

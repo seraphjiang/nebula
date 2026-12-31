@@ -137,7 +137,7 @@ The schema is [schema/extension.manifest.schema.json](../schema/extension.manife
 | `permissions` | What it may do ([section 3](#3-permissions-and-grants)). |
 | `dependencies`, `provides` | Other extensions it needs, and extension points it offers ([docs/EXTENSION-POINTS.md](EXTENSION-POINTS.md)). |
 
-`contributes` has one key per kind of thing, and each is declared here and implemented in code: `contributes.nav` (pages in the navigation), `contributes.topbar`, `contributes.help` (topics, [docs/HELP.md](HELP.md)), `contributes.datasourceTypes`, `contributes.visualizations` ([docs/EXTENSIONS-VIZ.md](EXTENSIONS-VIZ.md)), `contributes.notifications` ([docs/NOTIFICATIONS.md](NOTIFICATIONS.md)), `contributes.detectors`, `contributes.queryLanguages`, `contributes.mcpTools`, `contributes.commands`, `contributes.agentActions`, `contributes.agentComponents`, `contributes.agent`, `contributes.agentContext`, `contributes.settings` and `contributes.points`. The agent keys are explained in [docs/AGENT-EXPERIENCE.md](AGENT-EXPERIENCE.md); `contributes.agent.safeActions` lists the agent actions that may run without a click, and the install review shows them.
+`contributes` has one key per kind of thing, and each is declared here and implemented in code: `contributes.nav` (pages in the navigation), `contributes.topbar`, `contributes.help` (topics, [docs/HELP.md](HELP.md)), `contributes.datasourceTypes`, `contributes.visualizations` ([docs/EXTENSIONS-VIZ.md](EXTENSIONS-VIZ.md)), `contributes.notifications` ([docs/NOTIFICATIONS.md](NOTIFICATIONS.md)), `contributes.detectors`, `contributes.queryLanguages`, `contributes.mcpTools`, `contributes.commands`, `contributes.agentActions`, `contributes.agentComponents`, `contributes.agent`, `contributes.agentContext`, `contributes.settings` (typed settings with tenant, user or datasource scope, validated and stored by the server, read with `ctx.settings` and the `settings` permission: [docs/INTERFACES.md](INTERFACES.md) 2h) and `contributes.points`. The agent keys are explained in [docs/AGENT-EXPERIENCE.md](AGENT-EXPERIENCE.md); `contributes.agent.safeActions` lists the agent actions that may run without a click, and the install review shows them.
 
 ## 3. Permissions and grants
 
@@ -153,6 +153,7 @@ Common permissions (the schema has the full pattern list):
 | `agent:invoke`, `agent:contribute` | Ask the agent a question; add tools, context, renderers and actions to the agent sidebar. |
 | `page:capture`, `page:context` | Take a picture of, or describe, the page (each use needs a person's click). |
 | `events:<topic>`, `secret:<name>`, `mcp:<server>` | Publish or read an event topic, use a named secret, call an external MCP server. |
+| `settings` | Read the settings it declares in `contributes.settings` and change the ones it may, `ctx.settings` (a person changes their own `user` scope values; tenant and datasource values only when an administrator uses it). |
 | `notify:send`, `alerts:read`, `alerts:write`, `alerts:silence`, `access:share`, `journey:emit` | The notification, alerting, sharing and telemetry APIs. |
 
 The host enforces them where the call is made (the SDK guards, then the server again), and a call that lacks the permission fails with a clear message. `ctx.permissions` tells the code what it holds, so it can hide a control instead of failing. The model is in [docs/AUTHORIZATION.md](AUTHORIZATION.md) and [docs/ISOLATION.md](ISOLATION.md).
@@ -167,6 +168,7 @@ The host enforces them where the call is made (the SDK guards, then the server a
 | `ctx.ui` | `registerRoute`, `registerNav`, commands, dialogs, toasts. A route mounts into your shadow root and returns a disposable. |
 | `ctx.api.fetch(path)` | The REST API as the signed-in person. The path must be a `/v1/...` route; the API guide ([docs/API-GUIDE.md](API-GUIDE.md)) lists them. |
 | `ctx.storage` | `get`, `set`, `delete`, `list` in scope `"user"` or `"tenant"` (permission `kv`). |
+| `ctx.settings` | `get`, `set`, `onChange` for the values of `contributes.settings` (permission `settings`; the server validates and decides who may write a scope). |
 | `ctx.data` | Query data sources (permission `datasource:*`). |
 | `ctx.agent`, `ctx.events`, `ctx.points`, `ctx.time`, `ctx.help`, `ctx.notify`, `ctx.alerts`, `ctx.log` | The agent sidebar, event topics, extension points, the shared time range, help topics, notifications, alerting, logging. |
 

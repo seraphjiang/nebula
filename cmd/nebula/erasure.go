@@ -37,11 +37,14 @@ var erasureHooks = map[string]string{
 	"center":       "publisher profile name and contact, invite binding",
 	"svcid":        "service identities they owned are revoked",
 	"notify":       "the person's id and the addresses known for them leave every channel allowlist (a channel left with no recipient is reported to the administrators); queued messages and rate records holding those addresses are dropped",
+	"extsettings":  "the person's own extension settings (user scope values; tenant and datasource values are not theirs)",
 	"userprefs":    "extension preferences (nebula.db user_pref)",
 }
 
 // userDataClaims: "<database>/<table>.<column>" -> hook:<name> or kept:<reason>.
 var userDataClaims = map[string]string{
+	"extsettings.db/ext_setting.owner":           hook + "extsettings",
+	"extsettings.db/ext_setting.updated_by":      kept + "attribution: who last changed a tenant or datasource setting stays with the value, as for any configuration change (the audit row says the same)",
 	"agent.db/approvals.resolved_by":             hook + "agent",
 	"agent.db/approvals.user_id":                 hook + "agent",
 	"agent.db/audit.user_id":                     kept + "chain: the agent audit table is append-only and hash chained; rows hold ids, kinds and digests, no message text",
