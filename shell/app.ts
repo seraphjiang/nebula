@@ -793,7 +793,7 @@ async function firstRunConfirm(e: { id: string; name?: string; grantedPermission
   const key = `nebula.framedcmd:${boot.tenant.id}:${boot.user.id}:${framedCommandKey(e.id, c.id)}`;
   try { if (localStorage.getItem(key) === "1") return; } catch { /* storage blocked: ask every time */ }
   const perms = e.grantedPermissions.length ? e.grantedPermissions.join(", ") : "none";
-  const ok = await confirmReq({ id: "framed.command.first_run", description: `"${c.title}" belongs to ${(e.name ?? e.id).slice(0, 80)} (${e.id}), a third-party page. Running it runs that page's own code with what it may do: ${perms}. The name of a command says nothing about what it does. Run it? You are asked once for each command.`, input: {} });
+  const ok = await confirmReq({ id: "framed.command.first_run", label: c.title, heading: "Run a command of a third-party page?", description: `"${c.title}" belongs to ${(e.name ?? e.id).slice(0, 80)} (${e.id}), a third-party page. Running it runs that page's own code with what it may do: ${perms}. The name of a command says nothing about what it does. Run it? You are asked once for each command.`, input: {} });
   if (!ok) throw new Error("You chose not to run it.");
   try { localStorage.setItem(key, "1"); } catch { /* storage blocked */ }
 }
@@ -814,7 +814,10 @@ async function loadFramePages() {
         run: async () => {
           if (!m.framedLive(e.id)) throw new Error("Open its page first: this command runs while the page is open.");
           await firstRunConfirm(e, c); // R174-01: the person agrees once per command, knowing whose code runs and with which permissions
-          await direct();
+          // X25.p31-3: a click that shows nothing feels broken: say it is running if it takes a moment, and say it is done
+          const slow = setTimeout(() => notify({ level: "info", title: "Running " + c.title + "..." }), 1000);
+          try { await direct(); } finally { clearTimeout(slow); }
+          notify({ level: "success", title: "Done", body: c.title });
         },
         runConfirmed: direct, // the agent or a script path asks the person already (the command is destructive for automation): one dialog, not two
       } as never);

@@ -31,10 +31,10 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     const box = document.createElement("div");
     box.className = "box";
     box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "t"); box.setAttribute("aria-describedby", "d");
-    const h = document.createElement("h2"); h.id = "t"; h.textContent = "A script wants to run a destructive action";
+    const h = document.createElement("h2"); h.id = "t"; h.textContent = (req.heading ?? "A script wants to run a destructive action").slice(0, 120);
     const p = document.createElement("p"); p.id = "d"; p.textContent = req.description.slice(0, 300);
-    const id = document.createElement("code"); id.textContent = req.id;
-    const inp = document.createElement("pre"); inp.textContent = JSON.stringify(maskSecrets(req.input), null, 2).slice(0, 600);
+    const id = document.createElement("code"); id.textContent = (req.label ?? req.id).slice(0, 120);
+    const inp = document.createElement("pre"); inp.textContent = Object.keys(req.input ?? {}).length ? JSON.stringify(maskSecrets(req.input), null, 2).slice(0, 600) : "No input";
     const row = document.createElement("div"); row.className = "row";
     const mk = (label: string, cls: string, testid: string, ok: boolean) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = testid;

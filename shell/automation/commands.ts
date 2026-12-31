@@ -27,7 +27,7 @@ export interface CommandSpec {
   run(input: Record<string, unknown>, ctx: { source: Source }): unknown | Promise<unknown>;
 }
 export interface CommandInfo { id: string; description: string; input: Schema; scope: string | null; destructive: boolean; source: string; available: boolean; reason?: string; allowed: boolean; when?: string; whenHolds?: boolean }
-export interface ConfirmRequest { id: string; description: string; input: Record<string, unknown> }
+export interface ConfirmRequest { id: string; description: string; input: Record<string, unknown>; /** X25.p31-4: a person reads a title, not an id; shown in place of the id when given */ label?: string; /** the question the dialog asks, when it is not the scripted-run one */ heading?: string }
 export type ErrorCode = "unknown_command" | "invalid_input" | "automation_disabled" | "forbidden" | "confirm_required" | "unavailable" | "confirm_declined" | "rate_limited" | "failed";
 export class CommandError extends Error {
   constructor(public code: ErrorCode, message: string) { super(`${code}: ${message}`); this.name = "CommandError"; }
@@ -105,7 +105,7 @@ export function createCommands(policy: Policy) {
     if (auto && c.destructive && !(o.confirm === true && policy.autoConfirm?.() === true)) {
       // A caller-supplied confirm proves nothing. Ask the person, in a dialog the shell owns.
       if (!policy.confirm) fail("confirm_required", `${id} is destructive and needs a person to approve it`);
-      if (!(await policy.confirm({ id, description: c.description, input: given as Record<string, unknown> }))) fail("confirm_declined", `a person declined ${id}`);
+      if (!(await policy.confirm({ id, description: c.description, input: given as Record<string, unknown>, ...(id.startsWith("ext.") ? { label: c.description } : {}) }))) fail("confirm_declined", `a person declined ${id}`);
     }
     try {
       // X43.2: one correlation id for everything the command starts (API calls made before its first await carry it)

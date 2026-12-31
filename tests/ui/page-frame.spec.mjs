@@ -15,7 +15,7 @@ import { root } from "../harness/env.mjs";
 import { captureRoots } from "../e2e/lib.mjs";
 import { checkA11y, axePath } from "../harness/a11y.mjs";
 import { openPalette } from "../harness/palette.mjs";
-import { runWithPerson } from "../harness/agent.mjs";
+import { runWithPerson, runCommand } from "../harness/agent.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /Content Security Policy|Content-Security-Policy|Refused to|Unsafe attempt|Blocked a frame|sandbox|example\.invalid|ERR_BLOCKED|ERR_FAILED|ERR_NAME_NOT_RESOLVED|frame page/i] } });
 
@@ -339,7 +339,18 @@ test("R173-01/05: a framed command is listed as ext.<extension>/<command>, destr
     expect(info, "the automation id puts / between the extension and the command").toMatchObject({ destructive: true, available: true });
     expect(await page.evaluate(() => window.nebula.commands.listAll().filter((c) => c.source === "acme.page-sbx-commands" && !c.id.includes("/")).length)).toBe(0);
     await page.keyboard.press("Shift");
-    expect(await runWithPerson(page, id, {}, "cancel")).toMatchObject({ ok: false, code: "confirm_declined" });
+    // X25.p31-4: the dialog names the command by its title and says there is no input (not the raw id and `{}`)
+    const pending = runCommand(page, id, {});
+    const allow = page.getByTestId("automation-confirm-allow");
+    await allow.waitFor();
+    const dialog = allow.locator("xpath=ancestor::*[@role='alertdialog'][1]");
+    await expect(dialog).toContainText("Framed ok");
+    await expect(dialog).toContainText("No input");
+    await expect(dialog).not.toContainText("ext.acme.page-sbx-commands");
+    await expect(dialog).not.toContainText("{}");
+    await page.waitForTimeout(450);
+    await page.getByTestId("automation-confirm-cancel").click();
+    expect(await pending).toMatchObject({ ok: false, code: "confirm_declined" });
     await expect(f.getByTestId("cmd-out")).toContainText("ran=0");
     expect((await runWithPerson(page, id, {})).ok).toBe(true);
     await expect(f.getByTestId("cmd-out")).toContainText("ran=1", { timeout: 10000 });
@@ -389,12 +400,82 @@ test("R174-01: the first run of a framed command asks once, naming the extension
     await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
     await ask.waitFor({ timeout: 10000 }); await page.waitForTimeout(450); await ask.click();
     await expect(f.getByTestId("cmd-out")).toContainText("ran=1", { timeout: 10000 });
+    await expect(page.locator(".nb-toast").filter({ hasText: "Done" })).toBeVisible({ timeout: 10000 }); // X25.p31-3: a command that worked says so
     await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
     await expect(f.getByTestId("cmd-out")).toContainText("ran=2", { timeout: 10000 });
     await expect(ask).toHaveCount(0); // asked once for this command
     await openPalette(page); await page.keyboard.type("Framed fail"); await page.keyboard.press("Enter");
     await ask.waitFor({ timeout: 10000 }); // another command asks for itself
     await page.waitForTimeout(450); await page.getByTestId("automation-confirm-cancel").click();
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+
+// X25.p31-1/2: at 390 the page name AND the whole marker are in the top bar (not only the marker box), and the marker is whole in the nav drawer.
+test("X25.p31-1/2: at 390 the top bar shows the page name and the whole third-party marker, and the nav drawer shows the marker whole", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const crumb = page.locator(".nb-crumbs li[data-tp]");
+    const title = crumb.locator("[aria-current=page]"), tp = crumb.locator(".nb-crumb-tp");
+    await expect(tp).toHaveText("(third-party)");
+    const m = await crumb.evaluate((li) => {
+      const t = li.querySelector("[aria-current=page]"), k = li.querySelector(".nb-crumb-tp"), ol = li.closest("ol").getBoundingClientRect();
+      const r = (e) => { const x = e.getBoundingClientRect(); return { l: x.left, r: x.right, t: x.top, b: x.bottom, w: x.width, h: x.height, sw: e.scrollWidth, cw: e.clientWidth }; };
+      return { t: r(t), k: r(k), ol: { l: ol.left, r: ol.right, t: ol.top, b: ol.bottom }, label: t.textContent };
+    });
+    expect(m.label, "the page name is in the bar").toContain("Framed commands".slice(0, 6));
+    expect(m.t.w, "the page name has room (more than an ellipsis)").toBeGreaterThan(40);
+    expect(m.k.sw, "the marker is not clipped by its own box").toBeLessThanOrEqual(m.k.cw + 1);
+    for (const [name, x] of [["name", m.t], ["marker", m.k]]) {
+      expect(x.l, name + " starts inside the crumb").toBeGreaterThanOrEqual(m.ol.l - 1);
+      expect(x.r, name + " ends inside the crumb, not cut by it").toBeLessThanOrEqual(m.ol.r + 1);
+      expect(x.t).toBeGreaterThanOrEqual(m.ol.t - 1);
+      expect(x.b).toBeLessThanOrEqual(m.ol.b + 1);
+    }
+    // visible to a person: the crumb is clear of the buttons beside it (no overlap), and both are on screen
+    expect(await page.evaluate(() => { const bar = document.querySelector(".nb-topbar") ?? null; return bar ? bar.scrollWidth <= bar.clientWidth + 1 : true; })).toBe(true);
+    await expect(title).toBeVisible();
+    await expect(tp).toBeVisible();
+    // the drawer: open it, the chip of the framed entries is whole and inside the drawer
+    await page.getByRole("button", { name: /navigation|menu/i }).first().click();
+    const item = page.locator("nav a.nb-nav-item", { hasText: "third-party" }).first();
+    await expect(item).toBeVisible();
+    const d = await item.evaluate((a) => { const c = a.querySelector(".nb-nav-tp").getBoundingClientRect(), i = a.getBoundingClientRect(), sb = a.closest(".nb-sidebar").getBoundingClientRect(); const k = a.querySelector(".nb-nav-tp"); return { cl: c.left, cr: c.right, ir: i.right, sr: sb.right, w: c.width, clipped: k.scrollWidth > k.clientWidth + 1 }; });
+    expect(d.w).toBeGreaterThan(40);
+    expect(d.cr, "the chip ends inside its row").toBeLessThanOrEqual(d.ir + 1);
+    expect(d.cr, "and inside the drawer").toBeLessThanOrEqual(d.sr - 2);
+    expect(d.clipped).toBe(false);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+// X25.p31-2: a navigation title as long as the shell allows is shortened in the drawer and in the bar; the marker stays whole in both.
+test("X25.p31-2: a long page title is cut with an ellipsis and the third-party marker beside it stays whole, in the drawer and in the bar at 390", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-longtitle")] });
+  try {
+    await approve(b, "acme.page-sbx-longtitle", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-longtitle");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const tp = page.locator(".nb-crumbs .nb-crumb-tp");
+    await expect(tp).toHaveText("(third-party)");
+    const k = await tp.evaluate((e) => { const r = e.getBoundingClientRect(), o = e.closest("ol").getBoundingClientRect(); return { r: r.right, or: o.right, sw: e.scrollWidth, cw: e.clientWidth }; });
+    expect(k.sw).toBeLessThanOrEqual(k.cw + 1);
+    expect(k.r).toBeLessThanOrEqual(k.or + 1);
+    expect(await page.locator(".nb-crumbs li[data-tp] > [aria-current=page]").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(40);
+    await page.getByRole("button", { name: /navigation|menu/i }).first().click();
+    await page.waitForTimeout(600);
+    const item = page.locator("nav a.nb-nav-item", { hasText: "third-party" }).first();
+    const d = await item.evaluate((a) => { const c = a.querySelector(".nb-nav-tp"), l = a.querySelector("span"), cr = c.getBoundingClientRect(), ir = a.getBoundingClientRect(), sb = a.closest(".nb-sidebar").getBoundingClientRect(); return { w: cr.width, cr: cr.right, ir: ir.right, sr: sb.right, clipped: c.scrollWidth > c.clientWidth + 1, label: l.textContent, labelCut: l.scrollWidth > l.clientWidth }; });
+    expect(d.label).toBe("A long page title for a narrow phone");
+    expect(d.w, "the marker keeps its width").toBeGreaterThan(40);
+    expect(d.clipped).toBe(false);
+    expect(d.cr).toBeLessThanOrEqual(d.ir + 1);
+    expect(d.cr).toBeLessThanOrEqual(d.sr - 2);
+    expect(d.labelCut, "the long title is the part that is cut (ellipsis)").toBe(true);
     await context.close();
   } finally { await b.srv.stop(); }
 });
