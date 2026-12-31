@@ -540,6 +540,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if err := s.requireSession(ctx, p, "access.user.update"); err != nil {
 				return nil, err
 			}
+			if b.Unlock { // a lock is cleared only with the administrator's own password (step-up) and the audit row of the unlock route (R158-03)
+				return nil, apierr.Validation("unlock is not done here: use POST /v1/auth/users/{id}/unlock with your own password", "Send POST /v1/auth/users/{id}/unlock with `password`.")
+			}
 			if b.Roles != nil {
 				if err := s.CheckHold(ctx, p, *b.Roles); err != nil {
 					return nil, err
