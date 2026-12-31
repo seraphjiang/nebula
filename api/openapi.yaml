@@ -5073,7 +5073,7 @@ components:
       additionalProperties: false
       properties:
         id: { type: string, pattern: "^ni_[a-z2-7]{26}$" }
-        kind: { type: string, enum: [audit.chain_broken, audit.row_key_unreadable, store.source_unreachable, store.version_blocked, notify.channel_no_recipients] }
+        kind: { type: string, enum: [audit.chain_broken, audit.row_key_unreadable, audit.checkpoint_late, store.source_unreachable, store.version_blocked, notify.channel_no_recipients] }
         title: { type: string }
         text: { type: string, description: The template's text with its checked variables. No address, reason or person name. }
         link: { type: string, description: An own path in the shell that shows the details to people who may see them, e.g. /store. }

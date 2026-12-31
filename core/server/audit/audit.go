@@ -107,6 +107,7 @@ type Log struct {
 	stMu      sync.Mutex
 	last      Result                                                 // the last check, for the state word and the notices
 	onCheck   func(ctx context.Context, r Result, becameBroken bool) // guarded by stMu
+	lateAfter func() time.Duration                                   // guarded by stMu
 	rowKeyErr error                                                  // why the row key could not be read at start (guarded by stMu)
 }
 
@@ -126,7 +127,7 @@ func (l *Log) Close() error {
 			var seq int64
 			var h string
 			if l.db.QueryRow(`SELECT seq, hash FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&seq, &h) == nil {
-				_ = l.anchor.Write(seq, h)
+				_ = l.anchor.WriteWait(seq, h, shutdownLockWait)
 			}
 			l.mu.Unlock()
 		}

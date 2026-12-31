@@ -6,71 +6,111 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
 
-// R159-03: a process that holds the checkpoint file lock (a command stopped in the middle of an append) must not block audit writes for ever. The
-// append waits lockWait, fails with ErrCheckpointLocked, the row stays, the head is kept and written when the lock is free, and the failure is counted.
-func TestAHeldCheckpointLockCostsOneBoundedWaitAndTheHeadIsKept(t *testing.T) {
-	old := lockWait
-	lockWait = 80 * time.Millisecond
-	defer func() { lockWait = old }()
-	e := newChain(t, 1) // a checkpoint at every row
-	e.fill(2)
-	holder, err := os.OpenFile(e.file, os.O_RDWR, 0o600)
+// R159-03 and R160-01: a process that holds the checkpoint file lock (a command stopped in the middle of an append) must not slow audit writes at all.
+// The request path takes the lock without waiting; a busy lock keeps the newest head, the row stays, and the head is written by the next write or by
+// the delivery worker. How long a head has waited is LateFor; /healthz and a notice use it.
+
+func holdLock(t *testing.T, path string) (release func()) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer holder.Close()
-	if err := syscall.Flock(int(holder.Fd()), syscall.LOCK_EX); err != nil {
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
+	var once sync.Once
+	rel := func() { once.Do(func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }) }
+	t.Cleanup(rel)
+	return rel
+}
+
+func TestAHeldCheckpointLockNeverMakesARequestWait(t *testing.T) {
+	e := newChain(t, 1) // a checkpoint at every row
+	e.fill(2)
+	release := holdLock(t, e.file)
 	before, _ := os.ReadFile(e.file)
-	start := time.Now()
-	if err := e.l.Record(context.Background(), Entry{Action: "a.b", Target: "t", Tenant: "A", Actor: "u"}); err != nil {
-		t.Fatalf("the row must stay written: %v", err)
+	var wg sync.WaitGroup
+	slowest := make(chan time.Duration, 8)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var worst time.Duration
+			for i := 0; i < 10; i++ {
+				start := time.Now()
+				if err := e.l.Record(context.Background(), Entry{Action: "a.b", Target: "t", Tenant: "A", Actor: "u"}); err != nil {
+					t.Error(err)
+				}
+				worst = max(worst, time.Since(start))
+			}
+			slowest <- worst
+		}()
 	}
-	if d := time.Since(start); d < lockWait || d > 3*time.Second {
-		t.Fatalf("the wait was %v, want about %v", d, lockWait)
-	}
-	// the next rows do not wait again while the lock is still held
-	start = time.Now()
-	for i := 0; i < 5; i++ {
-		if err := e.l.Record(context.Background(), Entry{Action: "a.b", Target: "t", Tenant: "A", Actor: "u"}); err != nil {
-			t.Fatal(err)
+	wg.Wait()
+	close(slowest)
+	for w := range slowest {
+		if w > time.Second { // 80 rows behind a held lock: the old bounded wait was 5 s each time it was tried
+			t.Fatalf("a request waited %v behind the checkpoint lock", w)
 		}
-	}
-	if d := time.Since(start); d > lockWait*3 {
-		t.Fatalf("five rows waited %v behind a held lock", d)
 	}
 	after, _ := os.ReadFile(e.file)
 	if string(before) != string(after) {
 		t.Fatal("a checkpoint was written through a held lock")
 	}
-	a := e.l.anchor
-	if a.Status().Failures < 1 {
-		t.Fatalf("the failure was not counted: %+v", a.Status())
+	if e.l.anchor.Status().Failures != 1 {
+		t.Fatalf("the episode must be counted once: %+v", e.l.anchor.Status())
 	}
-	if err := a.Write(1, "h"); !errors.Is(err, ErrCheckpointLocked) {
-		t.Fatalf("Write inside the hold: %v", err)
-	}
-	// the lock is freed: the kept head is written on the next try, after the hold
-	_ = syscall.Flock(int(holder.Fd()), syscall.LOCK_UN)
-	a.mu.Lock()
-	a.heldUntil = time.Time{}
-	a.mu.Unlock()
-	a.retryPending()
-	got, _ := os.ReadFile(e.file)
-	if len(got) <= len(before) {
+	release()
+	e.fill(1) // the next write finds the lock free and writes the newest head
+	if got, _ := os.ReadFile(e.file); len(got) <= len(before) {
 		t.Fatal("the kept head was not written once the lock was free")
 	}
-	a.mu.Lock()
-	still := a.pending
-	a.mu.Unlock()
-	if still != nil {
-		t.Fatal("the head is still pending")
+	if e.l.anchor.LateFor() != 0 {
+		t.Fatal("still late after the head was written")
+	}
+	if r := e.check(0); r.State != StateOK {
+		t.Fatalf("check = %+v", r)
+	}
+}
+
+func TestLatenessIsMeasuredFromTheFirstFailureAndEndsWithTheWrite(t *testing.T) {
+	e := newChain(t, 1)
+	clk := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	e.l.anchor.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clk }
+	adv := func(d time.Duration) { mu.Lock(); clk = clk.Add(d); mu.Unlock() }
+	e.fill(1)
+	if e.l.CheckpointLate(time.Minute) || e.l.anchor.LateFor() != 0 {
+		t.Fatal("late with nothing waiting")
+	}
+	release := holdLock(t, e.file)
+	e.fill(1)
+	adv(90 * time.Second)
+	e.fill(1) // a later failure does not restart the clock
+	if got := e.l.anchor.LateFor(); got != 90*time.Second {
+		t.Fatalf("LateFor = %v, want 1m30s from the first failure", got)
+	}
+	if e.l.CheckpointLate(2 * time.Minute) {
+		t.Fatal("late before the threshold")
+	}
+	adv(40 * time.Second)
+	if !e.l.CheckpointLate(2 * time.Minute) {
+		t.Fatal("not late after the threshold")
+	}
+	if e.l.CheckpointLate(0) {
+		t.Fatal("a zero threshold turns it off")
+	}
+	release()
+	e.l.anchor.retryPending()
+	if e.l.CheckpointLate(time.Nanosecond) || e.l.anchor.LateFor() != 0 {
+		t.Fatal("late after the lock was free and the head written")
 	}
 	if r := e.check(0); r.State != StateOK {
 		t.Fatalf("check = %+v", r)
@@ -79,20 +119,15 @@ func TestAHeldCheckpointLockCostsOneBoundedWaitAndTheHeadIsKept(t *testing.T) {
 
 // The worker writes the kept head by itself once the lock is free, without another audit row.
 func TestTheWorkerWritesTheKeptHeadWhenTheLockIsFree(t *testing.T) {
-	oldW, oldH, oldT := lockWait, lockHold, workerTick
-	lockWait, lockHold, workerTick = 20*time.Millisecond, 0, 20*time.Millisecond
-	defer func() { lockWait, lockHold, workerTick = oldW, oldH, oldT }()
+	old := workerTick
+	workerTick = 20 * time.Millisecond
+	defer func() { workerTick = old }()
 	e := newChain(t, 1)
 	e.fill(1)
-	holder, err := os.OpenFile(e.file, os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer holder.Close()
-	_ = syscall.Flock(int(holder.Fd()), syscall.LOCK_EX)
+	release := holdLock(t, e.file)
 	before, _ := os.ReadFile(e.file)
 	e.fill(1)
-	_ = syscall.Flock(int(holder.Fd()), syscall.LOCK_UN)
+	release()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if got, _ := os.ReadFile(e.file); len(got) > len(before) {
@@ -101,4 +136,45 @@ func TestTheWorkerWritesTheKeptHeadWhenTheLockIsFree(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("the worker did not write the kept head")
+}
+
+// The retry itself never waits either: a worker tick behind a held lock returns at once and keeps the head.
+func TestARetryBehindAHeldLockReturnsAtOnce(t *testing.T) {
+	e := newChain(t, 1)
+	e.fill(1)
+	release := holdLock(t, e.file)
+	defer release()
+	e.fill(1)
+	start := time.Now()
+	e.l.anchor.retryPending()
+	if time.Since(start) > time.Second {
+		t.Fatal("the retry waited for the lock")
+	}
+	if e.l.anchor.LateFor() < 0 || e.l.anchor.pending == nil {
+		t.Fatal("the head was dropped")
+	}
+	if err := e.l.anchor.Write(1, "h"); !errors.Is(err, ErrCheckpointLocked) {
+		t.Fatalf("%v", err)
+	}
+}
+
+// At shutdown nothing waits behind the last checkpoint, so it waits for the lock a bounded time and then gives up with the head kept in the rows.
+func TestShutdownWaitsABoundedTimeForTheLock(t *testing.T) {
+	old := shutdownLockWait
+	shutdownLockWait = 50 * time.Millisecond
+	defer func() { shutdownLockWait = old }()
+	e := newChain(t, 100)
+	e.fill(3)
+	if err := os.WriteFile(e.file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release := holdLock(t, e.file)
+	defer release()
+	start := time.Now()
+	if err := e.l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < shutdownLockWait || d > 3*time.Second {
+		t.Fatalf("Close took %v", d)
+	}
 }
