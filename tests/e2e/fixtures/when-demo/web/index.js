@@ -4,6 +4,8 @@ export default {
     for (const r of ["/when-always", "/when-admin", "/when-viewer", "/when-prom", "/when-here"]) {
       ctx.ui.registerRoute({ path: r, mount({ root }) { const h = document.createElement("h2"); h.textContent = "Page " + r; root.append(h); return { dispose() { h.remove(); } }; } });
     }
-    for (const id of ["when.cmd", "when.shown", "when.hidden", "when.plain"]) ctx.ui.registerCommand({ id, title: id, run: () => undefined });
+    // the titles are the manifest's (X25.p31-5: the palette lists a command by its title, never by its id)
+    const titles = { "when.cmd": "When button command", "when.shown": "Shown on the always page", "when.hidden": "Never shown", "when.plain": "Plain command" };
+    for (const id of Object.keys(titles)) ctx.ui.registerCommand({ id, title: titles[id], run: () => undefined });
   },
 };

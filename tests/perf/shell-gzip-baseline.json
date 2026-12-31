@@ -1,7 +1,9 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
   "_raised_p99a": "285768: p99a (R170-04 bestRoute in the SDK host picks the route with the fewest parameters and the route key drops a trailing slash; app.ts uses it) measured 285,768 B gzip, 40 B over 285,728; under the 307200 budget.",
-  "gzipBytes": 289700,
+  "gzipBytes": 290400,
+  "_raised_p106b": "290400: p106b (R175-03/04/05: framedConsentKey, the owner text of the agent dialog, the allowlist cleanPageText, the floor penalty) measured 290,154 B gzip, 254 B over 289,900; under the 307200 budget.",
+  "_raised_p103c": "289900: p103c (X25.p31: the Running/Done toasts, the confirm label and heading, the phone crumb and drawer CSS) measured 289,745 B gzip, 45 B over 289,700; under the 307200 budget.",
   "_raised_merge_p104a": "289700: p104a (ctx.settings in the SDK host) merged on p103b measured 289,421 B gzip; under the 307200 budget.",
   "_raised_p103b": "289400: p103b (R174-01..04: firstRunConfirm, the evaluator fallback and timeout, re-gate on context change, the stricter error text, the 64 id expired window) measured 289,210 B gzip, 310 B over 288,900; under the 307200 budget.",
   "_raised_merge_p102": "288900: p102a, p102b, p102c merged on p101a measured 288,737 B gzip; under the 307200 budget.",

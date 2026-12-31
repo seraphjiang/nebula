@@ -20,10 +20,14 @@ a:where(:not([class])) { color: var(--nb-link); } /* :where keeps this unlayered
 .nb-frame-title { margin: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; letter-spacing: normal; }
 .nb-frame-from { color: var(--nb-muted-fg); }
 @media (max-width: 640px) { .nb-frame-badge { flex-basis: 100%; } }
+/* X25.p31-2: the list is a grid whose single track would grow to the longest row; the track is capped to the list so a long title is cut and the marker stays inside the drawer */
+.nb-nav-list { grid-template-columns: minmax(0, 1fr); }
 .nb-nav-item > span:not(.nb-nav-tp):not(.nb-nav-badge) { min-width: 0; }
 .nb-nav-item > .nb-nav-tp { flex: none; overflow: visible; text-overflow: clip; }
 .nb-crumbs li[data-tp] { display: flex !important; align-items: center; gap: 6px; min-width: 0; }
 .nb-crumbs li[data-tp] > [aria-current] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* X25.p31-1: on a phone the bar has room for about one short word beside the buttons: the name goes on the first line (ellipsis) and the whole marker on the second */
+@media (max-width: 480px) { .nb-crumbs li[data-tp] { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; } .nb-crumbs li[data-tp] > [aria-current] { max-width: 100%; line-height: 1.25; } .nb-crumbs li[data-tp] > .nb-crumb-tp { font-size: 10px; line-height: 1.2; } }
 .nb-crumb-tp { flex: none; color: var(--nb-muted-fg); white-space: nowrap; font-weight: 400; }
 .nb-nav-tp { margin-left: auto; padding: 0 5px; border: 1px solid var(--nb-border); border-radius: 9px; font-size: 10px; line-height: 16px; color: var(--nb-muted-fg); white-space: nowrap; }
 .nb-route-loading { display: grid; gap: 14px; max-width: 40rem; padding-top: 6px; }

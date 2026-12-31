@@ -61,3 +61,11 @@ export function addFrameRoute<T extends { extensionId: string }>(routes: Map<str
   routes.set(route, make(route));
   return true;
 }
+
+/** R175-03: the key of a person's "yes" to run a framed command. It carries the extension's version and a hash of the permissions it holds, so an update or a new grant asks again. */
+export function framedConsentKey(tenant: string, user: string, ext: string, cmd: string, version: string, perms: readonly string[]): string {
+  const sorted = [...perms].sort().join(",");
+  let h = 0x811c9dc5; // FNV-1a over the sorted list: enough to notice a change, not a secret
+  for (let i = 0; i < sorted.length; i++) { h ^= sorted.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `nebula.framedcmd:${tenant}:${user}:${framedCommandKey(ext, cmd)}:v${version}:p${h.toString(16)}`;
+}

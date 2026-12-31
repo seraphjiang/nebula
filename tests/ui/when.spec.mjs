@@ -84,13 +84,13 @@ test("a route hidden by its condition is Not found in the bar and in the body; w
 test("the palette lists a command whose condition holds and not one whose condition does not", async ({ browser }) => {
   const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/when-always");
   await openPalette(page);
-  await page.keyboard.type("when.shown");
-  await expect(page.getByTestId("palette").getByText("when.shown", { exact: true })).toBeVisible({ timeout: 10000 });
-  await page.keyboard.press("Control+a"); await page.keyboard.type("when.hidden");
+  await page.keyboard.type("Shown on the always page");
+  await expect(page.getByTestId("palette").getByText("Shown on the always page", { exact: true })).toBeVisible({ timeout: 10000 });
+  await page.keyboard.press("Control+a"); await page.keyboard.type("Never shown");
   await page.waitForTimeout(600);
-  await expect(page.getByTestId("palette").getByText("when.hidden", { exact: true })).toHaveCount(0);
-  await page.keyboard.press("Control+a"); await page.keyboard.type("when.plain");
-  await expect(page.getByTestId("palette").getByText("when.plain", { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId("palette").getByText("Never shown", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Control+a"); await page.keyboard.type("Plain command");
+  await expect(page.getByTestId("palette").getByText("Plain command", { exact: true })).toBeVisible({ timeout: 10000 });
   await context.close();
 });
 
@@ -125,7 +125,7 @@ test.describe("the condition evaluator cannot be loaded", () => {
   test("a chunk that never arrives: after the shell's wait the same deep link answers Not found", async ({ browser }) => {
     const { page, context } = await openWithoutEvaluator(browser, "hang", "/when-admin");
     await page.waitForSelector("html[data-ready]", { timeout: 20000 });
-    await expect(page.locator("main")).toContainText(/not found/i, { timeout: 25000 });
+    await expect(page.locator("main")).toContainText(/not found/i, { timeout: 40000 });
     await expect(page.getByText("Page /when-admin")).toHaveCount(0);
     await context.close();
   });

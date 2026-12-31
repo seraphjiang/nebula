@@ -136,13 +136,15 @@ export class CommandSlot {
   begin(settle: (r: CmdResult) => void): number | null { if (this.wait) return null; const id = ++this.seq; this.wait = { id, settle }; return id; }
   /** R173-03: ids whose deadline passed. An honest slow page answers them once, late; that is ignored (and reported as "late"), not a violation. */
   private expired = new Set<number>();
+  private floorHits = 0;
   private floor = 0; // R174-04: ids up to this one fell out of the remembered window; a reply to one is ignored, not a violation
   /** "ok": the answer the shell waited for. "late": the one answer of a command whose deadline passed (ignored). "unsolicited": anything else. */
   answer(id: number, r: CmdResult): "ok" | "late" | "unsolicited" {
     const w = this.wait;
     if (w && w.id === id) { this.wait = undefined; w.settle(r); return "ok"; }
     if (this.expired.delete(id)) return "late";
-    if (id > 0 && id <= this.floor) return "late";
+    // R175-05: an answer to an id older than the window is ignored, but only a few times a page: a page that keeps replying to old ids is not honest
+    if (id > 0 && id <= this.floor && ++this.floorHits <= 3) return "late";
     return "unsolicited";
   }
   /** The deadline passed: settle what waits and remember its id as expired (at most 64 are kept; older ones are ignored when answered, never a violation). */
@@ -162,10 +164,26 @@ export async function runFramedCommand(ext: string, cmd: string): Promise<{ ok: 
   return run ? run(cmd) : { ok: false, error: "Open its page first: this command runs while the page is open." };
 }
 
-/** What the page said went wrong, attributed to it (text only, control characters and bidi marks dropped); the shell never takes it as a status. */
+/**
+ * What the page said went wrong, attributed to it. R175-04: an allowlist, not a list of classes to strip. Only letters, digits, punctuation, symbols and
+ * ordinary spaces pass; everything else (control, format, separators, private use, unassigned, the blank-looking letters such as the Hangul and halfwidth
+ * fillers and the braille blank, variation selectors, the grapheme joiner, enclosing marks) becomes a space; a combining mark is kept only right after a
+ * base and at most 2 in a row, so text cannot be stacked into a smear. The shell never takes this text as a status.
+ */
+const BLANK_LOOKING = /[\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0\u034F]|[\u{E0100}-\u{E01EF}]/u;
+export function cleanPageText(raw: string): string {
+  const out: string[] = [];
+  let marks = 0, base = false;
+  for (const ch of String(raw ?? "")) {
+    if (BLANK_LOOKING.test(ch)) { out.push(" "); base = false; marks = 0; continue; }
+    if (/^[\p{Mn}\p{Mc}]$/u.test(ch)) { if (base && marks < 2) { out.push(ch); marks++; } continue; }
+    marks = 0;
+    if (/^[\p{L}\p{N}\p{P}\p{S}]$/u.test(ch)) { out.push(ch); base = true; } else { out.push(" "); base = false; }
+  }
+  return out.join("").replace(/ +/g, " ").trim();
+}
 export const plainCommandError = (name: string, raw: string | undefined): string => {
-  // R174-03: control (Cc), format (Cf: zero-width, bidi, word joiner, BOM, soft hyphen, tag characters), line and paragraph separators become a space, then runs of space collapse
-  const t = (raw ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/gu, " ").replace(/\s+/g, " ").trim();
+  const t = cleanPageText(raw ?? "");
   return t ? `${name} says: ${t}`.slice(0, 240) : `${name} could not do that.`;
 };
 

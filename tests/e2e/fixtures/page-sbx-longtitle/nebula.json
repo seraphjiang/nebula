@@ -1,0 +1,10 @@
+{
+  "id": "acme.page-sbx-longtitle",
+  "name": "Sandboxed page with a long title (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A framed page whose navigation title is as long as the shell allows, to check that the third-party marker stays whole beside it (tests/ui/page-frame.spec.mjs, X25.p31-2).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": { "nav": [{ "id": "page-sbx-longtitle", "title": "A long page title for a narrow phone", "route": "/pages/acme.page-sbx-longtitle", "icon": "file" }] },
+  "permissions": ["kv"]
+}
