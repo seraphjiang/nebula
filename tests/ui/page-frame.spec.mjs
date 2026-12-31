@@ -257,7 +257,9 @@ test("X25.p28-1/4: at 390 the bar wraps instead of cutting its text, names the e
 
 // G3.1 slice 2: a framed page may declare commands. The shell owns them (id and title from the manifest, marked third-party); the page's code runs only
 // while the page is open, one at a time, and the page can say yes or no and nothing else.
-const runCmd = async (page, title) => { await openPalette(page); await page.keyboard.type(title); await page.keyboard.press("Enter"); };
+// R174-01: the first time a person runs a framed command the shell asks (once per command); this helper agrees when the question shows
+const agree = async (page) => { const b = page.getByTestId("automation-confirm-allow"); if (await b.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.waitForTimeout(450); await b.click(); } };
+const runCmd = async (page, title) => { await openPalette(page); await page.keyboard.type(title); await page.keyboard.press("Enter"); await agree(page); };
 test("G3.1 slice 2: a framed page's command runs in the frame while the page is open; a failure is attributed, plain, and cannot forge the shell's words; an undeclared command is refused", async ({ browser }) => {
   const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
   try {
@@ -269,6 +271,7 @@ test("G3.1 slice 2: a framed page's command runs in the frame while the page is 
     await openPalette(page); await page.keyboard.type("Framed ok");
     await expect(page.getByTestId("palette").getByText("Framed ok (third-party)")).toBeVisible({ timeout: 10000 }); // the shell's own marker, on the command
     await page.keyboard.press("Enter");
+    await agree(page);
     await expect(out).toContainText("ran=1", { timeout: 10000 });
     await runCmd(page, "Framed fail");
     const toast = page.locator(".nb-toast").filter({ hasText: /says: nope/ });
@@ -359,6 +362,39 @@ test("R173-03: a slow honest command times out in plain words and its late answe
     expect(sandboxFrames(page).length, "a late honest answer is ignored, not a violation").toBe(1);
     await runCmd(page, "Framed ok"); // and the frame still takes commands
     await expect(f.getByTestId("cmd-out")).toContainText("ran=101", { timeout: 10000 });
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+
+// R174-01: a person's click on a framed command asks once, naming the extension and what it may do; a no changes nothing; the yes is remembered per command.
+test("R174-01: the first run of a framed command asks once, naming the extension and its permissions; a no runs nothing; a second run does not ask", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=0", { timeout: 20000 });
+    const ask = page.getByTestId("automation-confirm-allow");
+    await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
+    await ask.waitFor({ timeout: 10000 });
+    const dlg = page.getByTestId("automation-confirm-allow").locator("xpath=ancestor::*[@role='dialog' or @role='alertdialog'][1]");
+    await expect(dlg).toContainText("acme.page-sbx-commands");
+    await expect(dlg).toContainText("kv");
+    await expect(dlg).toContainText(/third-party/);
+    await page.waitForTimeout(450);
+    await page.getByTestId("automation-confirm-cancel").click();
+    await expect(page.locator(".nb-toast").filter({ hasText: /chose not to run/ })).toBeVisible({ timeout: 10000 });
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=0");
+    await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
+    await ask.waitFor({ timeout: 10000 }); await page.waitForTimeout(450); await ask.click();
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=1", { timeout: 10000 });
+    await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=2", { timeout: 10000 });
+    await expect(ask).toHaveCount(0); // asked once for this command
+    await openPalette(page); await page.keyboard.type("Framed fail"); await page.keyboard.press("Enter");
+    await ask.waitFor({ timeout: 10000 }); // another command asks for itself
+    await page.waitForTimeout(450); await page.getByTestId("automation-confirm-cancel").click();
     await context.close();
   } finally { await b.srv.stop(); }
 });

@@ -285,8 +285,11 @@ test("CommandSlot: one command at a time, only the id the shell chose is answere
   const id3 = s.begin(() => {});
   assert.equal(s.abandon(id3, { ok: false, error: "closed" }), true);
   assert.equal(s.answer(id3, { ok: true }), "unsolicited", "a closed frame's command is not a late one");
-  for (let i = 0; i < 12; i++) { const k = s.begin(() => {}); s.expire(k, { ok: false, error: "slow" }); }
-  assert.equal(s.answer(id2 + 3, { ok: true }), "unsolicited", "an old expired id is forgotten (bounded)");
+  const first = s.begin(() => {}); s.expire(first, { ok: false, error: "slow" });
+  for (let i = 0; i < 70; i++) { const k = s.begin(() => {}); s.expire(k, { ok: false, error: "slow" }); }
+  assert.equal(s.answer(first, { ok: true }), "late", "R174-04: an honest answer to an id older than the remembered window is ignored, not a violation");
+  assert.equal(s.answer(100000, { ok: true }), "unsolicited", "an id the shell never issued still is");
+  assert.equal(s.answer(0, { ok: true }), "unsolicited");
 });
 
 test("R173-01: framed command keys and automation ids cannot collide with each other or with a first-party id", async () => {
@@ -306,4 +309,14 @@ test("R173-01: framed command keys and automation ids cannot collide with each o
   for (const id of [a, b]) reg.register({ id, description: "x", input: { type: "object" }, run: async () => null });
   assert.throws(() => reg.register({ id: "ext.acme.page/Bad Id", description: "x", input: { type: "object" }, run: async () => null }), /area\.verb/);
   assert.throws(() => reg.register({ id: "ext.acme.page/a/b", description: "x", input: { type: "object" }, run: async () => null }), /area\.verb/);
+});
+
+
+test("R174-03: the error text of a framed command keeps letters and single spaces only", () => {
+  const probe = "no\u200bpe \u061c\u2060\ufeff x\u2028y\u2029z\u00adw \u{E0041}\u{E0042}q \u0007\u202e <b>ok</b>\t\n  end";
+  const t = PF.plainCommandError("Acme", probe);
+  assert.equal(t, "Acme says: no pe x y z w q <b>ok</b> end");
+  assert.ok(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(t));
+  assert.equal(PF.plainCommandError("Acme", "\u200b\u2060"), "Acme could not do that.");
+  assert.ok(PF.plainCommandError("A", "x".repeat(900)).length <= 240);
 });

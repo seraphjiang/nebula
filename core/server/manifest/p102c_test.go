@@ -102,9 +102,23 @@ func TestFramedCommandTitlesMayNotBeWordedAsDeletions(t *testing.T) {
 			t.Errorf("%q not flagged", ti)
 		}
 	}
-	for _, ti := range []string{"Sync now", "Export CSV", "Open report", "Refresh", "Droplet stats", "Formal review", "Clearance sale", "Reseat cable", "Delta report", "Removal guide"} {
+	for _, ti := range []string{"Sync now", "Clear filters", "Reset view", "Format JSON", "Format code", "Drop zone", "Disable dark mode", "Remove tag", "Export CSV", "Open report", "Refresh", "Droplet stats", "Formal review", "Clearance sale", "Reseat cable", "Delta report", "Removal guide"} {
 		if err := framedCmds(t, `[{"id":"a","title":`+jsonStr(ti)+`}]`); err != nil {
 			t.Errorf("command title %q refused: %v", ti, err)
+		}
+	}
+}
+
+// R174-01: the list is advice, not protection: synonyms and other languages pass (the shell's first-run confirm is the guard), and honest UI commands are not refused.
+func TestDestructiveTitleListIsShortAndHonest(t *testing.T) {
+	for _, ti := range []string{"Nuke", "Zap data", "Trash it", "Flush cache", "Archive", "Revert", "Löschen"} {
+		if DestructiveCommandTitle(ti) {
+			t.Errorf("%q is not on the short list; the list is not protection", ti)
+		}
+	}
+	for _, ti := range []string{"Remove all", "Clear everything", "Drop table", "Reset all data", "Disable all"} {
+		if !DestructiveCommandTitle(ti) {
+			t.Errorf("%q is one of the clearest destructive phrases", ti)
 		}
 	}
 }

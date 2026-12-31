@@ -7,6 +7,7 @@ import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
 import { root } from "../harness/env.mjs";
 import { openPalette } from "../harness/palette.mjs";
+import { captureRoots } from "../e2e/lib.mjs";
 
 const ID = "acme.when-demo";
 let srv;
@@ -91,4 +92,41 @@ test("the palette lists a command whose condition holds and not one whose condit
   await page.keyboard.press("Control+a"); await page.keyboard.type("when.plain");
   await expect(page.getByTestId("palette").getByText("when.plain", { exact: true })).toBeVisible({ timeout: 10000 });
   await context.close();
+});
+
+// R174-02: the evaluator is a lazy chunk. When it cannot be had, a page whose entries all carry a `when` answers Not found (fail closed) instead of rendering nothing.
+async function openWithoutEvaluator(browser, how, path) {
+  const { storageState, token } = await httpLogin(srv.url, "admin", "acme");
+  const context = await browser.newContext({ baseURL: srv.url, storageState, viewport: { width: 1280, height: 800 } });
+  await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
+  await captureRoots(context, { forceOpen: true });
+  await context.route(/\/_shell\/chunk-[A-Z0-9]+\.js$/, async (r) => {
+    const res = await r.fetch();
+    if (!(await res.text()).includes("parseWhen as")) return r.fulfill({ response: res }); // only the evaluator chunk
+    if (how === "fail") return r.abort();
+    return new Promise(() => {}); // never answers
+  });
+  const page = await context.newPage();
+  await page.goto(srv.url + path);
+  return { page, context };
+}
+test.describe("the condition evaluator cannot be loaded", () => {
+  test.use({ allowedErrors: { any: [/ERR_FAILED|Failed to load resource|Failed to fetch dynamically|net::|evaluator/i] } });
+  test("a failed chunk: a deep link to a page hidden by its condition answers Not found, and the entries stay hidden", async ({ browser }) => {
+    const { page, context } = await openWithoutEvaluator(browser, "fail", "/when-admin");
+    await page.waitForSelector("html[data-ready]", { timeout: 20000 });
+    await expect(page.locator(".nb-crumbs [aria-current=page]")).toHaveText("Not found", { timeout: 20000 });
+    await expect(page.getByText("Page /when-admin")).toHaveCount(0);
+    await expect(page.locator("main")).toContainText(/not found/i, { timeout: 20000 }); // the body answers too, it is not left empty
+    await expect(nav(page, "When admin")).toHaveCount(0);
+    await expect(nav(page, "When always")).toBeVisible(); // an entry without a condition is unaffected
+    await context.close();
+  });
+  test("a chunk that never arrives: after the shell's wait the same deep link answers Not found", async ({ browser }) => {
+    const { page, context } = await openWithoutEvaluator(browser, "hang", "/when-admin");
+    await page.waitForSelector("html[data-ready]", { timeout: 20000 });
+    await expect(page.locator("main")).toContainText(/not found/i, { timeout: 25000 });
+    await expect(page.getByText("Page /when-admin")).toHaveCount(0);
+    await context.close();
+  });
 });

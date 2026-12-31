@@ -1213,7 +1213,7 @@ func frameCommandProblems(cmds []struct {
 			return fmt.Errorf("contributes.commands[%d].title: %v", i, err)
 		}
 		if DestructiveCommandTitle(c.Title) {
-			return fmt.Errorf("contributes.commands[%d].title: a framed page may not word a command as a deletion or reset (delete, remove, erase, wipe, purge, drop, destroy, truncate, revoke, reset, uninstall, disable, clear, shutdown, format, overwrite)", i)
+			return fmt.Errorf("contributes.commands[%d].title: a framed page may not word a command as a deletion (delete, erase, wipe, purge, destroy, truncate, revoke, uninstall, overwrite, shutdown, or remove, clear, drop, reset, disable, format followed by all, data, tables, workspace and the like); this is advice, not protection: the shell asks the person the first time a command runs", i)
 		}
 		if ReservedNavTitle(c.Title) || titleSkeleton(c.Title) == "" {
 			return fmt.Errorf("contributes.commands[%d].title: it must not read as the name of a first-party page, or be blank", i)
