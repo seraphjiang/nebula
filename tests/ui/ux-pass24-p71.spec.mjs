@@ -1,4 +1,4 @@
-// UX lane p71a (X25.p23-2, p23-3, p23-4, p23-6): full sentences for a broken chain, Unlock sign-in in the person panel, a data source first when there is none, and one clear locked sign-in message.
+// UX lanes p71a and p72a (X25.p23-2, p23-3, p23-4, p23-6): full sentences for a broken chain, Unlock sign-in in the person panel, a data source first when there is none, and one clear locked sign-in message.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -95,6 +95,28 @@ test("X25.p23-3: an administrator unlocks a person from the person panel with th
   await page.getByTestId("unlock-confirm").click();
   await expect(page.getByTestId("unlock-done")).toContainText("nothing changed");
   await shot(page, testInfo, "p23-3-unlock-done.png");
+  await context.close();
+});
+
+test("X25.p23-3 (p72a): a locked person shows when the lock ends, and unlocking removes the line", async ({ browser }, testInfo) => {
+  const id = ids.gone1;
+  for (let i = 0; i < 6; i++) await fetch(srv.url + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: new URL(srv.url).origin }, body: JSON.stringify({ username: "gone1", password: "wrong-" + i }) });
+  const listed = (await api("GET", "/v1/auth/users")).json.items.find((u) => u.id === id);
+  expect(listed.signInLockedUntil).toBeTruthy();
+  const { page, context } = await view(browser, "/access", VIEWS[0]);
+  await page.getByTestId(`subject-${id}`).click();
+  await expect(page.getByTestId("unlock-locked")).toContainText(/Sign-in is locked until \d{1,2}:\d{2}.* \(in \d+ minutes\)\./);
+  await page.getByTestId("unlock-open").scrollIntoViewIfNeeded();
+  await shot(page, testInfo, "p72a-person-locked.png");
+  await checkA11y(page, testInfo);
+  await page.getByTestId("unlock-open").click();
+  await page.getByTestId("unlock-password").fill(PW);
+  await page.getByTestId("unlock-confirm").click();
+  await expect(page.getByTestId("unlock-done")).toContainText("The lock is cleared. gone1 can sign in again.");
+  await expect(page.getByTestId("unlock-locked")).toHaveCount(0);
+  await expect(page.getByTestId("unlock-not-locked")).toContainText("Sign-in is not locked");
+  await expect(page.getByTestId("unlock-open")).toHaveText("Clear a lock anyway");
+  await shot(page, testInfo, "p72a-person-unlocked.png");
   await context.close();
 });
 

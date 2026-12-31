@@ -547,3 +547,16 @@ test("X25.p23-3: unlocking a person posts the administrator's own password and s
   await assert.rejects(() => S.createStore(mk(403, { code: "step_up_required", message: "x", triesLeft: 4 })).unlockPerson("u_x", "bad"), (e) => /4 tries left/.test(e.text));
   await assert.rejects(() => S.createStore(mk(403, { code: "escalation_refused", message: "x" })).unlockPerson("u_x", "pw"), (e) => /cannot give access you do not have/.test(e.text) || e.code === "escalation_refused");
 });
+
+test("X25.p23-3: a lock that still holds reads as a clock time with the time left; none reads as nothing", () => {
+  const now = Date.parse("2026-12-31T10:00:00Z");
+  assert.match(M.lockedLine("2026-12-31T10:12:00Z", now), /^Sign-in is locked until \d{1,2}:\d{2}.* \(in 12 minutes\)\.$/);
+  assert.match(M.lockedLine("2026-12-31T10:00:20Z", now), /\(in a minute\)\.$/);
+  assert.match(M.lockedLine("2026-12-31T13:00:00Z", now), /\(in 3 hours\)\.$/);
+  assert.equal(M.lockedLine("2026-12-31T09:59:00Z", now), "", "an expired lock says nothing");
+  assert.equal(M.lockedLine(undefined, now), "");
+  assert.equal(M.lockedLine("not a time", now), "");
+  const dir = { people: [{ id: "u1", username: "una", roles: [], signInLockedUntil: "2026-12-31T10:12:00Z" }, { id: "u2", username: "bo", roles: [] }], groups: [] };
+  assert.equal(M.subjects(dir).find((s) => s.id === "u1").lockedUntil, "2026-12-31T10:12:00Z");
+  assert.equal(M.subjects(dir).find((s) => s.id === "u2").lockedUntil, undefined);
+});

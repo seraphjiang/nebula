@@ -7,7 +7,7 @@ import { heldBackText, rateLimited } from "../../../_shared/src/plain";
 // keeps the screen from offering what the server would refuse.
 
 export type Scope = "read" | "write" | "query" | "agent" | "admin" | "approve:auto" | "run";
-export interface Person { id: string; username: string; roles: string[]; groups?: string[]; disabled?: boolean; external?: boolean }
+export interface Person { id: string; username: string; roles: string[]; groups?: string[]; disabled?: boolean; external?: boolean; /** X25.p23-3: until when the sign-in is locked (UTC); only while the lock holds and only for a person this administrator may manage */ signInLockedUntil?: string }
 export interface Group { id: string; name: string; source: "local" | "idp"; description?: string; memberCount: number; roles: string[]; members?: { id: string; name: string }[] }
 export interface Role { name: string; scopes: string[]; datasources: string[]; builtin: boolean; bindings: number }
 export interface Template { name: string; title: string; description: string; scopes: string[]; datasources: string[]; builtin: boolean }
@@ -45,7 +45,7 @@ export const LEVELS = [
 const LEVEL_ROLES: string[] = LEVELS.map((l) => l.role);
 
 // ---- subjects and what they reach ----
-export interface Subject { kind: "user" | "group"; id: string; name: string; disabled?: boolean; external?: boolean; source?: "local" | "idp" }
+export interface Subject { kind: "user" | "group"; id: string; name: string; disabled?: boolean; external?: boolean; lockedUntil?: string; source?: "local" | "idp" }
 export interface Via { role: string; how: "account" | "binding" | "group"; group?: string }
 export interface Reach {
   roles: Via[];
@@ -59,7 +59,7 @@ export interface Reach {
 
 export function subjects(dir: Directory): Subject[] {
   return [
-    ...dir.people.map((p): Subject => ({ kind: "user", id: p.id, name: p.username, disabled: p.disabled, external: p.external })),
+    ...dir.people.map((p): Subject => ({ kind: "user", id: p.id, name: p.username, disabled: p.disabled, external: p.external, lockedUntil: p.signInLockedUntil })),
     ...dir.groups.map((g): Subject => ({ kind: "group", id: g.id, name: g.name, source: g.source })),
   ];
 }
@@ -331,4 +331,13 @@ export function lostByUnbind(s: Subject, role: string, dir: Directory): string[]
   const after = { ...dir, bindings: dir.bindings.filter((b) => !(b.kind === s.kind && b.principal === s.id && b.role === role)) };
   const before = reachOf(s, dir), now = reachOf(s, after);
   return CAPS.filter((c) => has(before, c.scope) && !has(now, c.scope)).map((c) => c.label.toLowerCase());
+}
+
+/** "Sign-in is locked until 14:05 (in 12 minutes)." for a lock that still holds; "" when there is none (X25.p23-3). */
+export function lockedLine(until: string | undefined, now = Date.now()): string {
+  const t = until ? Date.parse(until) : NaN;
+  if (!Number.isFinite(t) || t <= now) return "";
+  const m = Math.ceil((t - now) / 60000);
+  const rel = m <= 1 ? "in a minute" : m < 120 ? `in ${m} minutes` : `in ${Math.ceil(m / 60)} hours`;
+  return `Sign-in is locked until ${new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (${rel}).`;
 }

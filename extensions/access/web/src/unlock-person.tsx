@@ -2,7 +2,7 @@
 // refuses a person the administrator may not manage. The user list does not say who is locked (no lockedUntil field), so the action is always there and says what it found.
 import { useState } from "preact/hooks";
 import { Button, Dialog, Input } from "@nebula/ui";
-import type { Subject } from "./model";
+import { lockedLine, type Subject } from "./model";
 import type { Store } from "./store";
 import { lockLeft, useConfirmLock } from "./confirm-lock";
 
@@ -11,6 +11,7 @@ export function UnlockPerson({ x, subject, self }: { x: Store; subject: Subject;
   const [pw, setPw] = useState("");
   const [wait, setWait] = useState(false);
   const [done, setDone] = useState("");
+  const line = lockedLine(subject.lockedUntil); // absent when the person is not locked, or when this administrator may not see it: the action stays reachable either way
   const { err, setErr, lock, fail } = useConfirmLock();
   if (subject.kind !== "user" || self) return null;
   const close = () => { setOpen(false); setPw(""); setErr(""); };
@@ -25,8 +26,10 @@ export function UnlockPerson({ x, subject, self }: { x: Store; subject: Subject;
   return (
     <div class="ac-remove" data-testid="unlock-person">
       <h3 class="ac-h3">Sign-in lock</h3>
-      <p class="ac-note">Five wrong passwords lock a sign-in name for 15 minutes, whoever typed them. If {subject.name} is locked out, clear the lock here. Their password does not change.</p>
-      <Button variant="outline" size="sm" data-testid="unlock-open" onClick={() => { setDone(""); setOpen(true); }}>Unlock sign-in</Button>
+      {line
+        ? <p class="ac-note ac-warn" role="status" data-testid="unlock-locked">{line} Clearing the lock lets {subject.name} sign in again; their password does not change.</p>
+        : <p class="ac-note" data-testid="unlock-not-locked">Sign-in is not locked. Five wrong passwords lock a sign-in name for 15 minutes, whoever typed them.</p>}
+      <Button variant={line ? "outline" : "ghost"} size="sm" data-testid="unlock-open" onClick={() => { setDone(""); setOpen(true); }}>{line ? "Unlock sign-in" : "Clear a lock anyway"}</Button>
       {done && <p class="ac-ok" role="status" data-testid="unlock-done">{done}</p>}
       <Dialog open={open} onClose={close} title={`Unlock ${subject.name}?`} description="Enter your own password to confirm it is you.">
         <div data-testid="unlock-dialog" class="ac-remove-body">
