@@ -319,7 +319,7 @@ function Datasources(p: { api: Api }) {
         const t = saved?.test;
         if (saved && t) setResults((x) => ({ ...x, [saved.id]: "error" in t ? { id: saved.id, status: "error", reason: "failed", message: t.error, checkedAt: now } : t.ok ? { id: saved.id, status: "ok", checkedAt: now } : { id: saved.id, status: "error", reason: "failed", message: t.message ?? "Failed.", checkedAt: now } }));
         const bad = t && ("error" in t || !t.ok);
-        toast(bad ? { title: `${m} The connection test failed.`, description: "error" in t ? t.error : t.message, variant: "error" } : { title: t ? `${m} The connection is healthy.` : m, variant: "success" });
+        toast(bad ? { title: `${m} The connection test failed.`, description: "error" in t ? t.error : t.message, variant: "error" } : saved && !t ? { title: `${m} Not tested yet.`, variant: "success" } : { title: t ? `${m} The connection is healthy.` : m, variant: "success" });
         reload();
       }} />}
       {dlg?.kind === "edit" && types.data && <DatasourceDialog svc={svc} types={types.data} edit={dlg.ds} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); setResults((x) => { const { [dlg.ds.id]: _, ...rest } = x; return rest; }); reload(); }} />}

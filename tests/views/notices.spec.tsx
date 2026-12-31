@@ -71,3 +71,24 @@ test("X25.p23-2: a broken chain reads as full sentences, with the stop whether o
   assert.equal(brokenText({ reason: "A row was removed." }, "Treat the log as altered."), "A row was removed. Treat the log as altered.");
   assert.equal(brokenText({}), "The audit log chain does not check out. Treat the log as altered and tell the person who runs this server.");
 });
+
+test("X25.p24-4: See details on an audit notice goes to the Security row in Settings, other notices keep their own link", async () => {
+  const go: string[] = [];
+  const m = await mountShadow(<Notices api={fakeApi({ "GET /v1/notices": { items: [n("ni_a", { link: "/" }), n("ni_b", { kind: "store.source_unreachable", link: "/store" })], unread: 2 } })} navigate={(to) => go.push(to)} />);
+  await settle();
+  const links = m.qa<HTMLAnchorElement>('[data-testid="notice-open"]');
+  assert.equal(links[0]!.getAttribute("href"), "/settings?tab=workspace");
+  await click(links[0]!);
+  await click(links[1]!);
+  assert.deepEqual(go, ["/settings?tab=workspace", "/store"]);
+  m.unmount();
+});
+test("X25.p24-6: a resolved notice drops the alarm wording and says when it was raised", async () => {
+  const m = await mountShadow(<Notices api={fakeApi({ "GET /v1/notices": { items: [n("ni_a", { resolved: true, text: "Treat this as a security incident.", createdAt: new Date(Date.now() - 3 * 3600_000).toISOString() })], unread: 0 } })} navigate={() => {}} />);
+  await settle();
+  const t = m.q('[data-testid="notice"]').textContent!;
+  assert.doesNotMatch(t, /security incident/i);
+  assert.match(t, /Resolved/);
+  assert.match(t, /Ended\. First raised 3 hours ago\./);
+  m.unmount();
+});

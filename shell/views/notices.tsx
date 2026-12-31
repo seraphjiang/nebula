@@ -18,6 +18,8 @@ export { NOTICES_CHANGED };
 /** A link the server gave is an own path of the shell; anything else is not followed. */
 export const ownPath = (l: string): string => (/^\/(?!\/)[\w\-./?=&%#]*$/.test(l) ? l : "/");
 
+/** Where "See details" goes. The audit notices come with the home page as their link, but the answer (the state and Check now) is the Security row in Settings. */
+const target = (n: { kind: string; link: string }): string => { const l = ownPath(n.link); return l === "/" && n.kind.startsWith("audit.") ? "/settings?tab=workspace" : l; };
 function useNotices(api: Api, limit: number) {
   const [page, setPage] = useState<Page | null>(null);
   const [err, setErr] = useState<{ text: string; wait: number } | null>(null);
@@ -44,9 +46,9 @@ function Row(p: { n: Notice; go(to: string): void; markRead(id: string): void })
         {n.resolved ? <Badge tone="success">Resolved</Badge> : !n.read ? <Badge tone="warning">New</Badge> : null}
         <span class="nbv-muted" title={new Date(n.createdAt).toLocaleString()}>{ago(n.createdAt)}</span>
       </div>
-      <p class="nbv-notice-text">{n.text}</p>
+      <p class="nbv-notice-text">{n.resolved ? `Ended. First raised ${ago(n.createdAt)}.` : n.text}</p>
       <div class="nbv-notice-actions">
-        <a class="nb-link" href={ownPath(n.link)} data-testid="notice-open" aria-label={`See details: ${n.title}`} onClick={(e) => { e.preventDefault(); p.go(ownPath(n.link)); }}>See details</a>
+        <a class="nb-link" href={target(n)} data-testid="notice-open" aria-label={`See details: ${n.title}`} onClick={(e) => { e.preventDefault(); p.go(target(n)); }}>See details</a>
         {!n.read && <Button size="sm" variant="outline" data-testid="notice-read" aria-label={`Mark as read: ${n.title}`} onClick={() => p.markRead(n.id)}>Mark as read</Button>}
       </div>
     </li>

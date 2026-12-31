@@ -45,7 +45,7 @@ export const Alert = (p: { children: ComponentChildren; tone?: "error" | "info" 
 
 /** Placeholder for a table or list while it loads (announced once as a status). */
 export function Loading(p: { rows?: number }) {
-  return <div role="status" aria-label="Loading" class="nbv-loading"><Skeleton lines={p.rows ?? 4} /></div>;
+  return <div role="status" class="nbv-loading">Loading…<Skeleton lines={p.rows ?? 4} /></div>;
 }
 
 /** firstParty: the extension is one of the project's own (id in the nebula. namespace); display only, the server decides what mounts. */

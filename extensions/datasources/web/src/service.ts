@@ -1,3 +1,4 @@
+import { cleanReason } from "../../../_shared/src/reason";
 // The five mutations of the page. The buttons and the extension's commands (ext.nebula.datasources.*) both call these, so a click and
 // a scripted call take the same path. Credentials are only ever passed by the on-screen form (a click); the command wrappers in
 // index.ts refuse them (secrets_not_allowed).
@@ -15,7 +16,7 @@ export function createService(api: Api) {
     create: (i: Draft) => api.request<Ds>("POST", "/v1/datasources", { body: { name: i.name, type: i.type, config: i.config ?? {}, ...(i.secrets ? { secrets: i.secrets } : {}), ...(i.default ? { default: true } : {}) } }),
     update: (id: string, body: { name?: string; config?: Record<string, unknown>; secrets?: Record<string, unknown>; default?: boolean }) => api.request<Ds>("PATCH", `/v1/datasources/${enc(id)}`, { body }),
     setDefault: (id: string) => api.request<Ds>("PATCH", `/v1/datasources/${enc(id)}`, { body: { default: true } }),
-    test: (id: string) => api.request<{ ok: boolean; message?: string }>("POST", `/v1/datasources/${enc(id)}/test`),
+    test: (id: string) => api.request<{ ok: boolean; message?: string }>("POST", `/v1/datasources/${enc(id)}/test`).then((r) => ({ ...r, message: cleanReason(r.message) })),
     remove: async (id: string) => { await api.request("DELETE", `/v1/datasources/${enc(id)}`); return { deleted: id }; },
   };
 }

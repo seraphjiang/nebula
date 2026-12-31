@@ -1,4 +1,5 @@
 import { rateLimited, retryAfterSeconds } from "../../../_shared/src/plain";
+import { cleanReason } from "../../../_shared/src/reason";
 // A small JSON client over ctx.api.fetch (the SDK's authenticated, same-origin fetch). One error type carries the server's apierr shape.
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public hint?: string, public retryAfter = 0) { super(message); this.name = "ApiError"; }
@@ -45,7 +46,7 @@ export function describeError(e: unknown): string {
     const rl = rateLimited(e); if (rl) return rl.text; // R126-02: the shared sentence for a rate refusal
     if (e.status === 403 && ROLE_CODES.has(e.code)) return "Your role does not allow this." + (e.hint ? " " + e.hint : "");
     if (e.status === 401 && e.code === "unauthenticated") return "Your session has ended. Sign in again.";
-    return e.message + (e.hint ? " " + e.hint : "");
+    return cleanReason(e.message + (e.hint ? " " + e.hint : ""));
   }
-  return e instanceof Error ? e.message : String(e);
+  return cleanReason(e instanceof Error ? e.message : String(e));
 }

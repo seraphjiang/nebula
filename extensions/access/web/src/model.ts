@@ -232,7 +232,6 @@ export interface Plain { code: string; field: "scopes" | "datasources" | "name" 
 export function plainError(e: unknown): Plain {
   const x = (e ?? {}) as { code?: string; message?: string; hint?: string; status?: number };
   const code = x.code ?? "";
-  const hint = x.hint ? " " + x.hint : "";
   if (code === "locked") { // R152-01, X25.p22-1: too many wrong passwords (the sign-in lockout counts the password check of a removal too); say when to try again
     const w = (e as { wait?: number }).wait ?? 0;
     return { code, field: "form", text: heldBackText("locked", w) + " This lock only stops this confirmation. Signing in is separate; a sign-in lock lasts 15 minutes per name.", wait: w };
@@ -259,9 +258,11 @@ export function plainError(e: unknown): Plain {
   if (x.status === 401 || code === "unauthorized") return { code: code || "unauthorized", field: "form", text: "Your session has ended. Sign in again." };
   if (x.status === 403 || code === "forbidden" || code === "insufficient_scope") return { code: code || "forbidden", field: "form", text: "Only an administrator can change access." };
   if (x.status === 404 || code === "not_found") return { code: code || "not_found", field: "form", text: "That no longer exists. The list was refreshed." };
-  if (x.status === 422 || code === "validation_failed") return { code: code || "validation_failed", field: "form", text: (x.message || "That was not accepted.") + hint };
-  return { code: code || "error", field: "form", text: (x.message || "Something went wrong.") + hint };
+  if (x.status === 422 || code === "validation_failed") return { code: code || "validation_failed", field: "form", text: said2(x.message || "That was not accepted.", x.hint) };
+  return { code: code || "error", field: "form", text: said2(x.message || "Something went wrong.", x.hint) };
 }
+/** X25.p24-7: the server's sentence and its hint as two sentences, with a stop after the first when it has none. */
+const said2 = (message: string, hint?: string): string => [message, hint].filter(Boolean).map((t) => String(t).trim()).map((t) => (/[.!?]$/.test(t) ? t : t + ".")).join(" ");
 
 export const GROUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$/;
