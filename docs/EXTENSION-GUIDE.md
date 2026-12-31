@@ -128,7 +128,7 @@ The schema is [schema/extension.manifest.schema.json](../schema/extension.manife
 
 | Key | What it is |
 |---|---|
-| `id`, `name`, `version` | Required. The id is `<publisher-namespace>.<name>`, lower case; the `nebula.` namespace belongs to the project. |
+| `id`, `name`, `version` | Required. The id is `<publisher-namespace>.<name>`, lower case, at most 80 characters (an extension installed under a longer id keeps loading and its administrators get a notice); the `nebula.` namespace belongs to the project. |
 | `publisher`, `description`, `license`, `homepage`, `repository`, `icon`, `screenshots`, `categories`, `keywords` | Shown in the Store and the install review. |
 | `engines` | Semver ranges of the host it works with: `nebula` (required), `sdk`, `viz`, `ui`. |
 | `web` | `web.entry` (the ES module), `web.styles`, `web.isolation` (`shadow`: a closed shadow root), `web.bundledEntry` (a self contained twin used when the shared kit is out of the `engines.ui` range). |

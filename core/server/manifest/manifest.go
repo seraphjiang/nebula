@@ -180,6 +180,22 @@ func Parse(raw []byte) (*Manifest, error) { return parse(raw, true) }
 // parse is Parse; checkName false skips the name-authority check, which is how a server restarting over an extension that was valid when installed
 // loads it (R171-01).
 func parse(raw []byte, checkName bool) (*Manifest, error) {
+	m, err := parseJSON(raw, checkName)
+	if err != nil {
+		return nil, err
+	}
+	// R177-02b: an extension id is at most MaxExtensionIDLen characters, so no dialog, notice, key or list has to cope with a huge one. It is an install rule like
+	// the name check: what is already installed under a longer id still loads (Scan and the store read it leniently) and the administrators get a notice.
+	if checkName && len(m.ID) > MaxExtensionIDLen {
+		return nil, fmt.Errorf("manifest invalid: id is %d characters, the limit is %d", len(m.ID), MaxExtensionIDLen)
+	}
+	return m, nil
+}
+
+// MaxExtensionIDLen is the longest extension id a new install may have (R177-02b).
+const MaxExtensionIDLen = 80
+
+func parseJSON(raw []byte, checkName bool) (*Manifest, error) {
 	sch, err := compiledSchema()
 	if err != nil {
 		return nil, fmt.Errorf("manifest schema: %w", err)
@@ -489,6 +505,8 @@ type Dropped struct {
 	Category                 string // a fixed word for the kind of problem (DropCategory): the stable part of a notice key, which the reason text is not
 	Tenants                  []string
 	Local, Duplicate         bool
+	// Loaded says the extension IS loaded and runs; the entry is a warning, not a drop (R177-02b: an installed id longer than MaxExtensionIDLen).
+	Loaded bool
 }
 
 // DropCategory names the kind of problem in err with a fixed word: schema (the JSON or the schema), name, title, route, package or manifest. Error texts
@@ -596,6 +614,9 @@ func Scan(dir string) (*Catalog, []error) {
 			continue
 		}
 		c.entries[m.ID] = &Entry{Manifest: m, Dir: p, Rev: m.Version}
+		if len(m.ID) > MaxExtensionIDLen { // loads, and the administrators are told (R177-02b)
+			c.dropped = append(c.dropped, Dropped{ID: m.ID, Dir: p, Reason: "extension id is longer than the install limit", Category: "id-length", Version: m.Version, Local: true, Loaded: true})
+		}
 	}
 	// R169-02, R170-02: the first-party names are the ones this server really has. They are reserved in a first pass over everything that loaded, and
 	// only then is each other extension held to them, so the result never depends on the order the directory is read in.

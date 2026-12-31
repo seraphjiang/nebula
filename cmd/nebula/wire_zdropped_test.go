@@ -36,7 +36,7 @@ func TestDroppedExtensionRaisesANoticePerWorkspace(t *testing.T) {
 	r := &dropNotices{
 		tenants: func(context.Context) []string { return []string{"t1", "t2", audit.SystemTenant} },
 		ready:   func() bool { mu.Lock(); defer mu.Unlock(); return ready },
-		notice: func(_ context.Context, tn, key string, vars map[string]any) {
+		notice: func(_ context.Context, tn, key, _ string, vars map[string]any) {
 			mu.Lock()
 			got[key] = vars
 			mu.Unlock()
@@ -82,7 +82,7 @@ func newRaiser(tenants []string) (*dropNotices, *map[string]map[string]any, *syn
 	return &dropNotices{
 		tenants: func(context.Context) []string { return tenants },
 		ready:   func() bool { return true },
-		notice: func(_ context.Context, tn, key string, vars map[string]any) {
+		notice: func(_ context.Context, tn, key, _ string, vars map[string]any) {
 			mu.Lock()
 			got[key] = vars
 			mu.Unlock()
@@ -215,5 +215,48 @@ func TestDropKeyNamesWhatWasRefused(t *testing.T) {
 	s2 := manifest.Dropped{ID: "acme.x", Version: "1.0.0", Category: "schema", Reason: `jsonschema validation failed: "b" "c"`}
 	if dropKey(s1) != dropKey(s2) {
 		t.Error("a schema drop must stay keyed by its category (its findings come in map order)")
+	}
+}
+
+// R177-02b: an extension that loads under an id over the install limit is told as its own notice (it still runs), once per workspace.
+func TestALongIDRaisesItsOwnNoticeNotTheNotLoadedOne(t *testing.T) {
+	dir := t.TempDir()
+	long := "acme." + strings.Repeat("a", 115)
+	d := filepath.Join(dir, "long")
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, manifest.FileName), []byte(`{"id":"`+long+`","version":"1.0.0","engines":{"nebula":"^0.1.0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, _ := manifest.Scan(dir)
+	drops := cat.Dropped()
+	if len(drops) != 1 || !drops[0].Loaded {
+		t.Fatalf("%+v", drops)
+	}
+	var mu sync.Mutex
+	type n struct{ tmpl, ext string }
+	got := map[string]n{}
+	r := &dropNotices{
+		tenants: func(context.Context) []string { return []string{"t1", audit.SystemTenant} },
+		ready:   func() bool { return true },
+		notice: func(_ context.Context, tn, key, tmpl string, vars map[string]any) {
+			mu.Lock()
+			got[key] = n{tmpl, vars["extension"].(string)}
+			mu.Unlock()
+		},
+		log: slog.New(slog.NewTextHandler(io.Discard, nil)), wait: time.Millisecond, giveUp: time.Second,
+	}
+	r.raise(context.Background(), drops[0])
+	r.raise(context.Background(), drops[0]) // a restart: the same key, one row
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 {
+		t.Fatalf("notices %v", got)
+	}
+	for _, v := range got {
+		if v.tmpl != "store.extension_id_long" || len(v.ext) != 80 || !strings.HasPrefix(long, v.ext) {
+			t.Errorf("%+v", v)
+		}
 	}
 }

@@ -1881,9 +1881,9 @@ paths:
       operationId: putExtSettings
       x-nebula-ext-permission: settings
       x-nebula-authz: { check: self }
-      x-nebula-scope: write
+      x-nebula-scope: read
       tags: [extensions]
-      summary: "Change settings: {values: {key: value, key: null}}, all or none. A value is checked against the declared schema (type, range, enum, length, pattern); null puts a setting back to its default; a key the extension did not declare, or text that looks like a credential, is refused. Tenant and datasource scope settings need the admin scope (an extension-bound token never has it); user scope settings are always the caller's own. An extension changes only its own."
+      summary: "Change settings: {values: {key: value, key: null}}, all or none. A value is checked against the declared schema (type, range, enum, length, pattern); null puts a setting back to its default; a key the extension did not declare, or text that looks like a credential, is refused. Tenant and datasource scope settings need the admin scope (an extension-bound token never has it); user scope settings are always the caller's own, and a signed-in person (any role, including a viewer) may change their own; a token, OAuth grant or extension-bound token needs the write scope for that (p112b). An extension changes only its own."
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:

@@ -324,6 +324,9 @@ func (s *Service) publish(tn, id, dir string) error {
 		return err
 	}
 	s.cfg.Catalog.Assign(tn, id, filepath.Base(dir))
+	if len(id) > manifest.MaxExtensionIDLen { // installed before the cap: it keeps running and the workspace's administrators are told (R177-02b)
+		s.cfg.Catalog.RecordDrop(manifest.Dropped{ID: id, Dir: dir, Reason: "extension id is longer than the install limit", Version: filepath.Base(dir), Category: "id-length", Tenants: []string{tn}, Loaded: true})
+	}
 	return nil
 }
 

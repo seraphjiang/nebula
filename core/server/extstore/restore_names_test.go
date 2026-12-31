@@ -241,3 +241,41 @@ func TestRollbackReadsThePreviousVersionLeniently(t *testing.T) {
 		t.Fatalf("rollback to what was installed: %s", r.Raw)
 	}
 }
+
+// R177-02b: a stored version whose id is over the install limit still loads at restart, for its workspace, with a warning (not a drop) so the
+// administrators are told.
+func TestRestoreLoadsALongIDAndWarnsItsWorkspaceOnly(t *testing.T) {
+	h := newHarness(t)
+	long := "acme." + strings.Repeat("a", 100)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "nebula.json"), []byte(manifestJSON(long, "1.0.0", []string{"kv"})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manifest.Load(dir); err == nil {
+		t.Fatal("a new install must refuse a long id")
+	}
+	rev := "1.0.0-abc"
+	d := filepath.Join(filepath.Dir(dir), rev)
+	if err := os.Rename(dir, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.publish("A", long, d); err != nil {
+		t.Fatalf("publish of installed content: %v", err)
+	}
+	if _, ok := h.cat.Content(long, rev); !ok {
+		t.Error("the long id was not loaded")
+	}
+	dr := h.cat.Dropped()
+	if len(dr) != 1 || !dr[0].Loaded || dr[0].ID != long || dr[0].Category != "id-length" || len(dr[0].Tenants) != 1 || dr[0].Tenants[0] != "A" || dr[0].Local {
+		t.Errorf("Dropped %+v: want one warning for workspace A", dr)
+	}
+	// an ordinary id raises nothing
+	h2 := newHarness(t)
+	dir2 := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir2, "nebula.json"), []byte(manifestJSON(ext, "1.0.0", []string{"kv"})), 0o644)
+	d2 := filepath.Join(filepath.Dir(dir2), "1.0.0-def")
+	_ = os.Rename(dir2, d2)
+	if err := h2.svc.publish("A", ext, d2); err != nil || len(h2.cat.Dropped()) != 0 {
+		t.Errorf("an ordinary id: %v %+v", err, h2.cat.Dropped())
+	}
+}
