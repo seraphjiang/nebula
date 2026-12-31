@@ -1961,3 +1961,47 @@ None.
 3. A wrong region or service (SigV4 negative run) gives a plain sentence naming the setting to fix.
 4. Walk the three unseen notice kinds with an operator-configured center.
 5. Zero serious axe, ratchet holds.
+
+## Pass 27 (2026-12-31)
+
+Merged main (eadcee1a, fast-forward), ran `npm run build:shell`, `npm run build:ext` and `make build` first, own server on a free port, SigV4 fake stores (`es` and `aoss`, signature checked with `core/sampledata/awsverify`), a fake OpenSearch for Explorer data, the sample row-action extension through extension policy. Never the live address.
+
+### Method and limits
+
+- Policy walk of the row menu: `default-on` (menu present), `opt-in` and `blocked` (no menu button at all, count 0) at 1440; `blocked` at 390.
+- Not done: a full task-flow metrics run (density and the two sweeps only); the three unreached notice kinds still need an operator-configured center.
+- The sweep's 16 "bad responses" are `502 /v1/query` on /metrics (4) and /traces (12): those screens query the SigV4 fake stores, which have no query routes. Harness-made, not a product result.
+
+### Metrics against pass 26
+
+Density (74 screens): median content 0.25, 390 minimum target 40, 1440 minimum 18, ratchet run 0 failed: identical. Axe sweep: 84 loads (21 routes, light and dark, 1440 and 390), 0 serious, 0 sideways scroll.
+
+### Closed since pass 26 (verified)
+
+- p26-6 Sample data Remove: on fresh bundles it asks first. "Remove sample data? This deletes 2 sample objects from aoss-fake: otel-logs-nebula-sample, otel-traces-nebula-sample. Data that is not sample data is never touched. Type aoss-fake to confirm", with Cancel and a Delete sample data button that stays disabled until the name is typed (partial "aoss" keeps it disabled). Focus lands in the typing field; Escape and Cancel both close it and the fake store saw 0 DELETE calls; only the confirmed removal sent them (2). `shots/p27-01-remove-click.jpg`, `p27-02-remove-typed.jpg`, `video/p27-sample-remove-confirm.webm`.
+- p89a: "Explore it" after installing Logs and Traces offers Open dashboards, Explorer, Traces and no Metrics button; the installed card says "Signed for eu-west-1, aoss."; the Security row says "Checked just now." after a fresh check and, on a second press, "Showing the check from 10:10 AM; a new check can run from 10:10 AM." `shots/p27-04-installed.jpg`, `p27-05-check-cached.jpg`, `video/p27-check-now-cached.webm`.
+- Explorer row menu: with the sample contributor on, each row has a "More actions for event N" button; Enter opens the menu and moves focus onto "Find traces for this service"; Escape closes it and returns focus to the button; Tab leaves and closes it; choosing it goes to /traces?service=frontend. With the extension on `opt-in` or `blocked` there is no menu button. At 390 the button is 40 px and the item 40 px tall and the menu fits the screen. `shots/p27-06-rowmenu-mouse-on-1440.jpg`, `p27-07-rowmenu-mouse-on-390.jpg`, `video/p27-row-menu-keyboard-1440.webm`, `video/p27-row-menu-keyboard-390.webm`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p27-1 | major | The notices `store.source_unreachable` and `store.version_blocked` carry `link: "/store"` (core/server/extstore/revoke_tenant.go), and /store is "Page not found" ("There is nothing at /store") in this build; the Store lives on /admin/extensions. So "See details" on those two notices would dead-end. I confirmed the 404 and the link in the code; I did not see the notice itself raised (not reachable here). | `shots/p27-08-walk-store.jpg` |
+| X25.p27-2 | minor | At 390 with the row-menu contributor on, the "Trace" link moves left and is drawn over the service name ("frontend", "checkout", "inventory", "auth") on rows that have a trace id. Without the contributor the row is clean. | `shots/p27-07-rowmenu-mouse-on-390.jpg` |
+| X25.p27-3 | nit | After "Delete sample data" the status line under the install card stays "Removal started." and never says it finished; the data source picker also jumps back to the first source (metrics). | `shots/p27-03-removed.jpg` |
+| X25.p27-4 | nit | The second "Check now" says "Showing the check from 10:10 AM; a new check can run from 10:10 AM": the same minute twice. Seconds, or "in 30 seconds", would read better. | `shots/p27-05-check-cached.jpg` |
+
+### Walked, nothing new
+
+/jobs, /migrate, /workflows, /search, /admin/extensions at 1440: empty states give a next step and plain sentences.
+
+### Regressions
+
+None.
+
+### Raised bar for pass 28
+
+1. Store notices link to a page that exists (X25.p27-1); raise them with an operator-configured center and walk See details.
+2. No overlap in the Explorer row at 390 with any contributor on (X25.p27-2).
+3. The Remove status line says when it is done (X25.p27-3).
+4. Zero serious axe, ratchet holds.
