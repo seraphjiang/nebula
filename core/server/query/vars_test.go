@@ -1,8 +1,10 @@
-package query
+package query_test
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	. "nebula.dev/nebula/core/server/query"
 	"strings"
 	"testing"
 
@@ -16,15 +18,7 @@ var hostile = []string{
 	`}) or vector(1) #`, `/* c */`, `${other}`, `$env`, `x'' y`, `\\`, `"`, `'`, "x\u2028y",
 }
 
-func tokensOf(lang, text string) []token {
-	switch lang {
-	case "ppl":
-		return pplLex(text)
-	case "promql":
-		return promLex(text)
-	}
-	return sqlLex(text)
-}
+func tokensOf(lang, text string) []Token { return Tokens(lang, text) }
 
 func TestBindVarsHostileValuesStayInsideOneLiteral(t *testing.T) {
 	cases := []struct{ lang, ds, text string }{
@@ -53,7 +47,7 @@ func TestBindVarsHostileValuesStayInsideOneLiteral(t *testing.T) {
 				continue
 			}
 			for i := range a {
-				if a[i].kind != b[i].kind {
+				if a[i].Kind != b[i].Kind {
 					t.Errorf("%s %q with %q changes token %d: %q", c.lang, c.text, h, i, out)
 				}
 			}
@@ -175,7 +169,7 @@ func TestRouterBindsVarsAndChecksTheDatasourceFirst(t *testing.T) {
 	fe.runs = 0
 	_, err = r.Run(context.Background(), Request{Datasource: "nope", Language: "ppl", Text: `source=a | where x = $v`, Vars: map[string]any{"v": "1"}})
 	var ae *apierr.Error
-	if !asAPI(err, &ae) || ae.Status != 404 || fe.runs != 0 {
+	if !errors.As(err, &ae) || ae.Status != 404 || fe.runs != 0 {
 		t.Fatalf("%v runs=%d", err, fe.runs)
 	}
 	// the caller cannot set a reserved param name
@@ -185,7 +179,7 @@ func TestRouterBindsVarsAndChecksTheDatasourceFirst(t *testing.T) {
 	}
 	// bad values are validation errors with the variable named
 	_, err = r.Run(context.Background(), Request{Datasource: "os", Language: "ppl", Text: `source=a | where x = $v`, Vars: map[string]any{"v": "a\x01"}})
-	if !asAPI(err, &ae) || ae.Status != 422 || !strings.Contains(ae.Message, "variable v") {
+	if !errors.As(err, &ae) || ae.Status != 422 || !strings.Contains(ae.Message, "variable v") {
 		t.Errorf("%v", err)
 	}
 }

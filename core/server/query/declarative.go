@@ -53,28 +53,28 @@ type declared struct {
 func (d *declared) ID() string    { return d.spec.ID }
 func (d *declared) Label() string { return d.spec.Label }
 
-func (d *declared) lex(text string) []token {
-	return lex(text, lexOpts{backtick: true, lineComment: d.spec.LineComments, word: func(b byte) bool { return isIdentByte(b) || b == '.' || b == '$' }})
+func (d *declared) lex(text string) []Token {
+	return lex(text, lexOpts{backtick: true, lineComment: d.spec.LineComments, word: func(b byte) bool { return IsIdentByte(b) || b == '.' || b == '$' }})
 }
 
 func (d *declared) Validate(text string) []Diagnostic {
-	if x := checkSize(text); x != nil {
+	if x := CheckSize(text); x != nil {
 		return x
 	}
 	if strings.TrimSpace(text) == "" {
-		return []Diagnostic{errAt(text, 0, 0, "the query is empty")}
+		return []Diagnostic{ErrAt(text, 0, 0, "the query is empty")}
 	}
 	toks := d.lex(text)
-	ds := append(badTokens(text, toks), balanced(text, toks)...)
+	ds := append(BadTokens(text, toks), Balanced(text, toks)...)
 	if len(toks) == 0 {
-		return append(ds, errAt(text, 0, 0, "the query is empty"))
+		return append(ds, ErrAt(text, 0, 0, "the query is empty"))
 	}
-	if len(d.starts) > 0 && !d.starts[strings.ToLower(toks[0].text)] {
-		ds = append(ds, errAt(text, toks[0].off, len(toks[0].text), "a %s query starts with %s, not %q", d.spec.Label, strings.Join(d.spec.StartsWith, " or "), toks[0].text))
+	if len(d.starts) > 0 && !d.starts[strings.ToLower(toks[0].Text)] {
+		ds = append(ds, ErrAt(text, toks[0].Off, len(toks[0].Text), "a %s query starts with %s, not %q", d.spec.Label, strings.Join(d.spec.StartsWith, " or "), toks[0].Text))
 	}
 	for _, t := range toks {
-		if t.kind == tWord && d.forbid[strings.ToLower(t.text)] {
-			ds = append(ds, errAt(text, t.off, len(t.text), "%q is not allowed in a read-only query", t.text))
+		if t.Kind == TWord && d.forbid[strings.ToLower(t.Text)] {
+			ds = append(ds, ErrAt(text, t.Off, len(t.Text), "%q is not allowed in a read-only query", t.Text))
 		}
 	}
 	return ds
@@ -84,7 +84,7 @@ func (d *declared) Normalize(text string) (string, error) {
 	if ds := d.Validate(text); HasErrors(ds) {
 		return "", &ValidationError{Diagnostics: ds}
 	}
-	return joinTokens(text, d.lex(text)), nil
+	return JoinTokens(text, d.lex(text)), nil
 }
 
 func (d *declared) Explain(text string) Explanation {
@@ -92,15 +92,15 @@ func (d *declared) Explain(text string) Explanation {
 	var used []string
 	toks := d.lex(text)
 	for i, t := range toks {
-		if t.kind == tWord && fns[strings.ToLower(t.text)] && i+1 < len(toks) && toks[i+1].text == "(" {
-			used = append(used, strings.ToLower(t.text))
+		if t.Kind == TWord && fns[strings.ToLower(t.Text)] && i+1 < len(toks) && toks[i+1].Text == "(" {
+			used = append(used, strings.ToLower(t.Text))
 		}
 	}
-	return Explanation{Summary: d.spec.Label + " query", Functions: uniqSorted(used)}
+	return Explanation{Summary: d.spec.Label + " query", Functions: UniqSorted(used)}
 }
 
 func (d *declared) Complete(text string, pos int, cx CompleteContext) []Completion {
-	word, _ := wordBefore(text, pos, func(b byte) bool { return isIdentByte(b) || b == '.' })
+	word, _ := WordBefore(text, pos, func(b byte) bool { return IsIdentByte(b) || b == '.' })
 	var out []Completion
 	for _, k := range d.spec.Keywords {
 		out = append(out, Completion{Label: k, Kind: "keyword"})
@@ -108,10 +108,10 @@ func (d *declared) Complete(text string, pos int, cx CompleteContext) []Completi
 	for _, f := range d.spec.Functions {
 		out = append(out, Completion{Label: f, Kind: "function", Insert: f + "("})
 	}
-	for _, f := range uniqSorted(cx.Fields) {
+	for _, f := range UniqSorted(cx.Fields) {
 		out = append(out, Completion{Label: f, Kind: "field"})
 	}
-	return filterPrefix(out, word)
+	return FilterPrefix(out, word)
 }
 
 // ---- registry: languages that come from an extension ----

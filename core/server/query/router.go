@@ -230,12 +230,14 @@ func (r *Router) Run(ctx context.Context, req Request) (*Result, error) {
 			return nil, apierr.Validation("timeRange must have from <= to", "", apierr.Detail{Path: "timeRange", Issue: "to is before from"})
 		}
 	}
-	if req.TimeField != "" && !from.IsZero() && req.Language == connector.LangPPL {
-		if text, err = PPLTimeFilter(text, req.TimeField, pplTime(from), pplTime(to)); err != nil {
-			return nil, apierr.Validation(err.Error(), "")
+	if req.TimeField != "" && !from.IsZero() {
+		if tf, ok := lang.(TimeFilterer); ok {
+			if text, err = tf.FilterTime(text, req.TimeField, pplTime(from), pplTime(to)); err != nil {
+				return nil, apierr.Validation(err.Error(), "")
+			}
+		} else {
+			warns = append(warns, "timeField is only applied to PPL; for "+req.Language+" put the time range in the query")
 		}
-	} else if req.TimeField != "" && !from.IsZero() && req.Language != connector.LangPPL {
-		warns = append(warns, "timeField is only applied to PPL; for "+req.Language+" put the time range in the query")
 	}
 	mode := req.Mode
 	if mode == "" && req.Language == connector.LangPromQL {

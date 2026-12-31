@@ -391,17 +391,9 @@ func placeholder(name string, v VarValue, params map[string]any) (string, error)
 // literals is exactly one literal token; several are literal tokens separated by commas; inside a literal the span
 // stays within the literal).
 func checkBound(lang, text string, spans []span) error {
-	var toks []token
-	switch lang {
-	case "ppl":
-		toks = pplLex(text)
-	case "promql":
-		toks = promLex(text)
-	default:
-		toks = sqlLex(text)
-	}
+	toks := Tokens(lang, text)
 	for _, t := range toks {
-		if t.kind == tBad {
+		if t.Kind == TBad {
 			return fmt.Errorf("a variable value would leave a string open; refused")
 		}
 	}
@@ -409,25 +401,25 @@ func checkBound(lang, text string, spans []span) error {
 	for _, sp := range spans {
 		ok := false
 		for _, t := range toks {
-			end := t.off + len(t.text)
-			if t.kind != tStr {
+			end := t.Off + len(t.Text)
+			if t.Kind != TStr {
 				continue
 			}
-			if sp.inLit && t.off < sp.from && sp.to < end {
+			if sp.inLit && t.Off < sp.from && sp.to < end {
 				ok = true
 			}
-			if !sp.inLit && !sp.multi && t.off == sp.from && end == sp.to {
+			if !sp.inLit && !sp.multi && t.Off == sp.from && end == sp.to {
 				ok = true
 			}
 		}
 		if sp.multi && !sp.inLit {
 			ok = true
 			for _, t := range toks {
-				end := t.off + len(t.text)
-				if t.off >= sp.to || end <= sp.from {
+				end := t.Off + len(t.Text)
+				if t.Off >= sp.to || end <= sp.from {
 					continue
 				}
-				if t.off < sp.from || end > sp.to || !(t.kind == tStr || (t.kind == tPunct && t.text == ",")) {
+				if t.Off < sp.from || end > sp.to || !(t.Kind == TStr || (t.Kind == TPunct && t.Text == ",")) {
 					ok = false
 				}
 			}

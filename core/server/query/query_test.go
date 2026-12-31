@@ -1,8 +1,10 @@
-package query
+package query_test
 
 import (
 	"context"
 	"encoding/json"
+	. "nebula.dev/nebula/core/server/query"
+	"nebula.dev/nebula/core/server/query/builtin"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,8 @@ import (
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
 )
+
+func init() { builtin.RegisterDefault() }
 
 func lang(t *testing.T, id string) Language {
 	t.Helper()
@@ -126,22 +130,22 @@ func TestPPLNormalizeExplainComplete(t *testing.T) {
 }
 
 func TestPPLTimeFilter(t *testing.T) {
-	q, err := PPLTimeFilter("source=a | stats count()", "@timestamp", "2026-01-01 00:00:00.000", "2026-01-01 01:00:00.000")
+	q, err := builtin.PPLTimeFilter("source=a | stats count()", "@timestamp", "2026-01-01 00:00:00.000", "2026-01-01 01:00:00.000")
 	if err != nil || q != "source=a | where `@timestamp` >= '2026-01-01 00:00:00.000' and `@timestamp` < '2026-01-01 01:00:00.000' | stats count()" {
 		t.Fatalf("%q %v", q, err)
 	}
-	if q, _ := PPLTimeFilter("describe a", "ts", "x", "y"); q != "describe a" {
+	if q, _ := builtin.PPLTimeFilter("describe a", "ts", "x", "y"); q != "describe a" {
 		t.Fatalf("describe must be left alone: %q", q)
 	}
 	for _, f := range []string{"", "a`b", "a'b", "a|b", "a b)"} {
 		if f == "a b)" {
 			continue
 		}
-		if _, err := PPLTimeFilter("source=a", f, "x", ""); err == nil {
+		if _, err := builtin.PPLTimeFilter("source=a", f, "x", ""); err == nil {
 			t.Errorf("field %q accepted (query injection)", f)
 		}
 	}
-	if q, _ := PPLTimeFilter("source=a", "ts", "x", ""); !strings.Contains(q, ">= 'x'") || strings.Contains(q, "<") {
+	if q, _ := builtin.PPLTimeFilter("source=a", "ts", "x", ""); !strings.Contains(q, ">= 'x'") || strings.Contains(q, "<") {
 		t.Fatalf("one sided: %q", q)
 	}
 }

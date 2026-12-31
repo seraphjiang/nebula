@@ -1,13 +1,12 @@
-package query
+package builtin
 
 import (
+	"nebula.dev/nebula/core/server/query"
 	"strings"
 )
 
 // PPL is OpenSearch Piped Processing Language: `source=index | where ... | stats count() by field | head 20`.
 type ppl struct{}
-
-func init() { Default.Register(ppl{}) }
 
 func (ppl) ID() string    { return "ppl" }
 func (ppl) Label() string { return "PPL (Piped Processing Language)" }
@@ -35,20 +34,16 @@ var pplFunctions = []string{"count", "sum", "avg", "min", "max", "dc", "distinct
 	"replace", "regexp", "like", "match", "match_phrase", "query_string", "abs", "ceil", "floor", "round", "sqrt", "pow",
 	"cast", "json_extract", "cidrmatch", "geoip"}
 
-func pplLex(text string) []token {
-	return lex(text, lexOpts{backtick: true, word: func(b byte) bool {
-		return isIdentByte(b) || b == '.' || b == '@' || b == '*' || b == ':' || b == '-' || b == '$' || b == '?'
-	}})
-}
+func pplLex(text string) []query.Token { return query.Tokens("ppl", text) }
 
 // pplSplit splits tokens at top level pipes.
-func pplSplit(toks []token) [][]token {
-	var cmds [][]token
-	var cur []token
+func pplSplit(toks []query.Token) [][]query.Token {
+	var cmds [][]query.Token
+	var cur []query.Token
 	depth := 0
 	for _, t := range toks {
-		if t.kind == tPunct {
-			switch t.text {
+		if t.Kind == query.TPunct {
+			switch t.Text {
 			case "(", "[":
 				depth++
 			case ")", "]":
@@ -66,18 +61,18 @@ func pplSplit(toks []token) [][]token {
 	return append(cmds, cur)
 }
 
-func (ppl) Validate(text string) []Diagnostic {
-	if d := checkSize(text); d != nil {
+func (ppl) Validate(text string) []query.Diagnostic {
+	if d := query.CheckSize(text); d != nil {
 		return d
 	}
 	if strings.TrimSpace(text) == "" {
-		return []Diagnostic{errAt(text, 0, 0, "the query is empty")}
+		return []query.Diagnostic{query.ErrAt(text, 0, 0, "the query is empty")}
 	}
 	toks := pplLex(text)
-	ds := append(badTokens(text, toks), balanced(text, toks)...)
+	ds := append(query.BadTokens(text, toks), query.Balanced(text, toks)...)
 	for _, t := range toks {
-		if t.kind == tPunct && t.text == ";" {
-			ds = append(ds, errAt(text, t.off, 1, "only one statement is allowed; remove the ';'"))
+		if t.Kind == query.TPunct && t.Text == ";" {
+			ds = append(ds, query.ErrAt(text, t.Off, 1, "only one statement is allowed; remove the ';'"))
 		}
 	}
 	cmds := pplSplit(toks)
@@ -87,80 +82,65 @@ func (ppl) Validate(text string) []Diagnostic {
 			if i < len(cmds)-1 || len(toks) > 0 {
 				if i > 0 && len(cmds[i-1]) > 0 {
 					p := cmds[i-1][len(cmds[i-1])-1]
-					off = p.off + len(p.text)
+					off = p.Off + len(p.Text)
 				} else if len(toks) > 0 {
-					off = toks[0].off
+					off = toks[0].Off
 				}
 			}
-			ds = append(ds, errAt(text, off, 1, "empty command next to a '|'"))
+			ds = append(ds, query.ErrAt(text, off, 1, "empty command next to a '|'"))
 			continue
 		}
-		name := strings.ToLower(c[0].text)
-		if c[0].kind != tWord {
-			ds = append(ds, errAt(text, c[0].off, len(c[0].text), "expected a command name"))
+		name := strings.ToLower(c[0].Text)
+		if c[0].Kind != query.TWord {
+			ds = append(ds, query.ErrAt(text, c[0].Off, len(c[0].Text), "expected a command name"))
 			continue
 		}
 		if i == 0 {
 			if !pplFirst[name] {
-				ds = append(ds, errAt(text, c[0].off, len(c[0].text), "a PPL query starts with source=<index> (or search, describe, show), not %q", c[0].text))
+				ds = append(ds, query.ErrAt(text, c[0].Off, len(c[0].Text), "a PPL query starts with source=<index> (or search, describe, show), not %q", c[0].Text))
 			} else if name == "source" || name == "search" {
 				if !hasSource(c) {
-					ds = append(ds, errAt(text, c[0].off, len(c[0].text), "missing the index: write source=<index>"))
+					ds = append(ds, query.ErrAt(text, c[0].Off, len(c[0].Text), "missing the index: write source=<index>"))
 				}
 			}
 			continue
 		}
 		if _, ok := pplCommands[name]; !ok {
-			ds = append(ds, errAt(text, c[0].off, len(c[0].text), "unknown PPL command %q", c[0].text))
+			ds = append(ds, query.ErrAt(text, c[0].Off, len(c[0].Text), "unknown PPL command %q", c[0].Text))
 			continue
 		}
 		if len(c) == 1 && name != "reverse" && name != "flatten" {
-			ds = append(ds, warnAt(text, c[0].off, len(c[0].text), "command %q has no arguments", c[0].text))
+			ds = append(ds, query.WarnAt(text, c[0].Off, len(c[0].Text), "command %q has no arguments", c[0].Text))
 		}
 	}
 	return ds
 }
 
-func hasSource(c []token) bool { return sourceName(c) != "" }
+func hasSource(c []query.Token) bool { return sourceName(c) != "" }
 
 func (p ppl) Normalize(text string) (string, error) {
-	if ds := p.Validate(text); HasErrors(ds) {
-		return "", &ValidationError{Diagnostics: ds}
+	if ds := p.Validate(text); query.HasErrors(ds) {
+		return "", &query.ValidationError{Diagnostics: ds}
 	}
 	toks := pplLex(text)
 	cmds := pplSplit(toks)
 	var parts []string
 	for _, c := range cmds {
-		parts = append(parts, joinTokens(text, c))
+		parts = append(parts, query.JoinTokens(text, c))
 	}
 	return strings.Join(parts, " | "), nil
 }
 
-// joinTokens rebuilds text from tokens, keeping one space where the original had any whitespace.
-func joinTokens(text string, c []token) string {
-	var sb strings.Builder
-	for i, t := range c {
-		if i > 0 {
-			prev := c[i-1]
-			if prev.off+len(prev.text) < t.off {
-				sb.WriteByte(' ')
-			}
-		}
-		sb.WriteString(t.text)
-	}
-	return sb.String()
-}
-
-func (ppl) Explain(text string) Explanation {
+func (ppl) Explain(text string) query.Explanation {
 	toks := pplLex(text)
 	cmds := pplSplit(toks)
-	ex := Explanation{}
+	ex := query.Explanation{}
 	var fns, fields []string
 	for i, c := range cmds {
 		if len(c) == 0 {
 			continue
 		}
-		name := strings.ToLower(c[0].text)
+		name := strings.ToLower(c[0].Text)
 		if i == 0 {
 			if idx := sourceName(c); idx != "" {
 				ex.Sources = append(ex.Sources, idx)
@@ -176,29 +156,29 @@ func (ppl) Explain(text string) Explanation {
 		}
 		ex.Steps = append(ex.Steps, name+": "+desc)
 		for j, t := range c {
-			if t.kind == tWord && j+1 < len(c) && c[j+1].text == "(" && !isKeyword(t.text) {
-				fns = append(fns, strings.ToLower(t.text))
+			if t.Kind == query.TWord && j+1 < len(c) && c[j+1].Text == "(" && !isKeyword(t.Text) {
+				fns = append(fns, strings.ToLower(t.Text))
 			}
-			if strings.EqualFold(t.text, "by") {
+			if strings.EqualFold(t.Text, "by") {
 				for _, f := range c[j+1:] {
-					if f.kind == tWord || f.kind == tQuoted {
-						fields = append(fields, strings.Trim(f.text, "`"))
+					if f.Kind == query.TWord || f.Kind == query.TQuoted {
+						fields = append(fields, strings.Trim(f.Text, "`"))
 					}
 				}
 			}
 		}
 		if name == "fields" || name == "table" || name == "sort" || name == "dedup" || name == "rename" {
 			for _, f := range c[1:] {
-				if (f.kind == tWord || f.kind == tQuoted) && !isKeyword(f.text) && f.text != "-" && f.text != "+" {
-					fields = append(fields, strings.Trim(f.text, "`+-"))
+				if (f.Kind == query.TWord || f.Kind == query.TQuoted) && !isKeyword(f.Text) && f.Text != "-" && f.Text != "+" {
+					fields = append(fields, strings.Trim(f.Text, "`+-"))
 				}
 			}
 		}
 	}
-	ex.Functions, ex.Fields = uniqSorted(fns), uniqSorted(fields)
+	ex.Functions, ex.Fields = query.UniqSorted(fns), query.UniqSorted(fields)
 	hasHead := false
 	for _, c := range cmds[1:] {
-		if len(c) > 0 && (strings.EqualFold(c[0].text, "head") || strings.EqualFold(c[0].text, "tail")) {
+		if len(c) > 0 && (strings.EqualFold(c[0].Text, "head") || strings.EqualFold(c[0].Text, "tail")) {
 			hasHead = true
 		}
 	}
@@ -220,10 +200,10 @@ func isKeyword(s string) bool {
 	return false
 }
 
-func sourceName(c []token) string {
+func sourceName(c []query.Token) string {
 	for i, t := range c {
-		if strings.EqualFold(t.text, "source") && i+2 < len(c) && c[i+1].text == "=" {
-			return strings.Trim(c[i+2].text, "`'\"")
+		if strings.EqualFold(t.Text, "source") && i+2 < len(c) && c[i+1].Text == "=" {
+			return strings.Trim(c[i+2].Text, "`'\"")
 		}
 	}
 	return ""
@@ -241,43 +221,43 @@ func itoa(n int) string {
 	return string(b)
 }
 
-func (ppl) Complete(text string, pos int, cx CompleteContext) []Completion {
+func (ppl) Complete(text string, pos int, cx query.CompleteContext) []query.Completion {
 	pos = max(0, min(pos, len(text)))
-	word, start := wordBefore(text, pos, func(b byte) bool { return isIdentByte(b) || b == '.' || b == '@' })
+	word, start := query.WordBefore(text, pos, func(b byte) bool { return query.IsIdentByte(b) || b == '.' || b == '@' })
 	before := strings.TrimRight(text[:start], " \t\n")
-	var out []Completion
+	var out []query.Completion
 	switch {
 	case before == "":
-		out = []Completion{{Label: "source", Kind: "command", Detail: "source=<index>", Insert: "source="}, {Label: "search", Kind: "command", Detail: "search source=<index>"},
+		out = []query.Completion{{Label: "source", Kind: "command", Detail: "source=<index>", Insert: "source="}, {Label: "search", Kind: "command", Detail: "search source=<index>"},
 			{Label: "describe", Kind: "command", Detail: "describe <index>"}, {Label: "show", Kind: "command", Detail: "show datasources"}}
 	case strings.HasSuffix(before, "|"):
 		names := make([]string, 0, len(pplCommands))
 		for n := range pplCommands {
 			names = append(names, n)
 		}
-		for _, n := range uniqSorted(names) {
-			out = append(out, Completion{Label: n, Kind: "command", Detail: pplCommands[n]})
+		for _, n := range query.UniqSorted(names) {
+			out = append(out, query.Completion{Label: n, Kind: "command", Detail: pplCommands[n]})
 		}
 	case strings.HasSuffix(strings.ToLower(before), " by") || strings.HasSuffix(before, ",") || endsWithWord(before, "fields", "sort", "dedup", "rename", "where", "and", "or", "eval", "top", "rare"):
-		for _, f := range uniqSorted(cx.Fields) {
-			out = append(out, Completion{Label: f, Kind: "field"})
+		for _, f := range query.UniqSorted(cx.Fields) {
+			out = append(out, query.Completion{Label: f, Kind: "field"})
 		}
 		for _, fn := range pplFunctions {
-			out = append(out, Completion{Label: fn, Kind: "function", Insert: fn + "("})
+			out = append(out, query.Completion{Label: fn, Kind: "function", Insert: fn + "("})
 		}
 	case endsWithWord(before, "stats", "eventstats", "streamstats"):
 		for _, fn := range pplFunctions[:12] {
-			out = append(out, Completion{Label: fn, Kind: "function", Insert: fn + "("})
+			out = append(out, query.Completion{Label: fn, Kind: "function", Insert: fn + "("})
 		}
 	default:
 		for _, k := range []string{"by", "as", "and", "or", "not", "in", "like", "asc", "desc"} {
-			out = append(out, Completion{Label: k, Kind: "keyword"})
+			out = append(out, query.Completion{Label: k, Kind: "keyword"})
 		}
-		for _, f := range uniqSorted(cx.Fields) {
-			out = append(out, Completion{Label: f, Kind: "field"})
+		for _, f := range query.UniqSorted(cx.Fields) {
+			out = append(out, query.Completion{Label: f, Kind: "field"})
 		}
 	}
-	return filterPrefix(out, word)
+	return query.FilterPrefix(out, word)
 }
 
 func endsWithWord(s string, words ...string) bool {
@@ -296,13 +276,18 @@ func endsWithWord(s string, words ...string) bool {
 // PPLTimeFilter returns a copy of a PPL query with a time range condition inserted right after the source
 // command: `source=x | where `ts` >= '2026-...' and `ts` < '...' | ...`. Both bounds are optional ("" skips it).
 // field must be a plain field name; it is backtick quoted. Bounds use PPL's timestamp literal format.
+func (ppl) FilterTime(text, field, from, to string) (string, error) {
+	return PPLTimeFilter(text, field, from, to)
+}
+
+// PPLTimeFilter is the PPL time filter as a function (see FilterTime).
 func PPLTimeFilter(text, field, from, to string) (string, error) {
 	if field == "" || strings.ContainsAny(field, "`'\"\n|;()") {
-		return "", &ValidationError{Diagnostics: []Diagnostic{{Severity: "error", Message: "timeField must be a plain field name"}}}
+		return "", &query.ValidationError{Diagnostics: []query.Diagnostic{{Severity: "error", Message: "timeField must be a plain field name"}}}
 	}
 	toks := pplLex(text)
 	cmds := pplSplit(toks)
-	if len(cmds) == 0 || len(cmds[0]) == 0 || !(strings.EqualFold(cmds[0][0].text, "source") || strings.EqualFold(cmds[0][0].text, "search")) {
+	if len(cmds) == 0 || len(cmds[0]) == 0 || !(strings.EqualFold(cmds[0][0].Text, "source") || strings.EqualFold(cmds[0][0].Text, "search")) {
 		return text, nil // describe / show: nothing to filter
 	}
 	var conds []string
@@ -316,6 +301,6 @@ func PPLTimeFilter(text, field, from, to string) (string, error) {
 		return text, nil
 	}
 	first := cmds[0]
-	end := first[len(first)-1].off + len(first[len(first)-1].text)
+	end := first[len(first)-1].Off + len(first[len(first)-1].Text)
 	return text[:end] + " | where " + strings.Join(conds, " and ") + text[end:], nil
 }
