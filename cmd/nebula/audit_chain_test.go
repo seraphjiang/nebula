@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ type chainSite struct {
 	s      *authzServer
 	root   []string
 	anchor string
+	every  string // audit.checkpoint_every of the servers started here (default 5)
 }
 
 func newChainSite(t *testing.T) *chainSite { return newChainSiteWith(t, "") }
@@ -66,9 +68,16 @@ func (c *chainSite) churn(n int, prefix string) {
 	}
 }
 
+func (c *chainSite) everyOr(d string) string {
+	if c.every != "" {
+		return c.every
+	}
+	return d
+}
+
 func (c *chainSite) start() {
 	c.t.Helper()
-	env := []string{"NEBULA_DB=" + filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=5"}
+	env := []string{"NEBULA_DB=" + filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=" + c.everyOr("5"), "NEBULA_LOG_LEVEL=debug", "NEBULA_AUDIT_WATCH_FIRST_LOOK=50ms"}
 	if c.anchor != "" {
 		env = append(env, "NEBULA_AUDIT_ANCHOR_FILE="+c.anchor)
 	}
@@ -878,19 +887,23 @@ func (c *chainSite) noticeStates(root []string) (map[string]string, float64) {
 	return out, u
 }
 
-// waitNotice waits for the inbox to show kind in the wanted state (the server looks a moment after start).
+// waitNotice waits for the server's first settled look of the audit watch (the log line "audit watch pass" with ready=true: the notification
+// service existed, so the notices were raised and closed from the state of the check), then reads the inbox ONCE and requires kind in the wanted
+// state. The wait is on that event, not on the inbox changing, and not on a timer: the watch is told to look at once (audit.watch_first_look) and
+// the test never depends on its 2 second default.
 func (c *chainSite) waitNotice(kind, want string) map[string]string {
 	c.t.Helper()
-	var st map[string]string
-	root := c.s.SignIn("root", chainPass) // once: sign-ins are rate limited per address
-	for i := 0; i < 80; i++ {
-		st, _ = c.noticeStates(root)
-		if st[kind] == want {
-			return st
+	settled := regexp.MustCompile(`"msg":"audit watch pass"[^\n]*"ready":true`)
+	for deadline := time.Now().Add(60 * time.Second); !settled.MatchString(c.s.stderr.String()); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			c.t.Fatalf("the audit watch never settled:\n%s", tail(c.s.stderr.String(), 2000))
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
-	c.t.Fatalf("notice %s: want %s, have %v", kind, want, st)
+	root := c.s.SignIn("root", chainPass) // once: sign-ins are rate limited per address
+	st, _ := c.noticeStates(root)
+	if st[kind] != want {
+		c.t.Fatalf("notice %s: want %s, have %v", kind, want, st)
+	}
 	return st
 }
 
