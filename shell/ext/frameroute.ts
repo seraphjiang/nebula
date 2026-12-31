@@ -32,6 +32,10 @@ export function frameNav(id: string, nav: readonly unknown[] | undefined): Frame
 }
 
 export const MAX_FRAME_COMMANDS = 8;
+/** R173-01: the key of a framed command in the shell's registry, and (with the "ext." prefix) its automation id. "/" is in neither id's charset, so two pairs such as
+ * acme.reports + export.csv and acme.reports.export + csv can never meet, and none can equal a first-party id (which never has a "/"). */
+export const framedCommandKey = (ext: string, cmd: string): string => ext + "/" + cmd;
+export const framedAutomationId = (ext: string, cmd: string): string => "ext." + framedCommandKey(ext, cmd);
 const CMD_ID = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 /** G3.1 slice 2: the commands of a framed page the shell will list: an id of the usual shape, a title of at most 40 characters, at most 8, no repeats. Nothing else is read. */
 export function frameCommands(cmds: readonly unknown[] | undefined): { id: string; title: string; when?: unknown }[] {

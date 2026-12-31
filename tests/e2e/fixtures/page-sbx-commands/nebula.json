@@ -10,7 +10,8 @@
     "commands": [
       { "id": "acme.cmd.ok", "title": "Framed ok" },
       { "id": "acme.cmd.fail", "title": "Framed fail" },
-      { "id": "acme.cmd.hang", "title": "Framed hang" }
+      { "id": "acme.cmd.hang", "title": "Framed hang" },
+      { "id": "acme.cmd.slow", "title": "Framed slow" }
     ]
   },
   "permissions": ["kv"]

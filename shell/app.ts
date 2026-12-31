@@ -16,7 +16,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
-import { addFrameRoute, frameCommands, frameNav } from "./ext/frameroute";
+import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -778,9 +778,9 @@ async function loadFramePages() {
     const entry = boot.importMap.imports["@ext/" + e.id], routes = frameNav(e.id, e.manifest?.contributes?.nav).map((n) => n.route);
     const cmds = frameCommands((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands);
     if (entry) for (const c of cmds) { // G3.1 slice 2: the shell owns the command; it runs the page's own code only while the page is open (pageframe.ts runFramedCommand)
-      if (registry.commands.has(c.id)) { console.warn("[nebula] frame page", e.id, "command", c.id, "is taken"); continue; }
-      registry.commands.set(c.id, { id: c.id, title: shownTitle({ title: c.title, ext: e.id }), extensionId: e.id, run: async () => { const r = await m.runFramedCommand(e.id, c.id); if (!r.ok) throw new Error(r.error); } } as never);
-      framedLiveCheck.set(e.id + "/" + c.id, () => m.framedLive(e.id));
+      if (registry.commands.has(framedCommandKey(e.id, c.id))) { console.warn("[nebula] frame page", e.id, "command", c.id, "is taken"); continue; }
+      registry.commands.set(framedCommandKey(e.id, c.id), { id: framedCommandKey(e.id, c.id), title: shownTitle({ title: c.title, ext: e.id }), extensionId: e.id, run: async () => { const r = await m.runFramedCommand(e.id, c.id); if (!r.ok) throw new Error(r.error); } } as never);
+      framedLiveCheck.set(framedCommandKey(e.id, c.id), () => m.framedLive(e.id));
     }
     if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry, commands: cmds.map((c) => c.id) }, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
   }
@@ -836,10 +836,13 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").repla
 function syncExtCommands() {
   const want = new Map<string, Parameters<typeof commands.register>[0]>();
   for (const c of registry.commands.values()) {
-    const id = `ext.${slug(c.extensionId)}.${slug(c.id)}`;
-    const k = c.extensionId + "/" + c.id, w = manifestCmdWhen.get(k), has = manifestCmdWhen.has(k);
+    // R173-01: a framed command is keyed "<extension>/<command>" and its automation id puts "/" between them; "/" is in neither id's charset, so
+    // ext.acme.reports/export.csv and ext.acme.reports.export/csv can never be the same command, and it can never equal a first-party id.
+    const fr = framedExt.has(c.extensionId) && c.id.startsWith(c.extensionId + "/");
+    const id = fr ? framedAutomationId(c.extensionId, c.id.slice(c.extensionId.length + 1)) : `ext.${slug(c.extensionId)}.${slug(c.id)}`;
+    const k = fr ? c.id : c.extensionId + "/" + c.id, w = manifestCmdWhen.get(k), has = manifestCmdWhen.has(k);
     const live = framedLiveCheck.get(k);
-    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, run: async () => { await c.run(); return null; },
+    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, ...(fr ? { destructive: true } : {}), run: async () => { await c.run(); return null; },
       ...(has ? { when: typeof w === "string" ? w : "(invalid)", whenHolds: () => whenHolds(w) } : {}),
       ...(has || live ? { available: () => (live && !live() ? "open its page first" : whenHolds(w) ? true : "its condition does not hold here") } : {}) }); // G6.2: hidden and refused while the condition is false
   }

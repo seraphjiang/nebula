@@ -15,6 +15,7 @@ import { root } from "../harness/env.mjs";
 import { captureRoots } from "../e2e/lib.mjs";
 import { checkA11y, axePath } from "../harness/a11y.mjs";
 import { openPalette } from "../harness/palette.mjs";
+import { runWithPerson } from "../harness/agent.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /Content Security Policy|Content-Security-Policy|Refused to|Unsafe attempt|Blocked a frame|sandbox|example\.invalid|ERR_BLOCKED|ERR_FAILED|ERR_NAME_NOT_RESOLVED|frame page/i] } });
 
@@ -298,6 +299,46 @@ test("G3.1 slice 2: a command that never answers is cut off after its deadline i
     await page.keyboard.press("Enter"); // the palette lists it (as every extension command) and running it says why it cannot run
     const gone = page.locator(".nb-toast").filter({ hasText: /Open its page first/ });
     await expect(gone).toBeVisible({ timeout: 10000 });
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+// R173-01 / R173-05: a framed command has an automation id with "/" between the extension and the command, and the agent or a script needs a person's yes.
+test("R173-01/05: a framed command is listed as ext.<extension>/<command>, destructive, and a script run is declined without a person's yes and runs with it", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=0", { timeout: 20000 });
+    const id = "ext.acme.page-sbx-commands/acme.cmd.ok";
+    const info = await page.evaluate((i) => window.nebula.commands.listAll().find((c) => c.id === i), id);
+    expect(info, "the automation id puts / between the extension and the command").toMatchObject({ destructive: true, available: true });
+    expect(await page.evaluate(() => window.nebula.commands.listAll().filter((c) => c.source === "acme.page-sbx-commands" && !c.id.includes("/")).length)).toBe(0);
+    await page.keyboard.press("Shift");
+    expect(await runWithPerson(page, id, {}, "cancel")).toMatchObject({ ok: false, code: "confirm_declined" });
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=0");
+    expect((await runWithPerson(page, id, {})).ok).toBe(true);
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=1", { timeout: 10000 });
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+// R173-03: an honest command that answers after the deadline is told it was too slow, and its late answer does not stop the frame.
+test("R173-03: a slow honest command times out in plain words and its late answer does not stop the frame", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=0", { timeout: 20000 });
+    await runCmd(page, "Framed slow");
+    await expect(page.locator(".nb-toast").filter({ hasText: /did not answer in time/ })).toBeVisible({ timeout: 20000 });
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=100", { timeout: 15000 }); // the page finished and answered late
+    await page.waitForTimeout(1500);
+    expect(sandboxFrames(page).length, "a late honest answer is ignored, not a violation").toBe(1);
+    await runCmd(page, "Framed ok"); // and the frame still takes commands
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=101", { timeout: 10000 });
     await context.close();
   } finally { await b.srv.stop(); }
 });
