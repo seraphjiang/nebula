@@ -74,6 +74,7 @@ Request body (plan and install): `datasourceId`, `datasets` (`logs`, `traces`, `
   change who writes, never where). Errors, status and audit never contain secret values. `tlsInsecureSkipVerify` datasources are not
   supported for writing.
 - **SigV4 (X50.1).** An OpenSearch domain (`service: es`) or Serverless collection (`service: aoss`) datasource with `authType: sigv4`
+  A refusal of the index create (or another step) that the store answers as "no such index or collection" is reported as the step and the likely cause ("creating the index otel-logs-... failed: the store says the index or collection does not exist", hint: check the collection or index name in the address and the data access policy), in words that the screens' plain-text rules leave alone (X25.p25-1).
   receives sample data directly: plan, install, refresh, remove (which signs too) and the status all work, with the stored keys or, where the
   operator allows it, the server's own AWS identity (`awsCredentials: environment`, `docs/AWS.md`). The signing, the credential cache and every
   operator gate are the opensearch connector's own code (`opensearch.WriteAuth`), so a datasource that passes Test connection passes the

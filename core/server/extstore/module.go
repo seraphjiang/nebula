@@ -303,7 +303,14 @@ func (v *verifier) answer(ctx context.Context, tn string, fresh bool) (any, erro
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	return verifyBody(res, tn, cached), nil
+	body := verifyBody(res, tn, cached)
+	if cached {
+		// a check run right after a repair is answered from the cache: say when a new one is accepted (X25.p25-2)
+		v.mu.Lock()
+		body["nextCheckAt"] = v.lastAt.Add(verifyMinAge).UTC().Format(time.RFC3339)
+		v.mu.Unlock()
+	}
+	return body, nil
 }
 
 func (v *verifier) get(ctx context.Context, tn string, fresh bool) (audit.Result, bool, error) {

@@ -365,10 +365,37 @@ func (s *Service) mapErr(err error) error {
 		return apierr.New(http.StatusUnprocessableEntity, "sample_data_unsupported", err.Error(), "Use the export operation to get the series as a file.")
 	case errors.As(err, &he) && (he.Status == 401 || he.Status == 403):
 		return apierr.New(http.StatusBadGateway, "sample_data_write_denied", err.Error(), "Pass writeDatasourceId: a datasource with the same URL and a credential that may write.")
+	case errors.As(err, &he) && he.Status == 404:
+		// X25.p25-1: the shared plain-sentence rules turn any "404" or "not found" into "That item could not be found. It may have been removed.", which
+		// says nothing about what was being done; name the step and the likely cause in words those rules leave alone
+		return apierr.New(http.StatusBadGateway, "sample_data_target_missing", stepName(he)+" failed: the store says the index or collection does not exist.",
+			"Check the collection or index name in the datasource address, and that a data access policy lets the signing identity create indexes in it.")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return apierr.New(http.StatusGatewayTimeout, "sample_data_timeout", "the datastore did not answer in time", "")
 	}
 	return apierr.New(http.StatusBadGateway, "sample_data_failed", err.Error(), "Check the datasource with Test connection.")
+}
+
+// stepName says what the writer was doing when the store refused, from the step word the sinks put in front of the index or table name.
+func stepName(he *sampledata.HTTPError) string {
+	verb, name, _ := strings.Cut(he.What, " ")
+	what := map[string]string{"create": "creating the index", "inspect": "reading the index", "bulk": "writing documents to the index", "reset": "removing the old index",
+		"delete": "removing the index", "count": "counting the documents of the index"}[verb]
+	if what == "" {
+		return "a sample data step (" + he.What + ")"
+	}
+	if name != "" {
+		what += " " + name
+	}
+	return what
+}
+
+// failText is what an install or removal that failed shows in its status: the plain message of the mapped error, without the code word in front.
+func (s *Service) failText(err error) string {
+	if ae, ok := s.mapErr(err).(*apierr.Error); ok {
+		return ae.Message
+	}
+	return err.Error()
 }
 
 func newID() string { return fmt.Sprintf("sd_%d", time.Now().UnixNano()) }
@@ -457,7 +484,7 @@ func (s *Service) get(ctx context.Context, tn, id string) (*Install, error) {
 
 func (s *Service) runInstall(ctx context.Context, tn, id string, prev *Install, pr *prepared) {
 	fail := func(err error) {
-		msg := s.mapErr(err).Error()
+		msg := s.failText(err)
 		s.db.Exec(`UPDATE installs SET state='failed', error=?, updated_at=? WHERE tenant=? AND id=?`, msg, s.o.Now().UTC().Format(time.RFC3339), tn, id)
 		s.audit(ctx, "sampledata.install.finish", pr.res.ID, "failed", map[string]any{"error": msg})
 	}
@@ -566,7 +593,7 @@ func (s *Service) Remove(ctx context.Context, rq RemoveRequest, dryRun bool) (*I
 		defer s.wg.Done()
 		defer cancel()
 		if err := sampledata.RemoveTargets(jctx, sink, in.Targets); err != nil {
-			msg := s.mapErr(err).Error()
+			msg := s.failText(err)
 			s.db.Exec(`UPDATE installs SET state='remove_failed', error=?, updated_at=? WHERE tenant=? AND id=?`, msg, s.o.Now().UTC().Format(time.RFC3339), p.TenantID, in.ID)
 			s.audit(jctx, "sampledata.remove.finish", in.DatasourceID, "failed", map[string]any{"error": msg})
 			return

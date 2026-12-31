@@ -3,7 +3,7 @@
 import { describeError, type Api } from "./api";
 import { rateLimited } from "../../extensions/_shared/src/plain";
 
-export interface Audit { state: "ok" | "broken"; checkedAt: string; cached: boolean; anchor: string; anchorConfigured: boolean; reason?: string }
+export interface Audit { state: "ok" | "broken"; checkedAt: string; cached: boolean; anchor: string; anchorConfigured: boolean; reason?: string; nextCheckAt?: string }
 export type AuditResult = { ok: true; audit: Audit } | { ok: false; text: string; wait: number };
 
 /** A failed request as one plain sentence and the wait the server asked for (Retry-After on a 429). The shell's own sentence (describeError) is used rather than humanError: that table would add 1.2 KB gzip to the first paint and the sign-in page. */
