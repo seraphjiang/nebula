@@ -2212,3 +2212,51 @@ None. X25.p30-2 / p31-1 / p31-2 (marker at 390) now hold.
 2. A slow command keeps a visible state until it ends (X25.p32-2).
 3. Walk the three still unseen notice kinds with an operator-configured center.
 4. Zero serious axe, ratchet holds.
+
+## Pass 33 (2026-12-31)
+
+Merged main (89de78e9: p108a/b/c, p109a/b, with the pass 32 merge), rebuilt shell and extension bundles (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port. Fixtures from the repo: `settings-demo` (one setting of each kind), the framed and `when` pages from earlier passes. I also ran the built binary for `nebula provision` (against my own server with a throwaway admin token file) and `nebula dashboard validate`. The pass 32 items (X25.p32-1..5) are queued as p110a and skipped as told. Never the live address.
+
+### Method and limits
+
+- Extension settings (`/settings?tab=extsettings`): form at 1440 light and 390 dark; edit, invalid values, save, reload, a data source scoped setting, viewer access. Light 390 and dark 1440 not shot separately (same code path as the two seen).
+- Provisioned dashboards: `nebula provision --dry-run`, apply, second run, a changed file, an invalid file; the Dashboards list and a provisioned dashboard in the app at 1440 light.
+- Not walked: the Settings area other than this tab; per-entry dashboards mode; a provisioned dashboard edited by hand then re-provisioned.
+
+### Metrics against pass 32
+
+Median content 0.25 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18: unchanged. Task run: 74 runs, 1 failed: `add-panel:controls (viz-controls)@1440` timed out at Apply (the same load-sensitive wait as in earlier passes); rerun alone it passes. Sweep: 108 loads (light and dark, 1440 and 390), 0 serious, 0 sideways scroll; the only bad responses are the hostile fixture's own forbidden storage calls.
+
+### Extension settings form
+
+Good: the page is grouped under Workspace, the extension and the data source are chosen first, each setting says in words who changes it ("Each person has their own value. You change yours." / "Everyone in this workspace shares this value. Administrators change it."), shows a chip for the scope (You, Workspace, Data source) and the default, flags "changed from the default" with "Reset to default", and keeps Save and Discard disabled until something changes. A value outside the range is refused at Save with a plain sentence: "Refresh every (seconds) is below 5." / "is above 3600." / "Labels has 6 items, the limit is 5."; the saved values survive a reload (refresh 60, labels alpha and beta), and a data source scoped setting ("Region") becomes editable once a data source is chosen and saves ("Saved."). Evidence: `shots/p33-01-form-first-admin-light-1440.jpg`, `p33-02-form-first-admin-dark-390.jpg`, `p33-03-save-labels-light-1440.jpg`, `p33-04-save-min-light-1440.jpg`, `video/p33-settings-form-edit.webm`, `video/p33-settings-form-validate.webm`.
+
+### Provision and validate
+
+- `nebula provision --dry-run`: "+ dashboard team-overview: create (1 panel)", "dry run: 2 change(s) would be applied", exit 0; apply prints "applied dashboard <id>" and "done: 2 change(s) applied"; a second run says "= dashboard <id>: up to date" and "no changes: the server already matches the file"; a changed file says "update: changed panels[0].h, changed panels[0].viz.options.text". An invalid file stops everything (exit 2): "2 entries are invalid and dashboardsMode is all-or-none, so nothing is applied" with one line per entry. Plain and complete.
+- `nebula dashboard validate`: a blank name now reads "/name: must contain a visible character, not only spaces and invisible characters"; a control character in a file name or key prints as "?" (no terminal escape).
+- In the app the two provisioned dashboards are listed and open like any other (`shots/p33-06-dash-list-light-1440.jpg`, `video/p33-dashboards-provisioned.webm`).
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p33-1 | minor | Settings that say "Each person has their own value. You change yours." (scope You) can only be reached on a page that is for administrators: `viewer-one` gets "This page is for administrators." on `/settings?tab=extsettings`, and "My extensions" (`/me/extensions`) has no settings. A person who is not an administrator has no place to change their own settings. | `shots/p33-05-viewer-viewer-one-light-1440.jpg` |
+| X25.p33-2 | nit | A value that breaks a limit shows no sign until Save: while typing 2 in a field with a minimum of 5 nothing is marked, Save is enabled and the only text is "1 unsaved". The refusal then says "the settings are invalid" in a banner (lower case, no next step), with the real sentence under the field. The field limits (5 to 3600, at most 5 labels) are not shown beside the field. | `shots/p33-04-save-min-light-1440.jpg`, `p33-03-save-labels-light-1440.jpg` |
+| X25.p33-3 | nit | "Labels has 6 items, the limit is 5." uses "has" for a plural name, and names the field by its internal title. | `shots/p33-03-save-labels-light-1440.jpg` |
+| X25.p33-4 | nit | "Region" is shown "read only" while no data source is chosen, though it is not read only: it needs a data source first (the sentence under it says so, the chip says the wrong thing). | `shots/p33-01-form-first-admin-light-1440.jpg` |
+| X25.p33-5 | nit | At 390 the "Reset to default" button sits on its own row, indented, under the chips. | `shots/p33-02-form-first-admin-dark-390.jpg` |
+| X25.p33-6 | nit | `nebula provision` problems name a dashboard by position ("dashboards[0]"), not by its id, and "/panels/0/w: is outside the allowed range" does not say the range (1 to 12). With several problems only the first per entry shows. | command output |
+| X25.p33-7 | nit | Provisioned dashboards carry no mark in the list or on the dashboard and offer Edit; the next `nebula provision` overwrites a hand edit without a word. (The docs put the "provisioned" mark under G7.2, which is not built yet.) | `shots/p33-06-dash-list-light-1440.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 34
+
+1. A non-administrator can change the settings meant for them (X25.p33-1).
+2. A value out of range is marked as it is typed, with its limits beside the field (X25.p33-2).
+3. `nebula provision` names the dashboard by id and says the range (X25.p33-6); provisioned dashboards are marked (X25.p33-7).
+4. Walk the three still unseen notice kinds with an operator-configured center.
+5. Zero serious axe, ratchet holds.
