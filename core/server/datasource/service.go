@@ -74,6 +74,8 @@ type AuditEvent struct {
 	// holding the text, which may carry secrets or personal data. Set by the service.
 	QueryHash string
 	QueryLen  int
+	// Identity is the operator's name of a server owned identity this datasource uses (awsCredentials environment), "" when it uses none.
+	Identity string
 }
 
 // Auditor receives audit events. Record must not block for long and must not fail the request.
@@ -414,6 +416,14 @@ func (s *Service) secretKeys(c connector.Connector) []string {
 
 // ---- audit / authz helpers ----
 
+// lent is the name of the server owned identity a datasource config uses, "" for none.
+func lent(c connector.Connector, cfg []byte) string {
+	if l, ok := c.(connector.IdentityLender); ok {
+		return l.LentIdentity(cfg)
+	}
+	return ""
+}
+
 func (s *Service) audit(ctx context.Context, e AuditEvent) {
 	if s.cfg.Auditor == nil {
 		return
@@ -538,8 +548,13 @@ func (s *Service) gated(ctx context.Context, c connector.Connector) bool {
 
 // validateSettings checks config and secrets against the type's schemas and the rule that a secret field must
 // never be placed in config. path prefixes are the JSON paths reported to the client.
-func (s *Service) validateSettings(c connector.Connector, cfg []byte, sec map[string]string) []apierr.Detail {
+func (s *Service) validateSettings(ctx context.Context, c connector.Connector, cfg []byte, sec map[string]string) []apierr.Detail {
 	det := s.check(c, "config", "config", cfg)
+	if g, ok := c.(connector.ConfigGuard); ok && len(det) == 0 {
+		if err := g.CheckConfig(ctx, cfg); err != nil {
+			det = append(det, apierr.Detail{Path: "config", Issue: err.Error()})
+		}
+	}
 	var cm map[string]json.RawMessage
 	if json.Unmarshal(cfg, &cm) == nil {
 		for _, k := range s.secretKeys(c) {
@@ -589,7 +604,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 	if sec == nil {
 		sec = map[string]string{}
 	}
-	det = append(det, s.validateSettings(c, cfg, sec)...)
+	det = append(det, s.validateSettings(ctx, c, cfg, sec)...)
 	if len(det) > 0 {
 		return nil, apierr.Validation("the datasource is invalid", "Fix the listed fields. GET /v1/datasource-types/"+req.Type+" has the schemas.", det...)
 	}
@@ -626,7 +641,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 	_, err = tx.ExecContext(ctx, `INSERT INTO datasources (tenant, id, name, type, config, created_at, is_default) VALUES (?,?,?,?,?,?,?)`,
 		p.TenantID, ds.ID, ds.Name, ds.Type, string(cfg), ds.CreatedAt.Format(time.RFC3339), b2i(ds.Default))
 	if err == nil {
-		if aerr := s.auditStrict(ctx, AuditEvent{Action: "create", DatasourceID: ds.ID, Type: ds.Type, Outcome: "ok"}); aerr != nil {
+		if aerr := s.auditStrict(ctx, AuditEvent{Action: "create", DatasourceID: ds.ID, Type: ds.Type, Outcome: "ok", Identity: lent(c, cfg)}); aerr != nil {
 			_ = s.cfg.Secrets.Delete(ctx, secretName(ds.ID))
 			return nil, aerr
 		}
@@ -699,7 +714,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 			sec[k] = *v
 		}
 	}
-	vd := s.validateSettings(c, cfg, sec)
+	vd := s.validateSettings(ctx, c, cfg, sec)
 	if dropped && len(vd) > 0 {
 		only := true // an invalid config is reported as such; credential_required is for a valid target that lacks its credentials
 		for _, d := range vd {
@@ -741,7 +756,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 		}
 		return nil, err
 	}
-	if err := s.auditStrict(ctx, AuditEvent{Action: "update", DatasourceID: id, Type: cur.Type, Outcome: "ok"}); err != nil {
+	if err := s.auditStrict(ctx, AuditEvent{Action: "update", DatasourceID: id, Type: cur.Type, Outcome: "ok", Identity: lent(c, cfg)}); err != nil {
 		return nil, err
 	}
 	switch {
@@ -1111,7 +1126,7 @@ func (s *Service) Test(ctx context.Context, id string) (map[string]any, error) {
 	start := time.Now()
 	_, err = s.run(ctx, func(ctx context.Context) ([]connector.Frame, error) { return nil, c.Test(ctx, in) })
 	out := map[string]any{"ok": err == nil}
-	ev := AuditEvent{Action: "test", DatasourceID: id, Type: d.Type, Outcome: "ok", Duration: time.Since(start)}
+	ev := AuditEvent{Action: "test", DatasourceID: id, Type: d.Type, Outcome: "ok", Duration: time.Since(start), Identity: lent(c, d.Config)}
 	if err != nil {
 		msg := s.mapErr(ctx, err, in.Secrets).(*apierr.Error).Message
 		out["message"] = msg
@@ -1160,7 +1175,7 @@ func (s *Service) query(ctx context.Context, id string, req QueryRequest) (*Quer
 	if err != nil {
 		return nil, err
 	}
-	ev := AuditEvent{Action: "query", DatasourceID: id, Type: d.Type, Query: string(req.Query)}
+	ev := AuditEvent{Action: "query", DatasourceID: id, Type: d.Type, Query: string(req.Query), Identity: lent(c, d.Config)}
 	if det := s.check(c, "query", "query", req.Query); len(det) > 0 {
 		ev.Outcome, ev.Error = "error", "invalid query"
 		s.audit(ctx, ev)

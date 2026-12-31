@@ -1671,3 +1671,5 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] R159-05 (nit, UI): the Notices bell interval is never cleared.
 - [ ] R159-06 (test): add a real second-process test for the audit chain (start the CLI as a child process against a running server), and replace the 250 ms polling of `waitNotice` by a deterministic wait on the loop tick.
 - [ ] flake-26 (nit): `tests/ui/workflows.spec.mjs:450` keyboard focus check failed once at 17 s under load ~20 (batch 128), passes alone in 139 s; make the focus wait poll on the real condition instead of a fixed window.
+
+- [x] R159-01..04 (p73a): AWS environment credentials bounded (tenants, hosts, identity label, endpoint rule, no local addresses); checkpoint lock wait bounded; unlock replay covered. Residual: a listed workspace can still point at another workspace's domain in the same account and region that the role can read.

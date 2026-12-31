@@ -116,8 +116,15 @@ type Anchor struct {
 	n       int64      // number of lines in File
 	size    int64      // the size of File when last, n were read or written (Ref reads again when it differs)
 	stopped bool
-	kick    chan struct{}
-	wg      sync.WaitGroup
+	// pending is the newest head whose checkpoint could not be written because the file lock was not given in time (R159-03); heldUntil is when the
+	// next attempt is made, so a lock that stays held does not make every audit write wait lockWait again.
+	pending *struct {
+		seq  int64
+		hash string
+	}
+	heldUntil time.Time
+	kick      chan struct{}
+	wg        sync.WaitGroup
 
 	dmu      sync.Mutex // guards the delivery cursors and the counters
 	sentFile int64
@@ -168,7 +175,7 @@ func (a *Anchor) Start() error {
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
-		t := time.NewTicker(30 * time.Second)
+		t := time.NewTicker(workerTick)
 		defer t.Stop()
 		a.deliver() // seeds a new copy
 		for {
@@ -179,7 +186,8 @@ func (a *Anchor) Start() error {
 					return
 				}
 			case <-t.C:
-				a.deliver() // retries what failed
+				a.retryPending() // a checkpoint that waited for the file lock
+				a.deliver()      // retries what failed
 			}
 		}
 	}()
@@ -243,6 +251,56 @@ func (a *Anchor) Status() AnchorStatus {
 func (a *Anchor) Write(seq int64, hash string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.writeLocked(seq, hash)
+}
+
+// ErrCheckpointLocked says the checkpoint file lock was held by another process for longer than lockWait: the head is kept and written when the
+// lock is free (the delivery worker retries it), and the failure is logged and counted.
+var ErrCheckpointLocked = errors.New("the checkpoint file is locked by another process")
+
+// lockHold is how long after a lock timeout the next attempt waits, so a stopped process holding the lock costs one wait, not one per audit row.
+// workerTick is how often the delivery worker retries what failed; a variable so a test can shorten it.
+var workerTick = 30 * time.Second
+
+var lockHold = 15 * time.Second
+
+func (a *Anchor) keepPending(seq int64, hash string) {
+	if a.pending == nil || seq >= a.pending.seq {
+		a.pending = &struct {
+			seq  int64
+			hash string
+		}{seq, hash}
+	}
+}
+
+func (a *Anchor) lockFailed(seq int64, hash string) error {
+	a.keepPending(seq, hash)
+	a.heldUntil = time.Now().Add(lockHold)
+	a.dmu.Lock()
+	a.failures++
+	a.dmu.Unlock()
+	if a.Log != nil {
+		a.Log.Error("AUDIT CHECKPOINT NOT WRITTEN: the checkpoint file is locked by another process (a stopped or hung command?); the head is kept and written when the lock is free", "seq", seq, "file", a.File)
+	}
+	return ErrCheckpointLocked
+}
+
+// retryPending writes the kept head once the lock is free (called by the worker on its tick).
+func (a *Anchor) retryPending() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pending == nil || time.Now().Before(a.heldUntil) {
+		return
+	}
+	p := *a.pending
+	_ = a.writeLocked(p.seq, p.hash)
+}
+
+func (a *Anchor) writeLocked(seq int64, hash string) error {
+	if a.pending != nil && time.Now().Before(a.heldUntil) {
+		a.keepPending(seq, hash)
+		return ErrCheckpointLocked
+	}
 	// The file is the truth, not this process's memory: another process (the command line, a second server) may have appended since. Under an
 	// exclusive file lock the last valid line is read again, so the new line chains to it and the chain never forks (p69a).
 	f, err := os.OpenFile(a.File, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
@@ -250,10 +308,14 @@ func (a *Anchor) Write(seq int64, hash string) error {
 		return err
 	}
 	defer f.Close()
-	if err := lockExclusive(f); err != nil {
+	if err := lockExclusive(f, lockWait); err != nil {
+		if errors.Is(err, errLockTimeout) {
+			return a.lockFailed(seq, hash)
+		}
 		return err
 	}
 	defer unlockFile(f)
+	a.pending = nil // this head is newer than any that was kept
 	if cps, _, _ := readCheckpointsFrom(f, a.Key); len(cps) > 0 {
 		a.last, a.n = cps[len(cps)-1].MAC, int64(len(cps))
 	}

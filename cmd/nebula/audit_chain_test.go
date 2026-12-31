@@ -1058,3 +1058,59 @@ func TestAuditVerifyRouteRaisesTheBrokenNoticeOnce(t *testing.T) {
 		t.Fatalf("a second check raised another notice or reopened it: %v unread %v", st, unread)
 	}
 }
+
+// p73a (R159-04): Idempotency-Key on POST /v1/auth/users/{id}/unlock. A replay with the same key and body answers the first answer and writes no
+// second audit row; a different key is a new unlock; the same key with a wrong password is still checked.
+func TestUnlockRouteReplayWritesOneAuditRow(t *testing.T) {
+	c := newChainSite(t)
+	ann := ""
+	for _, u := range items(c.s.Do("GET", "/v1/auth/users", "", nil, c.root...)) {
+		if u["username"] == "ann" {
+			ann, _ = u["id"].(string)
+		}
+	}
+	lock := func() {
+		for i := 0; i < 5; i++ {
+			c.s.Do("POST", "/auth/login", "", map[string]string{"username": "ann", "password": "wrong-password-x"})
+		}
+	}
+	rows := func() int {
+		rd, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "audit.db")+"?mode=ro&_pragma=busy_timeout(5000)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rd.Close()
+		var n int
+		if err := rd.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE action='access.user.unlock' AND outcome='ok'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	lock()
+	path := "/v1/auth/users/" + ann + "/unlock"
+	key := []string{"Idempotency-Key", "unlock-ann-1"}
+	first := c.s.Do("POST", path, "", map[string]any{"password": chainPass}, append(append([]string{}, c.root...), key...)...)
+	c.s.mustStatus(t, "unlock", first, 200)
+	second := c.s.Do("POST", path, "", map[string]any{"password": chainPass}, append(append([]string{}, c.root...), key...)...)
+	c.s.mustStatus(t, "replay", second, 200)
+	if string(first.Raw) != string(second.Raw) {
+		t.Fatalf("the replay answered something else:\n%s\n%s", first.Raw, second.Raw)
+	}
+	if n := rows(); n != 1 {
+		t.Fatalf("audit rows after a replay: %d, want 1", n)
+	}
+	// the same key with another body is refused, not run
+	bad := c.s.Do("POST", path, "", map[string]any{"password": "wrong-password-x"}, append(append([]string{}, c.root...), key...)...)
+	if bad.Status != 422 && bad.Status != 403 {
+		t.Fatalf("same key, other body: %d %s", bad.Status, bad.Raw)
+	}
+	if n := rows(); n != 1 {
+		t.Fatalf("audit rows after a bad replay: %d", n)
+	}
+	// a new key is a new unlock
+	lock()
+	c.s.mustStatus(t, "unlock again", c.s.Do("POST", path, "", map[string]any{"password": chainPass}, append(append([]string{}, c.root...), "Idempotency-Key", "unlock-ann-2")...), 200)
+	if n := rows(); n != 2 {
+		t.Fatalf("audit rows after a second unlock: %d, want 2", n)
+	}
+}

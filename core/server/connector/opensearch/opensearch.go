@@ -34,6 +34,8 @@ type Options struct {
 	Now           func() time.Time
 	// AWS replaces the sources of the server's AWS identity (tests only).
 	AWS *AWSEnv
+	// Resolve answers a host name with the address to dial (tests only), so a test can stand for DNS.
+	Resolve func(host string) (string, bool)
 }
 
 type Connector struct {
@@ -67,6 +69,7 @@ type config struct {
 	Region                string   `json:"region"`
 	Service               string   `json:"service"`
 	AWSCredentials        string   `json:"awsCredentials"`
+	AWSIdentityLabel      string   `json:"awsIdentityLabel"`
 	TimeoutSeconds        int      `json:"timeoutSeconds"`
 	PageSize              int      `json:"pageSize"`
 	MaxResponseBytes      int64    `json:"maxResponseBytes"`
@@ -103,9 +106,10 @@ type session struct {
 	base   *url.URL
 	client *http.Client
 	now    func() time.Time
+	env    bool // signs with the server's own AWS identity
 }
 
-func (c *Connector) open(in connector.Instance) (*session, error) {
+func (c *Connector) open(ctx context.Context, in connector.Instance) (*session, error) {
 	s := session{now: c.opt.Now, conn: c}
 	if err := c.cfgS.Strict("config", in.Config, &s.cfg); err != nil {
 		return nil, err
@@ -139,8 +143,8 @@ func (c *Connector) open(in connector.Instance) (*session, error) {
 		}
 	case "sigv4":
 		if s.cfg.AWSCredentials == "environment" {
-			if !netguard.Platform().AllowAWSEnvironmentCredentials {
-				return nil, cx.Errf(cx.KindBadRequest, "awsCredentials environment is disabled by the operator (connectors.allow_aws_environment_credentials); store the keys in the datasource instead")
+			if err := checkEnvironmentUse(ctx, s.cfg); err != nil { // the operator switch, the workspace, the role's label and the host (p73a)
+				return nil, err
 			}
 			if s.sec.AWSAccessKeyID != "" || s.sec.AWSSecretAccessKey != "" || s.sec.AWSSessionToken != "" {
 				return nil, cx.Errf(cx.KindBadRequest, "awsCredentials environment uses the server's own AWS identity: remove the stored AWS keys from this datasource")
@@ -157,7 +161,8 @@ func (c *Connector) open(in connector.Instance) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.client, err = cx.NewClient(cx.NetPolicy{Narrow: ranges, AllowLoopback: c.opt.AllowLoopback}, cx.TLSOptions{
+	s.env = s.cfg.AuthType == "sigv4" && s.cfg.AWSCredentials == "environment"
+	s.client, err = cx.NewClient(cx.NetPolicy{Narrow: ranges, AllowLoopback: c.opt.AllowLoopback, NoLocal: s.env, Resolve: c.opt.Resolve}, cx.TLSOptions{
 		CAPEM: s.cfg.TLSCaPem, ServerName: s.cfg.TLSServerName, InsecureSkip: s.cfg.TLSInsecureSkipVerify,
 		CertPEM: s.sec.TLSClientCert, KeyPEM: s.sec.TLSClientKey,
 	})
@@ -192,7 +197,15 @@ func (s *session) call(ctx context.Context, method, path string, params url.Valu
 		req.Header.Set("Authorization", "ApiKey "+s.sec.APIKey)
 	case "sigv4":
 		cr := awsCreds{s.sec.AWSAccessKeyID, s.sec.AWSSecretAccessKey, s.sec.AWSSessionToken}
-		if s.cfg.AWSCredentials == "environment" {
+		if s.env {
+			// the host is checked again here, on the URL that is about to be sent, before a credential is read: a request that fails it carries none
+			if err := checkEnvironmentUse(ctx, s.cfg); err != nil {
+				return err
+			}
+			svc := s.cfg.Service
+			if err := environmentEndpointOK(req.URL, s.cfg.Region, svc, netguard.Platform().AWSEnvironmentHosts); err != nil { // the URL that is really sent
+				return err
+			}
 			var err error
 			if cr, err = s.conn.creds.get(ctx, s.conn.opt.AWS, s.cfg.Region); err != nil {
 				return err
@@ -269,7 +282,7 @@ func errorDetail(body []byte) string {
 }
 
 func (c *Connector) Test(ctx context.Context, in connector.Instance) error {
-	s, err := c.open(in)
+	s, err := c.open(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -318,7 +331,7 @@ func (s *session) testCollection(ctx context.Context) error {
 
 func (c *Connector) Query(ctx context.Context, in connector.Instance, req connector.Request) ([]connector.Frame, error) {
 	started := time.Now()
-	s, err := c.open(in)
+	s, err := c.open(ctx, in)
 	if err != nil {
 		return nil, err
 	}

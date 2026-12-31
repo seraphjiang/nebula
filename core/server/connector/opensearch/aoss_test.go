@@ -3,6 +3,7 @@ package opensearch
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/connector/internal/cx"
 	"nebula.dev/nebula/core/server/connector/netguard"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // X46.1: an OpenSearch Serverless collection (SigV4 service aoss) offers a subset of the API. The responses below are modelled on what a collection
@@ -161,13 +163,55 @@ func TestCollectionIndexListUsesTheDefaultColumnsThenTheMappings(t *testing.T) {
 
 // ---- credentials from the server's own AWS identity ----
 
+const (
+	envTenant   = "acme"
+	envIdentity = "search-reader-prod"
+	envHost     = "tenant1.eu-west-1.aoss.amazonaws.com"
+)
+
+// envCtx is a call of the workspace the operator opted in.
+func envCtx() context.Context { return envCtxOf(envTenant) }
+
+func envCtxOf(tn string) context.Context {
+	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: tn, UserID: "u", AuthMethod: tenant.AuthSession})
+}
+
+// allowEnvCreds is an operator who turned the switch on, named the role, and opted in one workspace.
 func allowEnvCreds(t *testing.T) {
 	t.Helper()
 	p := netguard.Platform()
 	t.Cleanup(func() { netguard.SetPlatform(p) })
 	q := p
 	q.AllowAWSEnvironmentCredentials = true
+	q.AWSEnvironmentTenants = []string{envTenant}
+	q.AWSEnvironmentIdentity = envIdentity
 	netguard.SetPlatform(q)
+}
+
+// envServer is a TLS endpoint standing for the AWS host envHost: the connector dials it through Options.Resolve, so the URL, the host check and the
+// certificate check are the real ones.
+func envServer(t *testing.T) (*fake, *httptest.Server, func(string) (string, bool)) {
+	t.Helper()
+	f := &fake{h: static(`[]`)}
+	srv := httptest.NewTLSServer(f)
+	t.Cleanup(srv.Close)
+	return f, srv, func(h string) (string, bool) {
+		if h == envHost {
+			return srv.Listener.Addr().String(), true
+		}
+		return "", false
+	}
+}
+
+func envConfig(srv *httptest.Server) map[string]any {
+	pemb := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	return map[string]any{"authType": "sigv4", "region": "eu-west-1", "service": "aoss", "awsCredentials": "environment", "awsIdentityLabel": envIdentity,
+		"baseUrl": "https://" + envHost, "tlsCaPem": string(pemb), "tlsServerName": "example.com"}
+}
+
+func envInstance(cfg map[string]any, sec map[string]string) connector.Instance {
+	raw, _ := json.Marshal(cfg)
+	return connector.Instance{ID: "x", Config: raw, Secrets: sec}
 }
 
 type awsFixture struct {
@@ -234,8 +278,9 @@ func newAWSFixture(t *testing.T, now func() time.Time) *awsFixture {
 func envConnector(t *testing.T, env map[string]string, now func() time.Time) (*Connector, connector.Instance, *fake, *awsFixture) {
 	t.Helper()
 	a := newAWSFixture(t, now)
-	c, in, f := setup(t, map[string]any{"authType": "sigv4", "region": "eu-west-1", "service": "aoss", "awsCredentials": "environment"}, nil, static(`[]`))
-	c = New(Options{AllowLoopback: true, AWS: &AWSEnv{
+	f, srv, res := envServer(t)
+	in := envInstance(envConfig(srv), nil)
+	c := New(Options{AllowLoopback: true, Resolve: res, AWS: &AWSEnv{
 		Getenv:   func(k string) string { return env[k] },
 		ReadFile: func(p string) ([]byte, error) { return []byte("jwt-from-file\n"), nil },
 		IMDS:     a.srv.URL, ECS: a.srv.URL, STS: func(string) string { return a.srv.URL + "/sts" }, Client: a.srv.Client(), Now: now,
@@ -254,7 +299,7 @@ func keyIDOf(r recorded) string {
 
 func TestEnvironmentCredentialsAreOffUnlessTheOperatorAllowsThem(t *testing.T) {
 	c, in, f, a := envConnector(t, map[string]string{"AWS_ACCESS_KEY_ID": "AKIDENV", "AWS_SECRET_ACCESS_KEY": "s"}, time.Now)
-	err := c.Test(context.Background(), in)
+	err := c.Test(envCtx(), in)
 	if !errors.Is(err, cx.ErrBadRequest) || !strings.Contains(err.Error(), "connectors.allow_aws_environment_credentials") {
 		t.Fatalf("%v", err)
 	}
@@ -263,8 +308,9 @@ func TestEnvironmentCredentialsAreOffUnlessTheOperatorAllowsThem(t *testing.T) {
 	}
 	allowEnvCreds(t)
 	// and stored keys together with the environment are refused, not silently preferred
-	_, in2, _ := setup(t, map[string]any{"authType": "sigv4", "region": "eu-west-1", "service": "aoss", "awsCredentials": "environment"}, aossKeys, static(`[]`))
-	if err := c.Test(context.Background(), in2); !errors.Is(err, cx.ErrBadRequest) || !strings.Contains(err.Error(), "remove the stored AWS keys") {
+	_, srv2, _ := envServer(t)
+	in2 := envInstance(envConfig(srv2), aossKeys)
+	if err := c.Test(envCtx(), in2); !errors.Is(err, cx.ErrBadRequest) || !strings.Contains(err.Error(), "remove the stored AWS keys") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -283,7 +329,7 @@ func TestEnvironmentCredentialChain(t *testing.T) {
 		"instance profile":      {map[string]string{}, "ASIAIMDS", "GET /latest/meta-data/iam/security-credentials/nebula-role"},
 	} {
 		c, in, f, a := envConnector(t, tc.env, now)
-		if err := c.Test(context.Background(), in); err != nil {
+		if err := c.Test(envCtx(), in); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if got := keyIDOf(f.last()); got != tc.want {
@@ -305,7 +351,7 @@ func TestEnvironmentCredentialsAreCachedUntilTheyAreAboutToExpire(t *testing.T) 
 	c, in, f, a := envConnector(t, map[string]string{"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/v2/credentials/abc"}, now)
 	a.exp = clk.Add(time.Hour)
 	for i := 0; i < 3; i++ {
-		if err := c.Test(context.Background(), in); err != nil {
+		if err := c.Test(envCtx(), in); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -316,7 +362,7 @@ func TestEnvironmentCredentialsAreCachedUntilTheyAreAboutToExpire(t *testing.T) 
 	a.mu.Lock()
 	a.exp = clk.Add(time.Hour)
 	a.mu.Unlock()
-	if err := c.Test(context.Background(), in); err != nil || a.count("GET /v2/credentials") != 2 {
+	if err := c.Test(envCtx(), in); err != nil || a.count("GET /v2/credentials") != 2 {
 		t.Fatalf("not refreshed: %v %v", err, a.calls)
 	}
 	_ = f
@@ -335,20 +381,21 @@ func TestEnvironmentCredentialFailureIsPlainHeldAndNeverFallsBackToV1(t *testing
 		t.Errorf("an unauthenticated (IMDSv1) call: %s %s", r.Method, r.URL.Path)
 	}))
 	defer bad.Close()
-	c, in, f := setup(t, map[string]any{"authType": "sigv4", "region": "eu-west-1", "service": "aoss", "awsCredentials": "environment"}, nil, static(`[]`))
-	c = New(Options{AllowLoopback: true, AWS: &AWSEnv{Getenv: func(string) string { return "" }, IMDS: bad.URL, Client: bad.Client(), Now: now}})
-	err := c.Test(context.Background(), in)
-	if !errors.Is(err, cx.ErrUnauthorized) || !strings.Contains(err.Error(), "no AWS credentials from the server's environment") || len(f.paths()) != 0 {
+	f, srv, res := envServer(t)
+	in := envInstance(envConfig(srv), nil)
+	c := New(Options{AllowLoopback: true, Resolve: res, AWS: &AWSEnv{Getenv: func(string) string { return "" }, IMDS: bad.URL, Client: bad.Client(), Now: now}})
+	err := c.Test(envCtx(), in)
+	if !errors.Is(err, cx.ErrUnauthorized) || !strings.Contains(err.Error(), "could not find AWS credentials in its own environment") || strings.Contains(err.Error(), "instance") || len(f.paths()) != 0 {
 		t.Fatalf("%v %v", err, f.paths())
 	}
 	// the failure is held, not repeated on every query
 	n := 0
 	bad.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { n++; w.WriteHeader(403) })
-	if err := c.Test(context.Background(), in); err == nil || n != 0 {
+	if err := c.Test(envCtx(), in); err == nil || n != 0 {
 		t.Fatalf("asked again inside the hold: %d %v", n, err)
 	}
 	clk = clk.Add(time.Minute)
-	if err := c.Test(context.Background(), in); err == nil || n != 1 {
+	if err := c.Test(envCtx(), in); err == nil || n != 1 {
 		t.Fatalf("not asked again after the hold: %d %v", n, err)
 	}
 }
@@ -367,7 +414,7 @@ func TestEnvironmentCredentialInputsAreChecked(t *testing.T) {
 		if name == "region" { // the STS host is built from the region, so a region that is not one must never reach a request
 			env["AWS_REGION"] = "evil.example/x#"
 		}
-		if err := c.Test(context.Background(), in); !errors.Is(err, cx.ErrUnauthorized) {
+		if err := c.Test(envCtx(), in); !errors.Is(err, cx.ErrUnauthorized) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if len(a.calls) != 0 || len(f.paths()) != 0 {

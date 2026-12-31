@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -272,7 +273,9 @@ func (c *credCache) get(ctx context.Context, e *AWSEnv, region string) (awsCreds
 	defer cancel()
 	r, err := e.resolve(cctx, region)
 	if err != nil {
-		c.failed, c.failAt, c.have = cx.Errf(cx.KindUnauthorized, "no AWS credentials from the server's environment: %v. Store keys in the datasource, or run the server with an AWS role (web identity, container or instance role)", err), now, false
+		// the detail (which identity sources the host has and why each failed) is for the operator; the datasource editor gets one plain sentence (R159-02)
+		slog.Warn("the AWS identity of the server could not be resolved for a datasource", "detail", err.Error())
+		c.failed, c.failAt, c.have = cx.Errf(cx.KindUnauthorized, "The server could not find AWS credentials in its own environment. Ask the person who runs this server."), now, false
 		return awsCreds{}, c.failed
 	}
 	c.cr, c.expires, c.have, c.failed = r.cr, r.expires, true, nil
