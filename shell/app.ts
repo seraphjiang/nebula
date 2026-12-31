@@ -16,7 +16,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
-import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey } from "./ext/frameroute";
+import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -380,7 +380,7 @@ for (const e of boot.extensions) for (const n of e.pageFrame === true ? frameNav
  */
 let selectedDsType: string | undefined;
 const whenContext = (): WhenContext => ({ route: currentPath(), "user.roles": [...(boot.user.roles ?? [])], ...(selectedDsType ? { "datasource.type": selectedDsType } : {}) });
-const WHEN_LOAD_MS = 8000;
+const WHEN_LOAD_MS = 20000; // R175-05: a slow network gets the time before the page answers Not found
 let whenMod: typeof import("./when-holds") | null = null; // the evaluator is a lazy chunk, loaded only when a manifest declares a `when`; until it is there every condition is false (hidden)
 const whenHolds = (src: unknown): boolean => (src === undefined ? true : whenMod?.holds(src, whenContext()) ?? false);
 const manifestCmdWhen = new Map<string, unknown>(); // "<extension>/<command id>" -> the `when` the manifest declared
@@ -789,13 +789,19 @@ async function loadVizLoader() {
 }
 // G3.1: the server decides (BootExtension.pageFrame): such an extension's entry is never imported here; its manifest routes open a sandboxed frame (shell/ext/pageframe.ts, lazy).
 /** R174-01: the first time a person runs a given framed command, the shell says whose code it is and what that code may do, and asks. Remembered per person (tenant, user, command) in this browser; a page cannot reach it. */
-async function firstRunConfirm(e: { id: string; name?: string; grantedPermissions: string[] }, c: { id: string; title: string }) {
-  const key = `nebula.framedcmd:${boot.tenant.id}:${boot.user.id}:${framedCommandKey(e.id, c.id)}`;
+async function firstRunConfirm(e: { id: string; name?: string; version: string; grantedPermissions: string[] }, c: { id: string; title: string }) {
+  const key = framedConsentKey(boot.tenant.id, boot.user.id, e.id, c.id, e.version, e.grantedPermissions); // R175-03: version and permissions are part of the question
   try { if (localStorage.getItem(key) === "1") return; } catch { /* storage blocked: ask every time */ }
   const perms = e.grantedPermissions.length ? e.grantedPermissions.join(", ") : "none";
   const ok = await confirmReq({ id: "framed.command.first_run", label: c.title, heading: "Run a command of a third-party page?", description: `"${c.title}" belongs to ${(e.name ?? e.id).slice(0, 80)} (${e.id}), a third-party page. Running it runs that page's own code with what it may do: ${perms}. The name of a command says nothing about what it does. Run it? You are asked once for each command.`, input: {} });
   if (!ok) throw new Error("You chose not to run it.");
   try { localStorage.setItem(key, "1"); } catch { /* storage blocked */ }
+}
+/** R175-03: what the script and agent dialog says about a framed command: whose code runs and with which permissions, not only the title. */
+function framedOwnerText(extId: string, title: string): string {
+  const e = boot.extensions.find((x) => x.id === extId);
+  const perms = e?.grantedPermissions?.length ? e.grantedPermissions.join(", ") : "none";
+  return `${title}: runs the code of ${(e?.name ?? extId).slice(0, 60)} (${extId}), a third-party page, which may use: ${perms}`;
 }
 const framedLiveCheck = new Map<string, () => boolean>(); // "<extension>/<command id>" -> whether its page is open (a framed command runs only then)
 async function loadFramePages() {
@@ -884,7 +890,7 @@ function syncExtCommands() {
     const id = fr ? framedAutomationId(c.extensionId, c.id.slice(c.extensionId.length + 1)) : `ext.${slug(c.extensionId)}.${slug(c.id)}`;
     const k = fr ? c.id : c.extensionId + "/" + c.id, w = manifestCmdWhen.get(k), has = manifestCmdWhen.has(k);
     const live = framedLiveCheck.get(k);
-    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, ...(fr ? { destructive: true } : {}), run: async () => { await ((c as { runConfirmed?: () => Promise<void> }).runConfirmed ?? c.run)(); return null; },
+    want.set(id, { id, title: c.title, source: c.extensionId, description: fr ? framedOwnerText(c.extensionId, c.title) : c.title, input: { type: "object", additionalProperties: false, properties: {} }, ...(fr ? { destructive: true } : {}), run: async (_i, cx) => { const rc = (c as { runConfirmed?: () => Promise<void> }).runConfirmed; await (cx?.source === "automation" && rc ? rc() : c.run()); return null; }, // R175-03: only a run the person already confirmed in the automation dialog skips the first-run question
       ...(has ? { when: typeof w === "string" ? w : "(invalid)", whenHolds: () => whenHolds(w) } : {}),
       ...(has || live ? { available: () => (live && !live() ? "open its page first" : whenHolds(w) ? true : "its condition does not hold here") } : {}) }); // G6.2: hidden and refused while the condition is false
   }

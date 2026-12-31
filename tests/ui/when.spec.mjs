@@ -125,7 +125,7 @@ test.describe("the condition evaluator cannot be loaded", () => {
   test("a chunk that never arrives: after the shell's wait the same deep link answers Not found", async ({ browser }) => {
     const { page, context } = await openWithoutEvaluator(browser, "hang", "/when-admin");
     await page.waitForSelector("html[data-ready]", { timeout: 20000 });
-    await expect(page.locator("main")).toContainText(/not found/i, { timeout: 25000 });
+    await expect(page.locator("main")).toContainText(/not found/i, { timeout: 40000 });
     await expect(page.getByText("Page /when-admin")).toHaveCount(0);
     await context.close();
   });

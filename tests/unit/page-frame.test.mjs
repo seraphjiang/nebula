@@ -320,3 +320,39 @@ test("R174-03: the error text of a framed command keeps letters and single space
   assert.equal(PF.plainCommandError("Acme", "\u200b\u2060"), "Acme could not do that.");
   assert.ok(PF.plainCommandError("A", "x".repeat(900)).length <= 240);
 });
+
+
+test("R175-04: the error text of a framed command passes an allowlist: invisible fillers, stacked marks, private use and unassigned characters are gone", () => {
+  const bad = ["\u3164", "\u115F", "\u1160", "\uFFA0", "\u2800", "\u034F", "\u17B4", "\u180B", "\uFE0F", "\uE000", "\u0378", "\u20DD"];
+  for (const ch of bad) assert.equal(PF.plainCommandError("A", "x" + ch + "y"), "A says: x y", "U+" + ch.codePointAt(0).toString(16));
+  assert.equal(PF.plainCommandError("A", "e" + "\u0336".repeat(40) + "z"), "A says: e\u0336\u0336z", "stacked marks are capped at 2");
+  assert.equal(PF.plainCommandError("A", "\u0301lead"), "A says: lead", "a mark with no base is dropped");
+  assert.equal(PF.plainCommandError("A", "\u3164\u2800\u115F"), "A could not do that.");
+  // honest text in other scripts and with ordinary punctuation survives
+  assert.equal(PF.plainCommandError("A", "Fehler: Datei nicht gefunden (404) \u00e9\u00fc \u4e2d\u6587 \u0645\u0631\u062d\u0628\u0627 <ok> 50% done!"), "A says: Fehler: Datei nicht gefunden (404) \u00e9\u00fc \u4e2d\u6587 \u0645\u0631\u062d\u0628\u0627 <ok> 50% done!");
+  assert.equal(PF.plainCommandError("A", "caf\u00e9 e\u0301"), "A says: caf\u00e9 e\u0301");
+});
+
+test("R175-05: a page that keeps answering old command ids is not honest: only the first few are ignored", () => {
+  const s = new PF.CommandSlot();
+  for (let i = 0; i < 70; i++) { const k = s.begin(() => {}); s.expire(k, { ok: false, error: "slow" }); }
+  const r = [1, 2, 3, 4, 5].map((id) => s.answer(id, { ok: true }));
+  assert.deepEqual(r, ["late", "late", "late", "unsolicited", "unsolicited"]);
+});
+
+test("R175-03: the consent key changes with the extension version and its permissions, not with their order", () => {
+  const k = (v, p) => FR.framedConsentKey("t", "u", "acme.page", "go", v, p);
+  assert.equal(k("1.0.0", ["kv", "alerts:read"]), k("1.0.0", ["alerts:read", "kv"]));
+  assert.notEqual(k("1.0.0", ["kv"]), k("1.0.1", ["kv"]), "an update asks again");
+  assert.notEqual(k("1.0.0", ["kv"]), k("1.0.0", ["kv", "alerts:read"]), "a new permission asks again");
+  assert.notEqual(k("1.0.0", []), k("1.0.0", ["kv"]));
+  assert.notEqual(FR.framedConsentKey("t", "u", "acme.page", "go", "1", []), FR.framedConsentKey("t", "v", "acme.page", "go", "1", []), "per person");
+});
+
+
+test("R175-03 (source guard): only an automation run skips the first-run question", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(join(root, "shell/app.ts"), "utf8");
+  assert.match(src, /cx\?\.source === "automation" && rc \? rc\(\) : c\.run\(\)/, "the ui source runs c.run (with the first-run dialog)");
+  assert.doesNotMatch(src, /\?\? c\.run\)\(\)/, "no unconditional runConfirmed");
+});

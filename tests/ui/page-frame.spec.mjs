@@ -348,6 +348,10 @@ test("R173-01/05: a framed command is listed as ext.<extension>/<command>, destr
     await expect(dialog).toContainText("No input");
     await expect(dialog).not.toContainText("ext.acme.page-sbx-commands");
     await expect(dialog).not.toContainText("{}");
+    await expect(dialog).toContainText("Sandboxed page with commands"); // R175-03: whose code runs ...
+    await expect(dialog).toContainText("acme.page-sbx-commands");
+    await expect(dialog).toContainText("third-party");
+    await expect(dialog).toContainText("kv"); // ... and with which permissions
     await page.waitForTimeout(450);
     await page.getByTestId("automation-confirm-cancel").click();
     expect(await pending).toMatchObject({ ok: false, code: "confirm_declined" });
@@ -476,6 +480,28 @@ test("X25.p31-2: a long page title is cut with an ellipsis and the third-party m
     expect(d.cr).toBeLessThanOrEqual(d.ir + 1);
     expect(d.cr).toBeLessThanOrEqual(d.sr - 2);
     expect(d.labelCut, "the long title is the part that is cut (ellipsis)").toBe(true);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+
+// R175-03: the yes is remembered for the same version and permissions across a reload (a change of either asks again: unit test of the key in tests/unit/page-frame.test.mjs).
+test("R175-03: the first-run yes survives a reload of the page for the same version and permissions", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=0", { timeout: 20000 });
+    await runCmd(page, "Framed ok"); // asks and agrees
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=1", { timeout: 10000 });
+    await page.reload();
+    await page.waitForSelector("html[data-ready]");
+    const [f2] = await frameOf(page);
+    await expect(f2.getByTestId("cmd-out")).toContainText("ran=0", { timeout: 20000 });
+    await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
+    await expect(f2.getByTestId("cmd-out")).toContainText("ran=1", { timeout: 10000 });
+    await expect(page.getByTestId("automation-confirm-allow")).toHaveCount(0);
     await context.close();
   } finally { await b.srv.stop(); }
 });

@@ -8,6 +8,8 @@ import { runInAction } from "../../packages/sdk/src/trace";
 export type Schema = Record<string, unknown>;
 export type Source = "ui" | "automation";
 export interface CommandSpec {
+  /** A short human title, shown in a confirm dialog in place of the id (the description may be longer). */
+  title?: string;
   /** Stable id, dotted lowercase: area.verb (for example extension.install). */
   id: string;
   description: string;
@@ -105,7 +107,7 @@ export function createCommands(policy: Policy) {
     if (auto && c.destructive && !(o.confirm === true && policy.autoConfirm?.() === true)) {
       // A caller-supplied confirm proves nothing. Ask the person, in a dialog the shell owns.
       if (!policy.confirm) fail("confirm_required", `${id} is destructive and needs a person to approve it`);
-      if (!(await policy.confirm({ id, description: c.description, input: given as Record<string, unknown>, ...(id.startsWith("ext.") ? { label: c.description } : {}) }))) fail("confirm_declined", `a person declined ${id}`);
+      if (!(await policy.confirm({ id, description: c.description, input: given as Record<string, unknown>, ...(id.startsWith("ext.") ? { label: c.title ?? c.description } : {}) }))) fail("confirm_declined", `a person declined ${id}`);
     }
     try {
       // X43.2: one correlation id for everything the command starts (API calls made before its first await carry it)
