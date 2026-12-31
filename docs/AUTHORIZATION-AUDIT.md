@@ -185,6 +185,9 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/flags/evaluate` | evaluateFlags | read | explicit | tool | self | subject is the caller |
 | PUT `/v1/flags/{key}` | upsertFlag | admin | explicit | tool, approval | admin |  |
 | DELETE `/v1/flags/{key}` | deleteFlag | admin | explicit | tool, approval | admin |  |
+| GET `/v1/correlations` | listCorrelations | read | explicit | tool | scope | any signed in reader of the workspace; a record holds no credential (names and literal text are checked on every write); other workspaces' records are never visible |
+| PUT `/v1/correlations/{name}` | putCorrelation | admin | explicit | tool, approval | admin | data only: a match rule and parameter templates with named substitutions; unknown names, nesting, credential names and credential shaped text refused; size, depth and count capped (200 per workspace, transactional); audited (correlation.put, denied too) |
+| DELETE `/v1/correlations/{name}` | deleteCorrelation | admin | explicit | tool, approval | admin | own workspace only; audited |
 | POST `/v1/extensions/{id}/sandbox-token` | mintExtensionToken | read | explicit | no | self | extension bound token for the caller only; read and write scope at most, never admin; needs the kv grant (X32.2) |
 | GET `/v1/resources/{type}/{id}/access` | getResourceAccess | read | explicit | tool | resource | needs visible on the object; 404 otherwise; the ACL only for a caller who may share |
 | PUT `/v1/resources/{type}/{id}/grants` | setResourceGrant | write | explicit | no | resource | session only (R50-04); needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited |

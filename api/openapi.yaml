@@ -20,6 +20,7 @@ tags:
   - { name: auth }
   - { name: config }
   - { name: flags }
+  - { name: correlations }
   - { name: sampledata }
   - { name: center }
   - { name: visualizations }
@@ -1814,6 +1815,46 @@ paths:
       x-nebula-scope: admin
       tags: [flags]
       summary: Remove this tenant's definition of a flag; the platform or code definition applies again (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  # >>> paths:G8.1 (correlations: records that connect a field of a datasource's rows to a page by data, docs/INTERFACES.md)
+  /v1/correlations:
+    get:
+      operationId: listCorrelations
+      x-nebula-authz: { check: scope }
+      x-nebula-scope: read
+      tags: [correlations]
+      summary: "This workspace's correlations (any signed in reader; the shell and the pages build their links from them). A record holds no credential by construction."
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CorrelationList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/correlations/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,63}$" } }
+    put:
+      operationId: putCorrelation
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [correlations]
+      summary: "Create or replace a correlation (admin). The record is data only: a match rule on a field and a target page with parameter templates whose only dynamic part is a named substitution; a template that names an unknown substitution, nests one, or holds a credential is refused."
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CorrelationInput" } } }
+      responses:
+        "200": { description: Stored (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/Correlation" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteCorrelation
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [correlations]
+      summary: Delete a correlation (admin)
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       parameters: [ { $ref: "#/components/parameters/DryRun" } ]
       responses:
@@ -5549,6 +5590,49 @@ components:
         key: { type: string }
         source: { enum: [tenant, global, code] }
         definition: { type: object, description: "The definition in force: the FlagDefinition fields plus key" }
+    CorrelationInput:
+      type: object
+      additionalProperties: false
+      required: [title, source, target]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80 }
+        source:
+          type: object
+          additionalProperties: false
+          required: [field, match]
+          properties:
+            datasource: { type: string, maxLength: 63, description: "A datasource id; empty or absent: every datasource" }
+            field: { type: string, maxLength: 120, description: "The field of the row; never a credential field" }
+            match:
+              type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { enum: [any, equals, prefix] }
+                value: { type: string, maxLength: 200 }
+        target:
+          type: object
+          additionalProperties: false
+          required: [page]
+          properties:
+            page: { type: string, maxLength: 80, description: "A page of the shell, such as /explorer or /trace" }
+            params:
+              type: object
+              maxProperties: 8
+              additionalProperties: { type: string, maxLength: 500, description: "A template. {{value}}, {{field}}, {{datasource}}, {{from}}, {{to}} and {{row.<field>}} are replaced once; nothing else is dynamic" }
+    Correlation:
+      allOf:
+        - $ref: "#/components/schemas/CorrelationInput"
+        - type: object
+          required: [name, updatedAt]
+          properties:
+            name: { type: string }
+            updatedAt: { type: string, format: date-time }
+            updatedBy: { type: string }
+    CorrelationList:
+      type: object
+      required: [items]
+      properties: { items: { type: array, items: { $ref: "#/components/schemas/Correlation" } } }
     FlagList:
       type: object
       required: [items]

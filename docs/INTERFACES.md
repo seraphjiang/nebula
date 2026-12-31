@@ -135,6 +135,23 @@ A small condition language for manifests and, next, commands and points (G6.2). 
 - **Context:** `route` is the current own path (no query), `user.roles` the person's roles, `datasource.type` the type of the datasource the page selected (set only when the page announces it as `{ id, type }` on `core.datasource.selected`), `selection.kind` is not set yet. A name that is not set is false.
 - **Fail closed:** a `when` that is not text, does not parse, throws, or is read before the evaluator has loaded (it is a lazy chunk, loaded only when a manifest declares a `when`) does not hold, so the entry is hidden, never shown. `when` hides and refuses in the shell only; it is not authorization: the server checks every call whatever the shell shows (`shell/when-holds.ts`).
 
+## 2g. Correlations: `/v1/correlations` (G8.1)
+
+A correlation connects a field of the rows of a datasource to a page by data, so a team links its own logs, traces and metrics without a code change. It is a tenant scoped record, validated on every write, and made of data only: there is no expression, no code and no evaluation.
+
+```json
+{ "title": "Trace to logs",
+  "source": { "datasource": "tempo", "field": "trace_id", "match": { "type": "any" } },
+  "target": { "page": "/explorer", "params": { "query": "trace_id:{{value}} service:{{row.service}}", "from": "{{from}}", "to": "{{to}}" } } }
+```
+
+- **Source.** `datasource` is a datasource id (empty: every datasource). `field` is the field name (letters, digits, `. _ - @`, at most 120 characters); a field whose name says it is a credential (password, token, api key, session, authorization) is refused. `match.type` is `any` (the field has a value), `equals` or `prefix` (with `match.value`, at most 200 characters).
+- **Target.** `page` is a page of the shell as a lower case path (`/explorer`, `/trace/open`); an API, extension, sign-in, OAuth or internal route is refused, and so is a scheme, `//`, `..`, a query or a fragment. `params` has at most 8 parameters (a lower case name; a credential name is refused), each a template of at most 500 characters.
+- **Substitutions.** The only dynamic part of a template is `{{name}}` with a name from the closed set `value`, `field`, `datasource`, `from`, `to` and `row.<field>` (the same field rule as above). An unknown name, a name with spaces, a nested or half written placeholder, more than 12 substitutions, a control or invisible character, or literal text that looks like a credential, key, address or connection string (`password=...`, `Bearer ...`, `AKIA...`, a long token) is refused. Use `{{row.<field>}}` to carry data.
+- **Expanding.** `correlation.Input.Expand` copies each template once with the names replaced by the row's values. A value is data: it is never read again as a template (a value holding `{{value}}` stays that text), it is at most 1024 bytes without control or invisible characters, a row field the template names must exist, a row has at most 64 fields, and a field the template does not name never travels. The result is a map and `Link` encodes it, so a value holding `& = # %` stays one value and cannot add or change a parameter.
+- **Rules.** `GET /v1/correlations` is open to any signed in reader (a record holds no credential by construction); `PUT` and `DELETE /v1/correlations/{name}` are administrator only (`dryRun` validates without storing). Names are lower case letters, digits and dashes (at most 64). A workspace holds at most 200 records (checked in the write transaction); a body is at most 16 KB and 8 levels deep, unknown fields are refused. Every write is an audit row (`correlation.put` with outcome `ok` or `denied`, `correlation.delete`); the template text is not copied into it. Records of one workspace are never visible to another.
+- **Not yet.** The provisioning shape (`correlations:` in the provisioning file) belongs to G7.3; Explorer and Trace reading the records belongs to G8.2.
+
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.
 - **Contract tests.** Each operation has a fixture. The same fixtures run against REST and MCP.
