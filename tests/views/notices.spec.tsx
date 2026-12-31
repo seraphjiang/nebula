@@ -41,7 +41,7 @@ test("the notices page lists notices, shows a resolved one quietly and marks one
   assert.equal(api.calls.some((c) => c.method === "POST" && c.path === "/v1/notices/ni_a/read"), true);
   assert.match(m.q('[data-testid="notices-count"]').textContent!, /1 unread/);
   await click(m.qa('[data-testid="notice-open"]')[1]!);
-  assert.deepEqual(go, ["/admin/extensions"], "a link stored before the fix still lands on the Store page");
+  assert.deepEqual(go, ["/admin/extensions?tab=store"], "a link stored before the fix still lands on the Store tab");
   m.unmount();
 });
 test("an empty inbox says so in plain words; a failure is a sentence with Try again", async () => {
@@ -80,7 +80,7 @@ test("X25.p24-4: See details on an audit notice goes to the Security row in Sett
   assert.equal(links[0]!.getAttribute("href"), "/settings?tab=workspace");
   await click(links[0]!);
   await click(links[1]!);
-  assert.deepEqual(go, ["/settings?tab=workspace", "/admin/extensions"]);
+  assert.deepEqual(go, ["/settings?tab=workspace", "/admin/extensions?tab=store"]);
   m.unmount();
 });
 test("X25.p24-6: a resolved notice drops the alarm wording and says when it was raised", async () => {
@@ -90,5 +90,16 @@ test("X25.p24-6: a resolved notice drops the alarm wording and says when it was 
   assert.doesNotMatch(t, /security incident/i);
   assert.match(t, /Resolved/);
   assert.match(t, /Ended\. First raised 3 hours ago\./);
+  m.unmount();
+});
+
+test("X25.p29-2: a blocked version lands on the Revocations tab, an unreachable source on the Store tab, whatever link an older row carries", async () => {
+  const go: string[] = [];
+  const items = [n("ni_v1", { kind: "store.version_blocked", link: "/admin/extensions?tab=revocations" }), n("ni_v2", { kind: "store.version_blocked", link: "/store" }), n("ni_v3", { kind: "store.version_blocked", link: "/admin/extensions" }),
+    n("ni_s1", { kind: "store.source_unreachable", link: "/admin/extensions" })];
+  const m = await mountShadow(<Notices api={fakeApi({ "GET /v1/notices": { items, unread: 4 } })} navigate={(to) => go.push(to)} />);
+  await settle();
+  for (const b of m.qa('[data-testid="notice-open"]')) await click(b);
+  assert.deepEqual(go, ["/admin/extensions?tab=revocations", "/admin/extensions?tab=revocations", "/admin/extensions?tab=revocations", "/admin/extensions?tab=store"]);
   m.unmount();
 });

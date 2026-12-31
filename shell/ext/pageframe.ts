@@ -108,16 +108,31 @@ async function readCapped(r: Response, cap: number): Promise<string | null> {
   }
 }
 
+/**
+ * X25.p29-1: what the person reads when a framed page is stopped or fails. The raw reason (a protocol word, a route, a limit) goes to the audit row and the
+ * `title` of the notice for whoever debugs it; the sentence says what happened in plain words and what to do. No route, id or protocol word in it.
+ */
+export function plainFrameText(name: string, raw: string): string {
+  const r = String(raw ?? "");
+  const again = " Reload the page to try again. If it keeps happening, tell the person who installed it.";
+  if (/malformed message|unsolicited|another kind|could not send|navigated|links too fast|too many violations/i.test(r)) return `${name} did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved.` + again;
+  if (/no heartbeat|not ready in time|did not draw in time|did not respond|timed out/i.test(r)) return `${name} stopped answering, so Nebula stopped it.` + again;
+  if (/not granted|permission|operations it was not/i.test(r)) return `${name} tried to do something it has not been given permission for, so Nebula stopped it. An administrator can change what it may do under Extensions.`;
+  if (/may not register|did not register|not announce|declared/i.test(r)) return `${name} could not show this page: it tried to open a page it never announced.` + again;
+  if (/stopped twice/i.test(r)) return `${name} was stopped twice on this page and is off until you reload.`;
+  return `${name} could not show this page.` + again;
+}
+
 /** Mounts one page of a framed extension into `props.root` (the closed root the shell made for the route). */
 export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[], routePath: string, props: MountProps): Disposable {
   const root = props.root, doc = root.ownerDocument;
   const note = doc.createElement("div");
   note.setAttribute("role", "alert");
   note.style.cssText = "display:none;border:1px solid var(--nb-danger-border);background:var(--nb-danger-bg);color:var(--nb-fg);border-radius:10px;padding:10px 14px;margin:8px 0";
-  const say = (text: string) => { note.textContent = text; note.style.display = "block"; };
+  const say = (text: string, why?: string) => { note.textContent = text; note.title = why ? why.slice(0, 300) : ""; note.style.display = "block"; }; // `why` is the raw reason, for whoever debugs: a tooltip, not the sentence
   root.append(note);
   if (!d.frameUrl) { say("This server does not run sandboxed extensions, so " + ext.name + " cannot be shown."); return { dispose() { /* nothing mounted */ } }; }
-  try { acquireFrame(d, ext.id, ext.name); } catch (e) { say(String((e as Error).message)); return { dispose() { /* nothing mounted */ } }; }
+  try { acquireFrame(d, ext.id, ext.name); } catch (e) { const w = String((e as Error).message); say(/stopped twice/.test(w) ? plainFrameText(ext.name, w) : w, w); return { dispose() { /* nothing mounted */ } }; }
 
   const iframe = createFrame(doc, ext.id, `${ext.name} (third party page, sandboxed)`);
   const fit = () => { const top = iframe.getBoundingClientRect().top; iframe.style.height = Math.max(360, innerHeight - Math.max(0, top) - 16) + "px"; };
@@ -140,7 +155,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
     if (reason) d.audit?.(ext.id, routePath, "denied", "frame killed: " + reason);
     chan()?.close();
     iframe.remove();
-    if (reason) say(`${ext.name} was stopped (${reason}).`);
+    if (reason) say(plainFrameText(ext.name, reason), reason);
   };
   const reply = (t: string, body: Record<string, unknown>) => chan()?.send(t, body);
 
@@ -177,15 +192,15 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   const handle = (m: FromFrame) => {
     switch (m.t) {
       case "hello":
-        void bundleOf(d, { bundle: ext.entry } as never).then((buf) => { if (done) return; const copy = buf.slice(0); chan()?.send("load", { bytes: copy, ids: routes, kind: "page" }, [copy]); }, (e) => { if (!done) { say(String(e?.message ?? e).slice(0, 300)); stop(undefined); } });
+        void bundleOf(d, { bundle: ext.entry } as never).then((buf) => { if (done) return; const copy = buf.slice(0); chan()?.send("load", { bytes: copy, ids: routes, kind: "page" }, [copy]); }, (e) => { if (!done) { say(plainFrameText(ext.name, ""), String(e?.message ?? e)); stop(undefined); } });
         break;
       case "ready":
-        if (!m.types.includes(routePath)) { say(`${ext.name} did not register ${routePath}.`); stop(undefined); break; }
+        if (!m.types.includes(routePath)) { say(plainFrameText(ext.name, "did not register"), `did not register ${routePath}`); stop(undefined); break; }
         if (!mounted) { mounted = true; chan()?.send("mount", { typeId: routePath, props: { route: { path: props.route.path, params: props.route.params, query: props.route.query.toString() }, theme: { mode: (props.theme as { mode?: string } | undefined)?.mode === "dark" ? "dark" : "light" } } }); chan()?.expectRendered(); }
         break;
       case "rendered": iframe.style.opacity = ""; break;
-      case "report": if (m.state === "error") say(m.message ?? "The page failed to draw."); break;
-      case "error": say(m.message); break;
+      case "report": if (m.state === "error") say(plainFrameText(ext.name, m.message ?? ""), m.message ?? "the page failed to draw"); break;
+      case "error": say(plainFrameText(ext.name, m.message), m.message); break;
       case "storage":
         void gate.run(m.op === "put" || m.op === "delete", storageBytes(m), () => storageCall(d, ext.id, m, true)).then((o) => reply("storage.reply", o.ok ? { id: m.id, ok: true, value: o.value } : { id: m.id, ok: false, error: o.error }), (err) => reply("storage.reply", { id: m.id, ok: false, error: String(err?.message ?? err).slice(0, 200) }));
         break;

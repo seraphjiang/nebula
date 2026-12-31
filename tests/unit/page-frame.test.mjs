@@ -215,3 +215,18 @@ test("a failed call releases its slot, and the frame's storage case goes through
   assert.match(storageCase, /storageBytes\(m\)/);
   assert.doesNotMatch(src.slice(src.indexOf("const apiCall")), /\.length \?\? 0\)/, "api bytes are UTF-8 bytes, not .length");
 });
+
+// X25.p29-1: stopped and failed framed pages are told in plain words; the raw reason stays out of the sentence
+test("a stopped or failed framed page says what happened and what to do, with no protocol word, route or limit in the sentence", () => {
+  const reasons = ["malformed message: bad api params", "no heartbeat", "not ready in time", "did not draw in time", "too many violations (x)", "calls to operations it was not granted", "unsolicited export", "the frame navigated", "links too fast", "This extension may not register the route /pages/acme.page", "did not register", "acme.page was stopped twice on this page and is off until you reload.", "", "something unexpected"];
+  for (const r of reasons) {
+    const t = PF.plainFrameText("Acme page", r);
+    assert.match(t, /^Acme page /, r);
+    assert.doesNotMatch(t, /malformed|heartbeat|violation|unsolicited|register|route|\/pages\/|api params|operations|granted|channel|frame/i, r + " -> " + t);
+    assert.match(t, /Reload|administrator|reload/, "it says what to do: " + t);
+  }
+  assert.match(PF.plainFrameText("Acme page", "malformed message: bad api params"), /did something Nebula does not allow/);
+  assert.match(PF.plainFrameText("Acme page", "no heartbeat"), /stopped answering/);
+  assert.match(PF.plainFrameText("Acme page", "calls to operations it was not granted"), /not been given permission/);
+  assert.match(PF.plainFrameText("Acme page", "This extension may not register the route /pages/x"), /never announced/);
+});

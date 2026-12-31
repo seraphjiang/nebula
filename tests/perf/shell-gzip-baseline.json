@@ -1,7 +1,8 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
   "_raised_p99a": "285768: p99a (R170-04 bestRoute in the SDK host picks the route with the fewest parameters and the route key drops a trailing slash; app.ts uses it) measured 285,768 B gzip, 40 B over 285,728; under the 307200 budget.",
-  "gzipBytes": 285990,
+  "gzipBytes": 286700,
+  "_raised_p100c": "286700: p100c (R171-05 the third-party title on the crumb, palette and agent lists; R171-06 the route tie-break and the malformed escape guard in the SDK host; X25.p29-1 plain frame texts; X25.p29-2 the tab from the address; measured 286653 B, +663 B over 285990)",
   "_raised_merge_p99a_p99b": "285990: p99a and p99b merged together measured 285,975 B gzip, 25 B over p99b alone (285,950); under the 307200 budget.",
   "_raised_p99b": "285950: p99b (X25.p28-1..3 the bar names the extension id, wraps and is the page h1; the third-party marker on framed page nav entries; measured 285917 B, +189 B over 285728)",
   "_raised_p98a": "285728: p98a (R169-03 the third-party bar shows at most 40 characters of the name beside the id, R169-04 the SDK host keys routes with empty segments collapsed) measured 285,728 B gzip, 28 B over 285,700; under the 307200 budget.",
