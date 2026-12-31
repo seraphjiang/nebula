@@ -26,3 +26,11 @@ test("another 409, or any other status, still fails and names the status", async
   await assert.rejects(installExtension("http://x", "t", "a.b", [], io(script([res(500, "boom")]).fetch)), /install a\.b: 500/);
   await assert.rejects(installExtension("http://x", "t", "a.b", [], io(script([res(201), res(403, "no")]).fetch)), /enable a\.b: 403/);
 });
+
+import { fixtureEnv } from "../harness/server.mjs";
+test("X25.p28-4: a hostile fixture starts the server with the scan in warn mode, unless the caller chose a mode", () => {
+  assert.equal(fixtureEnv(["/x/page-sbx-hostile"], {}).NEBULA_EXTENSIONS_SCAN_MODE, "warn");
+  assert.equal(fixtureEnv(["/x/page-sbx-benign"], {}).NEBULA_EXTENSIONS_SCAN_MODE, undefined);
+  assert.equal(fixtureEnv(["/x/page-sbx-hostile"], { NEBULA_EXTENSIONS_SCAN_MODE: "enforce" }).NEBULA_EXTENSIONS_SCAN_MODE, "enforce");
+  assert.deepEqual(fixtureEnv([], { A: "1" }), { A: "1" });
+});

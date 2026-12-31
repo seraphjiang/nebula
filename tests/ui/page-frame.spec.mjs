@@ -97,8 +97,14 @@ test("a framed page draws in the sandbox frame, calls only mapped operations wit
     // R168-04: the shell labels the page outside the frame: a fixed badge and the page's title, before the frame, in the shell's own DOM
     const bar = page.getByTestId("frame-bar");
     await expect(bar).toContainText("Third-party page");
-    await expect(bar.locator("strong")).not.toHaveText("");
+    await expect(bar.locator("h1")).not.toHaveText("");
     expect(await bar.evaluate((e) => e.nextElementSibling?.dataset.extension)).toBe("acme.page-sbx-benign"); // directly above the page host
+    // X25.p28-2: the title is the page's heading (one h1), looking as the strong text did
+    await expect(bar.locator("h1")).toHaveCount(1);
+    await expect(page.locator("h1")).toHaveCount(1);
+    // X25.p28-3: the navigation entry carries a small third-party marker, and a first-party entry does not
+    await expect(page.locator("nav a[href$='/pages/acme.page-sbx-benign'] .nb-nav-tp").first()).toHaveText("third-party");
+    await expect(page.locator("nav a[href$='/settings'] .nb-nav-tp")).toHaveCount(0);
     await context.close();
   } finally { await b.srv.stop(); }
 });
@@ -212,6 +218,24 @@ test("the framed page has no accessibility violations around the frame", async (
     const [f] = await frameOf(page);
     await f.locator("[data-testid=framed-out][data-done]").waitFor({ timeout: 20000 });
     await checkA11y(page, testInfo);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("X25.p28-1/4: at 390 the bar wraps instead of cutting its text, names the extension id, carries a title; the hostile fixture installs without an env flag", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-hostile")] }); // no SCAN_WARN: the harness gives a hostile fixture warn mode (X25.p28-4)
+  try {
+    await approve(b, "acme.page-sbx-hostile", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-hostile");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const bar = page.getByTestId("frame-bar");
+    await expect(bar).toContainText("Third-party page");
+    await expect(bar).toContainText("(acme.page-sbx-hostile)");
+    expect(await bar.getAttribute("title")).toContain("acme.page-sbx-hostile");
+    // no part of the text is cut: nothing in the bar is wider than the bar, and no part ends in an ellipsis style clip
+    const cut = await bar.evaluate((e) => [...e.children].filter((c) => c.scrollWidth > c.clientWidth + 1 || getComputedStyle(c).textOverflow === "ellipsis").map((c) => c.className));
+    expect(cut).toEqual([]);
+    expect(await bar.evaluate((e) => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     await context.close();
   } finally { await b.srv.stop(); }
 });
