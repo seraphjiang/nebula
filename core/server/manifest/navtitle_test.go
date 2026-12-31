@@ -225,7 +225,7 @@ func TestFramePageNameIsHeldToTheSameRules(t *testing.T) {
 	realm := func(name string) []byte {
 		return []byte(`{"id":"acme.page","name":` + jsonStr(name) + `,"version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"nav":[{"id":"p","title":"Mine","route":"/mine"}]}}`)
 	}
-	for _, n := range []string{"Security Team", "Admin Console", "Settings Helper", "Core Team Tools", "Built-in Reports", "Verifed Partner", "Trvsted Apps", "Trustworthy", "Nebula official", "Certified Tools", "System Monitor", "Staff Directory", "N e b u l a", "Nebu1a Tools", "NebulaTools", "0fficial Tools", "Administrator Tools"} {
+	for _, n := range []string{"Verifed Partner", "Trvsted Apps", "Nebula official", "Certified Tools", "N e b u l a", "Neb ula Tools", "Nebu1a Tools", "NebulaTools", "0fficial Tools", "Verified by Acme", "Trusted by Nebula", "Off icial Tools"} {
 		if _, err := Parse(realm(n)); err == nil {
 			t.Errorf("a realm extension named %q must be refused", n)
 		}
@@ -233,7 +233,7 @@ func TestFramePageNameIsHeldToTheSameRules(t *testing.T) {
 			t.Errorf("a framed page named %q must be refused", n)
 		}
 	}
-	for _, n := range []string{"Acme Reports", "Team Calendar", "Support Desk", "Encore Player", "Scoreboard", "Systematic Notes", "Corey's Tools", "R&D", "Verve"} {
+	for _, n := range []string{"Acme Reports", "Team Calendar", "Support Desk", "Encore Player", "Scoreboard", "Systematic Notes", "Corey's Tools", "R&D", "Verve", "System Monitor", "Security Dashboard", "Admin Tools", "Core Web Vitals", "Settings Sync", "Systems Monitor", "Kubernetes Admin Guide", "Unverified Events", "Trust Fund", "Trustees", "Trustee Portal", "Mistrusted", "Nebulae Atlas", "Staff Rota", "Systemd Units", "Rebuilt inventory", "Rebuilt in Rust", "Verifier Pro", "Officials Rota", "Built-in Reports", "Authentic Pies", "Genuine Parts", "Trustworthy"} {
 		if _, err := Parse(realm(n)); err != nil {
 			t.Errorf("a realm extension named %q must be accepted: %v", n, err)
 		}

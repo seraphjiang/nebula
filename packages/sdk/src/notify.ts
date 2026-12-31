@@ -73,6 +73,7 @@ export const NOTIFY_TEMPLATES: readonly NotifyTemplate[] = [
   { id: "audit.checkpoint_late", class: "workflow", vars: { link: { type: "link", required: true } } },
   { id: "center.key_revoked", class: "workflow", vars: { link: { type: "link", required: true } } },
   { id: "store.source_unreachable", class: "workflow", vars: { source: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
+  { id: "store.extension_not_loaded", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
   { id: "store.version_blocked", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },
   { id: "system.channel_failing", class: "system", vars: { channel: { type: "string", max: 80, required: true }, failures: { type: "int", required: true }, link: { type: "link", required: true } } },
   { id: "test", class: "test", vars: {} },

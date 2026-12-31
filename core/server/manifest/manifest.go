@@ -173,7 +173,11 @@ func compiledSchema() (*jsonschema.Schema, error) {
 }
 
 // Parse validates raw manifest bytes and returns the manifest.
-func Parse(raw []byte) (*Manifest, error) {
+func Parse(raw []byte) (*Manifest, error) { return parse(raw, true) }
+
+// parse is Parse; checkName false skips the name-authority check, which is how a server restarting over an extension that was valid when installed
+// loads it (R171-01).
+func parse(raw []byte, checkName bool) (*Manifest, error) {
 	sch, err := compiledSchema()
 	if err != nil {
 		return nil, fmt.Errorf("manifest schema: %w", err)
@@ -196,7 +200,7 @@ func Parse(raw []byte) (*Manifest, error) {
 		return nil, err
 	}
 	m.Raw = append(json.RawMessage(nil), raw...)
-	if err := m.validateGraphFields(); err != nil {
+	if err := m.validateGraphFields(checkName); err != nil {
 		return nil, fmt.Errorf("manifest invalid: %w", err)
 	}
 	if err := m.validateWhen(); err != nil {
@@ -207,7 +211,7 @@ func Parse(raw []byte) (*Manifest, error) {
 
 // validateGraphFields checks what the JSON Schema cannot: semver syntax, duplicates, self references and that
 // point schemas compile. Resolving against other extensions is the job of core/server/extdeps.
-func (m *Manifest) validateGraphFields() error {
+func (m *Manifest) validateGraphFields(checkName bool) error {
 	seen := map[string]bool{}
 	for i, d := range m.Dependencies {
 		if d.ID == m.ID {
@@ -252,7 +256,7 @@ func (m *Manifest) validateGraphFields() error {
 	if err := m.validateDetectors(); err != nil {
 		return err
 	}
-	if !IsReservedID(m.ID) && m.Name != "" { // R170-03: the name is the extension's own claim; only the first-party set may say it is the product
+	if checkName && !IsReservedID(m.ID) && m.Name != "" { // R170-03: the name is the extension's own claim; only the first-party set may say it is the product
 		if err := NameClaimsAuthority(m.Name); err != nil {
 			return fmt.Errorf("name: %v", err)
 		}
@@ -427,6 +431,15 @@ func Load(dir string) (*Manifest, error) {
 	return Parse(raw)
 }
 
+// LoadLenient is Load for what is already installed: the name-authority check is skipped, because the name was valid when it was installed (R171-01).
+func LoadLenient(dir string) (*Manifest, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		return nil, err
+	}
+	return parse(raw, false)
+}
+
 // Entry is an extension available to the server. Rev names the immutable content behind a URL: for scanned
 // (local) entries it is the manifest version, for registry installs "<version>-<digest>", so two tenants that
 // run the "same" version from different bytes can never be served each other's files.
@@ -443,6 +456,26 @@ type Catalog struct {
 	entries map[string]*Entry            // local registry by id
 	content map[string]*Entry            // id + "/" + rev -> entry (store installs, content addressed)
 	tenants map[string]map[string]string // tenant -> id -> rev of the store version that tenant runs
+	dropped []Dropped                    // entries Scan or a later Put refused to keep (R171-01)
+	onDrop  func(Dropped)
+}
+
+// Dropped records an extension the catalog would not keep, so an administrator is told instead of it silently missing. Reason is for logs only; it can
+// quote manifest text and is not put into a notice.
+type Dropped struct{ ID, Dir, Reason string }
+
+// Dropped returns what Scan and later Puts refused to keep.
+func (c *Catalog) Dropped() []Dropped {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return append([]Dropped(nil), c.dropped...)
+}
+
+// OnDrop sets the function called for an entry dropped after Scan (a first-party Put that reserves a title an installed extension already uses).
+func (c *Catalog) OnDrop(f func(Dropped)) {
+	c.mu.Lock()
+	c.onDrop = f
+	c.mu.Unlock()
 }
 
 func newCatalog() *Catalog {
@@ -468,16 +501,18 @@ func Scan(dir string) (*Catalog, []error) {
 			continue
 		}
 		p := filepath.Join(dir, d.Name())
-		m, err := Load(p)
+		m, err := LoadLenient(p)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
 			errs = append(errs, fmt.Errorf("%s: %w", p, err))
+			c.dropped = append(c.dropped, Dropped{ID: d.Name(), Dir: p, Reason: err.Error()})
 			continue
 		}
 		if prev, dup := c.entries[m.ID]; dup {
 			errs = append(errs, fmt.Errorf("%s: duplicate extension id %s (already at %s)", p, m.ID, prev.Dir))
+			c.dropped = append(c.dropped, Dropped{ID: m.ID, Dir: p, Reason: "duplicate extension id"})
 			continue
 		}
 		c.entries[m.ID] = &Entry{Manifest: m, Dir: p, Rev: m.Version}
@@ -499,6 +534,7 @@ func Scan(dir string) (*Catalog, []error) {
 		}
 		if err := e.Manifest.validateFramePage(); err != nil {
 			errs = append(errs, fmt.Errorf("%s: manifest invalid: %w", e.Dir, err))
+			c.dropped = append(c.dropped, Dropped{ID: id, Dir: e.Dir, Reason: err.Error()})
 			delete(c.entries, id)
 		}
 	}
@@ -536,8 +572,47 @@ func (c *Catalog) Put(e *Entry) error {
 	}
 	c.mu.Lock()
 	c.content[e.Manifest.ID+"/"+e.Rev] = e
+	var gone []Dropped
+	if IsReservedID(e.Manifest.ID) { // R171-04: the titles just reserved may be ones an installed third-party extension already shows
+		gone = c.revalidateLocked()
+	}
+	h := c.onDrop
 	c.mu.Unlock()
+	if h != nil {
+		for _, d := range gone {
+			h(d)
+		}
+	}
 	return nil
+}
+
+// revalidateLocked holds every installed third-party entry to the framed-page rules again and removes (and records) the ones that fail. c.mu is held.
+func (c *Catalog) revalidateLocked() []Dropped {
+	var gone []Dropped
+	for id, e := range c.entries {
+		if !IsReservedID(id) {
+			if err := e.Manifest.validateFramePage(); err != nil {
+				gone = append(gone, Dropped{ID: id, Dir: e.Dir, Reason: err.Error()})
+				delete(c.entries, id)
+			}
+		}
+	}
+	for key, e := range c.content {
+		if id := e.Manifest.ID; !IsReservedID(id) {
+			if err := e.Manifest.validateFramePage(); err != nil {
+				gone = append(gone, Dropped{ID: id, Dir: e.Dir, Reason: err.Error()})
+				delete(c.content, key)
+				for _, m := range c.tenants {
+					if m[id] == e.Rev {
+						delete(m, id)
+					}
+				}
+			}
+		}
+	}
+	sort.Slice(gone, func(i, j int) bool { return gone[i].ID < gone[j].ID })
+	c.dropped = append(c.dropped, gone...)
+	return gone
 }
 
 // Remove forgets store content (and any tenant assignment pointing at it).
@@ -853,7 +928,18 @@ func reserveFirstPartyTitles(raw []byte) {
 func ReservedNavTitle(title string) bool {
 	reservedMu.RLock()
 	defer reservedMu.RUnlock()
-	return reservedSkeletons[titleSkeleton(title)]
+	if reservedSkeletons[titleSkeleton(title)] {
+		return true
+	}
+	// R171-03: a mark inside a word ("Sett.ngs", "Aud.t") is one edit from a first-party title of five or more letters
+	if sk := skeletonOf(title, true); strings.Contains(sk, ".") {
+		for rs := range reservedSkeletons {
+			if len([]rune(rs)) >= 5 && editDistanceAtMostOne(sk, rs) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func framePageNavProblems(id string, raw []byte) error {
@@ -898,6 +984,9 @@ func framePageNavProblems(id string, raw []byte) error {
 		}
 		ids[n.ID] = true
 		if err := ValidFrameTitle(n.Title); err != nil {
+			return fmt.Errorf("contributes.nav[%d].title: %v", i, err)
+		}
+		if err := TitleClaimsAuthority(n.Title); err != nil {
 			return fmt.Errorf("contributes.nav[%d].title: %v", i, err)
 		}
 		if ReservedNavTitle(n.Title) || titleSkeleton(n.Title) == "" {
