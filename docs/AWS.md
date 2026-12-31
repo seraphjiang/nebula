@@ -6,7 +6,7 @@ Status: design plus a sketch. Read the "What exists today" table first, because 
 
 | Piece | State |
 |---|---|
-| Single static binary, distroless image, `nebula healthcheck` | Built and tested (see `Dockerfile`, `Makefile`) |
+| Single static binary, distroless image, `nebula healthcheck` | Built and tested (see `Dockerfile`, `Makefile`). Two image targets: `core` (the platform alone, default) and `allinone` (with every shipped extension, no network needed at start); see `docs/RELEASING.md` |
 | ALB OIDC integration (`--proxy-secret-file` + `--alb-signer`, signed `x-amzn-oidc-data` check) | Built (see `docs/HOSTING.md`) |
 | Tenant from `tenant.PrincipalFrom(ctx)`, tenant-scoped store calls | Built. In memory or SQLite only |
 | Proxy auth maps every user to ONE tenant (`--proxy-tenant`) | Built. So proxy auth is a silo mechanism today |
@@ -145,7 +145,7 @@ Pool onboarding (future): create tenant row, KMS key and role, S3 prefix policy,
 | T8 | Secrets leak via logs, env, image | Config | ECS `Secrets`, Secrets Manager, no secrets in `Environment`, request logs omit headers and bodies | The init container briefly holds the secret as env; it exits |
 | T9 | Telemetry leaks PII or tenant data | Observability | Spans carry only normalized route, status, tenant; tested for leaks; `--telemetry-no-tenant` | Operators must not add high-cardinality attributes |
 | T10 | Data loss | State | Backups, versioned S3, deletion protection | EBS/SQLite sketch not durable until verified; build Postgres |
-| T11 | Supply chain (image, deps) | Build | Reproducible `-trimpath` build, SHA256SUMS, SBOM on release, govulncheck, distroless, pin image digest | Base images in CI are tag-pinned, not digest-pinned. Pin GitHub Actions by SHA for stricter setups |
+| T11 | Supply chain (image, deps) | Build | Reproducible `-trimpath` build, SHA256SUMS, an SBOM per distribution (docs/RELEASING.md), signed extension tree, govulncheck, distroless, pin image digest | Base images in CI are tag-pinned, not digest-pinned. Pin GitHub Actions by SHA for stricter setups |
 | T12 | DoS / noisy neighbour | Edge | WAF rate rules, body limit in nginx, ALB desync mitigation, per-tenant quotas (backlog) | Quotas not built |
 | T13 | Key compromise / offboarding residue | KMS | Per-tenant key, rotation on, key deletion = crypto-shred | Requires all tenant data encrypted under that key (RDS, S3, EBS, vault) |
 

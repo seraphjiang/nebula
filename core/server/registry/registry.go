@@ -161,8 +161,17 @@ func RevocationMessage(id, version string, withdrawn bool) []byte {
 	return []byte("nebula-revocation\n" + id + "@" + version)
 }
 
+// BuildInfo says how a distribution tree was made (DIST-1): the key label ("release" for the project's release key, "ci-ephemeral" for a throwaway
+// key made for one build), the version and the id of the key that signed the index. It is informational and covered by the index signature.
+type BuildInfo struct {
+	Label   string `json:"label"`
+	Version string `json:"version,omitempty"`
+	KeyID   string `json:"keyId,omitempty"`
+}
+
 type Index struct {
 	Schema      int          `json:"schema"`
+	Build       *BuildInfo   `json:"build,omitempty"`
 	Serial      int64        `json:"serial"` // strictly increases with every publish; part of the signed bytes
 	GeneratedAt string       `json:"generatedAt,omitempty"`
 	Extensions  []Extension  `json:"extensions"`

@@ -94,7 +94,7 @@ func main() {
 		// the child side of the workflow process executor (X41.2b); it is started by the server, not by hand
 		os.Exit(workflow.WorkerMain(os.Args[2:]))
 	case "version", "--version":
-		fmt.Println("nebula", version)
+		fmt.Println("nebula", version, edition)
 	default:
 		usage()
 		os.Exit(2)
@@ -259,6 +259,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	bootstrapTree(cfg, extDir, log)
 	cat, errs := manifest.Scan(extDir)
 	for _, e := range errs {
 		log.Warn("extension skipped", "err", e.Error())

@@ -122,6 +122,7 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 | Build shell | `npm run build:shell` |
 | Build extensions | `npm run build:ext` |
 | Build everything and the binary | `npm run build` (writes `bin/nebula`) |
+| The three distributions (core, all-in-one, Extension Center pack), SBOMs, one `SHA256SUMS` (`docs/RELEASING.md`; build the shell and extensions first) | `make dist` (parts: `dist-core`, `dist-allinone`, `dist-center`, `dist-sbom`); check them with `make smoke-dist`; a signed tree by hand: `nebula ext tree build\|verify\|install\|stage`. The all-in-one embeds `cmd/nebula/allinone/tree` (build tag `allinone`, emptied after every build). CI signs with a throwaway key (`ci-ephemeral`); only the release job has `NEBULA_RELEASE_SIGNING_KEY` |
 | Dev server with hot reload | `go run ./cmd/nebula dev` (defaults to loopback 127.0.0.1:8300, well-known dev tokens) |
 | Run the server | `bin/nebula serve --help` for flags; `bin/nebula config keys` lists settings |
 | Install and approve extensions after a deploy | `bin/nebula provision --url <base> --token-file <file> --file provision.yaml [--dry-run]` (`docs/PROVISIONING.md`) |

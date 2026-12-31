@@ -45,3 +45,8 @@ tests/harness/fonts/.uuid
 # the worked example of docs/EXTENSION-GUIDE.md is built by the guide's commands
 docs/examples/hello-extension/web/index.js
 docs/examples/hello-extension/web/index.css
+# the all-in-one build copies its extension tree here (make dist-allinone)
+cmd/nebula/allinone/tree/*
+!cmd/nebula/allinone/tree/.gitkeep
+# the distribution scripts are source, not build output
+!/scripts/dist/
