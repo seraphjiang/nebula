@@ -33,6 +33,8 @@ type Step struct {
 type Plan struct {
 	Steps    []Step
 	Warnings []string
+	// Skipped are dashboard entries that were refused in dashboardsMode per-entry; the rest of the plan stands and the run reports failure.
+	Skipped []string
 }
 
 // Changes counts the steps that change something.
@@ -164,6 +166,26 @@ func (c *Client) BuildPlan(ctx context.Context, f *File, o Options) (*Plan, erro
 			}
 			p.Steps = append(p.Steps, step)
 		}
+	}
+	for _, i := range f.DashboardIssues { // per-entry mode only: all-or-none refused the file when it was read
+		p.Skipped = append(p.Skipped, "dashboard "+i.String())
+	}
+	for _, d := range f.ValidDashboards {
+		step, err := c.planDashboard(ctx, d)
+		if err != nil {
+			var ae *APIError
+			if errors.As(err, &ae) || strings.HasPrefix(err.Error(), "the server would refuse") {
+				msg := "dashboard " + d.ID + ": " + err.Error()
+				if f.DashboardsMode == ModePerEntry {
+					p.Skipped = append(p.Skipped, msg)
+				} else {
+					problems = append(problems, msg)
+				}
+				continue
+			}
+			return nil, err
+		}
+		p.Steps = append(p.Steps, step)
 	}
 	if len(problems) > 0 {
 		return nil, errors.New(strings.Join(problems, "\n"))

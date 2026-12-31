@@ -1,6 +1,6 @@
 # Provisioning
 
-`nebula provision` makes a running server match a declarative file: which extensions are installed, approved and with what policy, and which data sources exist. It is a client of the public `/v1` API only (no new endpoint), so authentication, scopes, validation, tenant isolation and audit apply unchanged. This is the G7 slice of `docs/REFERENCES.md` (extensions and data sources; dashboards and correlations come later).
+`nebula provision` makes a running server match a declarative file: which extensions are installed, approved and with what policy, which data sources exist, and which dashboards exist (G7.1). It is a client of the public `/v1` API only (no new endpoint), so authentication, scopes, validation, tenant isolation and audit apply unchanged. This is the G7 slice of `docs/REFERENCES.md` (extensions, data sources and dashboards; correlations come later).
 
 ```
 nebula provision --url https://<public-host>/<base-path> --token-file /path/to/admin.token --file provision.yaml [--dry-run]
@@ -45,6 +45,15 @@ datasources:
     config: { baseUrl: "https://prometheus.example.com:9090", authType: bearer }
     secretRef:
       bearerToken: { env: PROMETHEUS_TOKEN }     # or { file: /path/to/secret }
+dashboardsMode: all-or-none     # optional: all-or-none (default) or per-entry, see Dashboards below
+dashboards:
+  - id: team-overview           # an entry is a Nebula dashboard document, schema version 2 (docs/adr/0012-dashboard-format.md), inline ...
+    name: Team overview
+    timeRange: { from: now-1h, to: now }
+    panels:
+      - { id: notes, title: Notes, viz: { type: nebula.viz.markdown, options: { text: "Owned by the platform team" } }, queries: [], x: 0, y: 0, w: 12, h: 4 }
+    schemaVersion: 2
+  - file: dashboards/payments.json   # ... or a JSON export (bare dashboard or the nebula.dashboard envelope), relative to this file
 ```
 
 Unknown keys are errors. A literal secret in `secretRef` is an error (the message never repeats it). `deploy/provision.example.yaml` is a generic starting point.
@@ -56,6 +65,13 @@ Unknown keys are errors. A literal secret in `secretRef` is an error (the messag
 - **Extensions.** Not installed: install (starts blocked), then one `PATCH` that grants and sets the policy. Installed: only the missing grants and a different policy are changed. An extension that is not offered by the store is an error naming it.
 - **Permissions are never widened by accident.** The server only lets an extension leave `blocked` when every requested permission is granted. A file that lists fewer, with a policy other than `blocked`, fails at planning time naming the missing permissions. Granting something the extension does not request fails too. `all-requested` is an explicit flag so a file alone cannot approve permissions a later version adds. Grants cannot be revoked through the API: a server that has more than the file says gets a `!` warning (uninstall and reinstall to narrow).
 - **Data sources.** Created when the name does not exist (secrets resolved from the references and sent once, write-only). When one exists the non-secret `config` of the file must be contained in the server's (server defaults are ignored) and `default: true` must hold; otherwise it is updated. The server never returns secrets, so secrets of an existing data source that did not change are not re-sent (that would not be idempotent); changing `config` re-sends them because the API drops credentials when the connection target changes, and `--rotate-secrets` forces it. A type cannot change.
+- **Dashboards (G7.1).** Matched by `id`. Each entry is the dashboard document itself or `{file: path}`; a file is read relative to the provisioning file's directory, must stay inside it (no absolute path, no `..`) and is a regular file of at most 256 KiB. Every entry is checked **when the file is read**, before the server is contacted, by the strict write-path validator (`core/server/dashformat`, the same as `nebula dashboard validate`): unknown keys, unknown enum values, a `$ref`, duplicate keys, prototype keys (`__proto__`, `constructor`, `prototype`), depth over 32, size over 256 KiB, more than 200 panels, duplicate panel ids or variable names, and ids that repeat inside the file are all refused. A refusal names the entry (`dashboards[2]`, or the file name) and, per problem, the JSON path and the rule; it never repeats a value of the document (a query can hold a credential). At most 500 dashboards per file.
+  - **Where it is written.** Through the public storage API of the Dashboards extension (`PUT /v1/ext-storage/nebula.dashboards/tenant/dashboards:<id>`, the managed key, the same call the editor makes for a workspace dashboard), with the rights of the token: no new endpoint, no access to the store. A provisioned dashboard is a workspace dashboard: everyone in the tenant reads it, admins change it. The document is stored bare (an exported envelope is unwrapped) and as written: the run adds no `updatedAt`, put one in the document if the list should show a date.
+  - **Idempotent.** The stored document is read (`GET`) and compared as JSON (key order and number spelling do not matter) ignoring the top level `updatedAt`, which the editor sets on every save. A match prints `= dashboard <id>: up to date`; a second run says `no changes`.
+  - **Dry run diff.** `--dry-run` (and the plan of every run) prints `+ dashboard ops: create (3 panels)` or `+ dashboard ops: update: changed panels[0].title, added panels[3], removed variables[1]`. A diff names paths only (at most 12, then "and N more"), never values. Nothing is written.
+  - **The server is asked before anything changes.** For every create or update the plan rehearses the write with `?dryRun=true`, which answers as the write would, access decision included. A document the token may not change (a dashboard someone else owns and shared for reading, a full store) fails the plan with `the server would refuse the write: ...`, and nothing is applied. A private dashboard of another person with the same id is a different document and is never read, changed or listed (provisioned dashboards are workspace documents, theirs sits under its own key).
+  - **All or none (default) or per entry.** `dashboardsMode: all-or-none` (the default): one invalid entry, or one write the server would refuse, stops the whole file: exit 2 for an invalid entry (at read time, like any invalid file), exit 1 for a refusal found while planning, and nothing at all is applied, datasources and extensions included. `dashboardsMode: per-entry`: invalid or refused dashboard entries are printed as `x dashboard <entry>: <path>: <rule>`, skipped, the rest is applied, and the run exits 1 at the end. Apply still stops at the first failing request (a rerun continues).
+  - **Not in the file yet.** Removing an entry does not delete the dashboard (provisioning never deletes); the `provisioned` mark and read-only editing are G7.2; correlations are G7.3.
 - **Secrets.** Only references (`env`, `file`) are allowed. Values are read at apply time, sent in the request body and never printed, logged or put in error messages (only the reference name is). The requests carry `X-Nebula-Source: provision`.
 - **Order and failure.** Everything is planned (reads only) before anything changes; apply then runs in file order and stops at the first failure, so a rerun continues where it stopped.
 
@@ -66,7 +82,7 @@ bin/nebula serve ... &            # or the container
 nebula provision --url "$NEBULA_URL" --token-file /run/secrets/nebula-admin --file provision.yaml
 ```
 
-The tests (`cmd/nebula/provision_test.go`) start the real binary and cover install, approval, rerun, dry run, drift, a missing extension, a wrong or non-admin token, permission narrowing, unresolvable and literal secrets, and a base path.
+The tests (`cmd/nebula/provision_test.go`) start the real binary and cover install, approval, rerun, dry run, drift, dashboards (`cmd/nebula/provision_dashboards_test.go`, `core/provision/dashboards_test.go`), a missing extension, a wrong or non-admin token, permission narrowing, unresolvable and literal secrets, and a base path.
 
 ## Scoped API tokens (M3.4)
 

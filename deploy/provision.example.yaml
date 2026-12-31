@@ -17,6 +17,17 @@ extensions:
     # version: "0.1.0"          # optional pin; provisioning never changes the installed version
     allowUnsigned: false        # true only when the server allows unsigned extensions and you trust the source
 
+dashboards:
+  # Matched by id; written as workspace dashboards through the public API. An entry is a Nebula dashboard document
+  # (schema version 2, validated before the server is contacted) or {file: path} to a JSON export relative to this file.
+  # dashboardsMode: all-or-none (default) | per-entry. Provisioning never deletes a dashboard. See docs/PROVISIONING.md.
+  - id: team-overview
+    name: Team overview
+    timeRange: { from: now-1h, to: now }
+    panels:
+      - { id: notes, title: Notes, viz: { type: nebula.viz.markdown, options: { text: "Owned by the platform team" } }, queries: [], x: 0, y: 0, w: 12, h: 4 }
+    schemaVersion: 2
+
 datasources:
   # Matched by name. Secrets are references, never values: {env: NAME} or {file: /path/to/file}.
   - name: metrics

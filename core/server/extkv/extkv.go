@@ -681,6 +681,15 @@ func (s *Service) Module() httpapi.Module {
 				return nil, apierr.Validation("the request body must be {\"value\": <json>}", "Send the document under the value key.")
 			}
 			if r.DryRun {
+				if m, ok := managedFor(r.Path["extId"], r.Path["key"]); ok {
+					// G7.1: the rehearsal of a write to a managed document gives the answer the write would, access decision included
+					// (a document the caller may not change is refused now, not when it is written), and stores nothing.
+					it, err := s.mPut(ctx, p, m, r.Path["scope"], r.Path["key"], body.Value, body.Shared, true)
+					if err != nil {
+						return nil, mapErr(err)
+					}
+					return it, nil
+				}
 				if _, err := owner(p, r.Path["scope"], true); err != nil {
 					return nil, mapErr(err)
 				}

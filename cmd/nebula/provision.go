@@ -14,7 +14,7 @@ import (
 
 const provisionUsage = `usage: nebula provision --url <base-url> --token-file <file> --file <provision.yaml> [flags]
 
-Makes a running server match a declarative file (extensions and data sources) using only the public API.
+Makes a running server match a declarative file (extensions, data sources and dashboards) using only the public API.
 Idempotent: a second run changes nothing and says so. Secrets are references (env or file), never printed.
 
 flags:
@@ -110,23 +110,35 @@ func runProvision(args []string, stdout, stderr io.Writer) int {
 	for _, w := range plan.Warnings {
 		fmt.Fprintf(stdout, "! %s\n", w)
 	}
+	for _, sk := range plan.Skipped {
+		fmt.Fprintf(stdout, "x %s\n", sk)
+	}
 	n := plan.Changes()
+	// dashboardsMode per-entry: the valid entries are applied, the refused ones make the run fail at the end.
+	skipped := len(plan.Skipped)
+	finish := func() int {
+		if skipped > 0 {
+			fmt.Fprintf(stderr, "nebula provision: %d dashboard entr%s refused (dashboardsMode per-entry), the rest was handled\n", skipped, map[bool]string{true: "y was", false: "ies were"}[skipped == 1])
+			return exitFail
+		}
+		return exitOK
+	}
 	if *dry {
 		if n == 0 {
 			fmt.Fprintln(stdout, "dry run: no changes, the server already matches the file")
 		} else {
 			fmt.Fprintf(stdout, "dry run: %d change(s) would be applied\n", n)
 		}
-		return exitOK
+		return finish()
 	}
 	if n == 0 {
 		fmt.Fprintln(stdout, "no changes: the server already matches the file")
-		return exitOK
+		return finish()
 	}
 	if err := plan.Apply(ctx, c, func(s provision.Step) { fmt.Fprintf(stdout, "applied %s %s\n", s.Kind, s.Target) }); err != nil {
 		fmt.Fprintf(stderr, "nebula provision: apply stopped: %v\n", err)
 		return exitFail
 	}
 	fmt.Fprintf(stdout, "done: %d change(s) applied\n", n)
-	return exitOK
+	return finish()
 }

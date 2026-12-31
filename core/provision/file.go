@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -27,6 +28,13 @@ type File struct {
 	Sources     []Source     `yaml:"sources"`
 	Extensions  []Extension  `yaml:"extensions"`
 	Datasources []Datasource `yaml:"datasources"`
+	// Dashboards are Nebula dashboard documents (G7.1), inline or {file: path}. DashboardsMode is all-or-none (default) or per-entry.
+	Dashboards     []DashboardEntry `yaml:"dashboards"`
+	DashboardsMode string           `yaml:"dashboardsMode"`
+
+	// Filled by Load and Parse from Dashboards: the valid ones, and in per-entry mode the refused ones (all-or-none refuses the file).
+	ValidDashboards []Dashboard      `yaml:"-"`
+	DashboardIssues []DashboardIssue `yaml:"-"`
 }
 
 // Source subscribes the tenant to an extension source (addRegistry). For type center the pinned indexKey and the granted namespaces are
@@ -134,11 +142,14 @@ func Load(path string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Parse(b)
+	return ParseIn(b, filepath.Dir(path))
 }
 
 // Parse parses and validates provisioning YAML (or JSON). Unknown fields are errors so typos do not silently do nothing.
-func Parse(b []byte) (*File, error) {
+func Parse(b []byte) (*File, error) { return ParseIn(b, "") }
+
+// ParseIn is Parse with the directory that `file:` entries of dashboards are read from (empty: they are refused).
+func ParseIn(b []byte, dir string) (*File, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	var f File
@@ -200,6 +211,21 @@ func Parse(b []byte) (*File, error) {
 			return nil, fmt.Errorf("datasources: %s is listed twice", d.Name)
 		}
 		names[d.Name] = true
+	}
+	switch f.DashboardsMode {
+	case "":
+		f.DashboardsMode = ModeAllOrNone
+	case ModeAllOrNone, ModePerEntry:
+	default:
+		return nil, fmt.Errorf("dashboardsMode must be %s or %s", ModeAllOrNone, ModePerEntry)
+	}
+	f.ValidDashboards, f.DashboardIssues = resolveDashboards(f.Dashboards, dir)
+	if len(f.DashboardIssues) > 0 && f.DashboardsMode == ModeAllOrNone {
+		var lines []string
+		for _, i := range f.DashboardIssues {
+			lines = append(lines, "  "+i.String())
+		}
+		return nil, fmt.Errorf("dashboards: %d entr%s invalid and dashboardsMode is %s, so nothing is applied:\n%s", len(f.DashboardIssues), map[bool]string{true: "y is", false: "ies are"}[len(f.DashboardIssues) == 1], ModeAllOrNone, strings.Join(lines, "\n"))
 	}
 	return &f, nil
 }

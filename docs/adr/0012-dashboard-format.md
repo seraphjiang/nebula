@@ -94,7 +94,7 @@ Not an alternative to A but its extension: keep A as the canonical format, and a
 | Task | Size | What | Needs |
 |---|---|---|---|
 | G11.2 | M | **Done (p107a, section 7):** `schema/dashboard.schema.json` embedded like the manifest schema; contract tests (golden dashboards, importer outputs, the two gaps of section 1); `nebula dashboard validate` | this ADR |
-| G7.1 | M | `dashboards:` in the provisioning file (decision 7) | G11.2 |
+| G7.1 | M | **Done (p108a):** `dashboards:` in the provisioning file (decision 7; `docs/PROVISIONING.md`) | G11.2 |
 | G11.3 | M | datasource variable kind and repeat panel as `schemaVersion: 3` with the 2 to 3 upgrader | G11.2 |
 | G10.1 | M | typed objects; the dashboard becomes a kind with this schema (decision 8) | G11.2 |
 | (later) | S | Perses importer as an extension on the existing points (option D) | demand |
