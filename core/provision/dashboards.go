@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -208,17 +207,7 @@ func canonical(raw []byte) (Dashboard, error) {
 	return Dashboard{ID: id, Raw: b, Parsed: top}, nil
 }
 
-func shownName(s string) string {
-	if utf8.RuneCountInString(s) > 40 {
-		s = string([]rune(s)[:40]) + "..."
-	}
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return '?'
-		}
-		return r
-	}, s)
-}
+func shownName(s string) string { return dashformat.Shown(s, 40) } // R176-04
 
 type storedItem struct {
 	Value json.RawMessage `json:"value"`

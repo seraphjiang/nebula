@@ -46,7 +46,11 @@ var (
 		"feedback": true, "help": true, "jobs": true, "me": true, "metrics": true, "migrate": true, "notices": true, "reports": true, "sample-data": true, "search": true,
 		"settings": true, "traces": true, "workflows": true}
 	// idShape are the ids a row legitimately holds that redact.LooksSecret mistakes for keys: a trace id (32 hex), a span id (16 hex) and a UUID.
-	idShape = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{16}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
+	// R176-01: the hex shapes are allowed only for a field that is known to hold an id (idFields); many real keys are 32 or 16 hex digits.
+	idShape   = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{16}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
+	uuidShape = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	// idFields are the field names (lower case, without _ - and .) that hold a trace or span id.
+	idFields = map[string]bool{"traceid": true, "spanid": true, "parentspanid": true, "parentid": true, "otheltraceid": true, "otelspanid": true}
 	// timeShape is what from and to hold: a relative time (now, now-6h, now/d), an RFC 3339 time or an epoch in seconds or milliseconds.
 	timeShape = regexp.MustCompile(`^(?:now(?:[+-][0-9]{1,6}[smhdwMy])?(?:/[smhdwMy])?|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{5,16}(?:Z|[+-][0-9]{2}:[0-9]{2})|[0-9]{10,13})$`)
 	// schemeStart is a literal that begins a URL (a scheme, //, or a backslash form browsers treat as //).
@@ -415,7 +419,13 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 				return "", fmt.Errorf("the value of %s is not a datasource id", name)
 			}
 		default:
-			if !idShape.MatchString(s) && (redact.LooksSecret(s) || redact.Credentials(s) != s) {
+			// the field the value comes from: the source field for {{value}}, the named row field for {{row.x}}
+			from := v.Field
+			if f, ok := strings.CutPrefix(name, "row."); ok {
+				from = f
+			}
+			okShape := uuidShape.MatchString(s) || (idShape.MatchString(s) && idField(from))
+			if !okShape && (redact.LooksSecret(s) || redact.Credentials(s) != s) {
 				return "", fmt.Errorf("the value of %s looks like a credential, a key or an address and is not put into a link", shown(name))
 			}
 		}
@@ -445,6 +455,12 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 		return nil, fmt.Errorf("the link would be %d bytes, over the %d byte limit", l, MaxLink)
 	}
 	return out, nil
+}
+
+// idField reports whether a field name is one of the known id fields (trace_id, traceId, span.id, trace-id ...).
+func idField(n string) bool {
+	n = strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(n))
+	return idFields[n]
 }
 
 // destinationName reports whether a parameter name means a destination: a page that honours it can be sent anywhere by whoever wrote the row value.

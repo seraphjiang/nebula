@@ -105,3 +105,28 @@ func TestDashboardCommandIsListedAndDocumented(t *testing.T) {
 		t.Fatal("docs/INTERFACES.md does not document nebula dashboard validate")
 	}
 }
+
+// R176-04: an untrusted key or file name is printed without anything a terminal acts on (C1 controls such as CSI, bidi, zero width, line separators).
+func TestDashboardValidateNeverPrintsTerminalActiveCharacters(t *testing.T) {
+	dir := t.TempDir()
+	name := "x\u009b31m\u202eevil\u200b\u2028.json"
+	p := filepath.Join(dir, name)
+	body := strings.Replace(goodDashboard, `"id":"demo"`, `"id":"demo","\u009b31m\u202eevil\u200b":1`, 1)
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Skip("this file system does not take the name:", err)
+	}
+	for _, args := range [][]string{{"validate", p}, {"validate", "--json", p}} {
+		c, out, _ := dashRun(args...)
+		if c != 1 {
+			t.Fatalf("%v: %d %q", args, c, out)
+		}
+		for _, r := range strings.TrimSuffix(out, "\n") {
+			if r == '\u009b' || r == '\u202e' || r == '\u200b' || r == '\u2028' || (r < 0x20 && r != '\n') {
+				t.Errorf("%v: printed %U in %q", args, r, out)
+			}
+		}
+		if strings.Count(out, "\n") != strings.Count(strings.TrimSuffix(out, "\n"), "\n")+1 {
+			t.Errorf("odd line structure %q", out)
+		}
+	}
+}

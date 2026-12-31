@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -232,14 +233,19 @@ func checkText(raw []byte) []Problem {
 	return ps
 }
 
-// shown makes a key or an index fit one line of an answer: never more than 40 characters, no control characters.
-func shown(s string) string {
+// shown makes a key or an index fit one line of an answer: never more than 40 characters, nothing a terminal acts on.
+func shown(s string) string { return Shown(s, 40) }
+
+// Shown is shown with a limit of max characters (a file name in the CLI can be longer than a key). R176-04: every control (U+0000..U+001F, U+007F, and
+// the C1 controls such as U+009B, a CSI), every format character (zero width, bidirectional marks and overrides, the BOM) and the line and paragraph
+// separators are replaced by "?", so an untrusted key or file name cannot move the cursor, start an escape sequence or reorder the line it is printed in.
+func Shown(s string, max int) string {
 	r := []rune(s)
-	if len(r) > 40 {
-		r = append(r[:40], '…')
+	if len(r) > max {
+		r = append(r[:max], '…')
 	}
 	return strings.Map(func(c rune) rune {
-		if c < 0x20 || c == 0x7f {
+		if unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return '?'
 		}
 		return c
@@ -312,6 +318,9 @@ func semantics(d map[string]any, base string) []Problem {
 			ps = append(ps, Problem{base + p, issue})
 		}
 	}
+	if n, ok := d["name"].(string); ok && blank(n) { // R176-03: a name that shows nothing is no name (the reader refuses it too)
+		add("/name", "must contain a visible character, not only spaces and invisible characters")
+	}
 	ids := map[string]bool{}
 	panels, _ := d["panels"].([]any)
 	for i, p := range panels {
@@ -340,6 +349,19 @@ func semantics(d map[string]any, base string) []Problem {
 		}
 	}
 	return ps
+}
+
+// blank reports a string with no visible character: only white space, control, format (zero width, bidi, BOM) and the few letters that draw nothing.
+func blank(s string) bool {
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r), unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zs, unicode.Zl, unicode.Zp):
+		case r == 0x115F, r == 0x1160, r == 0x180E, r == 0x2800, r == 0x3164, r == 0xFFA0: // hangul fillers, mongolian vowel separator, braille blank
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // num reads a number of a decoded document (the schema decoder keeps numbers as json.Number).

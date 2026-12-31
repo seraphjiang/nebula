@@ -46,6 +46,7 @@ func runDashboard(args []string, stdout, stderr io.Writer) int {
 	code := 0
 	for _, f := range files {
 		raw, err := readDashboardFile(f)
+		f = dashformat.Shown(f, 300) // R176-04: a file name is as untrusted as a key; nothing a terminal acts on is printed
 		var ps []dashformat.Problem
 		if err != nil {
 			ps = []dashformat.Problem{{Path: "", Issue: err.Error()}}

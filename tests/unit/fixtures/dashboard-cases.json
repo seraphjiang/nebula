@@ -1,0 +1,457 @@
+{
+ "_about": "One table for the dashboard format, read by the Go validator (core/server/dashformat) and the TypeScript reader (extensions/_shared importDashboardV2). Each case is the base document with `set` (path, value) edits and `fill` (path, repeat `unit` `count` times) applied. `valid` is the verdict of the strict write path. A case with `strictOnly` is one the lenient reader of stored data may still accept (docs/adr/0012-dashboard-format.md, decision 4); the reader suite may skip the verdict of those. Lengths are counted in code points (what JSON Schema maxLength counts), not UTF-16 units.",
+ "base": {
+  "id": "cases",
+  "name": "Cases",
+  "timeRange": {
+   "from": "now-1h",
+   "to": "now"
+  },
+  "panels": [
+   {
+    "id": "p1",
+    "title": "T",
+    "viz": {
+     "type": "nebula.viz.markdown",
+     "options": {
+      "text": "hi"
+     }
+    },
+    "queries": [],
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  ],
+  "variables": [
+   {
+    "name": "env",
+    "kind": "query",
+    "source": {
+     "datasourceId": "@logs",
+     "language": "sql",
+     "text": "select 1"
+    }
+   }
+  ],
+  "schemaVersion": 2
+ },
+ "cases": [
+  {
+   "name": "the base document",
+   "valid": true
+  },
+  {
+   "name": "name of one visible character",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "x"
+    }
+   ]
+  },
+  {
+   "name": "name made of emoji",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "😀🚀"
+    }
+   ]
+  },
+  {
+   "name": "name with a visible character and a zero width space",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "a​"
+    }
+   ]
+  },
+  {
+   "name": "name of 200 astral characters (200 code points, 400 UTF-16 units)",
+   "valid": true,
+   "fill": [
+    {
+     "path": [
+      "name"
+     ],
+     "unit": "😀",
+     "count": 200
+    }
+   ],
+   "why": "lengths are counted in code points on both sides"
+  },
+  {
+   "name": "name of 201 astral characters",
+   "valid": false,
+   "fill": [
+    {
+     "path": [
+      "name"
+     ],
+     "unit": "😀",
+     "count": 201
+    }
+   ]
+  },
+  {
+   "name": "blank name: a space",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": " "
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: a tab",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\t"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: a no-break space",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": " "
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: an ideographic space",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "　"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: a zero width space",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "​"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: zero width and word joiner and BOM",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "​⁠﻿"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: spaces and a zero width space",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": " ​ "
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: a hangul filler",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "ㅤ"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: a braille blank",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "⠀"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: a bidi override",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "‮"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "blank name: a newline",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "\n"
+    }
+   ],
+   "why": "a name that shows nothing is refused (R176-03)"
+  },
+  {
+   "name": "query variable text of 3000 astral characters (3000 code points, 6000 UTF-16 units)",
+   "valid": true,
+   "fill": [
+    {
+     "path": [
+      "variables",
+      0,
+      "source",
+      "text"
+     ],
+     "unit": "😀",
+     "count": 3000
+    }
+   ],
+   "why": "the cap is 4096 code points on both sides"
+  },
+  {
+   "name": "query variable text of 4096 astral characters",
+   "valid": true,
+   "fill": [
+    {
+     "path": [
+      "variables",
+      0,
+      "source",
+      "text"
+     ],
+     "unit": "😀",
+     "count": 4096
+    }
+   ]
+  },
+  {
+   "name": "query variable text of 4097 astral characters",
+   "valid": false,
+   "fill": [
+    {
+     "path": [
+      "variables",
+      0,
+      "source",
+      "text"
+     ],
+     "unit": "😀",
+     "count": 4097
+    }
+   ]
+  },
+  {
+   "name": "query variable text of 4097 ASCII characters",
+   "valid": false,
+   "fill": [
+    {
+     "path": [
+      "variables",
+      0,
+      "source",
+      "text"
+     ],
+     "unit": "a",
+     "count": 4097
+    }
+   ]
+  },
+  {
+   "name": "id of 81 characters",
+   "valid": true,
+   "fill": [
+    {
+     "path": [
+      "id"
+     ],
+     "unit": "a",
+     "count": 81
+    }
+   ]
+  },
+  {
+   "name": "id of 82 characters",
+   "valid": false,
+   "fill": [
+    {
+     "path": [
+      "id"
+     ],
+     "unit": "a",
+     "count": 82
+    }
+   ],
+   "strictOnly": true
+  },
+  {
+   "name": "duplicate panel ids",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      1
+     ],
+     "value": {
+      "id": "p1",
+      "title": "U",
+      "viz": {
+       "type": "nebula.viz.markdown",
+       "options": {}
+      },
+      "queries": [],
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 4
+     }
+    }
+   ],
+   "strictOnly": true
+  },
+  {
+   "name": "panel past the 12 column grid",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "x"
+     ],
+     "value": 8
+    }
+   ],
+   "strictOnly": true
+  },
+  {
+   "name": "empty timeRange.from",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "timeRange",
+      "from"
+     ],
+     "value": ""
+    }
+   ],
+   "strictOnly": true
+  },
+  {
+   "name": "unknown key at the dashboard",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "extra"
+     ],
+     "value": 1
+    }
+   ],
+   "strictOnly": true
+  },
+  {
+   "name": "unknown variable kind",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "variables",
+      0,
+      "kind"
+     ],
+     "value": "datasource"
+    }
+   ]
+  },
+  {
+   "name": "schemaVersion 3",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    }
+   ]
+  },
+  {
+   "name": "a __proto__ key",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "viz",
+      "options"
+     ],
+     "value": {
+      "__proto__": {
+       "x": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

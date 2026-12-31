@@ -489,3 +489,42 @@ func TestDatasourceAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// R176-05: only the budget of the scope a request writes to is checked. After a limit change a person who sits over their own cap can still change a tenant
+// value, and shared values over the cap do not stop a person from changing their own.
+func TestOnlyTheWrittenScopeBudgetIsChecked(t *testing.T) {
+	s, _, _ := setup(t, 400)
+	admin := who("t1", "adm", "admin")
+	if _, err := put(s, admin, `{"values":{"tags":["`+strings.Repeat("c", 90)+`"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	s.o.MaxOwnerBytes = 50 // the limit was lowered; the administrator's own values are now over it
+	if _, err := put(s, admin, `{"values":{"title":"still writable"}}`); err != nil {
+		t.Fatalf("a tenant value refused because the person's own budget is over: %v", err)
+	}
+	if _, err := put(s, admin, `{"values":{"theme":"dark"}}`); code(err) != "ext_settings_too_large" {
+		t.Fatalf("the own budget no longer holds for an own value: %v", err)
+	}
+	// a reset only frees room: it is not a write against the budget even while what is left is still over the cap
+	if _, err := put(s, admin, `{"values":{"theme":"dark"}}`); code(err) != "ext_settings_too_large" {
+		t.Fatalf("setup: %v", err)
+	}
+	s.o.MaxOwnerBytes = 4000
+	if _, err := put(s, admin, `{"values":{"theme":"dark"}}`); err != nil {
+		t.Fatal(err)
+	}
+	s.o.MaxOwnerBytes = 50
+	if _, err := put(s, admin, `{"values":{"theme":null}}`); err != nil {
+		t.Fatalf("a reset refused while the person's own values are over the cap: %v", err)
+	}
+	// the other way: tenant values over the shared cap do not stop a person from writing their own
+	s.o.MaxBytes = 10
+	s.o.MaxOwnerBytes = 4000
+	ctx := who("t1", "u1", "read")
+	if _, err := put(s, ctx, `{"values":{"theme":"light"}}`); err != nil {
+		t.Fatalf("an own value refused because the shared budget is over: %v", err)
+	}
+	if _, err := put(s, admin, `{"values":{"title":"xxxxxxxxxxxxxxxxxx"}}`); code(err) != "ext_settings_too_large" {
+		t.Fatalf("the shared budget no longer holds for a tenant value: %v", err)
+	}
+}
