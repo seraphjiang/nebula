@@ -12,6 +12,7 @@ import {
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
   canModify, metricsLink, startersFor, coverageOf, orderedText, type Order, type Coverage, type Bucket, type Range, type Saved, type SavedItem,
 } from "./logic";
+import type { RowAction } from "./logic";
 
 export interface Ds { id: string; name: string; type: string; default?: boolean; queryLanguages?: string[] }
 export interface Diag { severity: "error" | "warning"; message: string; offset: number; line: number; column: number; length?: number }
@@ -56,6 +57,10 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
   let runAbort: AbortController | null = null, analyzeTimer: ReturnType<typeof setTimeout> | undefined, analyzeSeq = 0, prefsTimer: ReturnType<typeof setTimeout> | undefined, runPending = false, armWiden = false, autoFirst = false; // autoFirst: the one run opened by the first screen keeps its banner; a later run or edit is the person's own (P8-08)
   let prefs: Prefs = {};
   const time = ctx.time;
+  // G4.1: what other extensions contribute to explorer.row-actions (a manifest entry is enough); an entry goes when its extension is disabled, without a reload.
+  const actions = new Map<string, RowAction>();
+  let offActions: { dispose(): void } | undefined;
+  try { offActions = ctx.points.provide<RowAction>("explorer.row-actions", { onContribution(c) { const k = c.extension + "#" + c.key; actions.set(k, c.data); set({}); return { dispose: () => { actions.delete(k); set({}); } }; } }); } catch { /* a host without extension points: no contributed actions */ }
 
   const call = async <T,>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
     const r = await ctx.api.fetch(path, { method, signal, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -353,7 +358,9 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
         diagnostics: s.analysis ? { valid: s.analysis.valid, errors: s.analysis.diagnostics.filter((d) => d.severity === "error").map((d) => d.message) } : null,
         expandedRows: s.expanded, firstRow: f ? Object.fromEntries(f.fields.map((x, i) => [x.name, f.values[i]?.[0] ?? null])) : null };
     },
-    dispose() { clearTimeout(analyzeTimer); clearTimeout(prefsTimer); offTime?.dispose(); runAbort?.abort(); subs.clear(); },
+    /** The row actions other extensions contribute, oldest first. */
+    rowActions: (): RowAction[] => [...actions.values()],
+    dispose() { offActions?.dispose(); clearTimeout(analyzeTimer); clearTimeout(prefsTimer); offTime?.dispose(); runAbort?.abort(); subs.clear(); },
   };
   // Journey telemetry (X33.2e, docs/TRACE.md): running a search and choosing a range. The query text is never recorded, only that one was run (its length for typed text).
   registerFields(ctx, { "/explorer": RANGE_FIELDS });

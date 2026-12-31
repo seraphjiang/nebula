@@ -413,3 +413,12 @@ export function clock(v: unknown): string {
   const d = new Date(t), p = (n: number, w = 2) => String(n).padStart(w, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
 }
+
+/** G4.1: one contribution to the point `explorer.row-actions` (version 1). */
+export interface RowAction { id: string; label: string; route: string }
+/** The route of a row action for one row: each `{field}` becomes the URL-encoded value of that field of the row. Null when a field is missing or not a plain value, or the result is not an own path (a row must not turn a template into an outside address). */
+export function fillRoute(template: string, row: Record<string, unknown>): string | null {
+  let bad = false;
+  const out = template.replace(/\{([\w.-]{1,64})\}/g, (_, n: string) => { const v = row[n]; if (v === null || v === undefined || v === "" || typeof v === "object") { bad = true; return ""; } return encodeURIComponent(String(v)); });
+  return bad || !/^\/(?!\/)[\w\-./?=&%#:,+@~]*$/.test(out) ? null : out;
+}

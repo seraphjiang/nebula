@@ -10,6 +10,7 @@
     "explore": "manifest says: developer example, not part of the product (Explorer is the shipped log search)",
     "agent-sample": "shows every agent extension point; a developer sample",
     "points-owner": "sample of a custom extension point, used by the dependency tests",
-    "points-contributor": "sample contributor to points-owner, used by the dependency tests"
+    "points-contributor": "sample contributor to points-owner, used by the dependency tests",
+    "explorer-actions-sample": "sample contributor to the Explorer row menu (G4.1), manifest only"
   }
 }

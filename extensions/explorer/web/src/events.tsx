@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cellText, frameLength, frameToObjects, type Frame } from "@nebula/sdk";
 import { Icon } from "@nebula/ui";
-import { Segmented } from "@nebula/ui/data";
-import { clock, parseSearch, sevClass, serviceOf, traceIdOf, traceLink } from "./logic";
+import { RowMenu, Segmented } from "@nebula/ui/data";
+import { clock, fillRoute, parseSearch, sevClass, serviceOf, traceIdOf, traceLink } from "./logic";
 import type { Explorer, State } from "./store";
 
 const PAGE = 100;
@@ -21,6 +21,12 @@ function chipFields(r: Record<string, unknown>, names: string[], skip: Set<strin
   return out;
 }
 const short = (v: string) => (v.length > CHIP_LEN ? v.slice(0, CHIP_LEN - 1) + "\u2026" : v);
+/** G4.1: the actions other extensions contribute to explorer.row-actions, as a menu for one row. Those whose fields this row lacks are left out. */
+function RowActions({ x, r, i }: { x: Explorer; r: Record<string, unknown>; i: number }) {
+  const items = x.rowActions().flatMap((a) => { const to = fillRoute(a.route, r); return to ? [{ id: a.id, label: a.label, testId: `row-action-${a.id}`, onSelect: () => x.go(to) }] : []; });
+  return items.length ? <RowMenu label={`More actions for event ${i + 1}`} testId={`row-actions-${i}`} items={items} /> : null;
+}
+const hasActions = (x: Explorer, r: Record<string, unknown>) => x.rowActions().some((a) => fillRoute(a.route, r));
 const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
 
 /** Wrap the free-text words of the search in <mark>. */
@@ -127,10 +133,11 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
               <span class="ex-evmsg" title={cols.message ? cellText(r[cols.message]) : ""}>{cols.message ? <Marked text={cellText(r[cols.message])} words={words} /> : names.slice(0, 4).map((n) => cellText(r[n])).join("  ")}</span>
               {cols.message && (() => { const cf = chipFields(r, names, skip); return cf.length ? <span class="ex-chips" data-testid={`row-chips-${i}`}>{cf.map((c) => <span key={c.n} class="ex-chip" title={`${c.n}=${c.v}`}><b>{c.n}</b>{short(c.v)}</span>)}</span> : null; })()}
             </button>
-            {(() => { const t = traceIdOf(r), sv = serviceOf(r); return (t || sv) ? (
+            {(() => { const t = traceIdOf(r), sv = serviceOf(r); return (t || sv || hasActions(x, r)) ? (
               <span class="ex-rel" data-show={i === cur || open} aria-label="Related" data-testid={`row-related-${i}`}>
                 {t && <a class="ex-link" href={traceLink(t, st.dsId)} data-testid={`row-related-trace-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t, sv); }}>Trace</a>}
                 {sv && <a class="ex-link" href={x.metricsHref(sv)} data-testid={`row-related-metrics-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(sv); }}>Metrics</a>}
+                <RowActions x={x} r={r} i={i} />
               </span>) : null; })()}
             {open && <RowDetail x={x} st={st} r={r} i={i} names={names} />}
           </div>
@@ -169,7 +176,7 @@ export function DocTable({ x, st, frame }: { x: Explorer; st: State; frame: Fram
                 <tr key={i} data-row={i} data-open={open}>
                   <td class="ex-c0"><button type="button" class="ex-mini ex-twisty" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} row ${i + 1}`} data-testid={`row-toggle-${i}`} onClick={() => x.toggleRow(i)}>{open ? "v" : ">"}</button></td>
                   {cols.map((n) => <td key={n} class={typeof r[n] === "number" ? "nb-num" : ""} data-sev={n.toLowerCase().includes("severity") ? cellText(r[n]).toLowerCase() : undefined} title={cellText(r[n])}>{cellText(r[n]).slice(0, 140)}</td>)}
-                  <td class="ex-links">{trace && link(traceLink(trace, st.dsId), "Trace", `trace-link-${i}`, () => x.openTrace(trace, svc))}{svc && link(x.metricsHref(svc), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}</td>
+                  <td class="ex-links">{trace && link(traceLink(trace, st.dsId), "Trace", `trace-link-${i}`, () => x.openTrace(trace, svc))}{svc && link(x.metricsHref(svc), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}<RowActions x={x} r={r} i={i} /></td>
                 </tr>,
                 open && (
                   <tr key={i + "d"} class="ex-drow"><td colSpan={cols.length + 2}>

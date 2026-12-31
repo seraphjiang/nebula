@@ -578,3 +578,24 @@ test("X25.p13-4: the service of the Related links is the most common one, whatev
   assert.equal(L.dominantService(rows), "b"); assert.equal(L.dominantService([...rows].reverse()), "b");
   assert.equal(L.dominantService([{ service: "z" }, { service: "m" }]), "m", "a tie goes to the first by name"); assert.equal(L.dominantService([]), undefined);
 });
+
+test("G4.1: a row action route is filled from the row, and only into an own path", () => {
+  const row = { service: "pay ment", "service.name": "a/b", trace_id: "abc", obj: { a: 1 }, empty: "" };
+  assert.equal(L.fillRoute("/traces?service={service}", row), "/traces?service=pay%20ment");
+  assert.equal(L.fillRoute("/traces?trace={trace_id}&s={service.name}", row), "/traces?trace=abc&s=a%2Fb");
+  assert.equal(L.fillRoute("/traces?x={missing}", row), null, "a row without the field does not offer the action");
+  assert.equal(L.fillRoute("/x?a={obj}", row), null, "an object is not a plain value");
+  assert.equal(L.fillRoute("/x?a={empty}", row), null);
+  assert.equal(L.fillRoute("//evil.example/{trace_id}", row), null, "not an own path");
+  assert.equal(L.fillRoute("https://evil.example/", row), null);
+});
+test("G4.1: the Explorer manifest declares explorer.row-actions v1 with id, label and route", async () => {
+  const { readFileSync } = await import("node:fs");
+  const m = JSON.parse(readFileSync(new URL("../../extensions/explorer/nebula.json", import.meta.url), "utf8"));
+  const pt = m.provides.points.find((p) => p.id === "explorer.row-actions");
+  assert.equal(pt.version, "1.0.0");
+  assert.deepEqual(pt.schema.required, ["id", "label", "route"]);
+  const c = JSON.parse(readFileSync(new URL("../../extensions/explorer-actions-sample/nebula.json", import.meta.url), "utf8"));
+  assert.equal(c.web, undefined, "manifest only");
+  assert.deepEqual(c.dependencies[0].points, { "explorer.row-actions": "^1.0.0" });
+});

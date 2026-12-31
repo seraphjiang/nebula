@@ -87,6 +87,8 @@ See `docs/EXTENSION-POINTS.md` for the full guide. Manifest: `dependencies[]` (`
 - Both are registered by a type id with a JSON Schema for their settings (`extsrc.RegisterSourceType`, `RegisterStoreType`), selected by configuration (`extensions.sources`, `extensions.storage.type` and `.settings`), validated before use and never given a credential value, only a `credentialsRef`. A new kind of source (an HTTP API, OCI, git) is one new file that registers itself.
 - Every implementation must pass `core/server/extsrc/conformance` (`RunSource`, `RunStore`); the fakes used in tests run the same suites. Details, formats and trust rules: `docs/EXTENSION-SOURCES.md`.
 
+- **Core point (G4.1)**: `explorer.row-actions` v1 (`id`, `label`, `route` template) is owned by the Explorer and shown in its row menu; see `docs/EXTENSION-POINTS.md`.
+
 ## 2c. Shared time range: `ctx.time` (X24.0)
 
 A core host service of `@nebula/sdk` (`packages/sdk/src/time.ts`), a platform primitive like the theme. Not every page has a time range, so the shell shows no time control: a page opts in by using `ctx.time` with the kit picker `RangePicker` from `@nebula/ui/data` (the component only draws and validates; the value lives in the host).
