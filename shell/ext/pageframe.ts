@@ -46,6 +46,28 @@ export class CallBudget {
   }
 }
 const budgets = new Map<string, CallBudget>(); // one per extension in this tab: a second frame of the same page shares it
+const budgetOf = (id: string) => budgets.get(id) ?? budgets.set(id, new CallBudget()).get(id)!;
+/** Bytes of a value on the wire (UTF-8), not characters: a CJK text is three times its length (R168-05). */
+export const wireBytes = (s: string | undefined): number => (s === undefined ? 0 : new TextEncoder().encode(s).length);
+/** The bytes a storage message writes: the JSON the shell would send. Reads and deletes write none. */
+export const storageBytes = (m: Extract<FromFrame, { t: "storage" }>): number => (m.op === "put" ? wireBytes(JSON.stringify({ value: m.value, shared: !!m.shared })) : 0);
+
+/**
+ * R168-01: the one gate every call of a frame goes through, `api` and `storage` alike. A call is refused for too many in flight first, and that refusal
+ * takes no slot of the budget (R168-05); then the shared per extension budget (calls, writes and UTF-8 bytes a minute); only then does it run.
+ */
+export class CallGate {
+  inFlight = 0;
+  constructor(private budget: CallBudget, private cap = LIMITS.apiInFlight) {}
+  /** Returns an error sentence when refused, or runs `fn` and returns its outcome. */
+  async run<T>(write: boolean, bytes: number, fn: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+    if (this.inFlight >= this.cap) return { ok: false, error: "too many calls in flight" };
+    const wait = this.budget.take(write, bytes);
+    if (wait) return { ok: false, error: wait };
+    this.inFlight++;
+    try { return { ok: true, value: await fn() }; } finally { this.inFlight--; }
+  }
+}
 
 export function buildCall(ext: string, ops: ReadonlyMap<string, ExtOp>, m: Extract<FromFrame, { t: "api" }>): { method: string; path: string; body?: string } | { error: string } {
   const op = ops.get(m.op);
@@ -106,7 +128,8 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   addEventListener("resize", fit);
   queueMicrotask(fit);
 
-  let bound: BoundFrame | undefined, done = false, mounted = false, denied = 0, inFlight = 0;
+  let bound: BoundFrame | undefined, done = false, mounted = false, denied = 0;
+  const gate = new CallGate(budgetOf(ext.id)); // api and storage share it (R168-01)
   const chan = () => bound?.channel;
   let opsP: Promise<Map<string, ExtOp>> | undefined;
   const ops = () => opsP ??= tokenFor(d, ext.id, false, true).then((t) => new Map(t.operations.map((o) => [o.id, o])), (e) => { opsP = undefined; throw e; });
@@ -131,11 +154,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
       if (++denied >= LIMITS.apiDenied) chan()?.kill("calls to operations it was not granted");
       return;
     }
-    const wait = (budgets.get(ext.id) ?? budgets.set(ext.id, new CallBudget()).get(ext.id)!).take(built.method !== "GET", built.body?.length ?? 0);
-    if (wait) { reply("api.reply", { id: m.id, ok: false, error: wait }); return; }
-    if (inFlight >= LIMITS.apiInFlight) { reply("api.reply", { id: m.id, ok: false, error: "too many calls in flight" }); return; }
-    inFlight++;
-    try {
+    const out = await gate.run(built.method !== "GET", wireBytes(built.body), async () => {
       const once = async (force: boolean) => {
         const tok = (await tokenFor(d, ext.id, force, true)).token;
         const h: Record<string, string> = { Authorization: "Bearer " + tok, Accept: "application/json" };
@@ -145,13 +164,14 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
       let r = await once(false);
       if (r.status === 401) { opsP = undefined; r = await once(true); } // the token expired between the check and the call
       const text = await readCapped(r, LIMITS.apiResponseBytes);
-      if (text === null) { reply("api.reply", { id: m.id, ok: false, error: "the response is larger than 1 MB" }); return; }
+      if (text === null) return { error: "the response is larger than 1 MB" };
       let value: unknown = null;
       if (text) { try { value = JSON.parse(text); } catch { value = null; } }
-      reply("api.reply", { id: m.id, ok: true, status: r.status, value });
-    } catch (e) {
-      reply("api.reply", { id: m.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) });
-    } finally { inFlight--; }
+      return { status: r.status, value };
+    }).catch((e) => ({ ok: false as const, error: String((e as Error)?.message ?? e).slice(0, 200) }));
+    if (!out.ok) reply("api.reply", { id: m.id, ok: false, error: out.error });
+    else if ("error" in out.value) reply("api.reply", { id: m.id, ok: false, error: out.value.error });
+    else reply("api.reply", { id: m.id, ok: true, status: out.value.status, value: out.value.value });
   };
 
   const handle = (m: FromFrame) => {
@@ -167,7 +187,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
       case "report": if (m.state === "error") say(m.message ?? "The page failed to draw."); break;
       case "error": say(m.message); break;
       case "storage":
-        void storageCall(d, ext.id, m, true).then((value) => reply("storage.reply", { id: m.id, ok: true, value }), (err) => reply("storage.reply", { id: m.id, ok: false, error: String(err?.message ?? err).slice(0, 200) }));
+        void gate.run(m.op === "put" || m.op === "delete", storageBytes(m), () => storageCall(d, ext.id, m, true)).then((o) => reply("storage.reply", o.ok ? { id: m.id, ok: true, value: o.value } : { id: m.id, ok: false, error: o.error }), (err) => reply("storage.reply", { id: m.id, ok: false, error: String(err?.message ?? err).slice(0, 200) }));
         break;
       case "api": void apiCall(m); break;
       case "exported": chan()?.kill("unsolicited export"); break; // a page asks for no export

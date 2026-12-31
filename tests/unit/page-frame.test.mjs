@@ -149,3 +149,69 @@ test("a frame that writes 3 MB in a minute is told to slow down; the minute pass
   for (let i = 0; i < 1000; i++) if (d.take(false, 0) === null) n++;
   assert.equal(n, 300, "300 calls a minute");
 });
+
+// R168-01, R168-05: ctx.storage goes through the same gate as api (budget in UTF-8 bytes, one in-flight cap), and a call refused for too many in flight takes no slot.
+const sput = (value, op = "put") => ({ t: "storage", id: 1, op, key: "k", value });
+const never = () => new Promise(() => {});
+
+test("storage writes are counted against the minute budget: 100 puts of 100 KB stop after about ten", async () => {
+  const now = 1_000_000, g = new PF.CallGate(new PF.CallBudget(() => now));
+  const big = "x".repeat(100_000);
+  let ok = 0, refused = [];
+  for (let i = 0; i < 100; i++) { const o = await g.run(true, PF.storageBytes(sput(big)), async () => null); if (o.ok) ok++; else refused.push(o.error); }
+  assert.ok(ok >= 9 && ok <= 10, "ok " + ok);
+  assert.match(refused[0], /saved a lot in the last minute/);
+  assert.equal(PF.storageBytes(sput(big, "delete")), 0, "a delete writes no bytes");
+  assert.equal(PF.storageBytes({ t: "storage", id: 1, op: "get", key: "k" }), 0);
+});
+
+test("the budget counts UTF-8 bytes, not characters: 100,000 CJK characters are about 300 KB", async () => {
+  const cjk = "\u6f22".repeat(100_000), emoji = "\u{1f600}".repeat(50_000);
+  assert.ok(PF.storageBytes(sput(cjk)) >= 300_000);
+  assert.ok(PF.storageBytes(sput(emoji)) >= 200_000);
+  assert.equal(PF.wireBytes("\u6f22"), 3);
+  const now = 1_000_000, g = new PF.CallGate(new PF.CallBudget(() => now));
+  let ok = 0;
+  for (let i = 0; i < 10; i++) if ((await g.run(true, PF.storageBytes(sput(cjk)), async () => null)).ok) ok++;
+  assert.equal(ok, 3, "3 values of 300 KB fit in 1 MB; counting characters would have let 10 through");
+});
+
+test("many concurrent calls: the cap of calls in flight holds, and a call refused for it takes no budget slot", async () => {
+  const now = 1_000_000, g = new PF.CallGate(new PF.CallBudget(() => now, { calls: 10, writes: 10, bytes: 1 << 20 }), 3);
+  const held = [];
+  const runs = Array.from({ length: 20 }, () => g.run(false, 0, () => new Promise((r) => held.push(r))));
+  await Promise.resolve();
+  assert.equal(held.length, 3, "only 3 reached the network");
+  assert.equal(g.inFlight, 3);
+  held.splice(0).forEach((r) => r("done"));
+  const results = await Promise.all(runs);
+  assert.equal(results.filter((r) => r.ok).length, 3);
+  assert.equal(results.filter((r) => !r.ok && /in flight/.test(r.error)).length, 17);
+  assert.equal(g.inFlight, 0, "released");
+  // the 17 refused calls used no slot: 7 of the 10 calls a minute are still there (3 were used)
+  let more = 0;
+  for (let i = 0; i < 20; i++) if ((await g.run(false, 0, async () => 1)).ok) more++;
+  assert.equal(more, 7);
+});
+
+test("api and storage share one in-flight cap and one budget", async () => {
+  const now = 1_000_000, g = new PF.CallGate(new PF.CallBudget(() => now), 2);
+  const held = [];
+  void g.run(true, 10, () => new Promise((r) => held.push(r)));   // an api write
+  void g.run(true, 10, () => new Promise((r) => held.push(r)));   // a storage put
+  const third = await g.run(true, 10, async () => 1);
+  assert.deepEqual(third, { ok: false, error: "too many calls in flight" });
+  held.forEach((r) => r());
+});
+
+test("a failed call releases its slot, and the frame's storage case goes through the gate (source guard)", async () => {
+  const g = new PF.CallGate(new PF.CallBudget(() => 1_000_000), 1);
+  await assert.rejects(g.run(false, 0, async () => { throw new Error("boom"); }), /boom/);
+  assert.equal(g.inFlight, 0);
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(join(root, "shell/ext/pageframe.ts"), "utf8");
+  const storageCase = src.slice(src.indexOf('case "storage":'), src.indexOf('case "api":'));
+  assert.match(storageCase, /gate\.run\(/, "ctx.storage must take the budget and the in-flight cap");
+  assert.match(storageCase, /storageBytes\(m\)/);
+  assert.doesNotMatch(src.slice(src.indexOf("const apiCall")), /\.length \?\? 0\)/, "api bytes are UTF-8 bytes, not .length");
+});
