@@ -9,6 +9,8 @@ export const LIMITS = {
   linkIntervalMs: 10_000, linkChars: 2000, bundleBytes: 8 * 1024 * 1024, storageKey: 128,
   // page frames (G3.1): the call proxy
   apiBodyBytes: 256 * 1024, apiResponseBytes: 1024 * 1024, apiInFlight: 6, apiParams: 8, apiQuery: 16, apiParamChars: 128, apiDenied: 5, apiTimeoutMs: 20_000, apiCallsPerMin: 300, apiWritesPerMin: 60, apiWriteBytesPerMin: 1024 * 1024,
+  // page frames, slice 2: a command the shell asks the page to run (one at a time, a short deadline, three silences end the frame)
+  commandMs: 10_000, commandSilences: 3,
 } as const;
 
 export type FromFrame =
@@ -23,6 +25,7 @@ export type FromFrame =
   | { t: "exported"; id: number; kind: ExportKind; mime?: string; bytes?: ArrayBuffer; error?: string }
   | { t: "storage"; id: number; op: "get" | "put" | "delete" | "list"; key?: string; value?: unknown; prefix?: string; shared?: boolean }
   | { t: "link"; url: string }
+  | { t: "command.done"; id: number; ok: boolean; error?: string }
   | { t: "api"; id: number; op: string; params?: Record<string, string>; query?: Record<string, string | number | boolean>; body?: unknown };
 export type ExportKind = "png" | "svg" | "csv" | "json";
 export type Verdict = { ok: true; msg: FromFrame } | { ok: false; reason: string; fatal: boolean };
@@ -108,6 +111,8 @@ function shape(m: Record<string, unknown>): Verdict {
       if (m.body !== undefined) { const n = measure(m.body); if (n < 0 || n > LIMITS.apiBodyBytes) return bad("api body too large"); }
       return { ok: true, msg: m as never };
     }
+    // G3.1 slice 2: the answer to a command the shell sent. Only the id the shell chose, a yes or no, and a short plain reason.
+    case "command.done": return only("id", "ok", "error") && isInt(m.id) && typeof m.ok === "boolean" && (m.error === undefined || (typeof m.error === "string" && m.error.length <= 200)) ? { ok: true, msg: m as never } : bad("bad command.done");
     case "link": return only("url") && typeof m.url === "string" && m.url.length <= LIMITS.linkChars ? { ok: true, msg: m as never } : bad("bad link");
     default: return bad("unknown message type");
   }

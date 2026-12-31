@@ -55,7 +55,7 @@
   } catch (e) { /* no observer: the heartbeat check still stops the frame */ }
 
   // ---- helpers ----
-  var port = null, seq = 0, mounted = null, loaded = false, types = {}, declared = [], activating = false, instance = null, root = null, hostEl = null;
+  var port = null, seq = 0, mounted = null, loaded = false, types = {}, declared = [], cmdDeclared = [], cmds = {}, activating = false, instance = null, root = null, hostEl = null;
   var storagePending = {}, storageSeq = 0, apiPending = {}, apiSeq = 0, apiOpen = 0, pageMode = false, pageAbort = null;
 
   function send(t, body, transfer) {
@@ -108,6 +108,7 @@
         case "destroy": return destroy();
         case "storage.reply": return storageReply(m);
         case "api.reply": return apiReply(m);
+        case "command": return runCommand(m);
       }
     } catch (err) { fail(err); }
   }
@@ -116,6 +117,7 @@
     if (loaded || !(m.bytes instanceof ArrayBuffer) || m.bytes.byteLength > MAX_BYTES || !isArray(m.ids)) return;
     loaded = true;
     declared = m.ids.filter(function (x) { return typeof x === "string" && x.length <= 100; });
+    cmdDeclared = isArray(m.commands) ? m.commands.filter(function (x) { return typeof x === "string" && x.length <= 100; }).slice(0, 16) : [];
     pageMode = m.kind === "page"; // G3.1: the pack is an extension's pages (ui.registerRoute, api.call), not visualization types
     var url = createObjectURL(new Blob_([m.bytes], { type: "text/javascript" }));
     var storageApi = freeze({
@@ -130,6 +132,11 @@
         registerRoute: function (def) {
           if (!activating || !def || typeof def.path !== "string" || declared.indexOf(def.path) < 0 || types[def.path] || typeof def.mount !== "function") throw new Error("This extension may not register the route " + String(def && def.path).slice(0, 100));
           types[def.path] = { mount: function (r, p) { return mountPage(def, r, p); } };
+        },
+        // G3.1 slice 2: only a command id the manifest declared, only while the page starts, one function. The shell sends the id and nothing else.
+        registerCommand: function (def) {
+          if (!activating || !def || typeof def.id !== "string" || cmdDeclared.indexOf(def.id) < 0 || Object.prototype.hasOwnProperty.call(cmds, def.id) || typeof def.run !== "function") throw new Error("This extension may not register the command " + String(def && def.id).slice(0, 100));
+          cmds[def.id] = def.run;
         },
       }),
       api: freeze({ call: apiCall }),
@@ -205,6 +212,15 @@
       destroy: function () { try { ac.abort(); } catch (e) { /* ignore */ } done.then(function (d) { if (d && typeof d.dispose === "function") d.dispose(); else if (typeof d === "function") d(); }).catch(function () { /* the page is going away */ }); },
     };
   }
+  // A command the shell asked for: it names a declared id and nothing more (no arguments). The answer is a yes or no and a short reason.
+  function runCommand(m) {
+    if (typeof m.id !== "number" || typeof m.cmd !== "string") return;
+    var id = m.id, run = Object.prototype.hasOwnProperty.call(cmds, m.cmd) ? cmds[m.cmd] : null;
+    if (!run) { send("command.done", { id: id, ok: false, error: "This page has no such command." }); return; }
+    var done = function (ok, err) { send("command.done", ok ? { id: id, ok: true } : { id: id, ok: false, error: String(err && err.message || err || "It did not finish.").slice(0, 200) }); };
+    try { Promise.resolve(run()).then(function () { done(true); }, function (e) { done(false, e); }); } catch (e) { done(false, e); }
+  }
+
   function destroy() {
     try { if (instance) instance.destroy(); } catch (e) { /* ignore */ }
     instance = null; mounted = null;

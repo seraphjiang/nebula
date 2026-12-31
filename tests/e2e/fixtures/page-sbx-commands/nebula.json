@@ -1,0 +1,17 @@
+{
+  "id": "acme.page-sbx-commands",
+  "name": "Sandboxed page with commands (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A framed page that declares commands: one that works, one that fails with a hostile message, one that never answers, and it tries to register a command it never declared (tests/ui/page-frame.spec.mjs, G3.1 slice 2).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": {
+    "nav": [{ "id": "page-sbx-commands", "title": "Framed commands", "route": "/pages/acme.page-sbx-commands", "icon": "file" }],
+    "commands": [
+      { "id": "acme.cmd.ok", "title": "Framed ok" },
+      { "id": "acme.cmd.fail", "title": "Framed fail" },
+      { "id": "acme.cmd.hang", "title": "Framed hang" }
+    ]
+  },
+  "permissions": ["kv"]
+}

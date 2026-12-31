@@ -31,6 +31,21 @@ export function frameNav(id: string, nav: readonly unknown[] | undefined): Frame
   return out;
 }
 
+export const MAX_FRAME_COMMANDS = 8;
+const CMD_ID = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+/** G3.1 slice 2: the commands of a framed page the shell will list: an id of the usual shape, a title of at most 40 characters, at most 8, no repeats. Nothing else is read. */
+export function frameCommands(cmds: readonly unknown[] | undefined): { id: string; title: string; when?: unknown }[] {
+  const out: { id: string; title: string; when?: unknown }[] = [], seen = new Set<string>();
+  for (const c of cmds ?? []) {
+    if (out.length >= MAX_FRAME_COMMANDS) break;
+    const o = c as { id?: unknown; title?: unknown; when?: unknown } | null;
+    if (!o || typeof o !== "object" || typeof o.id !== "string" || !CMD_ID.test(o.id) || typeof o.title !== "string" || !o.title.trim() || seen.has(o.id)) continue;
+    seen.add(o.id);
+    out.push({ id: o.id, title: o.title.trim().slice(0, MAX_FRAME_TITLE), ..."when" in o ? { when: o.when } : {} });
+  }
+  return out;
+}
+
 /**
  * Registers one route of a framed page the way every extension does (the owner check of host.ts `put`): an own route, and never over a route that
  * another extension or the shell holds. Returns whether it was registered; a refusal is a warning, not a crash, so one bad page cannot stop the shell.

@@ -230,3 +230,45 @@ test("a stopped or failed framed page says what happened and what to do, with no
   assert.match(PF.plainFrameText("Acme page", "calls to operations it was not granted"), /not been given permission/);
   assert.match(PF.plainFrameText("Acme page", "This extension may not register the route /pages/x"), /never announced/);
 });
+
+// G3.1 slice 2: commands of a framed page.
+test("frameCommands keeps id and title only: usual ids, short titles, at most 8, no repeats", () => {
+  const got = FR.frameCommands([{ id: "sync", title: "  Sync now  ", run: "evil()", keybinding: "ctrl+k" }, { id: "sync", title: "again" }, { id: "Bad Id", title: "x" }, { id: "ok", title: "" }, { id: "t", title: "y".repeat(80) }, null, "x", { id: 5, title: "n" }]);
+  assert.deepEqual(got.map((c) => c.id), ["sync", "t"]);
+  assert.equal(got[0].title, "Sync now");
+  assert.equal(got[1].title.length, 40);
+  assert.ok(!("run" in got[0]) && !("keybinding" in got[0]), "nothing but id, title and when is read");
+  assert.equal(FR.frameCommands(Array.from({ length: 20 }, (_, i) => ({ id: "c" + i, title: "C" + i }))).length, 8);
+  assert.deepEqual(FR.frameCommands(undefined), []);
+});
+
+test("command.done is a closed shape: the id the shell chose, a yes or no, a short reason", () => {
+  const v = (m) => P.validateFromFrame({ v: 1, t: "command.done", seq: 1, ...m }, 0);
+  assert.equal(v({ id: 3, ok: true }).ok, true);
+  assert.equal(v({ id: 3, ok: false, error: "nope" }).ok, true);
+  for (const bad of [{ id: "3", ok: true }, { id: 3 }, { id: 3, ok: 1 }, { id: -1, ok: true }, { id: 3, ok: true, extra: 1 }, { id: 3, ok: false, error: "x".repeat(201) }, { id: 3, ok: false, error: { a: 1 } }]) assert.equal(v(bad).ok, false, JSON.stringify(bad));
+});
+
+test("a framed command runs only through the shell's runner: with no page open it refuses and says so", async () => {
+  const r = await PF.runFramedCommand("acme.page", "sync");
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Open its page first/);
+  assert.equal(PF.framedLive("acme.page"), false);
+});
+
+test("CommandSlot: one command at a time, only the id the shell chose is answered, a late or unsolicited reply is refused", () => {
+  const s = new PF.CommandSlot(), got = [];
+  const id = s.begin((r) => got.push(r));
+  assert.equal(typeof id, "number");
+  assert.equal(s.begin(() => {}), null, "a second command waits for the first");
+  assert.equal(s.answer(id + 1, { ok: true }), false, "an id the shell did not choose");
+  assert.equal(got.length, 0);
+  assert.equal(s.answer(id, { ok: true }), true);
+  assert.deepEqual(got, [{ ok: true }]);
+  assert.equal(s.answer(id, { ok: true }), false, "the same reply twice is unsolicited");
+  assert.equal(new PF.CommandSlot().answer(1, { ok: true }), false, "nothing was asked");
+  const id2 = s.begin((r) => got.push(r));
+  assert.equal(s.abandon(id2 + 5, { ok: false, error: "x" }), false, "a timeout of an old command does not cancel a new one");
+  assert.equal(s.abandon(id2, { ok: false, error: "slow" }), true);
+  assert.equal(s.answer(id2, { ok: true }), false, "an answer after the deadline is unsolicited");
+});

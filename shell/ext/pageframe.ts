@@ -12,7 +12,7 @@ import type { Disposable, MountProps } from "@nebula/sdk";
 import { acquireFrame, bindFrame, bundleOf, createFrame, releaseFrame, storageCall, tokenFor, type BoundFrame, type ExtOp, type SandboxDeps } from "../viz/sandbox/host";
 import { LIMITS, type FromFrame } from "../viz/sandbox/protocol";
 
-export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string }
+export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string; /** the command ids its manifest declares (G3.1 slice 2) */ commands?: string[] }
 export type PageFrameDeps = SandboxDeps;
 
 /** Where the frame document lives: the server tells it with the visualization list; absent when the sandbox runtime is off. */
@@ -123,6 +123,34 @@ export function plainFrameText(name: string, raw: string): string {
   return `${name} could not show this page.` + again;
 }
 
+/**
+ * G3.1 slice 2: commands of a framed page. The shell owns the command (id and title come from the manifest); the page's code runs only while its page
+ * is open, in the frame. `runFramedCommand` is the one door: it finds the open frame of the extension, and that frame's gate, one at a time, a deadline.
+ */
+type CmdResult = { ok: true } | { ok: false; error: string };
+/** One command in flight at most. `answer` is true only for the id the shell chose and only while it waits: a reply nobody asked for is a violation. */
+export class CommandSlot {
+  private seq = 0;
+  private wait: { id: number; settle: (r: CmdResult) => void } | undefined;
+  get busy(): boolean { return !!this.wait; }
+  begin(settle: (r: CmdResult) => void): number | null { if (this.wait) return null; const id = ++this.seq; this.wait = { id, settle }; return id; }
+  answer(id: number, r: CmdResult): boolean { const w = this.wait; if (!w || w.id !== id) return false; this.wait = undefined; w.settle(r); return true; }
+  /** The deadline passed or the frame closed: settle what waits. */
+  abandon(id: number | undefined, r: CmdResult): boolean { const w = this.wait; if (!w || (id !== undefined && w.id !== id)) return false; this.wait = undefined; w.settle(r); return true; }
+}
+const liveRunners = new Map<string, (cmd: string) => Promise<{ ok: true } | { ok: false; error: string }>>();
+export const framedLive = (ext: string): boolean => liveRunners.has(ext);
+export async function runFramedCommand(ext: string, cmd: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const run = liveRunners.get(ext);
+  return run ? run(cmd) : { ok: false, error: "Open its page first: this command runs while the page is open." };
+}
+
+/** What the page said went wrong, attributed to it (text only, control characters and bidi marks dropped); the shell never takes it as a status. */
+const plainCommandError = (name: string, raw: string | undefined): string => {
+  const t = (raw ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim();
+  return t ? `${name} says: ${t}`.slice(0, 240) : `${name} could not do that.`;
+};
+
 /** Mounts one page of a framed extension into `props.root` (the closed root the shell made for the route). */
 export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[], routePath: string, props: MountProps): Disposable {
   const root = props.root, doc = root.ownerDocument;
@@ -151,11 +179,30 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
 
   const stop = (reason: string | undefined) => {
     if (done) return; done = true; removeEventListener("resize", fit);
+    if (liveRunners.get(ext.id) === runner) liveRunners.delete(ext.id);
+    slot.abandon(undefined, { ok: false, error: ext.name + " was closed." });
     releaseFrame(ext.id, !!reason);
     if (reason) d.audit?.(ext.id, routePath, "denied", "frame killed: " + reason);
     chan()?.close();
     iframe.remove();
     if (reason) say(plainFrameText(ext.name, reason), reason);
+  };
+  // commands: one at a time; the answer must carry the id the shell chose; silence is counted and ends the frame (the unsolicited and the late are refused)
+  const slot = new CommandSlot();
+  let silences = 0;
+  const runner = async (cmd: string): Promise<CmdResult> => {
+    if (done || !mounted || !(ext.commands ?? []).includes(cmd)) return { ok: false, error: "Open its page first: this command runs while the page is open." };
+    if (slot.busy) return { ok: false, error: "It is still running the last command. Try again in a moment." };
+    const out = await gate.run(true, 0, () => new Promise<CmdResult>((settle) => {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      const id = slot.begin((r) => { clearTimeout(t); settle(r); });
+      if (id === null) { settle({ ok: false, error: "It is still running the last command. Try again in a moment." }); return; }
+      t = setTimeout(() => { if (!slot.abandon(id, { ok: false, error: ext.name + " did not answer in time." })) return; d.audit?.(ext.id, routePath, "denied", "command " + cmd.slice(0, 64) + ": did not respond in time"); if (++silences >= LIMITS.commandSilences) chan()?.kill("did not respond to commands"); }, LIMITS.commandMs);
+      chan()?.send("command", { id, cmd });
+    }));
+    const res: CmdResult = out.ok ? out.value : { ok: false, error: out.error.startsWith("too many") ? "It is busy. Try again in a moment." : "Slow down: " + out.error };
+    d.audit?.(ext.id, routePath, "ran", "command " + cmd.slice(0, 64) + (res.ok ? "" : ": " + res.error.slice(0, 120)));
+    return res;
   };
   const reply = (t: string, body: Record<string, unknown>) => chan()?.send(t, body);
 
@@ -192,11 +239,11 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   const handle = (m: FromFrame) => {
     switch (m.t) {
       case "hello":
-        void bundleOf(d, { bundle: ext.entry } as never).then((buf) => { if (done) return; const copy = buf.slice(0); chan()?.send("load", { bytes: copy, ids: routes, kind: "page" }, [copy]); }, (e) => { if (!done) { say(plainFrameText(ext.name, ""), String(e?.message ?? e)); stop(undefined); } });
+        void bundleOf(d, { bundle: ext.entry } as never).then((buf) => { if (done) return; const copy = buf.slice(0); chan()?.send("load", { bytes: copy, ids: routes, commands: ext.commands ?? [], kind: "page" }, [copy]); }, (e) => { if (!done) { say(plainFrameText(ext.name, ""), String(e?.message ?? e)); stop(undefined); } });
         break;
       case "ready":
         if (!m.types.includes(routePath)) { say(plainFrameText(ext.name, "did not register"), `did not register ${routePath}`); stop(undefined); break; }
-        if (!mounted) { mounted = true; chan()?.send("mount", { typeId: routePath, props: { route: { path: props.route.path, params: props.route.params, query: props.route.query.toString() }, theme: { mode: (props.theme as { mode?: string } | undefined)?.mode === "dark" ? "dark" : "light" } } }); chan()?.expectRendered(); }
+        if (!mounted) { mounted = true; if (ext.commands?.length) liveRunners.set(ext.id, runner); chan()?.send("mount", { typeId: routePath, props: { route: { path: props.route.path, params: props.route.params, query: props.route.query.toString() }, theme: { mode: (props.theme as { mode?: string } | undefined)?.mode === "dark" ? "dark" : "light" } } }); chan()?.expectRendered(); }
         break;
       case "rendered": iframe.style.opacity = ""; break;
       case "report": if (m.state === "error") say(plainFrameText(ext.name, m.message ?? ""), m.message ?? "the page failed to draw"); break;
@@ -205,6 +252,9 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
         void gate.run(m.op === "put" || m.op === "delete", storageBytes(m), () => storageCall(d, ext.id, m, true)).then((o) => reply("storage.reply", o.ok ? { id: m.id, ok: true, value: o.value } : { id: m.id, ok: false, error: o.error }), (err) => reply("storage.reply", { id: m.id, ok: false, error: String(err?.message ?? err).slice(0, 200) }));
         break;
       case "api": void apiCall(m); break;
+      case "command.done":
+        if (!slot.answer(m.id, m.ok ? { ok: true } : { ok: false, error: plainCommandError(ext.name, m.error) })) chan()?.kill("unsolicited command reply"); else silences = 0;
+        break;
       case "exported": chan()?.kill("unsolicited export"); break; // a page asks for no export
       default: break; // heartbeat is handled by the channel; events, state and links mean nothing to a page and are dropped
     }

@@ -14,7 +14,7 @@ export interface SandboxDeps {
   headers(): Record<string, string>;
   fetchImpl: typeof fetch;
   frameUrl: string;
-  audit?(extension: string, id: string, event: "registered" | "denied", detail?: string): void;
+  audit?(extension: string, id: string, event: "registered" | "denied" | "ran", detail?: string): void;
   /** Ask the person before a link a pack asked for is opened (shows the full URL). Without it links are refused. */
   confirmLink?(url: string, pack: string): Promise<boolean>;
   maxFrames?: number;

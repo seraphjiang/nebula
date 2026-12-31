@@ -14,6 +14,7 @@ import { httpLogin } from "../harness/auth.mjs";
 import { root } from "../harness/env.mjs";
 import { captureRoots } from "../e2e/lib.mjs";
 import { checkA11y, axePath } from "../harness/a11y.mjs";
+import { openPalette } from "../harness/palette.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /Content Security Policy|Content-Security-Policy|Refused to|Unsafe attempt|Blocked a frame|sandbox|example\.invalid|ERR_BLOCKED|ERR_FAILED|ERR_NAME_NOT_RESOLVED|frame page/i] } });
 
@@ -249,6 +250,54 @@ test("X25.p28-1/4: at 390 the bar wraps instead of cutting its text, names the e
     const cut = await bar.evaluate((e) => [...e.children].filter((c) => c.scrollWidth > c.clientWidth + 1 || getComputedStyle(c).textOverflow === "ellipsis").map((c) => c.className));
     expect(cut).toEqual([]);
     expect(await bar.evaluate((e) => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+// G3.1 slice 2: a framed page may declare commands. The shell owns them (id and title from the manifest, marked third-party); the page's code runs only
+// while the page is open, one at a time, and the page can say yes or no and nothing else.
+const runCmd = async (page, title) => { await openPalette(page); await page.keyboard.type(title); await page.keyboard.press("Enter"); };
+test("G3.1 slice 2: a framed page's command runs in the frame while the page is open; a failure is attributed, plain, and cannot forge the shell's words; an undeclared command is refused", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    const [f] = await frameOf(page);
+    const out = f.getByTestId("cmd-out");
+    await expect(out).toContainText("undeclared=refused", { timeout: 20000 }); // registerCommand of an id the manifest never declared throws
+    await openPalette(page); await page.keyboard.type("Framed ok");
+    await expect(page.getByTestId("palette").getByText("Framed ok (third-party)")).toBeVisible({ timeout: 10000 }); // the shell's own marker, on the command
+    await page.keyboard.press("Enter");
+    await expect(out).toContainText("ran=1", { timeout: 10000 });
+    await runCmd(page, "Framed fail");
+    const toast = page.locator(".nb-toast").filter({ hasText: /says: nope/ });
+    await expect(toast).toBeVisible({ timeout: 10000 });
+    await expect(toast).toContainText("Sandboxed page with commands (test fixture) says:"); // attributed to the page
+    expect(await toast.textContent()).not.toMatch(/[\u0007\u202e]/); // control and bidi characters are dropped
+    expect(sandboxFrames(page).length, "a failing command does not stop the frame").toBe(1);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("G3.1 slice 2: a command that never answers is cut off after its deadline in plain words; a command of a page that is not open says so and does not run", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-commands")] });
+  try {
+    await approve(b, "acme.page-sbx-commands", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-commands");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("cmd-out")).toContainText("ran=0", { timeout: 20000 });
+    await runCmd(page, "Framed hang");
+    await expect(page.locator(".nb-toast").filter({ hasText: /did not answer in time/ })).toBeVisible({ timeout: 20000 });
+    expect(sandboxFrames(page).length, "one silence is not a reason to stop the frame").toBe(1);
+    // away from the page: the frame is gone, so the command is not on offer and running it by id is refused with the reason
+    await page.goto(b.srv.url + "/");
+    await page.waitForSelector("html[data-ready]");
+    await openPalette(page);
+    await page.keyboard.type("Framed ok");
+    await expect(page.getByTestId("palette").getByText("Framed ok (third-party)")).toBeVisible({ timeout: 10000 });
+    await page.keyboard.press("Enter"); // the palette lists it (as every extension command) and running it says why it cannot run
+    const gone = page.locator(".nb-toast").filter({ hasText: /Open its page first/ });
+    await expect(gone).toBeVisible({ timeout: 10000 });
     await context.close();
   } finally { await b.srv.stop(); }
 });
