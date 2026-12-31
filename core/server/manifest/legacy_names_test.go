@@ -99,7 +99,7 @@ func TestScanRecordsEveryDrop(t *testing.T) {
 	got := map[string]bool{}
 	for _, d := range cat.Dropped() {
 		got[d.ID] = true
-		if d.Reason == "" || d.Dir == "" || !d.Local {
+		if d.Reason == "" || d.Dir == "" || !d.Local || d.Category == "" {
 			t.Errorf("incomplete record %+v", d)
 		}
 	}

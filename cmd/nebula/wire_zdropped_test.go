@@ -158,3 +158,43 @@ func TestNoticeExtIDKeepsToWhatAVariableAccepts(t *testing.T) {
 		t.Errorf("%d", len(g))
 	}
 }
+
+// R173-02: the same broken directory scanned again and again is one notice key; a different problem, version or id is another.
+func TestDropKeyIsStableAcrossScansAndDistinguishesDrops(t *testing.T) {
+	dir := t.TempDir()
+	d := filepath.Join(dir, "multi")
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, manifest.FileName), []byte(`{"id":"acme.multi","name":5,"version":3,"engines":7,"web":{"entry":1},"contributes":{"nav":5},"permissions":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]bool{}
+	for i := 0; i < 40; i++ {
+		cat, _ := manifest.Scan(dir)
+		for _, x := range cat.Dropped() {
+			keys[dropKey(x)] = true
+		}
+	}
+	if len(keys) != 1 {
+		t.Errorf("%d keys for one broken directory", len(keys))
+	}
+	base := manifest.Dropped{ID: "acme.x", Version: "1.0.0", Category: "name", Dir: "/a/b"}
+	for name, other := range map[string]manifest.Dropped{
+		"id": {ID: "acme.y", Version: "1.0.0", Category: "name", Dir: "/a/b"}, "version": {ID: "acme.x", Version: "1.1.0", Category: "name", Dir: "/a/b"},
+		"category": {ID: "acme.x", Version: "1.0.0", Category: "title", Dir: "/a/b"}, "directory when there is no id": {Category: "name", Dir: "/a/c"},
+	} {
+		if dropKey(other) == dropKey(base) && name != "directory when there is no id" {
+			t.Errorf("a different %s is the same key", name)
+		}
+	}
+	if dropKey(manifest.Dropped{Category: "schema", Dir: "/x/one"}) == dropKey(manifest.Dropped{Category: "schema", Dir: "/x/two"}) {
+		t.Error("two unreadable directories are one key")
+	}
+	same := base
+	same.Reason = "other words"
+	same.Dir = "/elsewhere"
+	if dropKey(same) != dropKey(base) {
+		t.Error("the reason text or the path changed the key of a drop with an id")
+	}
+}

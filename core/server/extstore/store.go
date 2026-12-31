@@ -337,7 +337,7 @@ func (s *Service) logf(msg string, args ...any) {
 // (R172-01, R172-03) and the log has the reason. The extension id is the one the store knows, never text from the package.
 func (s *Service) notLoaded(tn, id, dir string, err error) {
 	if s.cfg.Catalog != nil {
-		s.cfg.Catalog.RecordDrop(manifest.Dropped{ID: id, Dir: dir, Reason: err.Error(), Version: filepath.Base(dir), Tenants: []string{tn}})
+		s.cfg.Catalog.RecordDrop(manifest.Dropped{ID: id, Dir: dir, Reason: err.Error(), Version: filepath.Base(dir), Category: manifest.DropCategory(err), Tenants: []string{tn}})
 	}
 }
 
@@ -345,6 +345,12 @@ func (s *Service) notLoaded(tn, id, dir string, err error) {
 // checked), and re-extracts when the directory is missing or differs. A version the store cannot vouch for is never
 // loaded. Installs made before package storage existed have no stored copy; their directory is used as is.
 func (s *Service) ensure(ctx context.Context, id, version, digest, dir string) error {
+	return s.ensureAs(ctx, id, version, digest, dir, false)
+}
+
+// ensureAs is ensure; strict reads the package as an install does (the name rules too). Approving a staged version is a new install decision (R173-04), so
+// it is strict; restore and rollback return to what was already installed and are lenient (R172-01).
+func (s *Service) ensureAs(ctx context.Context, id, version, digest, dir string, strict bool) error {
 	b, _, err := s.pkgs.Get(ctx, id, version, digest)
 	if errors.Is(err, extsrc.ErrNotFound) {
 		if _, serr := os.Stat(dir); serr == nil {
@@ -355,7 +361,11 @@ func (s *Service) ensure(ctx context.Context, id, version, digest, dir string) e
 	if err != nil {
 		return err
 	}
-	pk, err := pkg.ReadInstalled(b, s.cfg.Limits) // R172-01: a package already installed is read the way a restart reads it
+	read := pkg.ReadInstalled // R172-01: a package already installed is read the way a restart reads it
+	if strict {
+		read = pkg.Read
+	}
+	pk, err := read(b, s.cfg.Limits)
 	if err != nil {
 		return err
 	}
@@ -1357,11 +1367,12 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 			return apierr.Validation("the update needs new permissions that were not granted: "+strings.Join(still, ", "), "List them in grantPermissions to approve.")
 		}
 		// R172-01: the checks fail closed. A manifest that cannot be read is a refusal, never a reason to skip the checks.
-		eerr := s.ensure(ctx, id, pend.version, pend.digest, pend.dir) // the run cache may have been cleared: the stored package is the source
+		// R173-04: approval is a new install decision, so a staged version is held to today's rules (strict); only restore and rollback read leniently
+		eerr := s.ensureAs(ctx, id, pend.version, pend.digest, pend.dir, true) // the run cache may have been cleared: the stored package is the source
 		var pm *manifest.Manifest
 		var merr error = eerr
 		if eerr == nil {
-			pm, merr = manifest.LoadLenient(pend.dir)
+			pm, merr = manifest.Load(pend.dir)
 		}
 		if merr != nil {
 			s.logf("update approval refused: the staged version cannot be loaded", "tenant", p.TenantID, "id", id, "version", pend.version, "err", merr.Error())

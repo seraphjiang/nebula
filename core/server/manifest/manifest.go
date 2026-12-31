@@ -472,8 +472,31 @@ type Catalog struct {
 // is nothing missing to tell anyone. Version distinguishes two different drops of one id.
 type Dropped struct {
 	ID, Dir, Reason, Version string
+	Category                 string // a fixed word for the kind of problem (DropCategory): the stable part of a notice key, which the reason text is not
 	Tenants                  []string
 	Local, Duplicate         bool
+}
+
+// DropCategory names the kind of problem in err with a fixed word: schema (the JSON or the schema), name, title, route, package or manifest. Error texts
+// are not stable (the schema validator lists its findings in map order), so a notice key is built from the category, never the text (R173-02).
+func DropCategory(err error) string {
+	if err == nil {
+		return "manifest"
+	}
+	m := err.Error()
+	switch {
+	case strings.Contains(m, "jsonschema validation failed") || strings.Contains(m, "not valid JSON") || strings.Contains(m, "manifest schema"):
+		return "schema"
+	case strings.Contains(m, "name:"):
+		return "name"
+	case strings.Contains(m, ".title"):
+		return "title"
+	case strings.Contains(m, ".route") || strings.Contains(m, "/pages"):
+		return "route"
+	case strings.Contains(m, "package") || strings.Contains(m, "digest") || strings.Contains(m, "hash list") || strings.Contains(m, "archive"):
+		return "package"
+	}
+	return "manifest"
 }
 
 // RecordDrop adds a drop found outside Scan (the extension store failing to restore a version) and calls the drop handler, if one is set.
@@ -550,12 +573,12 @@ func Scan(dir string) (*Catalog, []error) {
 				continue
 			}
 			errs = append(errs, fmt.Errorf("%s: %w", p, err))
-			c.dropped = append(c.dropped, Dropped{ID: rawID(p), Dir: p, Reason: err.Error(), Local: true})
+			c.dropped = append(c.dropped, Dropped{ID: rawID(p), Dir: p, Reason: err.Error(), Category: DropCategory(err), Local: true})
 			continue
 		}
 		if prev, dup := c.entries[m.ID]; dup {
 			errs = append(errs, fmt.Errorf("%s: duplicate extension id %s (already at %s)", p, m.ID, prev.Dir))
-			c.dropped = append(c.dropped, Dropped{ID: m.ID, Dir: p, Reason: "duplicate extension id", Duplicate: true, Local: true})
+			c.dropped = append(c.dropped, Dropped{ID: m.ID, Dir: p, Reason: "duplicate extension id", Category: "duplicate", Duplicate: true, Local: true})
 			continue
 		}
 		c.entries[m.ID] = &Entry{Manifest: m, Dir: p, Rev: m.Version}
@@ -577,7 +600,7 @@ func Scan(dir string) (*Catalog, []error) {
 		}
 		if err := e.Manifest.validateFramePage(); err != nil {
 			errs = append(errs, fmt.Errorf("%s: manifest invalid: %w", e.Dir, err))
-			c.dropped = append(c.dropped, Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Version: e.Rev, Local: true})
+			c.dropped = append(c.dropped, Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Category: DropCategory(err), Version: e.Rev, Local: true})
 			delete(c.entries, id)
 		}
 	}
@@ -635,7 +658,7 @@ func (c *Catalog) revalidateLocked() []Dropped {
 	for id, e := range c.entries {
 		if !IsReservedID(id) {
 			if err := e.Manifest.validateFramePage(); err != nil {
-				gone = append(gone, Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Version: e.Rev, Local: true})
+				gone = append(gone, Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Category: DropCategory(err), Version: e.Rev, Local: true})
 				delete(c.entries, id)
 			}
 		}
@@ -643,7 +666,7 @@ func (c *Catalog) revalidateLocked() []Dropped {
 	for key, e := range c.content {
 		if id := e.Manifest.ID; !IsReservedID(id) {
 			if err := e.Manifest.validateFramePage(); err != nil {
-				d := Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Version: e.Rev}
+				d := Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Category: DropCategory(err), Version: e.Rev}
 				delete(c.content, key)
 				for tn, m := range c.tenants {
 					if m[id] == e.Rev {
@@ -1177,12 +1200,20 @@ func frameCommandProblems(cmds []struct {
 		if !frameNavID.MatchString(c.ID) || seen[c.ID] {
 			return fmt.Errorf("contributes.commands[%d].id %q: use a unique lowercase id of up to 64 characters", i, truncate(c.ID, 60))
 		}
+		// R173-01: the shell registers a framed command as <extension>/<command>, and a slash is outside this charset; the first-party prefixes are
+		// refused so a framed command can never read as, or be mistaken for, one of the shell's or a first-party extension's own
+		if low := strings.ToLower(c.ID); strings.HasPrefix(low, "nebula.") || strings.HasPrefix(low, "core.") || low == "nebula" || low == "core" {
+			return fmt.Errorf("contributes.commands[%d].id %q: ids starting with nebula. or core. belong to first-party commands", i, truncate(c.ID, 60))
+		}
 		seen[c.ID] = true
 		if err := ValidFrameTitle(c.Title); err != nil {
 			return fmt.Errorf("contributes.commands[%d].title: %v", i, err)
 		}
 		if err := TitleClaimsAuthority(c.Title); err != nil {
 			return fmt.Errorf("contributes.commands[%d].title: %v", i, err)
+		}
+		if DestructiveCommandTitle(c.Title) {
+			return fmt.Errorf("contributes.commands[%d].title: a framed page may not word a command as a deletion or reset (delete, remove, erase, wipe, purge, drop, destroy, truncate, revoke, reset, uninstall, disable, clear, shutdown, format, overwrite)", i)
 		}
 		if ReservedNavTitle(c.Title) || titleSkeleton(c.Title) == "" {
 			return fmt.Errorf("contributes.commands[%d].title: it must not read as the name of a first-party page, or be blank", i)

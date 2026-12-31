@@ -71,7 +71,8 @@ func TitleClaimsAuthority(title string) error {
 	return nil
 }
 
-func claimsBrand(text string, words, phrases []string) bool {
+// skeletonTokens splits text into its words (letters, digits and their marks) and gives each one's confusable skeleton; empty ones are left out.
+func skeletonTokens(text string) []string {
 	var toks []string
 	for _, tok := range strings.FieldsFunc(text, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me)
@@ -80,6 +81,11 @@ func claimsBrand(text string, words, phrases []string) bool {
 			toks = append(toks, k)
 		}
 	}
+	return toks
+}
+
+func claimsBrand(text string, words, phrases []string) bool {
+	toks := skeletonTokens(text)
 	targets := map[string]bool{}
 	for _, w := range words {
 		targets[titleSkeleton(w)] = true
@@ -101,6 +107,17 @@ func claimsBrand(text string, words, phrases []string) bool {
 			joined += toks[j]
 			if targets[joined] {
 				return true
+			}
+			// R173-05: a split word with one letter wrong ("Neb ulo", "N e b u l o") is a near miss of the joined pieces, not only of a single word
+			if j > i && !honestNearWords[joined] {
+				for _, w := range words {
+					if wk := titleSkeleton(w); len(wk) >= 6 && joined != wk && editDistanceAtMostOne(joined, wk) {
+						return true
+					}
+				}
+			}
+			if len(joined) > 14 {
+				break
 			}
 		}
 		// one letter wrong, added or missing in a six-letter or longer word (Verifed, Trvsted, Nebulo, Officiak, Trustd), unless the token is one of the
@@ -312,6 +329,8 @@ var capitalConfusable = map[rune]rune{'Η': 'h', 'Μ': 'm', 'Ν': 'n', 'Ο': 'o'
 
 // titleSkeleton is what a title looks like with no case, accents, spacing, punctuation or look-alike letters: two titles with the same skeleton read
 // as the same name.
+func isInWordMark(r rune) bool { return strings.ContainsRune("._'&,-", r) }
+
 func titleSkeleton(title string) string { return skeletonOf(title, false) }
 
 // skeletonOf is titleSkeleton; with keepMarks a . _ ' & or , that sits between two letters or digits stays as a '.' so "Sett.ngs" is one edit from "Settings"
@@ -321,9 +340,21 @@ func skeletonOf(title string, keepMarks bool) string {
 	rs := []rune(norm.NFKD.String(latinLigatures.Replace(norm.NFKC.String(title))))
 	alnum := func(i int) bool { return i >= 0 && i < len(rs) && (unicode.IsLetter(rs[i]) || unicode.IsDigit(rs[i])) }
 	for i, r := range rs {
-		if keepMarks && strings.ContainsRune("._'&,-", r) && alnum(i-1) && alnum(i+1) {
-			b.WriteByte('.')
-			continue
+		if keepMarks && isInWordMark(r) {
+			// a run of marks ("Sett--ngs") counts as one when letters or digits sit on both sides of it (R173-05)
+			j, k := i-1, i+1
+			for j >= 0 && isInWordMark(rs[j]) {
+				j--
+			}
+			for k < len(rs) && isInWordMark(rs[k]) {
+				k++
+			}
+			if alnum(j) && alnum(k) {
+				if s := b.String(); !strings.HasSuffix(s, ".") {
+					b.WriteByte('.')
+				}
+				continue
+			}
 		}
 		if c, ok := capitalConfusable[r]; ok { // a capital that looks like a Latin capital reads as that letter whatever its lower case form looks like (Greek Eta is H)
 			r = c
@@ -349,3 +380,36 @@ func skeletonOf(title string, keepMarks bool) string {
 var latinLigatures = strings.NewReplacer("ß", "ss", "ẞ", "ss", "æ", "ae", "Æ", "ae", "œ", "oe", "Œ", "oe")
 
 var skeletonPairs = strings.NewReplacer("rn", "m", "vv", "w", "cl", "d")
+
+// destructiveVerbs are what a command whose title starts or contains one of them does to someone's data. A framed command is run from the palette (and by
+// the agent) with the person's own authority, so a third party page may not word one as a deletion (R173-05): the title would be trusted by its wording
+// alone. Each entry gives the forms to match (the verb, its third person, its past and its -ing form).
+var destructiveVerbs = [][]string{
+	{"delete", "deletes", "deleted", "deleting"}, {"remove", "removes", "removed", "removing"}, {"erase", "erases", "erased", "erasing"},
+	{"wipe", "wipes", "wiped", "wiping"}, {"purge", "purges", "purged", "purging"}, {"drop", "drops", "dropped", "dropping"},
+	{"destroy", "destroys", "destroyed", "destroying"}, {"truncate", "truncates", "truncated", "truncating"}, {"revoke", "revokes", "revoked", "revoking"},
+	{"reset", "resets", "resetting"}, {"uninstall", "uninstalls", "uninstalled", "uninstalling"}, {"disable", "disables", "disabled", "disabling"},
+	{"clear", "clears", "cleared", "clearing"}, {"shutdown", "shutdowns"}, {"format", "formats", "formatted", "formatting"}, {"overwrite", "overwrites", "overwriting"},
+}
+
+// DestructiveCommandTitle reports whether the title of a framed command is worded as a destructive action: a word of it, or a few adjacent pieces joined
+// ("De lete"), is a form of one of the verbs above.
+func DestructiveCommandTitle(title string) bool {
+	forms := map[string]bool{}
+	for _, v := range destructiveVerbs {
+		for _, f := range v {
+			forms[titleSkeleton(f)] = true
+		}
+	}
+	toks := skeletonTokens(title)
+	for i := range toks {
+		joined := ""
+		for j := i; j < len(toks) && j < i+6; j++ {
+			joined += toks[j]
+			if forms[joined] {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -115,10 +115,12 @@ func TestRollbackFailsClosedWhenThePreviousManifestNoLongerPasses(t *testing.T) 
 }
 
 // legacyArchive builds a package by hand whose manifest name the install rules refuse today (pkg.Pack uses the install reader).
-func legacyArchive(t *testing.T, name string) []byte {
+func legacyArchive(t *testing.T, name string) []byte { return legacyArchiveV(t, name, "1.0.0") }
+
+func legacyArchiveV(t *testing.T, name, version string) []byte {
 	t.Helper()
 	files := map[string]string{
-		"nebula.json":  strings.Replace(manifestJSON(ext, "1.0.0", []string{"kv"}), `"name":"Hello"`, `"name":"`+name+`"`, 1),
+		"nebula.json":  strings.Replace(manifestJSON(ext, version, []string{"kv"}), `"name":"Hello"`, `"name":"`+name+`"`, 1),
 		"web/index.js": "export default {}",
 	}
 	hl := map[string]map[string]any{}
@@ -186,8 +188,56 @@ func TestPublishFailureIsRecordedForTheWorkspace(t *testing.T) {
 		t.Fatalf("dropped %+v", d)
 	}
 	for _, x := range d {
-		if x.ID != ext || len(x.Tenants) != 1 || x.Tenants[0] != "A" || x.Local || x.Reason == "" {
+		if x.ID != ext || len(x.Tenants) != 1 || x.Tenants[0] != "A" || x.Local || x.Reason == "" || x.Category == "" {
 			t.Errorf("%+v", x)
 		}
+	}
+}
+
+// R173-04: approving a staged version is a new install decision. A package staged under an older rule whose name the rules now refuse is not activated
+// (it reads strictly), while restoring or rolling back to a version that was already active still reads it leniently.
+func TestApprovalReadsTheStagedVersionStrictly(t *testing.T) {
+	h := newHarness(t)
+	h.pub.release("1.0.0", []string{"kv"}, &h.key)
+	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}})
+	h.pub.release("1.1.0", []string{"kv"}, &h.key)
+	if r := h.do("POST", "/v1/extensions/"+ext+"/update", "adm-a", map[string]any{}); r.Status != 200 {
+		t.Fatal(r.Raw)
+	}
+	// the staged bytes are swapped for a package that an older word list let in (the install reader cannot build one today)
+	arc := legacyArchiveV(t, "Certified Tools", "1.1.0")
+	ref, err := h.svc.pkgs.Put(context.Background(), ext, "1.1.0", arc, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.db.Exec(`UPDATE versions SET digest = ?, dir = ? WHERE tenant = 'A' AND ext_id = ? AND status = 'pending'`, ref.Digest, filepath.Join(h.dbDir, "store", ext, "1.1.0-"+ref.Digest[:12]), ext); err != nil {
+		t.Fatal(err)
+	}
+	h.wantErr(h.do("POST", "/v1/extensions/"+ext+"/update/approve", "adm-a", map[string]any{"version": "1.1.0"}), 409, "version_unavailable")
+	if te, _, _ := h.st.GetExt(adminCtx("A", "x"), ext); te.Version != "1.0.0" {
+		t.Fatalf("a refused name became active: %s", te.Version)
+	}
+}
+
+// R172-01, R173-04: going back to a version that was already active reads it leniently, so a name refused today does not trap the tenant on the newer one.
+func TestRollbackReadsThePreviousVersionLeniently(t *testing.T) {
+	h := newHarness(t)
+	h.pub.release("1.0.0", []string{"kv"}, &h.key)
+	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}})
+	h.pub.release("1.1.0", []string{"kv"}, &h.key)
+	h.do("POST", "/v1/extensions/"+ext+"/update", "adm-a", map[string]any{})
+	if r := h.do("POST", "/v1/extensions/"+ext+"/update/approve", "adm-a", map[string]any{"version": "1.1.0"}); r.Status != 200 {
+		t.Fatal(r.Raw)
+	}
+	arc := legacyArchiveV(t, "Certified Tools", "1.0.0")
+	ref, err := h.svc.pkgs.Put(context.Background(), ext, "1.0.0", arc, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.db.Exec(`UPDATE versions SET digest = ?, dir = ? WHERE tenant = 'A' AND ext_id = ? AND status = 'previous'`, ref.Digest, filepath.Join(h.dbDir, "store", ext, "1.0.0-"+ref.Digest[:12]), ext); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.do("POST", "/v1/extensions/"+ext+"/rollback", "adm-a", nil); r.Status != 200 {
+		t.Fatalf("rollback to what was installed: %s", r.Raw)
 	}
 }

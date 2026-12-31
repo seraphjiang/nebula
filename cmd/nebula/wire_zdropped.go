@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -106,8 +107,7 @@ func (r *dropNotices) raise(ctx context.Context, d manifest.Dropped) {
 		}
 	}
 	id := noticeExtID(d.ID)
-	sum := sha256.Sum256([]byte(d.Version + "\x00" + d.Reason))
-	suffix := hex.EncodeToString(sum[:4]) // a different drop of the same id is a different notice (R172-03)
+	suffix := dropKey(d) // a different drop of the same id is a different notice (R172-03), the same drop after a restart is the same one (R173-02)
 	tns := d.Tenants
 	if d.Local {
 		tns = r.tenants(ctx)
@@ -118,6 +118,17 @@ func (r *dropNotices) raise(ctx context.Context, d manifest.Dropped) {
 		}
 		r.notice(ctx, tn, "ext-dropped:"+tn+":"+id+":"+suffix, map[string]any{"extension": id, "link": "/admin/extensions"})
 	}
+}
+
+// dropKey is the stable part of a notice key: the extension id, the version, the fixed category of the problem and, when the manifest had no readable id,
+// the directory's own name (which is only hashed, never shown). The reason text is not in it: the schema validator words one problem several ways.
+func dropKey(d manifest.Dropped) string {
+	where := ""
+	if d.ID == "" {
+		where = filepath.Base(d.Dir)
+	}
+	sum := sha256.Sum256([]byte(d.ID + "\x00" + d.Version + "\x00" + d.Category + "\x00" + where))
+	return hex.EncodeToString(sum[:4])
 }
 
 // noticeExtID keeps an extension id to what a notice variable accepts; no id (a manifest that could not be read) is a fixed phrase, never a directory name.
