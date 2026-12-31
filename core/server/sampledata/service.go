@@ -254,6 +254,11 @@ func (s *Service) connFor(ctx context.Context, r *datasource.Resolved, writeID s
 	if err != nil {
 		return base, apierr.Validation(err.Error(), "Pick an OpenSearch, ClickHouse or Prometheus datasource that is reachable for Nebula.")
 	}
+	if base.Precheck != nil { // the operator gates of the server's own AWS identity, before any request is built
+		if err := base.Precheck(ctx); err != nil {
+			return base, apierr.Validation(err.Error(), "")
+		}
+	}
 	if writeID == "" || writeID == r.ID {
 		return base, nil
 	}
@@ -264,6 +269,11 @@ func (s *Service) connFor(ctx context.Context, r *datasource.Resolved, writeID s
 	wc, err := sampledata.ConnFromDatasource(w.Type, w.Config, w.Secrets)
 	if err != nil {
 		return base, apierr.Validation("write datasource: "+err.Error(), "")
+	}
+	if wc.Precheck != nil {
+		if err := wc.Precheck(ctx); err != nil {
+			return base, apierr.Validation("write datasource: "+err.Error(), "")
+		}
 	}
 	if w.Type != r.Type || !sampledata.SameEndpoint(base, wc) {
 		return base, apierr.New(http.StatusUnprocessableEntity, "write_datasource_mismatch",

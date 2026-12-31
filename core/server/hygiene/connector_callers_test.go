@@ -29,6 +29,7 @@ var connectorAllowlist = map[string]string{
 	"core/server/datasource/exttypes.go":  "registers datasource types contributed by extension manifests into the registry; runs no query",
 	"cmd/nebula/wire_vault.go":            "builds the datasource service with connector.Default and registers manifest types; runs no query",
 	"cmd/nebula/wire_connectors.go":       "blank imports that register the built in connectors in init(); calls nothing",
+	"core/sampledata/conn.go":             "signs sample data writes with the opensearch connector's own signer and operator gates (WriteAuth, X50.1) instead of a second copy; runs no query",
 	"core/server/extsrc/s3settings.go":    "extension package store settings reuse the s3 connector's config type; not a data query",
 	"core/server/extsrc/s3client.go":      "the extension package store signs its own requests with the s3 connector's client; not a data query",
 	"core/server/extsrc/s3fake/s3fake.go": "test server for the package store, imports the s3 signing helpers; not a data query",

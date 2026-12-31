@@ -25,7 +25,14 @@ const (
 	hardMaxRows    = 100000
 )
 
-func init() { connector.Register(New(Options{})) }
+// std is the connector registered in production; other callers that sign for a datasource (the sample data writer) use it, so there is one
+// credential cache and one set of rules.
+var std = New(Options{})
+
+func init() { connector.Register(std) }
+
+// Default is the connector registered with the server.
+func Default() *Connector { return std }
 
 // Options are code-level knobs, not part of the stored config.
 type Options struct {
@@ -196,22 +203,9 @@ func (s *session) call(ctx context.Context, method, path string, params url.Valu
 	case "apiKey":
 		req.Header.Set("Authorization", "ApiKey "+s.sec.APIKey)
 	case "sigv4":
-		cr := awsCreds{s.sec.AWSAccessKeyID, s.sec.AWSSecretAccessKey, s.sec.AWSSessionToken}
-		if s.env {
-			// the host is checked again here, on the URL that is about to be sent, before a credential is read: a request that fails it carries none
-			if err := checkEnvironmentUse(ctx, s.cfg); err != nil {
-				return err
-			}
-			svc := s.cfg.Service
-			if err := environmentEndpointOK(req.URL, s.cfg.Region, svc, netguard.Platform().AWSEnvironmentHosts); err != nil { // the URL that is really sent
-				return err
-			}
-			var err error
-			if cr, err = s.conn.creds.get(ctx, s.conn.opt.AWS, s.cfg.Region); err != nil {
-				return err
-			}
+		if err := s.sign(ctx, req, payload); err != nil {
+			return err
 		}
-		signV4(req, payload, s.cfg.Service, s.cfg.Region, cr, s.now())
 	}
 	resp, err := cx.Do(s.client, req, s.cfg.MaxResponseBytes)
 	if err != nil {
@@ -224,6 +218,26 @@ func (s *session) call(ctx context.Context, method, path string, params url.Valu
 		return nil
 	}
 	return cx.DecodeJSON(resp.Body, out)
+}
+
+// sign adds the SigV4 signature, after the gates for the server's own identity (the operator switch, the workspace, the role's label and the host
+// of the URL that is really sent) have been applied again and before any credential is read.
+func (s *session) sign(ctx context.Context, req *http.Request, payload []byte) error {
+	cr := awsCreds{s.sec.AWSAccessKeyID, s.sec.AWSSecretAccessKey, s.sec.AWSSessionToken}
+	if s.env {
+		if err := checkEnvironmentUse(ctx, s.cfg); err != nil {
+			return err
+		}
+		if err := environmentEndpointOK(req.URL, s.cfg.Region, s.cfg.Service, netguard.Platform().AWSEnvironmentHosts); err != nil {
+			return err
+		}
+		var err error
+		if cr, err = s.conn.creds.get(ctx, s.conn.opt.AWS, s.cfg.Region); err != nil {
+			return err
+		}
+	}
+	signV4(req, payload, s.cfg.Service, s.cfg.Region, cr, s.now())
+	return nil
 }
 
 // aoss is true for an OpenSearch Serverless collection (SigV4 service aoss).
