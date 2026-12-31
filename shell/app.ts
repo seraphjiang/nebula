@@ -385,7 +385,7 @@ const whenHolds = (src: unknown): boolean => (src === undefined ? true : whenMod
 const manifestCmdWhen = new Map<string, unknown>(); // "<extension>/<command id>" -> the `when` the manifest declared
 for (const e of boot.extensions) for (const c of ((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands ?? []) as { id?: string; when?: unknown }[]) if (c && typeof c.id === "string" && "when" in c) manifestCmdWhen.set(e.id + "/" + c.id, c.when);
 const manifestTopbar = boot.extensions.flatMap((e) => (e.manifest?.contributes?.topbar ?? []).map((t) => ({ ...t, ext: e.id })));
-if (manifestNav.some((n) => "when" in n) || manifestTopbar.some((t) => "when" in t) || manifestCmdWhen.size) void import("./when-holds").then((m) => { whenMod = m; renderNav(); renderTopbarExt(); });
+if (manifestNav.some((n) => "when" in n) || manifestTopbar.some((t) => "when" in t) || manifestCmdWhen.size) void import("./when-holds").then((m) => { whenMod = m; renderNav(); renderTopbarExt(); route(); });
 function renderTopbarExt() {
   const items = manifestTopbar.filter((t) => { const c = registry.commands.get(t.command); return c && c.extensionId === t.ext && whenHolds((t as { when?: unknown }).when); })
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
@@ -478,13 +478,17 @@ function renderCrumbs(items = allNav()) {
   const here = items.filter((n) => isHere(n.route, path)).sort((a, b) => b.route.length - a.route.length)[0];
   // The bar names the page and nothing else: pages draw their own heading, and nested pages (a trace, a dashboard) carry their own way back,
   // so a second trail up here only repeated the title or the back link.
+  const tp = !!here && path !== "/" && framedExt.has(here.ext); // X25.p30-2: the third-party marker is its own element, so a long title is cut and the marker is not
   const trail: { label: string; route?: string }[] = [{ label: path === "/" ? "Home" : here ? shownTitle(here) : "Not found" }];
   crumbs.textContent = "";
   const ol = el("ol");
   trail.forEach((c, i) => {
     const li = el("li");
     const last = i === trail.length - 1;
-    if (last) { const s = el("span", undefined, c.label); s.setAttribute("aria-current", "page"); s.title = c.label; li.append(s); }
+    if (last) {
+      const s = el("span", undefined, tp ? here!.title : c.label); s.setAttribute("aria-current", "page"); s.title = c.label; li.append(s);
+      if (tp) { li.dataset.tp = "1"; const t = el("span", "nb-crumb-tp", " (third-party)"); t.title = "A third-party page: it runs in a sandboxed frame and is not part of Nebula."; li.append(t); }
+    }
     else if (c.route) {
       const a = el("a", undefined, c.label);
       a.href = base + c.route;
@@ -521,9 +525,18 @@ const isCurrent = (r: unknown) => mounted === r;
 const pageKind = (path: string) => { const o = ownerRoute(path); return manifestNav.some((n) => n.route === o && n.navMode === "rail") ? "focus" : "default"; };
 /** X39: observability pages ask for tight margins in their manifest (nav[].pageDensity "dense"); the shell reads that data, never an id. The kit's `.nb-main[data-page="dense"]` takes the values from the density tokens. */
 const pageDense = (path: string) => { const o = ownerRoute(path); return manifestNav.some((n) => n.route === o && n.pageDensity === "dense"); };
+/** "show", "hide" or "wait" (the `when` evaluator is a lazy chunk) for a path whose nav entries all carry a `when`. A path with an entry without one is shown. */
+function whenGate(path: string): "show" | "hide" | "wait" {
+  const ns = manifestNav.filter((n) => isHere(n.route, path));
+  if (!ns.some((n) => "when" in n) || ns.some((n) => !("when" in n) && (!n.adminOnly || isAdminUser()))) return "show"; // only a path whose entries ALL carry a `when` is ever hidden (adminOnly and the server keep their own answers)
+  if (!whenMod) return "wait";
+  return ns.some((n) => "when" in n && whenHolds(n.when)) ? "show" : "hide";
+}
 async function route() {
   const path = currentPath();
-  const hit = bestRoute(registry.routes.values(), path);
+  let hit = bestRoute(registry.routes.values(), path);
+  // X25.p30-1: a route whose every nav entry is hidden by `when` answers like a route that does not exist, in the bar and the body alike (the server still decides who may call what)
+  if (hit) { const g = whenGate(path); if (g === "wait") return; if (g === "hide") hit = null; }
   if (!hit && (!views || !extsLoaded)) return; // not found is drawn only once the extension list is in (a cold deep link would flash it); the final route() call below renders it
   const key = hit ? hit.def!.extensionId + "|" + hit.def!.path + "|" + location.pathname + location.search : "404|" + location.pathname;
   // Same page already shown (or still mounting): nothing to do. This must come before bumping the sequence, otherwise a second
@@ -903,4 +916,4 @@ bus.on("core.agent.state", (v) => {
 agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
 palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
-import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ registerAsk: (f: typeof askHandler) => { askHandler = f; }, confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ registerAsk: (f: typeof askHandler) => { askHandler = f; }, confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, extCommandShown: (x: string, id: string) => commands.all().find((c) => c.id === `ext.${slug(x)}.${slug(id)}`)?.available !== false, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));

@@ -20,6 +20,11 @@ a:where(:not([class])) { color: var(--nb-link); } /* :where keeps this unlayered
 .nb-frame-title { margin: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; letter-spacing: normal; }
 .nb-frame-from { color: var(--nb-muted-fg); }
 @media (max-width: 640px) { .nb-frame-badge { flex-basis: 100%; } }
+.nb-nav-item > span:not(.nb-nav-tp):not(.nb-nav-badge) { min-width: 0; }
+.nb-nav-item > .nb-nav-tp { flex: none; overflow: visible; text-overflow: clip; }
+.nb-crumbs li[data-tp] { display: flex !important; align-items: center; gap: 6px; min-width: 0; }
+.nb-crumbs li[data-tp] > [aria-current] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nb-crumb-tp { flex: none; color: var(--nb-muted-fg); white-space: nowrap; font-weight: 400; }
 .nb-nav-tp { margin-left: auto; padding: 0 5px; border: 1px solid var(--nb-border); border-radius: 9px; font-size: 10px; line-height: 16px; color: var(--nb-muted-fg); white-space: nowrap; }
 .nb-route-loading { display: grid; gap: 14px; max-width: 40rem; padding-top: 6px; }
 .nb-route-loading .nb-skeleton:first-child { height: 28px; width: 40%; }

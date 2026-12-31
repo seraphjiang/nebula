@@ -38,6 +38,8 @@ export interface InstallDeps {
   /** Every navigation entry of the shell (apps, settings, admin, account) with its icon; the palette's "Go to" section. */
   navEntries?(): { title: string; route: string; icon?: string; section?: string }[];
   /** The shell's command registry: the palette lists what can run now and runs it through the same dispatcher as a click. */
+  /** X25.p30-3: false when an extension's command is unavailable here (its `when` does not hold); the palette then does not list it. */
+  extCommandShown?(extId: string, id: string): boolean;
   commands?: { runnable(): { id: string; description: string; input: Record<string, unknown>; destructive: boolean }[]; ui(id: string, input?: unknown): Promise<unknown> };
 }
 
@@ -139,7 +141,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     const entries = d.navEntries?.() ?? nav().map((n) => ({ ...n, icon: undefined as string | undefined, section: undefined as string | undefined }));
     const cmds: Command[] = entries.map((n) => ({ id: "nav:" + n.route, label: n.title, hint: n.section && n.section !== "Apps" ? n.section : undefined, tip: n.route === "/" ? undefined : n.route, group: "Go to", icon: n.icon ?? (n.route === "/" ? "home" : "layers"), keywords: "go open navigate " + n.route, run: guard(() => d.navigate(n.route)) }));
     const have = new Set<string>();
-    for (const c of d.registry.commands.values()) { have.add(c.id); cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, tip: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
+    for (const c of d.registry.commands.values()) { have.add(c.id); if (d.extCommandShown && !d.extCommandShown(c.extensionId, c.id)) continue; cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, tip: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
     for (const c of d.commands?.runnable() ?? []) {
       if (c.id === "session.signOut") { cmds.push({ id: "shell:session.signOut", label: "Sign out", tip: c.id, group: "Commands", icon: "log-out", keywords: "log out logout sign off", run: () => d.commands!.ui(c.id, {}).catch(() => { /* the button path reports the same refusal */ }) }); continue; }
       if (HIDDEN.has(c.id) || c.destructive || c.id.startsWith("ext.")) continue;

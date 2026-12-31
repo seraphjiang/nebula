@@ -6,6 +6,7 @@ import { startServer, installExtension } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
 import { root } from "../harness/env.mjs";
+import { openPalette } from "../harness/palette.mjs";
 
 const ID = "acme.when-demo";
 let srv;
@@ -62,5 +63,32 @@ test("commands list their condition and whether it holds; one that does not hold
   await page.evaluate(() => window.nebula.commands.run("nav.go", { path: "/when-admin" }));
   c = await infos(page);
   expect(c["when.shown"]).toMatchObject({ whenHolds: false, available: false });
+  await context.close();
+});
+
+// X25.p30-1: a route whose nav entry is hidden by `when` is answered the same in the bar and the body: Not found, never the page.
+test("a route hidden by its condition is Not found in the bar and in the body; where the condition holds the page opens", async ({ browser }) => {
+  const v = await openOn(browser, srv.url, "viewer", "acme", "/when-admin");
+  await expect(v.page.locator(".nb-crumbs [aria-current=page]")).toHaveText("Not found");
+  await expect(v.page.getByText("Page /when-admin")).toHaveCount(0);
+  await expect(v.page.locator("main")).toContainText(/not found/i);
+  await v.context.close();
+  const a = await openOn(browser, srv.url, "admin", "acme", "/when-admin");
+  await expect(a.page.locator(".nb-crumbs [aria-current=page]")).toHaveText("When admin");
+  await expect(a.page.getByText("Page /when-admin")).toBeVisible();
+  await a.context.close();
+});
+
+// X25.p30-3: the command palette follows a command's `when` too.
+test("the palette lists a command whose condition holds and not one whose condition does not", async ({ browser }) => {
+  const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/when-always");
+  await openPalette(page);
+  await page.keyboard.type("when.shown");
+  await expect(page.getByTestId("palette").getByText("when.shown", { exact: true })).toBeVisible({ timeout: 10000 });
+  await page.keyboard.press("Control+a"); await page.keyboard.type("when.hidden");
+  await page.waitForTimeout(600);
+  await expect(page.getByTestId("palette").getByText("when.hidden", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Control+a"); await page.keyboard.type("when.plain");
+  await expect(page.getByTestId("palette").getByText("when.plain", { exact: true })).toBeVisible({ timeout: 10000 });
   await context.close();
 });

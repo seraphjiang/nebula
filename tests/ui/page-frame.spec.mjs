@@ -252,3 +252,23 @@ test("X25.p28-1/4: at 390 the bar wraps instead of cutting its text, names the e
     await context.close();
   } finally { await b.srv.stop(); }
 });
+
+// X25.p30-2: the third-party marker is never the part that is cut: at 390 the bar title is shortened, the marker beside it is whole; the sidebar chip is text.
+test("X25.p30-2: the third-party marker stays whole in the top bar at 390 and as text in the sidebar", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-hostile")] });
+  try {
+    await approve(b, "acme.page-sbx-hostile", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-hostile");
+    const chip = page.locator("nav a.nb-nav-item .nb-nav-tp").first();
+    await expect(chip).toHaveText("third-party");
+    expect(await chip.getAttribute("title")).toMatch(/not part of Nebula/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const tp = page.locator(".nb-crumbs .nb-crumb-tp");
+    await expect(tp).toHaveText("(third-party)");
+    const box = await tp.evaluate((e) => { const r = e.getBoundingClientRect(); return { right: r.right, w: r.width, clipped: e.scrollWidth > e.clientWidth + 1 }; });
+    expect(box.w).toBeGreaterThan(30);
+    expect(box.right).toBeLessThanOrEqual(390);
+    expect(box.clipped).toBe(false);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
