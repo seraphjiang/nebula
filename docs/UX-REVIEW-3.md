@@ -2005,3 +2005,42 @@ None.
 2. No overlap in the Explorer row at 390 with any contributor on (X25.p27-2).
 3. The Remove status line says when it is done (X25.p27-3).
 4. Zero serious axe, ratchet holds.
+
+## Pass 28 (2026-12-31)
+
+Merged main (1d34f65a, with the Third-party page bar), rebuilt the shell and extension bundles (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port. The framed pages are the repo's test fixtures `page-sbx-benign` and `page-sbx-hostile`, passed to the harness as fixtures (not copied into the tree). Never the live address.
+
+### Method and limits
+
+- Walked the bar on the framed page `/pages/acme.page-sbx-benign` in light and dark at 1440 and 390, read its geometry and colours, keyboard order, navigation away and back, and axe on that page.
+- The hostile fixture could not be installed (403 on install, 404 on the grant), so a framed page with a hostile title was not seen; that case is covered by the server tests, not by my walk.
+- A full `ux-metrics` run: 74 screens, 74 task runs, one failure: `add-panel:controls (viz-controls)@1440` timed out at Apply (the same load-sensitive flow that failed in passes 25 and 27); rerun alone it passes.
+
+### Metrics against pass 27
+
+Median content 0.25 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18: identical to pass 24 to 27. Sweep: 88 loads (light and dark, 1440 and 390, including the framed page), 0 serious, 0 sideways scroll, 0 bad responses.
+
+### The Third-party page bar
+
+- Present on the framed page, above the frame and outside it: badge "THIRD-PARTY PAGE", the page title in bold, and "from <extension name> (<extension id>)". Amber background and border in light (bar fill rgb 255 251 235, text rgb 24 24 27) and a dark amber in dark mode (text rgb 250 250 250): readable in both. It is in the chrome, not in the frame, so the page cannot restyle it. The frame itself is `sandbox="allow-scripts"` with an accessible title "(third party page, sandboxed)".
+- The bar is gone when you navigate to Explorer and back again when you return (1 bar on the page, 0 on /explorer, 1 after Back). No bar on a normal first-party page.
+- Evidence: `shots/p28-01-framed-light-1440.jpg`, `p28-02-framed-dark-1440.jpg`, `p28-03-framed-light-390.jpg`, `p28-04-framed-dark-390.jpg`, `video/p28-frame-bar-navigation.webm`, `video/p28-frame-bar-390.webm`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p28-1 | minor | At 390 the bar is a single line that cuts its own text: the page title shows as "Fra...", the source as "from Sandboxed pag...", and the extension id (the part that says exactly who) is never visible. The bar has no title attribute and does not wrap, so the cut text cannot be read by hover or by wrapping. For a label whose job is to say who is behind the page, the id should stay readable (wrap to two lines, or show the id first). | `shots/p28-03-framed-light-390.jpg`, `p28-04-framed-dark-390.jpg`, `video/p28-frame-bar-390.webm` |
+| X25.p28-2 | nit | A framed page has no heading in the shell: the bar's title is a bold `strong`, so axe reports `page-has-heading-one` (moderate) on the page, and the heading in the frame is not in the shell's tree. A screen reader user gets the page name from the top bar only. | axe run on the framed page |
+| X25.p28-3 | nit | The nav entry "Framed page" sits among the first-party Apps with the same icon style and no mark; only the bar (once you open the page) says third party. A small "third party" mark in the nav would say it before the click. | `shots/p28-02-framed-dark-1440.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 29
+
+1. The extension id in the bar stays readable at 390 (X25.p28-1).
+2. See the bar with a hostile or very long page title and name at 390 (needs a fixture that installs).
+3. Walk the three notice kinds still unseen, with an operator-configured center; the `/store` link of p27-1.
+4. Zero serious axe, ratchet holds.
