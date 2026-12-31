@@ -5673,7 +5673,7 @@ components:
           properties:
             name: { type: string }
             updatedAt: { type: string, format: date-time }
-            updatedBy: { type: string }
+            updatedBy: { type: string, description: "The user id of who last changed the record; present for administrators only (R175-05)" }
     CorrelationList:
       type: object
       required: [items]

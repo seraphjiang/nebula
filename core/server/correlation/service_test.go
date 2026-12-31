@@ -140,8 +140,14 @@ func TestAdminWritesReadersListAndWorkspacesAreSeparate(t *testing.T) {
 	e.want(e.do("PUT", "/v1/correlations/trace-to-logs", "admin-a", good()), 200)
 	r := e.want(e.do("GET", "/v1/correlations", "user-a", nil), 200)
 	l := items(r)
-	if len(l) != 1 || l[0].(map[string]any)["name"] != "trace-to-logs" || l[0].(map[string]any)["updatedBy"] != "adm" {
+	if len(l) != 1 || l[0].(map[string]any)["name"] != "trace-to-logs" {
 		t.Fatalf("%s", r.Raw)
+	}
+	if _, has := l[0].(map[string]any)["updatedBy"]; has {
+		t.Fatalf("R175-05: a reader without admin sees who changed a record: %s", r.Raw)
+	}
+	if ra := items(e.want(e.do("GET", "/v1/correlations", "admin-a", nil), 200)); len(ra) != 1 || ra[0].(map[string]any)["updatedBy"] != "adm" {
+		t.Fatalf("an administrator sees the attribution: %v", ra)
 	}
 	if got := items(e.want(e.do("GET", "/v1/correlations", "user-b", nil), 200)); len(got) != 0 {
 		t.Errorf("workspace B sees A's record: %v", got)

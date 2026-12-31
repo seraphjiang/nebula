@@ -1,0 +1,243 @@
+package correlation
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// R175-01: the data a link carries comes from rows, which can hold anything a log line holds. Each credential shape and an address is refused,
+// by whichever name reaches it ({{value}}, {{field}}, {{row.x}}), and the honest values still pass.
+func TestExpandRefusesCredentialsAndAddressesInEveryName(t *testing.T) {
+	probes := map[string]string{
+		"aws key":       "AKIAIOSFODNN7EXAMPLE",
+		"jwt":           "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghij",
+		"password pair": "password=hunter2",
+		"bearer":        "Authorization: Bearer abcdefghijklmnop",
+		"dsn":           "postgres://user:secret@db/prod",
+		"github":        "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+		"private key":   "-----BEGIN PRIVATE KEY-----",
+		"anthropic":     "sk-ant-api03-abcdefghijklmnopqrstuvwx",
+		"email":         "user@example.com",
+		"card":          "4111 1111 1111 1111",
+	}
+	in := Input{Title: "t", Source: Source{Field: "f", Match: Match{Type: "any"}}, Target: Target{Page: "/explorer", Params: map[string]string{
+		"a": "{{value}}", "b": "{{field}}", "c": "{{row.x}}", "d": "pre {{row.x}} post"}}}
+	for name, s := range probes {
+		for _, where := range []string{"value", "field", "row.x"} {
+			v := Values{Datasource: "ds", Field: "f", Value: "v", Row: map[string]string{"x": "ok"}, From: "now-1h", To: "now"}
+			switch where {
+			case "value":
+				v.Value = s
+			case "field":
+				v.Field = s
+				in.Source.Field = s // the record matches this field so that Expand reaches the substitution
+			case "row.x":
+				v.Row["x"] = s
+			}
+			if where == "field" {
+				in.Source.Field = s
+			} else {
+				in.Source.Field = "f"
+			}
+			if _, err := in.Expand(v); err == nil {
+				t.Errorf("%s through %s was put into a link", name, where)
+			} else if !strings.Contains(err.Error(), "looks like a credential") {
+				t.Errorf("%s through %s: %v", name, where, err)
+			}
+		}
+	}
+	in.Source.Field = "f"
+	honest := []string{"normal text", "checkout-api", "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", "123e4567-e89b-12d3-a456-4266141740ab", "GET /api/orders", "5xx", "10.0.0.12", "error: connection refused"}
+	for _, s := range honest {
+		v := Values{Datasource: "ds", Field: "f", Value: s, Row: map[string]string{"x": s}, From: "now-6h", To: "now"}
+		if _, err := in.Expand(v); err != nil {
+			t.Errorf("honest value %q refused: %v", s, err)
+		}
+	}
+	// 31 and 33 hex characters are not an id shape: the allowance is exactly the ids (a key shaped value of another length is still refused)
+	for _, s := range []string{strings.Repeat("a", 31), strings.Repeat("a", 33) + "b3"} {
+		if idShape.MatchString(s) {
+			t.Errorf("%q passed as an id", s)
+		}
+	}
+}
+
+func TestFromToAndDatasourceAreCheckedByShape(t *testing.T) {
+	in := good()
+	for _, ok := range []string{"now", "now-6h", "now-30d", "now/d", "now-1h/h", "2026-12-29T10:00:00Z", "2026-12-29T10:00:00.123+01:00", "1767175200", "1767175200000", ""} {
+		v := row()
+		v.From = ok
+		if _, err := in.Expand(v); err != nil {
+			t.Errorf("from %q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"AKIAIOSFODNN7EXAMPLE", "user@example.com", "password=hunter2", "yesterday", "now-6h; drop", "2026-12-29", "https://evil.example/"} {
+		for _, name := range []string{"from", "to"} {
+			v := row()
+			if name == "from" {
+				v.From = bad
+			} else {
+				v.To = bad
+			}
+			if _, err := in.Expand(v); err == nil {
+				t.Errorf("%s %q accepted", name, bad)
+			}
+		}
+	}
+	for _, bad := range []string{"Evil DS", "ds;x", "user@example.com", "AKIAIOSFODNN7EXAMPLE x"} {
+		v := row()
+		v.Datasource = bad
+		in2 := in
+		in2.Source.Datasource = ""
+		in2.Target.Params = map[string]string{"d": "{{datasource}}"}
+		if _, err := in2.Expand(v); err == nil {
+			t.Errorf("datasource %q accepted", bad)
+		}
+	}
+}
+
+func TestTheWholeLinkIsCapped(t *testing.T) {
+	in := Input{Title: "t", Source: Source{Field: "f", Match: Match{Type: "any"}}, Target: Target{Page: "/explorer", Params: map[string]string{}}}
+	for _, n := range []string{"a", "b", "c"} {
+		in.Target.Params[n] = "{{row.x}}"
+	}
+	v := Values{Field: "f", Value: "v", Row: map[string]string{"x": strings.Repeat("ab cd ", 160)}} // 960 bytes each, 3 of them
+	if _, err := in.Expand(v); err == nil || !strings.Contains(err.Error(), "link would be") {
+		t.Fatalf("a link over %d bytes was produced: %v", MaxLink, err)
+	}
+	v.Row["x"] = "short value"
+	if _, err := in.Expand(v); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// R175-02: a positive list of pages, no destination-like parameter names, no literal that starts with a URL.
+func TestPagesAreAPositiveListAndParametersDoNotChooseDestinations(t *testing.T) {
+	for _, page := range []string{"/authorize", "/token", "/jwks", "/module-route", "/mcp", "/session", "/metrics-x", "/readyz", "/debug/pprof", "/healthz", "/ext/x", "/v1/x", "/_shell/x", "/logout", "/oauth/x", "/auth/x", "/login", "/unknown", "/static/x", "/api/x", "/_sbx/x", "/integrations/x", "/mcp/sse", "/metricsx"} {
+		in := good()
+		in.Target.Page = page
+		if problems(in) == "" {
+			t.Errorf("page %s accepted", page)
+		}
+	}
+	for _, page := range []string{"/explorer", "/traces", "/traces/open", "/metrics", "/dashboards", "/alerting/rules", "/search", "/settings/me", "/access/groups", "/admin/extensions"} {
+		in := good()
+		in.Target.Page = page
+		if p := problems(in); p != "" {
+			t.Errorf("page %s refused: %s", page, p)
+		}
+	}
+	for _, name := range []string{"url", "next", "redirect", "redirect_uri", "redirectUri", "returnTo", "return_to", "returnUrl", "client_id", "clientId", "callback", "href", "target", "uri", "dest", "destination", "goto", "continue", "forward", "link", "traceUrl", "nextPage", "Redirect", "redirecturi", "redirectto", "returnpath", "returnto", "clientid", "my_client_id", "oauthClientId"} {
+		in := good()
+		in.Target.Params = map[string]string{name: "{{value}}"}
+		if problems(in) == "" {
+			t.Errorf("parameter name %q accepted", name)
+		}
+	}
+	for _, name := range []string{"query", "from", "to", "trace", "service", "limit", "targets", "tag", "q"} {
+		in := good()
+		in.Target.Params = map[string]string{name: "{{value}}"}
+		if p := problems(in); p != "" {
+			t.Errorf("parameter name %q refused: %s", name, p)
+		}
+	}
+	for _, lit := range []string{"https://evil.example/x", "//evil.example", "javascript:alert(1)", "JaVaScRiPt:x", "data:text/html,x", "\\\\evil", "/\\evil", "http://x {{value}}", "  https://x"} {
+		in := good()
+		in.Target.Params = map[string]string{"q": lit}
+		if problems(in) == "" {
+			t.Errorf("literal %q accepted", lit)
+		}
+	}
+	for _, lit := range []string{"status: failed", "a:b", "trace_id:{{value}}", "service.name:checkout", "see https://x is not at the start"} {
+		in := good()
+		in.Target.Params = map[string]string{"q": lit}
+		if p := problems(in); p != "" && !strings.Contains(p, "credential") {
+			t.Errorf("literal %q refused: %s", lit, p)
+		}
+	}
+}
+
+// The list of pages is kept equal to the routes the shell and its first party extensions register, so a new page cannot be forgotten and a removed
+// one cannot linger (the same scan as tests/unit/notice-links.test.mjs).
+func TestKnownPagesAreTheRoutesOfTheShell(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	re := map[string]*regexp.Regexp{
+		"shell/views": regexp.MustCompile(`\broute\("(/[^"]*)"`),
+		"extensions":  regexp.MustCompile(`registerRoute\(\{ path: "(/[^"]*)"`),
+	}
+	found := map[string]bool{}
+	for dir, rx := range re {
+		_ = filepath.WalkDir(filepath.Join(root, dir), func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if n := d.Name(); n == "node_modules" || n == "dist" || n == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if ext := filepath.Ext(p); ext != ".ts" && ext != ".tsx" {
+				return nil
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return nil
+			}
+			for _, m := range rx.FindAllStringSubmatch(string(b), -1) {
+				if seg := strings.SplitN(strings.TrimPrefix(m[1], "/"), "/", 2)[0]; seg != "" && !strings.HasPrefix(seg, ":") {
+					found[seg] = true
+				}
+			}
+			return nil
+		})
+	}
+	if len(found) < 15 {
+		t.Fatalf("the route scan found only %d first segments: %v", len(found), found)
+	}
+	var missing, extra []string
+	for s := range found {
+		if !knownPages[s] {
+			missing = append(missing, s)
+		}
+	}
+	for s := range knownPages {
+		if !found[s] {
+			extra = append(extra, s)
+		}
+	}
+	sort.Strings(missing)
+	sort.Strings(extra)
+	if len(missing) > 0 || len(extra) > 0 {
+		t.Errorf("knownPages and the registered routes differ: routes not in the list %v, list entries without a route %v", missing, extra)
+	}
+}
+
+// R175-05: a refused name is audited as a fixed word and its length, never as the text.
+func TestARefusedNameIsNotCopiedIntoTheAuditLog(t *testing.T) {
+	e := newEnv(t, Options{})
+	hostile := "AKIAIOSFODNN7EXAMPLE\n\u202e" + strings.Repeat("x", 5000)
+	ctx := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "adm", Scopes: []string{"admin"}})
+	body, _ := json.Marshal(good())
+	if _, err := e.svc.Put(ctx, hostile, body, false); err == nil {
+		t.Fatal("a hostile name was accepted")
+	}
+	rows := e.aud.actions("correlation.put")
+	if len(rows) != 1 || rows[0].Outcome != "denied" || rows[0].Target != "(invalid name)" {
+		t.Fatalf("%+v", rows)
+	}
+	if b, _ := json.Marshal(rows[0]); len(b) > 400 || strings.Contains(string(b), "AKIA") {
+		t.Fatalf("the name reached the audit row: %d bytes", len(b))
+	}
+	if rows[0].Detail["nameLength"] != len(hostile) {
+		t.Errorf("the length is recorded: %v", rows[0].Detail)
+	}
+}

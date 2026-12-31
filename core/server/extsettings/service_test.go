@@ -369,28 +369,56 @@ func TestStaleValueFallsBackToDefault(t *testing.T) {
 	}
 }
 
-func TestSizeCapIsTransactionalAndPerExtension(t *testing.T) {
+func totalBytes(t *testing.T, s *Service, where string) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRow(`SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE ` + where).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// R175-05: what administrators write has its own cap, and what a person writes is capped per person, so many people's values can never make an
+// administrator's change answer 409.
+func TestAdminBudgetIsNotUsedUpByUsers(t *testing.T) {
 	s, _, _ := setup(t, 400)
+	s.o.MaxOwnerBytes = 120
 	admin := who("t1", "adm", "admin")
 	if _, err := put(s, admin, `{"values":{"title":"`+strings.Repeat("a", 18)+`"}}`); err != nil {
 		t.Fatal(err)
 	}
-	// many people each store a little: the total across owners is what is capped
-	refused := 0
-	for i := 0; i < 40; i++ {
-		_, err := put(s, who("t1", fmt.Sprintf("u%d", i), "read"), `{"values":{"theme":"light","tags":["aaaaaaaaaaaaaaaa"]}}`)
-		if code(err) == "ext_settings_too_large" {
-			refused++
-		} else if err != nil {
-			t.Fatal(err)
+	// many people fill their own shares: 300 people, each at the per person cap, far over the admin cap in total
+	refusedOwn := 0
+	for i := 0; i < 300; i++ {
+		ctx := who("t1", fmt.Sprintf("u%d", i), "read")
+		if _, err := put(s, ctx, `{"values":{"theme":"light","tags":["aaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbb"]}}`); err != nil {
+			t.Fatalf("a person within their own share: %v", err)
+		}
+		if _, err := put(s, ctx, `{"values":{"tags":["`+strings.Repeat("c", 100)+`"]}}`); code(err) == "ext_settings_too_large" {
+			refusedOwn++
 		}
 	}
-	if refused == 0 {
-		t.Fatal("the cap never held")
+	if refusedOwn != 300 {
+		t.Fatalf("the per person cap held for %d of 300", refusedOwn)
 	}
-	var total int
-	if err := s.db.QueryRow(`SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant='t1'`).Scan(&total); err != nil || total > 400 {
-		t.Fatalf("stored %d bytes over a 400 byte cap: %v", total, err)
+	if n := totalBytes(t, s, `scope='user'`); n <= 400 {
+		t.Fatalf("test setup: user values (%d bytes) must exceed the shared cap to prove they do not count against it", n)
+	}
+	// the administrator still changes tenant settings, and still hits their own cap
+	if _, err := put(s, admin, `{"values":{"title":"changed by admin"}}`); err != nil {
+		t.Fatalf("an administrator's change refused after many people stored values: %v", err)
+	}
+	if _, err := put(s, admin, `{"values":{"region":"eu-1"},"datasource":"d1"}`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		_, _ = put(s, admin, fmt.Sprintf(`{"values":{"region":"eu-%d"},"datasource":"ds%d"}`, i%10, i))
+	}
+	if n := totalBytes(t, s, `scope!='user'`); n > 400 {
+		t.Fatalf("administrator scopes stored %d bytes over a 400 byte cap", n)
+	}
+	if _, err := put(s, admin, `{"values":{"region":"eu-1"},"datasource":"dzzz"}`); code(err) != "ext_settings_too_large" {
+		t.Fatalf("the administrator cap holds: %v", err)
 	}
 	// another tenant has its own budget
 	if _, err := put(s, who("t2", "adm", "admin"), `{"values":{"title":"x"}}`); err != nil {
@@ -398,22 +426,33 @@ func TestSizeCapIsTransactionalAndPerExtension(t *testing.T) {
 	}
 }
 
-func TestConcurrentWritesHoldTheCap(t *testing.T) {
-	s, _, _ := setup(t, 600)
+func TestConcurrentWritesHoldBothCaps(t *testing.T) {
+	s, _, _ := setup(t, 300)
+	s.o.MaxOwnerBytes = 200
 	var wg sync.WaitGroup
 	for i := 0; i < 30; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			if _, err := put(s, who("t1", fmt.Sprintf("u%d", i), "read"), `{"values":{"tags":["aaaaaaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbbbbbb"]}}`); err != nil && code(err) != "ext_settings_too_large" {
-				t.Errorf("a concurrent write failed other than by the cap: %v", err)
+			ctx := who("t1", "adm", "admin")
+			_, err := put(s, ctx, fmt.Sprintf(`{"values":{"region":"eu-%d"},"datasource":"ds%d"}`, i%10, i))
+			if err != nil && code(err) != "ext_settings_too_large" {
+				t.Errorf("a concurrent admin write failed other than by the cap: %v", err)
+			}
+			for k := 0; k < 3; k++ {
+				_, err := put(s, who("t1", "u1", "read"), fmt.Sprintf(`{"values":{"tags":["%s"]}}`, strings.Repeat(string(rune('a'+k)), 60+i)))
+				if err != nil && code(err) != "ext_settings_too_large" {
+					t.Errorf("a concurrent user write failed other than by the cap: %v", err)
+				}
 			}
 		}(i)
 	}
 	wg.Wait()
-	var total int
-	if err := s.db.QueryRow(`SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting`).Scan(&total); err != nil || total > 600 {
-		t.Fatalf("stored %d bytes over a 600 byte cap: %v", total, err)
+	if n := totalBytes(t, s, `scope!='user'`); n > 300 {
+		t.Fatalf("administrator scopes stored %d bytes over a 300 byte cap", n)
+	}
+	if n := totalBytes(t, s, `scope='user' AND owner='u1'`); n > 200 {
+		t.Fatalf("one person stored %d bytes over a 200 byte cap", n)
 	}
 }
 
