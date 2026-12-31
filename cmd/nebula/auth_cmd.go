@@ -94,7 +94,7 @@ func runAuth(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	defer al.Close()
+	defer al.Detach()
 	al.SetRowKeys(sec.ring)
 	ctx := context.Background()
 	local := filepath.Join(dir, "audit.checkpoints")

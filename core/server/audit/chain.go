@@ -229,11 +229,28 @@ func (a *Anchor) Status() AnchorStatus {
 func (a *Anchor) Write(seq int64, hash string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// The file is the truth, not this process's memory: another process (the command line, a second server) may have appended since. Under an
+	// exclusive file lock the last valid line is read again, so the new line chains to it and the chain never forks (p69a).
+	f, err := os.OpenFile(a.File, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := lockExclusive(f); err != nil {
+		return err
+	}
+	defer unlockFile(f)
+	if cps, _, _ := readCheckpointsFrom(f, a.Key); len(cps) > 0 {
+		a.last, a.n = cps[len(cps)-1].MAC, int64(len(cps))
+	}
 	c := Checkpoint{V: 1, Seq: seq, Hash: hash, At: time.Now().UTC().Format(time.RFC3339), Prev: a.last}
 	c.MAC = c.mac(a.Key)
 	line, _ := json.Marshal(c)
 	line = append(line, '\n')
-	if err := appendFile(a.File, line); err != nil {
+	if _, err := f.Write(line); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
 		return err
 	}
 	a.last = c.MAC
@@ -355,6 +372,15 @@ func ReadCheckpoints(path string, key []byte) ([]Checkpoint, error) {
 		return nil, err
 	}
 	defer f.Close()
+	out, _, err := readCheckpointsFrom(f, key)
+	return out, err
+}
+
+// readCheckpointsFrom is ReadCheckpoints on an open file, read from its start.
+func readCheckpointsFrom(f *os.File, key []byte) ([]Checkpoint, int, error) {
+	if _, err := f.Seek(0, 0); err != nil {
+		return nil, 0, err
+	}
 	var out []Checkpoint
 	prev := ""
 	sc := bufio.NewScanner(f)
@@ -367,12 +393,12 @@ func ReadCheckpoints(path string, key []byte) ([]Checkpoint, error) {
 		}
 		var c Checkpoint
 		if json.Unmarshal(sc.Bytes(), &c) != nil || c.V != 1 || c.Prev != prev || !hmac.Equal([]byte(c.MAC), []byte(c.mac(key))) {
-			return out, fmt.Errorf("line %d does not verify", n)
+			return out, n, fmt.Errorf("line %d does not verify", n)
 		}
 		out = append(out, c)
 		prev = c.MAC
 	}
-	return out, sc.Err()
+	return out, n, sc.Err()
 }
 
 // ---- the check ----
