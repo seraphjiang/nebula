@@ -63,7 +63,7 @@ export function createStore(ctx: ExtensionContext) {
     },
     /** X25.p23-3: clear a person's sign-in lock with the administrator's own password. Answers whether a lock was holding. Throws the plain refusal (wrong password with tries left, a lock). */
     async unlockPerson(id: string, password: string): Promise<{ signInLocked: boolean; stepUpLocked: boolean }> {
-      try { const r = await call<{ signInLocked?: boolean; stepUpLocked?: boolean }>("POST", "/v1/auth/users/" + encodeURIComponent(id) + "/unlock", { password }); return { signInLocked: !!r?.signInLocked, stepUpLocked: !!r?.stepUpLocked }; } catch (e) { throw plainError(e); }
+      try { const r = await call<{ signInLocked?: boolean; stepUpLocked?: boolean }>("POST", "/v1/auth/users/" + encodeURIComponent(id) + "/unlock", { password }); await api.load(); return { signInLocked: !!r?.signInLocked, stepUpLocked: !!r?.stepUpLocked }; } catch (e) { throw plainError(e); }
     },
     /** X25.p21-5: remove a person. dry = every check of the real call (password, person, successor, what you may remove, last administrator) and the counts of what it would do; the real call erases. Throws the plain refusal; reads the list again after the real one. */
     async removePerson(id: string, password: string, successor: string, dry: boolean): Promise<RemovalCounts> {
