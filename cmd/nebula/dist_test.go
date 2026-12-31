@@ -71,7 +71,7 @@ func startDist(t *testing.T, bin, home string, args ...string) *distServer {
 	}
 	go func() { s.exited <- s.cmd.Wait() }()
 	t.Cleanup(func() { _ = s.cmd.Process.Kill() })
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(serverReadyWait)
 	for {
 		if resp, err := http.Get("http://" + s.addr + "/healthz"); err == nil {
 			resp.Body.Close()
@@ -87,7 +87,7 @@ func startDist(t *testing.T, bin, home string, args ...string) *distServer {
 		if time.Now().After(deadline) {
 			t.Fatalf("no /healthz; stderr:\n%s", s.stderr.String())
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(serverReadyPoll)
 	}
 }
 

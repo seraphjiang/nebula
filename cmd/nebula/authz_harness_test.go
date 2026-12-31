@@ -115,7 +115,7 @@ func startAuthzServerIn(t *testing.T, real bool, home string, extra ...string) *
 		_ = srv.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-done:
-		case <-time.After(30 * time.Second):
+		case <-time.After(serverReadyWait):
 		}
 		stop()
 	}
@@ -126,7 +126,7 @@ func startAuthzServerIn(t *testing.T, real bool, home string, extra ...string) *
 		}
 	})
 	s := &authzServer{t: t, Bin: bin, Base: "http://" + addr, stdout: &stdout, Home: home, stop: stop, term: term, stderr: &stderr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(serverReadyWait); ; time.Sleep(serverReadyPoll) {
 		if r, err := http.Get(s.Base + "/healthz"); err == nil {
 			r.Body.Close()
 			if r.StatusCode == 200 {
@@ -139,10 +139,18 @@ func startAuthzServerIn(t *testing.T, real bool, home string, extra ...string) *
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("server never became healthy:\n%s", stderr.String())
+			t.Fatalf("server never became healthy within %v:\n%s", serverReadyWait, tail(stderr.String(), 6000))
 		}
 	}
 }
+
+// serverReadyWait is how long every real-process test waits for a server it started to answer /healthz (and to stop on SIGTERM). A start takes a few
+// seconds alone but 15 s and more when the box runs the whole suite (flake-28, flake-30: the vault start alone took 16 s at load 30), so the wait is
+// sized for a loaded machine: a healthy server ends it at once, only a server that never comes up pays all of it.
+const serverReadyWait = 90 * time.Second
+
+// serverReadyPoll is the pause between two asks.
+const serverReadyPoll = 100 * time.Millisecond
 
 func tail(s string, n int) string {
 	if len(s) > n {

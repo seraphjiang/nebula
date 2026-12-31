@@ -79,7 +79,7 @@ func startProvisionServerWith(t *testing.T, corePerms string) *provEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = srv.Process.Kill(); _ = srv.Wait() })
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(serverReadyWait)
 	for {
 		if r, err := http.Get("http://" + addr + "/nb/healthz"); err == nil {
 			r.Body.Close()
@@ -90,7 +90,7 @@ func startProvisionServerWith(t *testing.T, corePerms string) *provEnv {
 		if time.Now().After(deadline) {
 			t.Fatalf("server never answered; stderr:\n%s", stderr.String())
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(serverReadyPoll)
 	}
 	tok := func(name, v string) string {
 		p := filepath.Join(dir, name)
