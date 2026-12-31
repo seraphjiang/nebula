@@ -70,7 +70,7 @@ func TestHostedModeThroughTheRealBinary(t *testing.T) {
 	exited := make(chan error, 1)
 	go func() { exited <- srv.Wait() }()
 	defer func() { _ = srv.Process.Kill() }()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(serverReadyWait)
 	for {
 		if r, err := http.Get("http://" + addr + base + "/healthz"); err == nil {
 			r.Body.Close()
@@ -86,7 +86,7 @@ func TestHostedModeThroughTheRealBinary(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("server never answered; stderr:\n%s", stderr.String())
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(serverReadyPoll)
 	}
 	if strings.Contains(stdout.String()+stderr.String(), secret) {
 		t.Error("the proxy secret was printed")

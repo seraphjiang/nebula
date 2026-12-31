@@ -67,7 +67,7 @@ func start(t *testing.T, bin string, env []string, args ...string) *proc {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = p.cmd.Process.Kill(); _ = p.cmd.Wait() })
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(serverReadyWait)
 	for {
 		if r, err := http.Get("http://" + p.addr + "/healthz"); err == nil {
 			r.Body.Close()
@@ -78,7 +78,7 @@ func start(t *testing.T, bin string, env []string, args ...string) *proc {
 		if time.Now().After(deadline) {
 			t.Fatalf("no /healthz; stderr:\n%s", p.stderr.String())
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(serverReadyPoll)
 	}
 }
 

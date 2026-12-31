@@ -61,7 +61,7 @@ func TestBinarySmoke(t *testing.T) {
 	go func() { exited <- srv.Wait() }()
 	defer func() { _ = srv.Process.Kill() }()
 
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(serverReadyWait)
 	for {
 		resp, err := http.Get("http://" + addr + "/healthz")
 		if err == nil {
@@ -73,7 +73,7 @@ func TestBinarySmoke(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("server never answered /healthz; stderr:\n%s", stderr.String())
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(serverReadyPoll)
 	}
 
 	if out, err := exec.Command(bin, "healthcheck", "--addr", addr).CombinedOutput(); err != nil {

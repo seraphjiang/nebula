@@ -307,7 +307,11 @@ func (v *verifier) answer(ctx context.Context, tn string, fresh bool) (any, erro
 	if cached {
 		// a check run right after a repair is answered from the cache: say when a new one is accepted (X25.p25-2)
 		v.mu.Lock()
-		body["nextCheckAt"] = v.lastAt.Add(verifyMinAge).UTC().Format(time.RFC3339)
+		next := v.lastAt.Add(verifyMinAge).UTC()
+		if next.Nanosecond() != 0 {
+			next = next.Truncate(time.Second).Add(time.Second) // the answer has whole seconds: round up, never name a moment that is still too early
+		}
+		body["nextCheckAt"] = next.Format(time.RFC3339)
 		v.mu.Unlock()
 	}
 	return body, nil

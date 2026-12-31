@@ -137,7 +137,7 @@ func (c *chainSite) secondServerRun(t *testing.T, dbPath, wait string) (int, str
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	defer func() { _ = cmd.Process.Kill() }()
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(serverReadyWait); time.Now().Before(deadline); time.Sleep(serverReadyPoll) {
 		if r, err := http.Get("http://" + addr + "/healthz"); err == nil {
 			r.Body.Close()
 			if r.StatusCode == 200 {

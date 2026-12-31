@@ -188,16 +188,25 @@ type splitHost struct {
 	mu    sync.Mutex
 	fired map[string]int
 	calls map[string]int
+	gate  chan struct{} // when set, a refused fire of A waits here (until the test closes it) before it answers
 }
 
-func (h *splitHost) Fire(_ context.Context, tn, job string, at time.Time) (*scheduler.TriggerResult, error) {
+func (h *splitHost) Fire(ctx context.Context, tn, job string, at time.Time) (*scheduler.TriggerResult, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.calls[tn]++
 	if tn == "A" {
+		g := h.gate
+		h.mu.Unlock()
+		if g != nil {
+			select {
+			case <-g:
+			case <-ctx.Done():
+			}
+		}
 		return nil, apierr.RateLimited("too many triggers for this key", "", time.Second)
 	}
 	h.fired[tn]++
+	h.mu.Unlock()
 	return &scheduler.TriggerResult{}, nil
 }
 
@@ -208,22 +217,30 @@ func TestARefusedTenantDoesNotDelayTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.retryGap = 5 * time.Millisecond
-	h := &splitHost{fired: map[string]int{}, calls: map[string]int{}}
+	gate := make(chan struct{})
+	h := &splitHost{fired: map[string]int{}, calls: map[string]int{}, gate: gate}
 	p.mu.Lock()
 	p.host = h
 	p.mu.Unlock()
-	t.Cleanup(func() { _ = p.Close(context.Background()) })
+	var release sync.Once
+	open := func() { release.Do(func() { close(gate) }) }
+	t.Cleanup(func() { open(); _ = p.Close(context.Background()) })
 	for i := 0; i < 5; i++ { // five jobs of A, all refused: more than the workers one tenant may hold
 		_, _ = p.Sync(context.Background(), "A", []scheduler.Entry{entry("a1", "* * * * *"), entry("a2", "* * * * *"), entry("a3", "* * * * *"), entry("a4", "* * * * *"), entry("a5", "* * * * *")})
 	}
 	_, _ = p.Sync(context.Background(), "B", []scheduler.Entry{entry("b1", "* * * * *")})
 	c.add(time.Minute)
-	start := time.Now()
-	p.Poll(context.Background()) // must not wait for the refused fires
-	if d := time.Since(start); d > 500*time.Millisecond {
-		t.Fatalf("Poll waited %v", d)
+	// A's fires are held at the host until the gate opens, so a Poll that waited for them could not return at all: the check does not depend on how long
+	// anything takes on a loaded machine (flake-30). The deadline only turns a hang into a failure.
+	polled := make(chan struct{})
+	go func() { p.Poll(context.Background()); close(polled) }()
+	select {
+	case <-polled:
+	case <-time.After(60 * time.Second):
+		t.Fatal("Poll waited for the refused fires")
 	}
 	waitUntil(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.fired["B"] == 1 })
+	open()
 	// the next minute: B fires on time again while A is still being refused
 	c.add(time.Minute)
 	p.Poll(context.Background())
@@ -237,7 +254,7 @@ func TestARefusedTenantDoesNotDelayTheOthers(t *testing.T) {
 
 func waitUntil(t *testing.T, f func() bool) {
 	t.Helper()
-	for i := 0; i < 400; i++ {
+	for i := 0; i < 6000; i++ { // 60 s: a loaded box (flake-30); the loop ends as soon as the condition holds
 		if f() {
 			return
 		}

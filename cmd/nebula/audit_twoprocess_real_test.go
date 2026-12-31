@@ -185,7 +185,7 @@ func TestAHeldCheckpointLockIsVisibleAndClearsAfterTheRelease(t *testing.T) {
 		t.Fatalf("requests behind a held lock took %v", time.Since(start))
 	}
 	// healthz becomes degraded once the 1 ms threshold has passed (the clock is the real one; the loop is on the condition)
-	for deadline := time.Now().Add(30 * time.Second); c.healthz() != "degraded"; time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(serverReadyWait); c.healthz() != "degraded"; time.Sleep(2 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("healthz never said degraded while the head waited")
 		}

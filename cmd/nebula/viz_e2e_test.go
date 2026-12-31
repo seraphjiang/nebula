@@ -69,7 +69,7 @@ func TestVisualizationsPerTenantThroughTheRealBinary(t *testing.T) {
 		must(t, srv.Start())
 		exited := make(chan error, 1)
 		go func() { exited <- srv.Wait() }()
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(serverReadyWait)
 		for {
 			if r, err := http.Get("http://" + addr + "/healthz"); err == nil {
 				r.Body.Close()
@@ -85,7 +85,7 @@ func TestVisualizationsPerTenantThroughTheRealBinary(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatalf("server never answered:\n%s", stderr.String())
 			}
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(serverReadyPoll)
 		}
 	}
 	srv, exited := start()
