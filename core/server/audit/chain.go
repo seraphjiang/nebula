@@ -114,6 +114,7 @@ type Anchor struct {
 	mu      sync.Mutex // guards last, n, stopped and the kick channel: Write and Stop never race on it
 	last    string     // MAC of the last line written
 	n       int64      // number of lines in File
+	size    int64      // the size of File when last, n were read or written (Ref reads again when it differs)
 	stopped bool
 	kick    chan struct{}
 	wg      sync.WaitGroup
@@ -199,9 +200,22 @@ func (a *Anchor) Stop() {
 }
 
 // Ref is the reference to the last checkpoint that the next audit rows carry: its line number and MAC ("" before the first).
+//
+// The file is the truth (p69b): another process (the command line next to the server) may have appended lines since this one read it. When the
+// file's size is not the size this Anchor last saw, the last valid line is read again, so a row never names an older checkpoint than rows before it
+// (or none, which reads as a downgrade).
 func (a *Anchor) Ref() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if fi, err := os.Stat(a.File); err == nil && fi.Size() != a.size {
+		if f, err := os.Open(a.File); err == nil {
+			if cps, _, _ := readCheckpointsFrom(f, a.Key); len(cps) > 0 {
+				a.last, a.n = cps[len(cps)-1].MAC, int64(len(cps))
+			}
+			f.Close()
+		}
+		a.size = fi.Size()
+	}
 	if a.n == 0 {
 		return ""
 	}
@@ -255,6 +269,9 @@ func (a *Anchor) Write(seq int64, hash string) error {
 	}
 	a.last = c.MAC
 	a.n++
+	if fi, err := f.Stat(); err == nil {
+		a.size = fi.Size()
+	}
 	if a.Seal != nil {
 		if err := a.Seal(seq, hash); err != nil {
 			a.Log.Error("the audit head could not be sealed in the vault", "err", err)
