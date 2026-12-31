@@ -14,7 +14,7 @@ import (
 // variables, exactly what a channel message says: no address, no reason, no person name.
 
 // InboxKinds are the notices that are kept in the inbox.
-var InboxKinds = map[string]bool{"audit.chain_broken": true, "audit.row_key_unreadable": true, "audit.checkpoint_late": true, "store.source_unreachable": true, "store.version_blocked": true, "notify.channel_no_recipients": true}
+var InboxKinds = map[string]bool{"audit.chain_broken": true, "audit.row_key_unreadable": true, "audit.checkpoint_late": true, "store.source_unreachable": true, "store.version_blocked": true, "store.extension_not_loaded": true, "notify.channel_no_recipients": true}
 
 const (
 	inboxRetention = 90 * 24 * time.Hour // older rows are removed

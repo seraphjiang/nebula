@@ -19,6 +19,7 @@ var inboxCases = []struct {
 	{"audit.chain_broken", map[string]any{"link": "/"}, "audit log"},
 	{"store.source_unreachable", map[string]any{"source": "acme-registry", "link": "/store"}, "acme-registry"},
 	{"store.version_blocked", map[string]any{"extension": "acme.reports", "version": "1.2.0", "link": "/store"}, "acme.reports 1.2.0"},
+	{"store.extension_not_loaded", map[string]any{"extension": "acme.reports", "link": "/admin/extensions"}, "acme.reports was not loaded"},
 	{"audit.row_key_unreadable", map[string]any{"link": "/"}, "signing key"},
 	{"notify.channel_no_recipients", map[string]any{"channel": "Ops room", "link": "/notifications"}, "Ops room"},
 }
@@ -33,7 +34,7 @@ func TestEveryKindLandsInTheInboxWithoutAnyChannel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pg.Items) != 5 || pg.Unread != 5 {
+	if len(pg.Items) != 6 || pg.Unread != 6 {
 		t.Fatalf("%+v", pg)
 	}
 	seen := map[string]InboxItem{}
@@ -54,7 +55,7 @@ func TestEveryKindLandsInTheInboxWithoutAnyChannel(t *testing.T) {
 	}
 	// the same event is one row
 	e.svc.Notice(ctx, "A", "k0", "audit.chain_broken", map[string]any{"link": "/"}, "", true)
-	if pg, _ := e.svc.Inbox(as(admin("A", "alice")), 0); len(pg.Items) != 5 {
+	if pg, _ := e.svc.Inbox(as(admin("A", "alice")), 0); len(pg.Items) != 6 {
 		t.Fatalf("a repeat of the same event wrote a second row: %d", len(pg.Items))
 	}
 }

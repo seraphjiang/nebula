@@ -43,42 +43,83 @@ func ValidFrameName(name string) error {
 	return nil
 }
 
-// authorityWords are the words by which a name says "this is the product, its staff or a checked publisher". A word matches when its skeleton equals one
-// of these, starts with "trust", or is one edit away from a word of six or more letters (Verifed, Trvsted); the whole skeleton may also contain the four
-// brand words with the spaces left out (R170-03).
-var authorityWords = []string{"nebula", "official", "verified", "certified", "trusted", "authentic", "genuine", "security", "admin", "administrator", "core", "builtin", "system", "staff", "settings"}
+// R171-01, R171-02: a name or title is refused only for words and phrases that impersonate the product or a checked publisher, matched as whole words (or
+// as a run of adjacent pieces that spell the word, "Neb ula"), never as a substring and never for ordinary words such as system, admin, core, settings or
+// security: "System Monitor", "Core Web Vitals", "Trust Fund", "Nebulae Atlas" and "Rebuilt inventory" are honest names. The shell's own names are still
+// guarded by the reserved-title comparison; this check is about claiming to be the product.
+var (
+	nameBrandWords  = []string{"nebula", "official", "certified", "verified", "trusted"}
+	nameBrandPhrase = []string{"verified by", "trusted by", "verified publisher", "trusted publisher", "official publisher"}
+)
 
-// NameClaimsAuthority refuses a name that claims to be Nebula, official, verified, a security or admin function or built in. It is applied to the name of every
-// extension that is not first-party, because the name is shown beside the extension's own entries wherever it appears.
+const claimMsg = "may not claim to be Nebula, official, certified or verified by Nebula"
+
+// NameClaimsAuthority refuses a name that claims to be Nebula, official, certified or verified/trusted by someone. It is applied when an extension is
+// installed (never when a server restarts over an extension that is already there, R171-01).
 func NameClaimsAuthority(name string) error {
-	whole := titleSkeleton(name)
-	for _, w := range []string{"nebula", "official", "verified", "trusted"} {
-		if strings.Contains(whole, titleSkeleton(w)) {
-			return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
-		}
+	if claimsBrand(name, nameBrandWords, nameBrandPhrase) {
+		return errors.New("a name " + claimMsg)
 	}
-	for _, tok := range strings.FieldsFunc(name, func(r rune) bool {
+	return nil
+}
+
+// TitleClaimsAuthority is the same check for the title of a framed page, (R171-02: titles were not held to it).
+func TitleClaimsAuthority(title string) error {
+	if claimsBrand(title, nameBrandWords, nameBrandPhrase) {
+		return errors.New("a title " + claimMsg)
+	}
+	return nil
+}
+
+func claimsBrand(text string, words, phrases []string) bool {
+	var toks []string
+	for _, tok := range strings.FieldsFunc(text, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me)
 	}) {
-		k := titleSkeleton(tok)
-		if k == "" {
-			continue
+		if k := titleSkeleton(tok); k != "" {
+			toks = append(toks, k)
 		}
-		if strings.HasPrefix(k, titleSkeleton("trust")) {
-			return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
+	}
+	targets := map[string]bool{}
+	for _, w := range words {
+		targets[titleSkeleton(w)] = true
+	}
+	for _, ph := range phrases {
+		targets[titleSkeleton(ph)] = true
+	}
+	nebula := titleSkeleton("nebula")
+	for i := range toks {
+		k := toks[i]
+		if strings.Contains(k, nebula) {
+			if rest := k[strings.Index(k, nebula)+len(nebula):]; rest != "e" && rest != "s" { // Nebulae and Nebulas are the plural
+				return true
+			}
 		}
-		for _, w := range authorityWords {
+		// a run of adjacent pieces that spell a target ("Sec ur ity" style splitting)
+		joined := ""
+		for j := i; j < len(toks) && j < i+8; j++ {
+			joined += toks[j]
+			if targets[joined] {
+				return true
+			}
+		}
+		// one letter wrong in a six-letter or longer word (Verifed, Trvsted), unless only the ending differs (Trustee, Officials, Verifier)
+		for _, w := range words {
 			wk := titleSkeleton(w)
-			if k == wk || len(wk) >= 6 && editDistanceAtMostOne(k, wk) {
-				return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
+			if len(wk) >= 6 && k != wk && editDistanceAtMostOne(k, wk) && lastTwo(k) == lastTwo(wk) {
+				return true
 			}
 		}
 	}
-	// built-in is two tokens ("Built", "in"); the whole skeleton catches it
-	if strings.Contains(whole, titleSkeleton("builtin")) {
-		return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
+	return false
+}
+
+func lastTwo(s string) string {
+	r := []rune(s)
+	if len(r) > 2 {
+		r = r[len(r)-2:]
 	}
-	return nil
+	return string(r)
 }
 
 func editDistanceAtMostOne(a, b string) bool {
@@ -266,15 +307,28 @@ var capitalConfusable = map[rune]rune{'Η': 'h', 'Μ': 'm', 'Ν': 'n', 'Ο': 'o'
 
 // titleSkeleton is what a title looks like with no case, accents, spacing, punctuation or look-alike letters: two titles with the same skeleton read
 // as the same name.
-func titleSkeleton(title string) string {
+func titleSkeleton(title string) string { return skeletonOf(title, false) }
+
+// skeletonOf is titleSkeleton; with keepMarks a . _ ' & or , that sits between two letters or digits stays as a '.' so "Sett.ngs" is one edit from "Settings"
+// instead of being folded onto "Settngs" (R171-03).
+func skeletonOf(title string, keepMarks bool) string {
 	var b strings.Builder
-	for _, r := range norm.NFKD.String(latinLigatures.Replace(norm.NFKC.String(title))) {
+	rs := []rune(norm.NFKD.String(latinLigatures.Replace(norm.NFKC.String(title))))
+	alnum := func(i int) bool { return i >= 0 && i < len(rs) && (unicode.IsLetter(rs[i]) || unicode.IsDigit(rs[i])) }
+	for i, r := range rs {
+		if keepMarks && strings.ContainsRune("._'&,", r) && alnum(i-1) && alnum(i+1) {
+			b.WriteByte('.')
+			continue
+		}
 		if c, ok := capitalConfusable[r]; ok { // a capital that looks like a Latin capital reads as that letter whatever its lower case form looks like (Greek Eta is H)
 			r = c
 		}
 		r = unicode.ToLower(r)
 		if c, ok := confusable[r]; ok {
 			r = c
+		}
+		if r == 'q' { // q and g read alike at small sizes (Alertinq)
+			r = 'g'
 		}
 		if r == 'i' { // i, l, I, 1, |, ı, ǀ and ɩ are one class: they read alike in a sans serif face
 			r = 'l'
