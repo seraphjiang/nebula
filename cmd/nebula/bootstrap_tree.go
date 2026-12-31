@@ -75,8 +75,24 @@ func bootstrapTree(cfg *config.Config, extDir, dataDir string, log *slog.Logger)
 	}
 }
 
-// bootstrapSkipped is read by /healthz ("bootstrap": "skipped"): a tree was configured and nothing from it was trusted.
+// bootstrapSkipped says a tree was configured and nothing from it was trusted. It is shown to administrators only (GET /v1/config, "notes"); the
+// unauthenticated /healthz stays a status word (R162-02).
 var bootstrapSkipped atomic.Bool
+
+// bootstrapNotes is the administrators' view of the bootstrap: one plain sentence while a configured tree is being ignored.
+func bootstrapNotes() []config.Note {
+	if !bootstrapSkipped.Load() {
+		return nil
+	}
+	return []config.Note{{Code: "extension_bootstrap_skipped", Text: "The extension tree named by extensions.bootstrap_tree was not installed because it could not be trusted. The server runs without it; the reason is in the server log."}}
+}
+
+// fileOwner is the owner of a file (uid, true), and a test replaces it (there is no second account to own a file in a test). Where the owner is not
+// known it answers false and the owner rule is not applied.
+var fileOwner = statOwner
+
+// serverUID is the account the server runs as.
+var serverUID = os.Geteuid
 
 // bootstrapUnsafe says in one plain sentence why a configured tree or key cannot be trusted by where it lives, or "" when it can (R161-02).
 // A key file or tree directory that others can write, a parent directory that others can write (so the tree can be swapped or the
@@ -87,12 +103,27 @@ func bootstrapUnsafe(keyFile, treeDir, dataDir string) string {
 		return ""
 	}
 	writable := func(fi os.FileInfo) bool { return fi.Mode().Perm()&0o022 != 0 }
-	if fi, err := os.Stat(keyFile); err == nil && writable(fi) {
-		return "the key file can be written by its group or by everyone"
+	// whoever owns a file can rewrite it whatever its mode: only the server's own account and root may
+	foreign := func(p string, fi os.FileInfo) bool {
+		uid, ok := fileOwner(p, fi)
+		return ok && uid != serverUID() && uid != 0
+	}
+	if fi, err := os.Stat(keyFile); err == nil {
+		if writable(fi) {
+			return "the key file can be written by its group or by everyone"
+		}
+		if foreign(keyFile, fi) {
+			return "the key file is owned by another account"
+		}
 	}
 	check := func(label, p string) string {
-		if fi, err := os.Stat(p); err == nil && writable(fi) && fi.Mode()&os.ModeSticky == 0 {
-			return label + " can be written by its group or by everyone"
+		if fi, err := os.Stat(p); err == nil {
+			if writable(fi) && fi.Mode()&os.ModeSticky == 0 {
+				return label + " can be written by its group or by everyone"
+			}
+			if foreign(p, fi) {
+				return label + " is owned by another account"
+			}
 		}
 		return ""
 	}

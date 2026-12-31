@@ -19,7 +19,7 @@ func (c *Config) Module() httpapi.Module {
 			if err != nil {
 				return nil, apierr.Internal()
 			}
-			return map[string]any{"items": items, "security": c.SecurityStatus(ctx)}, nil
+			return map[string]any{"items": items, "notes": c.notes(), "security": c.SecurityStatus(ctx)}, nil
 		},
 		"patchConfig": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			var p Patch
@@ -51,4 +51,28 @@ func toAPIError(err error) error {
 		return apierr.Unauthorized("missing or invalid credentials")
 	}
 	return apierr.Internal()
+}
+
+// Note is a server wide fact shown to administrators in GET /v1/config (never on the unauthenticated /healthz).
+type Note struct {
+	Code string `json:"code"`
+	Text string `json:"text"`
+}
+
+// SetNotes sets the provider of the notes; it is called on every GET /v1/config.
+func (c *Config) SetNotes(f func() []Note) {
+	c.smu.Lock()
+	c.noteFn = f
+	c.smu.Unlock()
+}
+
+func (c *Config) notes() []Note {
+	c.smu.Lock()
+	f := c.noteFn
+	c.smu.Unlock()
+	out := []Note{}
+	if f != nil {
+		out = append(out, f()...)
+	}
+	return out
 }
