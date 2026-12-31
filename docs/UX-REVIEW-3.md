@@ -2044,3 +2044,41 @@ None.
 2. See the bar with a hostile or very long page title and name at 390 (needs a fixture that installs).
 3. Walk the three notice kinds still unseen, with an operator-configured center; the `/store` link of p27-1.
 4. Zero serious axe, ratchet holds.
+
+## Pass 29 (2026-12-31)
+
+Merged main (f37e95d3, with the pass 28 fixes), rebuilt shell and extension bundles (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port with `NEBULA_EXTENSIONS_SCAN_MODE=warn` so the hostile fixture installs. Framed pages: the repo fixtures `page-sbx-benign` and `page-sbx-hostile`, plus a reviewer fixture outside the repo with a 53 character id, a 55 character name and a 36 character title. Never the live address.
+
+### Method and limits
+
+- The reviewer fixture reuses the benign page's code, which registers the benign route, so that page itself says "The pack could not start" (my fixture's fault, not the product's); I use it only for the bar.
+- The hostile fixture installs only with scan mode warn (without it the install scan refuses it, as designed).
+
+### Metrics against pass 28
+
+Median content 0.25 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18: unchanged. Task run: 75 runs, 0 failed (the viz-controls Apply flake did not come back). Sweep: 96 loads (light and dark, 1440 and 390, now with the three framed pages), 0 serious, 0 sideways scroll. The only bad responses are the hostile fixture's own forbidden storage calls (403 `tenant/poison`, 404 `user/k`), which that page makes on purpose.
+
+### Closed since pass 28 (verified)
+
+- X25.p28-1 bar at 390: the bar now wraps (95 px tall instead of 34; 114 px for the long fixture), shows badge, title and "from <name> (<id>)" in full, with a title attribute that reads "Framed page: a third-party page from <name> (<id>), shown in a sandboxed frame". No overflow at 390 or 1440, light or dark. `shots/p29-03-b-light-390.jpg`, `p29-04-b-dark-390.jpg`, `p29-06-l-light-390.jpg`, `video/p29-frame-bar-390.webm`.
+- X25.p28-2 heading: the bar's title is now an `h1` (`nb-frame-title`); the axe page-has-heading-one finding is gone (0 serious in the sweep).
+- X25.p28-3 nav marker: the three framed pages show "third-party" in the nav and have the accessible name "<title>, third-party page". `shots/p29-02-b-dark-1440.jpg`.
+- Hostile fixture: the bar is present when the page is stopped, and the red notice below it still reads. `shots/p29-05-h-dark-390.jpg`.
+- X25.p27-1: the store notices now link to `/admin/extensions` (core/server/extstore/revoke_tenant.go), and that page opens. A bare `/store` is still "Page not found", as it should be. I did not see a store notice raised (needs an operator-configured center). `shots/p29-07-_store.jpg`, `video/p29-store-link.webm`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p29-1 | nit | When a framed page is stopped, the sentence is "Sandboxed hostile page (test fixture) was stopped (malformed message: bad api params)." and, for a page that cannot start, "The pack could not start: This extension may not register the route /pages/...". "Malformed message", "api params", "pack" and "register the route" are developer words in a message for a person. | `shots/p29-05-h-dark-390.jpg`, `p29-06-l-light-390.jpg` |
+| X25.p29-2 | nit | The store notices link to `/admin/extensions`, which opens on Installed. For "a version is blocked" the Revocations tab would be the page that answers it. Not seen raised; read from the code. | `video/p29-store-link.webm` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 30
+
+1. A stopped or failed framed page says what happened in plain words and what to do (X25.p29-1).
+2. Walk the three still unseen notice kinds with an operator-configured center, and check their See details land on the right tab (X25.p29-2).
+3. Zero serious axe, ratchet holds.
