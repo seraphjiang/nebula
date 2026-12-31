@@ -26,3 +26,8 @@ export function ago(iso: string, now = Date.now()): string {
 export const anchorText = (a: Audit) => a.anchorConfigured
   ? (a.anchor === "mismatch" ? "An external anchor is configured and does not match the chain." : "An external anchor is configured.")
   : "No external anchor is configured: if the end of the log were cut off, it would not be seen. The operator sets one in the server configuration (audit.anchor_file or audit.anchor_command).";
+/** What a broken chain says, as full sentences (X25.p23-2): the server's reason (with or without its stop), then what to do. Settings and the Home banner both use it. */
+export function brokenText(a: Pick<Audit, "reason">, advice = "Treat the log as altered and tell the person who runs this server."): string {
+  const r = (a.reason ?? "").trim().replace(/[.\s]+$/, "");
+  return `${r ? r + "." : "The audit log chain does not check out."} ${advice}`;
+}

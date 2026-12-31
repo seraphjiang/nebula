@@ -20,9 +20,10 @@ export function validateSetup(f: { token: string; username: string; password: st
 
 /** A server refusal as a sentence: capital letter and a full stop ("invalid username or password" becomes "Invalid username or password."). */
 /** The text under a failed sign-in (or setup): a held back attempt is one shared sentence with the time to wait (X25.p22-2), anything else the server's own words as a sentence. */
-export function signInError(x: unknown): string {
+export function signInError(x: unknown, username = ""): string {
   if (x instanceof ApiError && x.status === 429 && (x.code === "locked" || x.code === "rate_limited")) {
-    return heldBackText(x.code === "locked" ? "locked" : "rate", x.wait) + (x.code === "locked" && x.hint ? " " + x.hint : "");
+    // the time is said once (X25.p23-6): the server's hint repeats it and prints a placeholder, so the way out is written here with the name from the form
+    return heldBackText(x.code === "locked" ? "locked" : "rate", x.wait) + (x.code === "locked" ? " If you cannot wait, ask an administrator to unlock the account." + (/^[\w.@-]{1,64}$/.test(username) ? ` If you are the only administrator, run "nebula auth unlock ${username}" on the server.` : "") : "");
   }
   return sentence(describeError(x));
 }
@@ -94,7 +95,7 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
     if (v.username || v.password) { setErr(undefined); focusFirstInvalid(e.currentTarget as HTMLFormElement); return; }
     setBusy(true); setErr(undefined);
     try { await p.api.request("POST", "/auth/login", { body: { username: f.username.trim(), password: f.password } }); p.onDone(); }
-    catch (x) { setErr(signInError(x)); setBusy(false); setF((c) => ({ ...c, password: "" })); setRetry((n) => n + 1); } // a failed attempt clears the password and puts the cursor back in it
+    catch (x) { setErr(signInError(x, f.username.trim())); setBusy(false); setF((c) => ({ ...c, password: "" })); setRetry((n) => n + 1); } // a failed attempt clears the password and puts the cursor back in it
   };
   return (
     <div class="nbv-auth-body">

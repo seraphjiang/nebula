@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "../../shell/views/api";
 import { Notices, UnreadNotices, ownPath } from "../../shell/views/notices";
-import { ago } from "../../shell/views/audit";
+import { ago, brokenText } from "../../shell/views/audit";
 import { click, fakeApi, mountShadow, settle } from "./harness";
 
 const now = new Date().toISOString();
@@ -64,4 +64,10 @@ test("Home lists only the open unread notices, and nothing when there are none",
   await settle();
   assert.equal(none.qa('[data-testid="home-notices"]').length, 0);
   none.unmount();
+});
+
+test("X25.p23-2: a broken chain reads as full sentences, with the stop whether or not the reason had one", () => {
+  assert.equal(brokenText({ reason: "Row 4 was changed after it was written" }), "Row 4 was changed after it was written. Treat the log as altered and tell the person who runs this server.");
+  assert.equal(brokenText({ reason: "A row was removed." }, "Treat the log as altered."), "A row was removed. Treat the log as altered.");
+  assert.equal(brokenText({}), "The audit log chain does not check out. Treat the log as altered and tell the person who runs this server.");
 });
