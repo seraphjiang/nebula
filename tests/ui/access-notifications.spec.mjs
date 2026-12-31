@@ -94,6 +94,27 @@ test.describe("Access: notifications", () => {
     await o.context.close();
   });
 
+  test("X25.p24-7: a wrong login format says so beside the button the first time, and a refused host reads as two sentences", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    await o.page.getByTestId("channel-add").click();
+    await o.page.getByTestId("channel-type").selectOption("nebula.notify.email");
+    await o.page.getByTestId("channel-name").fill("Ops mail");
+    await o.page.getByTestId("channel-host").fill("smtp.example.com");
+    await o.page.getByTestId("channel-from").fill("alerts@example.com");
+    await o.page.getByTestId("channel-domains").fill("example.com");
+    await o.page.getByTestId("channel-secret").fill("nocolon");
+    await o.page.getByTestId("channel-create").click();
+    await expect(o.page.getByTestId("channel-error")).toContainText("Write the login as user:password.");
+    await o.page.waitForTimeout(400);
+    if (process.env.P82_SHOTS) await o.page.screenshot({ path: join(process.env.P82_SHOTS, "p24-7-login-format.png") });
+    await o.page.route(/\/v1\/notify\/channels/, (r) => r.request().method() === "POST" ? r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: { code: "validation_failed", message: "host: the name could not be resolved", hint: "Check the spelling, or try again." } }) }) : r.continue());
+    await o.page.getByTestId("channel-secret").fill("user:pass");
+    await o.page.getByTestId("channel-create").click();
+    await expect(o.page.getByTestId("channel-error")).toHaveText("host: the name could not be resolved. Check the spelling, or try again.");
+    await checkA11y(o.page, testInfo);
+    await o.context.close();
+  });
+
   test("X25.p13-7: a failed submit keeps what was typed and ends its sentence; the kinds offered are the installed ones", async ({ browser }) => {
     const o = await open(browser);
     await o.page.route(/\/v1\/notify\/channels\?dryRun=true/, (r) => r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: { code: "invalid", message: "The server cannot use that address" } }) }));

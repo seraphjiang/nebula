@@ -130,6 +130,11 @@ test.describe("Sample data extension", () => {
     fake.indices.set("otel-traces-nebula-sample", { marker: null, mapping: {}, docs: new Map([["x", { keep: true }]]) });
     const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/sample-data");
     await loaded(page);
+    // X25.p25-4: an OpenSearch source starts with logs and traces (no page reads metrics from OpenSearch); metrics can still be ticked
+    await expect(page.getByTestId("dataset-logs")).toBeChecked();
+    await expect(page.getByTestId("dataset-traces")).toBeChecked();
+    await expect(page.getByTestId("dataset-metrics")).not.toBeChecked();
+    await page.getByTestId("dataset-metrics").check();
     await expect(page.getByTestId("mode-deterministic")).toBeChecked();
     await expect(page.getByTestId("mode-note")).toContainText("same documents");
     await page.getByTestId("mode-random").check();

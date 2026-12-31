@@ -56,3 +56,19 @@ test("settings shows the release version as a muted line, and nothing when the s
   assert.equal(b.qa('[data-testid="settings-version"]').length, 0);
   b.unmount();
 }); 
+
+test("X25.p25-1b: the Security row says when a new check runs, only while that time is ahead", async () => {
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const verify = (next?: string) => ({ state: "ok", checkedAt: new Date().toISOString(), cached: true, anchor: "none", anchorConfigured: false, ...(next ? { nextCheckAt: next } : {}) });
+  const open = async (v: unknown) => { const m = await mountShadow(<Settings api={fakeApi({ ...routes([]), "GET /v1/audit/verify": v })} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[]} />); await click(byText(m, '[role="tab"]', "Workspace")!); await settle(); return m; };
+  const soon = at(20_000), a = await open(verify(soon));
+  const hhmm = new Date(soon).toLocaleTimeString([], { timeStyle: "short" });
+  assert.equal(a.q('[data-testid="settings-audit-next"]').textContent!.trim(), `A new check runs from ${hhmm}.`);
+  a.unmount();
+  const b = await open(verify());
+  assert.equal(b.qa('[data-testid="settings-audit-next"]').length, 0, "no nextCheckAt, no sentence");
+  b.unmount();
+  const c = await open(verify(at(-60_000)));
+  assert.equal(c.qa('[data-testid="settings-audit-next"]').length, 0, "a time already passed is not announced");
+  c.unmount();
+});

@@ -49,7 +49,7 @@ export function RemovePerson({ x, dir, actor, subject, busy, onRemoved }: { x: S
       <Dialog open={open} onClose={close} title={`Remove ${subject.name}?`} description="This cannot be undone.">
         <div data-testid="remove-dialog" class="ac-remove-body">
           <p class="ac-note"><strong>Erased:</strong> their sign-ins and sessions, API tokens, assistant conversations, feedback, journeys, saved queries and personal settings, and their name and contact.{leaves ? ` They also ${leaves}.` : ""}</p>
-          <p class="ac-note"><strong>Handed over:</strong> things they own that other people use, such as a shared dashboard, go to the person you choose below. <strong>Kept:</strong> the audit log, which holds only an anonymous id for them, and the publisher keys other workspaces already trust.</p>
+          <p class="ac-note"><strong>Handed over:</strong> things they own that other people use, such as a shared dashboard, go to the person you choose below. <strong>Kept:</strong> the audit log, which holds only an anonymous id for them, and the publisher keys other workspaces already trust. <b data-testid="remove-routes">Alert routes:</b> addresses in a route's "Mail to" stay until you change them under Notifications.</p>
           <Select label="Hand shared content to" value={chosen} data-testid="remove-successor" onChange={(e: Event) => { setSuccessor((e.target as HTMLSelectElement).value); setStep("ask"); setErr(""); }}
             options={others.map((p) => ({ value: p.id, label: p.id === me ? `${p.username} (you)` : p.username }))} />
           <Input label="Your own password" type="password" autocomplete="current-password" value={pw} data-testid="remove-password" hint="Enter the password you sign in with, to confirm it is you."
