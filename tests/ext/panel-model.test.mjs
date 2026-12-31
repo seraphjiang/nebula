@@ -299,3 +299,30 @@ test("the schema is closed and refuses what the format does not have", () => {
   assert.ok(bad((d) => { d.dashboard.panels = new Array(201).fill(d.dashboard.panels[0]); }));
   assert.ok(!JSON.stringify(dashSchema).includes('"$ref"'), "no references in the schema");
 });
+
+// R176-03: the cases both validators must agree on (Go core/server/dashformat reads the same file). A string {"$repeat", "count"} stands for a long string.
+const expand = (v) => Array.isArray(v) ? v.map(expand) : v && typeof v === "object" ? (typeof v.$repeat === "string" && typeof v.count === "number" ? v.$repeat.repeat(v.count) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, expand(x)]))) : v;
+const CASES = JSON.parse(readFileSync(join(root, "tests/unit/fixtures/dashboard-cases.json"), "utf8")).cases;
+for (const c of CASES) {
+  test(`R176-03 shared case ${c.id}: parseV2 says ${c.valid ? "valid" : "refused"}`, () => {
+    assert.equal(P.parseV2(expand(c.doc)).ok, c.valid);
+  });
+}
+test("R176-03: a refused blank name says why; a padded name is stored trimmed", () => {
+  const r = P.parseV2({ name: "\u00a0\u200b ", panels: [] });
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /dashboard\.name must be a non-empty string/);
+  assert.equal(P.parseV2({ name: "  Ops  ", panels: [] }).dashboard.name, "Ops");
+});
+
+// R176-02: the options form checker (extensions/_shared/src/schema.ts) has the same pattern guard as the SDK schema checker.
+const S = await load("extensions/_shared/src/schema.ts");
+test("R176-02: the shared form validator refuses a backtracking pattern at once and still checks an ordinary one", () => {
+  const t = performance.now();
+  const bad = S.validate({ type: "string", pattern: "^.*.*.*.*.*.*.*.*.*.*X$" }, "a".repeat(40));
+  assert.ok(performance.now() - t < 50);
+  assert.match(bad.join(" "), /too complex/);
+  assert.match(S.validate({ type: "string", pattern: "^a+$" }, "a".repeat(300)).join(" "), /too long to check/);
+  assert.deepEqual(S.validate({ type: "string", pattern: "^[a-z]{1,40}$" }, "abc"), []);
+  assert.match(S.validate({ type: "string", pattern: "^[a-z]{1,40}$" }, "ABC").join(" "), /must match/);
+});

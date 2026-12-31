@@ -1,0 +1,17 @@
+{
+  "_about": "R176-03: documents with the verdict BOTH validators must give (Go core/server/dashformat Validate, TS parseV2 in extensions/_shared/src/panel-model.ts). A string value {\"$repeat\": s, \"count\": n} stands for s repeated n times. Add a case here, not in one suite only.",
+  "cases": [
+    { "id": "minimal", "valid": true, "doc": { "name": "Ops", "panels": [] } },
+    { "id": "name-empty", "valid": false, "doc": { "name": "", "panels": [] } },
+    { "id": "name-space", "valid": false, "doc": { "name": " ", "panels": [] } },
+    { "id": "name-tab", "valid": false, "doc": { "name": "\t", "panels": [] } },
+    { "id": "name-nbsp", "valid": false, "doc": { "name": "\u00a0", "panels": [] } },
+    { "id": "name-zero-width", "valid": false, "doc": { "name": "\u200b", "panels": [] } },
+    { "id": "name-emoji", "valid": true, "doc": { "name": "\ud83d\ude00", "panels": [] } },
+    { "id": "name-padded", "valid": true, "doc": { "name": "  Ops  ", "panels": [] } },
+    { "id": "query-var-text-4096-astral", "valid": true, "doc": { "name": "D", "panels": [], "variables": [ { "name": "v", "kind": "query", "source": { "datasourceId": "ds", "language": "ppl", "text": { "$repeat": "\ud83d\ude00", "count": 4096 } } } ] } },
+    { "id": "query-var-text-3000-astral", "valid": true, "doc": { "name": "D", "panels": [], "variables": [ { "name": "v", "kind": "query", "source": { "datasourceId": "ds", "language": "ppl", "text": { "$repeat": "\ud83d\ude00", "count": 3000 } } } ] } },
+    { "id": "query-var-text-4097-ascii", "valid": false, "doc": { "name": "D", "panels": [], "variables": [ { "name": "v", "kind": "query", "source": { "datasourceId": "ds", "language": "ppl", "text": { "$repeat": "a", "count": 4097 } } } ] } },
+    { "id": "query-var-text-4097-astral", "valid": false, "doc": { "name": "D", "panels": [], "variables": [ { "name": "v", "kind": "query", "source": { "datasourceId": "ds", "language": "ppl", "text": { "$repeat": "\ud83d\ude00", "count": 4097 } } } ] } }
+  ]
+}

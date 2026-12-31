@@ -1,7 +1,8 @@
 // A deliberately small JSON Schema checker for extension point contributions (browser side, defence in depth).
 // The server validates with a full 2020-12 validator at install time and on every GET /v1/extension-points; this
 // subset only has to catch a contribution that should never have arrived. Unknown keywords are ignored here
-// (the server is authoritative), so it can reject less than the server, never more.
+// (the server is authoritative), so it can reject less than the server, never more - with ONE exception, on purpose (R176-02): a `pattern` the browser cannot evaluate
+// safely (a backtracking engine on the main thread) or a value too long for it is refused, not skipped (fail closed).
 // Supported: type, enum, const, required, properties, additionalProperties (false or schema), items, minItems,
 // maxItems, minLength, maxLength, pattern, minimum, maximum, oneOf, anyOf, allOf.
 
@@ -9,6 +10,46 @@ type Schema = Record<string, unknown>;
 
 const typeOf = (v: unknown): string =>
   v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
+
+/** Longest string a `pattern` is evaluated against in the browser. */
+export const PATTERN_MAX_INPUT = 256;
+/**
+ * R176-02: true when a pattern can be run by a backtracking engine without a polynomial or exponential blow-up on the main thread. The same limits as the server's subset
+ * (core/server/manifest/settings.go): at most 2 unbounded repeats (`*`, `+`, `{n,}`) anywhere, at most 8 repeats in all, no repeat over a group that holds a repeat or an
+ * alternation, no back reference and no look-around.
+ */
+export function patternIsSafe(p: string): boolean {
+  let unbounded = 0, repeats = 0, inClass = false;
+  const groups: { rep: boolean; alt: boolean }[] = [];
+  let last: { rep: boolean; alt: boolean } | undefined; // the group just closed, for a repeat that follows it
+  const count = (bounded: boolean) => {
+    repeats++; if (!bounded) unbounded++;
+    if (last && (last.rep || last.alt)) return false;
+    if (groups.length) groups[groups.length - 1]!.rep = true;
+    last = undefined; return true;
+  };
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i]!;
+    if (c === "\\") { const n = p[i + 1]; if (n !== undefined && /[1-9k]/.test(n)) return false; i++; last = undefined; continue; }
+    if (inClass) { if (c === "]") inClass = false; continue; }
+    if (c === "[") { inClass = true; last = undefined; continue; }
+    if (c === "(") { if (p[i + 1] === "?" && /[=!<]/.test(p[i + 2] ?? "") && p[i + 2] !== ":") { if (p[i + 2] !== "<" || /[=!]/.test(p[i + 3] ?? "")) return false; } groups.push({ rep: false, alt: false }); last = undefined; continue; }
+    if (c === ")") { const g = groups.pop(); if (!g) return false; last = g; if (groups.length && (g.rep)) groups[groups.length - 1]!.rep = true; continue; }
+    if (c === "|") { if (groups.length) groups[groups.length - 1]!.alt = true; last = undefined; continue; }
+    if (c === "*" || c === "+") { if (!count(false)) return false; continue; }
+    if (c === "?") { if (p[i - 1] === "*" || p[i - 1] === "+" || p[i - 1] === "?" || p[i - 1] === "}") continue; if (!count(true)) return false; continue; }
+    if (c === "{") {
+      const m = /^\{(\d+)(,(\d*))?\}/.exec(p.slice(i));
+      if (!m) { last = undefined; continue; }
+      i += m[0].length - 1;
+      if (m[2] !== undefined && m[3] === "") { if (!count(false)) return false; }
+      else { if (!count(true)) return false; } // a counted repeat is bounded, so linear when nothing nests; its size is not limited here
+      continue;
+    }
+    last = undefined;
+  }
+  return unbounded <= 2 && repeats <= 8 && groups.length === 0;
+}
 
 /** Returns undefined when `value` matches `schema`, else a short reason with a path. */
 export function validateJsonSchema(schema: unknown, value: unknown, path = "$", depth = 0): string | undefined {
@@ -27,7 +68,13 @@ export function validateJsonSchema(schema: unknown, value: unknown, path = "$", 
   if (typeof value === "string") {
     if (typeof s.minLength === "number" && [...value].length < s.minLength) return `${path}: shorter than ${s.minLength}`;
     if (typeof s.maxLength === "number" && [...value].length > s.maxLength) return `${path}: longer than ${s.maxLength}`;
-    if (typeof s.pattern === "string") { try { if (!new RegExp(s.pattern, "u").test(value)) return `${path}: does not match ${s.pattern}`; } catch { /* bad pattern: server decides */ } }
+    if (typeof s.pattern === "string") {
+      // R176-02: a JS RegExp backtracks (5.8 s for `^.*.*.*.*.*.*.*.*.*.*X$` on 30 characters) and this runs on the main thread, so a pattern is only evaluated when its
+      // shape is safe and the value is short. Anything else is REFUSED (fail closed), never skipped: the server (RE2, linear) is the authority on what it accepts.
+      if (value.length > PATTERN_MAX_INPUT) return `${path}: too long to check against its pattern (more than ${PATTERN_MAX_INPUT} characters)`;
+      if (!patternIsSafe(s.pattern)) return `${path}: its pattern is too complex to check in the browser, so the value is not accepted here`;
+      try { if (!new RegExp(s.pattern, "u").test(value)) return `${path}: does not match ${s.pattern}`; } catch { /* bad pattern: server decides */ }
+    }
   }
   if (typeof value === "number") {
     if (typeof s.minimum === "number" && value < s.minimum) return `${path}: below ${s.minimum}`;

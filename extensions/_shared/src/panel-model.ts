@@ -128,10 +128,12 @@ export function importDashboardV2(text: string, opts: { freshId?: boolean; now?:
 
 const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,30}$/;
 
+const BLANK = /^[\p{White_Space}\p{Cf}]*$/u;
 /** Validates a v2 dashboard object (file or template). Collects every problem, never throws. */
 export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}): { ok: true; dashboard: DashboardV2 } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  if (typeof d.name !== "string" || !d.name.trim()) errors.push("dashboard.name must be a non-empty string.");
+  // R176-03: a name made only of white space or invisible format characters (NBSP, tab, U+200B) is as empty as "" and is refused, as the Go validator does.
+  if (typeof d.name !== "string" || BLANK.test(d.name)) errors.push("dashboard.name must be a non-empty string.");
   const tr = d.timeRange;
   if (tr !== undefined && !(isObj(tr) && typeof tr.from === "string" && typeof tr.to === "string")) errors.push("dashboard.timeRange must be {from, to} strings.");
   if (d.panels !== undefined && !Array.isArray(d.panels)) errors.push("dashboard.panels must be an array.");
@@ -157,7 +159,7 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     // G11.2: a kind this build does not know is refused, not read as "custom": a document of a newer format would lose its meaning without a word (ADR 0012)
     if (v.kind !== undefined && v.kind !== "custom" && v.kind !== "text" && v.kind !== "query") { errors.push(`variables[${i}].kind is not one of custom, text, query.`); return; }
     const kind = v.kind === "text" ? "text" : v.kind === "query" ? "query" : "custom";
-    const src = isObj(v.source) && typeof v.source.datasourceId === "string" && typeof v.source.text === "string" && typeof v.source.language === "string" && /^[a-z][a-z0-9_-]{0,20}$/.test(v.source.language) && v.source.text.length <= 4096
+    const src = isObj(v.source) && typeof v.source.datasourceId === "string" && typeof v.source.text === "string" && typeof v.source.language === "string" && /^[a-z][a-z0-9_-]{0,20}$/.test(v.source.language) && [...v.source.text].length <= 4096 /* R176-03: code points, the unit the Go validator and the schema count */
       ? { datasourceId: v.source.datasourceId, language: v.source.language, text: v.source.text } : undefined;
     if (kind === "query" && !src) { errors.push(`variables[${i}] is a query variable and needs source {datasourceId, language, text}.`); return; }
     const options = Array.isArray(v.options) ? v.options.filter((o): o is string => typeof o === "string").slice(0, 200) : undefined;
