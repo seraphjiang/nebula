@@ -237,3 +237,36 @@ func TestAHeldCheckpointLockIsVisibleAndClearsAfterTheRelease(t *testing.T) {
 		t.Fatalf("verify after the release: %d\n%s", code, out)
 	}
 }
+
+// X25.p24-8: a held checkpoint lock is not "late" until a checkpoint is due. With the default audit.checkpoint_every (here 1000) a drill that holds the lock
+// and writes a few rows never makes the server attempt a write, so no head waits and /healthz stays ok: nothing is behind. Once rows pass the interval the
+// attempt fails on the held lock and the state turns late (the same as TestAHeldCheckpointLockIsVisibleAndClearsAfterTheRelease). docs/AUDIT.md says so.
+func TestAHeldCheckpointLockWithNoCheckpointDueIsNotLate(t *testing.T) {
+	c := &chainSite{t: t, home: t.TempDir(), dir: t.TempDir(), every: "1000"}
+	c.extra = []string{"NEBULA_AUDIT_CHECKPOINT_LATE_AFTER=1ms", "NEBULA_AUDIT_WATCH_EVERY=50ms"}
+	c.start()
+	c.root = c.s.Setup("root", chainPass)
+	cp := filepath.Join(c.dir, "audit.checkpoints")
+	f, err := os.OpenFile(cp, os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	before := lines(cp)
+	for i := 0; i < 3; i++ {
+		serverWrites(t, c.s, c.root, fmt.Sprintf("due%d", i), 2)
+	}
+	waitPasses(t, c.s, 3) // several looks of the watch, each past the 1 ms limit
+	if c.healthz() != "ok" {
+		t.Fatalf("healthz = %s with no checkpoint due", c.healthz())
+	}
+	if st, _ := c.noticeStates(c.s.SignIn("root", chainPass)); st["audit.checkpoint_late"] != "" {
+		t.Fatalf("a late notice with no checkpoint due: %v", st)
+	}
+	if lines(cp) != before {
+		t.Fatal("a checkpoint was written through the held lock")
+	}
+}
