@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -39,12 +40,46 @@ func invalid(op, msg string) error { return &Error{Kind: KindInvalid, Msg: op + 
 const (
 	DefaultMaxRows  = 100000
 	DefaultMaxCells = 2000000
+	// DefaultMaxCols bounds the width of a table. Several operators cost rows x columns, and the cell cap alone would allow one row of
+	// two million columns.
+	DefaultMaxCols = 1000
 )
 
 // Limits bound what an operator may hold. A zero field takes its default.
 type Limits struct {
 	MaxRows  int
 	MaxCells int
+	MaxCols  int
+	// Cancel, when set, is polled every few thousand rows inside the long loops (filter, calc, union, join, aggregate); a non nil answer
+	// stops the operator and is returned as is. The package has no context of its own, so the caller passes ctx.Err.
+	Cancel func() error
+}
+
+func (l Limits) cols() int {
+	if l.MaxCols <= 0 {
+		return DefaultMaxCols
+	}
+	return l.MaxCols
+}
+
+// ticker polls Limits.Cancel every cancelEvery calls.
+const cancelEvery = 2048
+
+type ticker struct {
+	n      int
+	cancel func() error
+}
+
+func (l Limits) ticker() *ticker { return &ticker{cancel: l.Cancel} }
+
+func (k *ticker) tick() error {
+	if k.cancel == nil {
+		return nil
+	}
+	if k.n++; k.n%cancelEvery == 0 {
+		return k.cancel()
+	}
+	return nil
 }
 
 func (l Limits) rows() int {
@@ -63,6 +98,9 @@ func (l Limits) cells() int {
 
 // check refuses a table of rows x cols that is over the caps. what names the result in the message ("the join").
 func (l Limits) check(what string, rows, cols int) error {
+	if cols > l.cols() {
+		return &Error{Kind: KindLimit, Msg: fmt.Sprintf("%s has more than %d columns", what, l.cols())}
+	}
 	if rows > l.rows() {
 		return &Error{Kind: KindLimit, Msg: fmt.Sprintf("%s has more than %d rows", what, l.rows())}
 	}
@@ -70,7 +108,7 @@ func (l Limits) check(what string, rows, cols int) error {
 		cols = 1
 	}
 	if rows*cols > l.cells() {
-		return &Error{Kind: KindLimit, Msg: fmt.Sprintf("%s has more than %d cells", what, l.cells())}
+		return &Error{Kind: KindLimit, Msg: fmt.Sprintf("%s has more than %d cells (%d rows of %d columns; at %d columns at most %d rows fit)", what, l.cells(), rows, cols, cols, l.cells()/cols)}
 	}
 	return nil
 }
@@ -96,6 +134,9 @@ func (t *Table) ColIndex(name string) int {
 func FromColumns(names, types []string, cols [][]any, lim Limits) (*Table, error) {
 	if len(names) != len(cols) {
 		return nil, &Error{Kind: KindInvalid, Msg: fmt.Sprintf("a frame has %d fields and %d columns", len(names), len(cols))}
+	}
+	if err := lim.check("a frame", 0, len(names)); err != nil {
+		return nil, err
 	}
 	t := &Table{Cols: append([]string{}, names...), Types: make([]string, len(names))}
 	copy(t.Types, types)
@@ -137,6 +178,28 @@ func (t *Table) Columns() (names, types []string, cols [][]any) {
 		cols[c] = col
 	}
 	return names, types, cols
+}
+
+// index maps each column name to its first position (a lookup that is not linear in the number of columns).
+func (t *Table) index() map[string]int {
+	m := make(map[string]int, len(t.Cols))
+	for i := len(t.Cols) - 1; i >= 0; i-- {
+		m[t.Cols[i]] = i
+	}
+	return m
+}
+
+// uniqueCols refuses a table in which two columns have one name: everything after it resolves a name to the first match, so the second
+// column would be unreachable.
+func uniqueCols(op string, cols []string) error {
+	seen := make(map[string]struct{}, len(cols))
+	for _, c := range cols {
+		if _, dup := seen[c]; dup {
+			return invalid(op, "two columns would be named "+c)
+		}
+		seen[c] = struct{}{}
+	}
+	return nil
 }
 
 func (t *Table) rowMap(row []any) map[string]any {
@@ -254,11 +317,15 @@ func Project(t *Table, cols []string) (*Table, error) {
 	if len(cols) == 0 {
 		return nil, invalid("project", "name the columns to keep (args.columns)")
 	}
+	if err := uniqueCols("project", cols); err != nil {
+		return nil, err
+	}
+	idx := t.index()
 	out := &Table{}
 	var src []int
 	for _, c := range cols {
-		i := t.ColIndex(c)
-		if i < 0 {
+		i, ok := idx[c]
+		if !ok {
 			return nil, invalid("project", "a column is missing")
 		}
 		src = append(src, i)
@@ -285,12 +352,8 @@ func Rename(t *Table, names map[string]string) (*Table, error) {
 			out.Cols[i] = nn
 		}
 	}
-	seen := map[string]bool{}
-	for _, c := range out.Cols {
-		if seen[c] {
-			return nil, invalid("rename", "two columns would be named "+c)
-		}
-		seen[c] = true
+	if err := uniqueCols("rename", out.Cols); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -330,22 +393,35 @@ func Union(lim Limits, ts ...*Table) (*Table, error) {
 		return nil, invalid("union", "a union needs an input")
 	}
 	out := &Table{}
+	pos := map[string]int{}
 	for _, t := range ts {
 		for i, c := range t.Cols {
-			if out.ColIndex(c) < 0 {
+			if _, ok := pos[c]; !ok {
+				pos[c] = len(out.Cols)
 				out.Cols = append(out.Cols, c)
 				out.Types = append(out.Types, t.Types[i])
+				if err := lim.check("the union", 0, len(out.Cols)); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
+	tk := lim.ticker()
 	for _, t := range ts {
+		at := make([]int, len(t.Cols)) // where each column of t lands in the result
+		for i, c := range t.Cols {
+			at[i] = pos[c]
+		}
 		for _, row := range t.Rows {
 			nr := make([]any, len(out.Cols))
-			for i, c := range t.Cols {
-				nr[out.ColIndex(c)] = row[i]
+			for i := range t.Cols {
+				nr[at[i]] = row[i]
 			}
 			out.Rows = append(out.Rows, nr)
 			if err := lim.check("the union", len(out.Rows), len(out.Cols)); err != nil {
+				return nil, err
+			}
+			if err := tk.tick(); err != nil {
 				return nil, err
 			}
 		}
@@ -362,12 +438,20 @@ func Join(l, r *Table, on []string, kind string, lim Limits) (*Table, error) {
 	if kind != "" && kind != "inner" && kind != "left" {
 		return nil, invalid("join", "kind is inner or left")
 	}
+	if err := lim.check("a join input", 0, max(len(l.Cols), len(r.Cols))); err != nil {
+		return nil, err
+	}
 	li, ri := make([]int, len(on)), make([]int, len(on))
+	lx, rx := l.index(), r.index()
+	onSet := make(map[string]struct{}, len(on))
 	for i, c := range on {
-		li[i], ri[i] = l.ColIndex(c), r.ColIndex(c)
-		if li[i] < 0 || ri[i] < 0 {
+		var lok, rok bool
+		li[i], lok = lx[c]
+		ri[i], rok = rx[c]
+		if !lok || !rok {
 			return nil, invalid("join", "a join column is missing")
 		}
+		onSet[c] = struct{}{}
 	}
 	idx := map[string][][]any{}
 	for _, row := range r.Rows {
@@ -375,18 +459,38 @@ func Join(l, r *Table, on []string, kind string, lim Limits) (*Table, error) {
 		idx[k] = append(idx[k], row)
 	}
 	out := &Table{Cols: append([]string{}, l.Cols...), Types: append([]string{}, l.Types...)}
+	taken := make(map[string]struct{}, len(l.Cols)+len(r.Cols))
+	for _, c := range l.Cols {
+		taken[c] = struct{}{}
+	}
 	var extra []int
 	for i, c := range r.Cols {
-		if !contains(on, c) {
+		if _, isKey := onSet[c]; !isKey {
 			name := c
-			if out.ColIndex(name) >= 0 {
+			if _, clash := taken[name]; clash {
+				// c_right, and c_right2, c_right3, ... when that is taken too (by the left side or by an earlier right column), so no
+				// two output columns share a name.
 				name = c + "_right"
+				for n := 2; ; n++ {
+					if _, clash = taken[name]; !clash {
+						break
+					}
+					name = c + "_right" + strconv.Itoa(n)
+				}
 			}
+			taken[name] = struct{}{}
 			out.Cols = append(out.Cols, name)
 			out.Types = append(out.Types, r.Types[i])
 			extra = append(extra, i)
 		}
 	}
+	if err := lim.check("the join", 0, len(out.Cols)); err != nil {
+		return nil, err
+	}
+	if err := uniqueCols("join", out.Cols); err != nil {
+		return nil, err
+	}
+	tk := lim.ticker()
 	for _, lr := range l.Rows {
 		ms := idx[joinKey(lr, li)]
 		if len(ms) == 0 && kind == "left" {
@@ -396,6 +500,9 @@ func Join(l, r *Table, on []string, kind string, lim Limits) (*Table, error) {
 			}
 		}
 		for _, m := range ms {
+			if err := tk.tick(); err != nil {
+				return nil, err
+			}
 			nr := append([]any{}, lr...)
 			for _, e := range extra {
 				nr = append(nr, m[e])
@@ -454,10 +561,14 @@ func Aggregate(t *Table, by []string, aggs []Agg, lim Limits) (*Table, error) {
 	if len(aggs) == 0 {
 		return nil, invalid("aggregate", "give the aggregations (args.aggregations)")
 	}
+	if err := lim.check("the aggregation", 0, len(by)+len(aggs)); err != nil {
+		return nil, err
+	}
+	tx := t.index()
 	var bi []int
 	for _, c := range by {
-		i := t.ColIndex(c)
-		if i < 0 {
+		i, ok := tx[c]
+		if !ok {
 			return nil, invalid("aggregate", "a column is missing")
 		}
 		bi = append(bi, i)
@@ -474,7 +585,8 @@ func Aggregate(t *Table, by []string, aggs []Agg, lim Limits) (*Table, error) {
 	for _, a := range aggs {
 		ci := -1
 		if a.Fn != "count" {
-			if ci = t.ColIndex(a.Col); ci < 0 {
+			var ok bool
+			if ci, ok = tx[a.Col]; !ok {
 				return nil, invalid("aggregate", "an aggregation column is missing")
 			}
 		}
@@ -493,6 +605,11 @@ func Aggregate(t *Table, by []string, aggs []Agg, lim Limits) (*Table, error) {
 		specs = append(specs, spec{ci, a.Fn})
 		out.Cols, out.Types = append(out.Cols, as), append(out.Types, "number")
 	}
+	// Two aggregations with one name (count and count by default), or one named like a by column, would leave the later one unreachable.
+	if err := uniqueCols("aggregate", out.Cols); err != nil {
+		return nil, err
+	}
+	tk := lim.ticker()
 	type acc struct {
 		key           []any
 		n             float64
@@ -502,6 +619,9 @@ func Aggregate(t *Table, by []string, aggs []Agg, lim Limits) (*Table, error) {
 	groups := map[string]*acc{}
 	var order []string
 	for _, row := range t.Rows {
+		if err := tk.tick(); err != nil {
+			return nil, err
+		}
 		k := joinKey(row, bi)
 		g := groups[k]
 		if g == nil {
@@ -585,6 +705,12 @@ func Apply(op string, ins []*Table, args map[string]any, ev Evaluator, lim Limit
 		return out
 	}
 	in := ins[0]
+	for _, t := range ins {
+		if err := lim.check("an input", len(t.Rows), len(t.Cols)); err != nil {
+			return nil, err
+		}
+	}
+	tk := lim.ticker()
 	var out *Table
 	var err error
 	switch op {
@@ -611,6 +737,9 @@ func Apply(op string, ins []*Table, args map[string]any, ev Evaluator, lim Limit
 				return nil, err
 			}
 			out, err = Filter(in, func(row map[string]any) (bool, error) {
+				if err := tk.tick(); err != nil {
+					return false, err
+				}
 				ok, err := ev.Bool(w, row)
 				if err != nil {
 					return false, invalid(op, err.Error())
@@ -639,6 +768,9 @@ func Apply(op string, ins []*Table, args map[string]any, ev Evaluator, lim Limit
 			return nil, err
 		}
 		out, err = Calc(in, name, func(row map[string]any) (any, error) {
+			if err := tk.tick(); err != nil {
+				return nil, err
+			}
 			v, err := ev.Value(ex, row)
 			if err != nil {
 				return nil, invalid("derive", err.Error())

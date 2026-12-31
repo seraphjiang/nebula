@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -64,35 +65,34 @@ func tableOf(f map[string]any, maxRows int) (*table, error) {
 	if len(fields) != len(values) {
 		return nil, fmt.Errorf("a frame has %d fields and %d columns", len(fields), len(values))
 	}
-	t := &table{}
-	n := -1
+	names := make([]string, len(fields))
+	types := make([]string, len(fields))
+	cols := make([][]any, len(fields))
 	for i, fv := range fields {
 		fm, _ := fv.(map[string]any)
-		name, _ := fm["name"].(string)
-		typ, _ := fm["type"].(string)
-		t.cols = append(t.cols, name)
-		t.types = append(t.types, typ)
-		col, _ := values[i].([]any)
-		if n >= 0 && len(col) != n {
-			return nil, fmt.Errorf("the columns of a frame differ in length")
-		}
-		n = len(col)
+		names[i], _ = fm["name"].(string)
+		types[i], _ = fm["type"].(string)
+		cols[i], _ = values[i].([]any)
 	}
-	if n < 0 {
-		n = 0
+	// FromColumns checks the width, the row cap and the cell cap before it builds the row view, so a frame over a cap costs no copy.
+	out, err := frameops.FromColumns(names, types, cols, frameops.Limits{MaxRows: maxRows})
+	if err != nil {
+		return nil, stepErrOf(err)
 	}
-	if n > maxRows {
-		return nil, &stepErr{Class: ClassLimit, Message: fmt.Sprintf("a frame has more than %d rows", maxRows)}
+	return &table{cols: out.Cols, types: out.Types, rows: out.Rows}, nil
+}
+
+// stepErrOf maps a frameops error to the step error classes (a limit is limit_exceeded, the rest is invalid); other errors pass through.
+func stepErrOf(err error) error {
+	var fe *frameops.Error
+	if !errors.As(err, &fe) {
+		return err
 	}
-	t.rows = make([][]any, n)
-	for r := 0; r < n; r++ {
-		row := make([]any, len(fields))
-		for c := range fields {
-			row[c] = values[c].([]any)[r]
-		}
-		t.rows[r] = row
+	class := ClassInvalid
+	if fe.Kind == frameops.KindLimit {
+		class = ClassLimit
 	}
-	return t, nil
+	return &stepErr{Class: class, Message: fe.Msg}
 }
 
 func (t *table) frame(name string) map[string]any {
@@ -191,22 +191,14 @@ func toOps(t *table) *frameops.Table {
 
 // transform applies one operation through the shared operator package (core/server/frameops), which enforces the row and cell caps.
 // args are already rendered.
-func transform(op string, ins []*table, args map[string]any, maxRows int) (*table, error) {
+func transform(ctx context.Context, op string, ins []*table, args map[string]any, maxRows int) (*table, error) {
 	ops := make([]*frameops.Table, len(ins))
 	for i, t := range ins {
 		ops[i] = toOps(t)
 	}
-	out, err := frameops.Apply(op, ops, args, wfEval{}, frameops.Limits{MaxRows: maxRows})
+	out, err := frameops.Apply(op, ops, args, wfEval{}, frameops.Limits{MaxRows: maxRows, Cancel: ctx.Err})
 	if err != nil {
-		var fe *frameops.Error
-		if errors.As(err, &fe) {
-			class := ClassInvalid
-			if fe.Kind == frameops.KindLimit {
-				class = ClassLimit
-			}
-			return nil, &stepErr{Class: class, Message: fe.Msg}
-		}
-		return nil, err
+		return nil, stepErrOf(err)
 	}
 	return &table{cols: out.Cols, types: out.Types, rows: out.Rows}, nil
 }

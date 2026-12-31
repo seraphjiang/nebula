@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/core/server/connector"
 )
@@ -242,10 +245,14 @@ func TestDefaultLimitsApply(t *testing.T) {
 		t.Fatal("zero Limits must take the defaults")
 	}
 	// A table of exactly the default cell cap passes, one cell more does not.
-	if err := (Limits{}).check("x", 1000, 2000); err != nil {
+	lim := Limits{MaxRows: 5000000}
+	if err := lim.check("x", 1000000, 2); err != nil {
 		t.Fatal(err)
 	}
-	wantLimit(t, (Limits{}).check("x", 1001, 2000), "default cells")
+	wantLimit(t, lim.check("x", 1000001, 2), "default cells")
+	if (Limits{}).cols() != DefaultMaxCols {
+		t.Fatal("zero MaxCols must take the default")
+	}
 }
 
 // ---- connector frames ----
@@ -330,3 +337,204 @@ func TestComparisonOpsGolden(t *testing.T) {
 		}
 	}
 }
+
+// ---- hostile input (R165-03, R165-04, R165-05) ----
+
+func wide(n int, name string) *Table {
+	tb := &Table{Cols: make([]string, n), Types: make([]string, n), Rows: [][]any{make([]any, n)}}
+	for i := range tb.Cols {
+		tb.Cols[i] = name + strconv.Itoa(i)
+	}
+	return tb
+}
+
+func TestColumnCap(t *testing.T) {
+	start := time.Now()
+	_, err := Apply("union", []*Table{wide(50000, "a"), wide(50000, "b")}, nil, nil, Limits{})
+	wantLimit(t, err, "union of 100000 columns")
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("refusing 100,000 columns took %v", d)
+	}
+	_, err = FromColumns(make([]string, 1001), nil, make([][]any, 1001), Limits{})
+	wantLimit(t, err, "frame of 1001 columns")
+	if _, err = FromColumns(make([]string, 1000), nil, make([][]any, 1000), Limits{}); err != nil {
+		t.Fatalf("1000 columns is at the cap: %v", err)
+	}
+	// Join refuses a result wider than the cap before it reads a row.
+	rw := wide(801, "r")
+	rw.Cols[0] = "l0"
+	_, err = Join(wide(800, "l"), rw, []string{"l0"}, "inner", Limits{})
+	wantLimit(t, err, "join width")
+	// The width is refused even when there are no rows to trip the per row check.
+	rw.Rows = nil
+	lw := wide(800, "l")
+	lw.Rows = nil
+	_, err = Join(lw, rw, []string{"l0"}, "inner", Limits{})
+	wantLimit(t, err, "join width with no rows")
+	// An input over the cap is refused by Apply, whatever the operation.
+	_, err = Apply("limit", []*Table{wide(1001, "c")}, map[string]any{"rows": 1.0}, nil, Limits{})
+	wantLimit(t, err, "wide input")
+	// ... also when the operation would shrink it below the cap (limit 1 of 11 rows at a cap of 10).
+	_, err = Apply("limit", []*Table{big(11)}, map[string]any{"rows": 1.0}, nil, Limits{MaxRows: 10})
+	wantLimit(t, err, "long input")
+}
+
+func TestWideTablesAreNotQuadratic(t *testing.T) {
+	// With the cap raised, 20,000 columns used to take 2.6 s in union (a linear name lookup per column and per cell).
+	lim := Limits{MaxCols: 100000}
+	n := 20000
+	a, b := wide(n, "a"), wide(n, "b")
+	for i := 0; i < n/2; i++ { // half the names are shared
+		b.Cols[i] = a.Cols[i]
+	}
+	start := time.Now()
+	u, err := Union(lim, a, b)
+	if err != nil || len(u.Cols) != n+n/2 {
+		t.Fatalf("union: %v %d", err, len(u.Cols))
+	}
+	cols := append([]string{}, a.Cols...)
+	if _, err := Project(a, cols); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Join(a, b, []string{"a0"}, "inner", lim); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Aggregate(a, nil, []Agg{{Fn: "count"}}, lim); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("union, project, join and aggregate over 20,000 columns took %v", d)
+	}
+}
+
+func TestManyToManyJoinOfWideRowsStopsAtTheCap(t *testing.T) {
+	mk := func(rows, cols int) *Table {
+		tb := &Table{Cols: make([]string, cols), Types: make([]string, cols)}
+		tb.Cols[0] = "k"
+		for i := 1; i < cols; i++ {
+			tb.Cols[i] = "c" + strconv.Itoa(i)
+		}
+		for r := 0; r < rows; r++ {
+			row := make([]any, cols)
+			row[0] = 1.0
+			tb.Rows = append(tb.Rows, row)
+		}
+		return tb
+	}
+	l, r := mk(3000, 40), mk(3000, 40)
+	r.Cols = append([]string{"k"}, func() []string {
+		o := make([]string, 39)
+		for i := range o {
+			o[i] = "r" + strconv.Itoa(i)
+		}
+		return o
+	}()...)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	_, err := Join(l, r, []string{"k"}, "inner", Limits{MaxRows: 1000, MaxCells: 100000})
+	runtime.ReadMemStats(&after)
+	wantLimit(t, err, "9,000,000 row join")
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 20<<20 || time.Since(start) > time.Second {
+		t.Fatalf("the join built %d bytes in %v before it refused", grew, time.Since(start))
+	}
+}
+
+func TestDuplicateOutputNamesAreRefusedOrSuffixed(t *testing.T) {
+	// Join: collisions get a numeric suffix, so every column stays reachable.
+	l := &Table{Cols: []string{"v", "v_right", "k"}, Types: []string{"", "", ""}, Rows: [][]any{{1.0, 2.0, "a"}}}
+	r := &Table{Cols: []string{"k", "v", "v"}, Types: []string{"", "", ""}, Rows: [][]any{{"a", 3.0, 4.0}}}
+	got, err := Join(l, r, []string{"k"}, "inner", Limits{})
+	golden(t, got, err, `{"cols":["v","v_right","k","v_right2","v_right3"],"types":["","","","",""],"rows":[[1,2,"a",3,4]]}`)
+	// Project, aggregate and rename refuse.
+	for name, run := range map[string]func() error{
+		"project twice": func() error { _, err := Project(people(), []string{"age", "age"}); return err },
+		"two counts": func() error {
+			_, err := Aggregate(people(), nil, []Agg{{Fn: "count"}, {Fn: "count"}}, Limits{})
+			return err
+		},
+		"as like by": func() error {
+			_, err := Aggregate(people(), []string{"age"}, []Agg{{Fn: "count", As: "age"}}, Limits{})
+			return err
+		},
+		"by twice": func() error {
+			_, err := Aggregate(people(), []string{"age", "age"}, []Agg{{Fn: "count"}}, Limits{})
+			return err
+		},
+		"rename to an existing": func() error { _, err := Rename(people(), map[string]string{"name": "id"}); return err },
+		"left side duplicates": func() error {
+			d := &Table{Cols: []string{"k", "k"}, Types: []string{"", ""}, Rows: [][]any{{1.0, 2.0}}}
+			_, err := Join(d, orders(), []string{"k"}, "inner", Limits{})
+			return err
+		},
+	} {
+		var fe *Error
+		if err := run(); !errors.As(err, &fe) || fe.Kind != KindInvalid {
+			t.Errorf("%s: want an invalid error, got %v", name, err)
+		}
+	}
+	// The same through Apply.
+	if _, err := Apply("project", []*Table{people()}, map[string]any{"columns": []any{"id", "id"}}, nil, Limits{}); err == nil {
+		t.Error("apply project twice")
+	}
+}
+
+func TestCellCapIsCheckedBeforeTheRowCopy(t *testing.T) {
+	// 1,000,000 rows of 3 columns against a cap of 2,000,000 cells. The columns exist already (the caller's own data); building the row
+	// view would allocate about 70 MB more. The refusal has to come first, and it has to say how many rows fit.
+	const n = 1000000
+	cols := [][]any{make([]any, n), make([]any, n), make([]any, n)}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, err := FromColumns([]string{"a", "b", "c"}, nil, cols, Limits{MaxRows: n})
+	runtime.ReadMemStats(&after)
+	wantLimit(t, err, "1,000,000 x 3")
+	if !strings.Contains(err.Error(), "at most 666666 rows fit") {
+		t.Fatalf("the message must say the effective row limit: %v", err)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 1<<20 {
+		t.Fatalf("the refusal allocated %d bytes: the rows were copied first", grew)
+	}
+}
+
+func TestCancelStopsLongLoops(t *testing.T) {
+	stop := errors.New("stopped")
+	tb := &Table{Cols: []string{"k", "v"}, Types: []string{"", ""}}
+	for i := 0; i < 50000; i++ {
+		tb.Rows = append(tb.Rows, []any{1.0, float64(i)})
+	}
+	calls := 0
+	lim := Limits{MaxRows: 1000000, Cancel: func() error { calls++; return stop }}
+	for name, run := range map[string]func() error{
+		"filter": func() error {
+			_, err := Apply("filter", []*Table{tb}, map[string]any{"where": "x"}, anyEval{}, lim)
+			return err
+		},
+		"derive": func() error {
+			_, err := Apply("derive", []*Table{tb}, map[string]any{"as": "d", "expr": "x"}, anyEval{}, lim)
+			return err
+		},
+		"union": func() error { _, err := Union(lim, tb, tb); return err },
+		"join": func() error {
+			_, err := Join(tb, &Table{Cols: []string{"k"}, Types: []string{""}, Rows: [][]any{{1.0}}}, []string{"k"}, "inner", lim)
+			return err
+		},
+		"aggregate": func() error { _, err := Aggregate(tb, []string{"v"}, []Agg{{Fn: "count"}}, lim); return err },
+	} {
+		calls = 0
+		if err := run(); !errors.Is(err, stop) || calls != 1 {
+			t.Errorf("%s: err=%v polls=%d: must stop at the first poll", name, err, calls)
+		}
+	}
+	// No Cancel set: the same work completes.
+	if _, err := Union(Limits{MaxRows: 1000000}, tb, tb); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type anyEval struct{}
+
+func (anyEval) Bool(string, map[string]any) (bool, error) { return true, nil }
+func (anyEval) Value(string, map[string]any) (any, error) { return 1.0, nil }
