@@ -18,7 +18,7 @@ import (
 
 func TestMintVerifyRoundTripBindsTheTriple(t *testing.T) {
 	m := NewMinter(nil)
-	tok, c, err := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"write", "read", "admin", "read"}})
+	tok, c, err := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"write", "read", "admin", "read"}, Perms: []string{"kv"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,8 @@ func TestMintVerifyRoundTripBindsTheTriple(t *testing.T) {
 
 func TestForgedTokensAreRejected(t *testing.T) {
 	m, other := NewMinter(nil), NewMinter(nil)
-	tok, _, _ := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}})
-	foreign, _, _ := other.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}})
+	tok, _, _ := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}, Perms: []string{"kv"}})
+	foreign, _, _ := other.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}, Perms: []string{"kv"}})
 	parts := strings.Split(tok, ".") // nbx1 <payload> <sig>
 	forge := func(edit func(c map[string]any)) string {
 		raw, _ := base64.RawURLEncoding.DecodeString(parts[1])
@@ -81,7 +81,7 @@ func TestTokensExpire(t *testing.T) {
 	m := NewMinter(nil)
 	now := time.Now()
 	m.Now = func() time.Time { return now }
-	tok, _, _ := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}})
+	tok, _, _ := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}, Perms: []string{"kv"}})
 	m.Now = func() time.Time { return now.Add(TokenTTL + time.Second) }
 	if _, err := m.Verify(tok); err != ErrExpired {
 		t.Errorf("expired token: %v", err)
@@ -100,7 +100,7 @@ func TestMintRefusesBadInput(t *testing.T) {
 func TestSharedKeyKeepsTokensValidAcrossMinters(t *testing.T) {
 	k := []byte(strings.Repeat("k", 40))
 	a, b := NewMinter(k), NewMinter(k)
-	tok, _, _ := a.Mint(Claims{Tenant: "A", User: "u", Ext: "a.b", Scopes: []string{"read"}})
+	tok, _, _ := a.Mint(Claims{Tenant: "A", User: "u", Ext: "a.b", Scopes: []string{"read"}, Perms: []string{"kv"}})
 	if _, err := b.Verify(tok); err != nil {
 		t.Errorf("a configured key must verify on another node: %v", err)
 	}
@@ -205,6 +205,14 @@ func TestRegistrableAndSameSite(t *testing.T) {
 	}
 }
 
+// fakeMap is the permission to operation map the server would give the handler: kv opens the storage operations, nothing else opens anything.
+func fakeMap(perm string) []httpapi.ExtOperation {
+	if perm != "kv" {
+		return nil
+	}
+	return []httpapi.ExtOperation{{ID: "extStorageGet", Method: "GET", Path: "/v1/ext-storage/{extId}/{scope}/{key}", Permission: "kv"}}
+}
+
 type fakeGuard map[string][]string
 
 func (g fakeGuard) CallerGrants(_ context.Context, id string) ([]string, bool) {
@@ -221,7 +229,7 @@ func TestMintHandlerRules(t *testing.T) {
 	s := New(Config{}, nil, fakeGuard{"acme.kv": {"kv", "viz:render"}, "acme.nokv": {"viz:render"}}, a)
 	ctx := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "u", Scopes: []string{"read", "write"}})
 	call := func(ctx context.Context, id, body string) (any, error) {
-		return s.mint(ctx, &httpapi.Request{Path: map[string]string{"id": id}, Body: json.RawMessage(body)})
+		return s.mint(ctx, &httpapi.Request{Path: map[string]string{"id": id}, Body: json.RawMessage(body), ExtOps: fakeMap})
 	}
 	out, err := call(ctx, "acme.kv", `{"scopes":["read","write"]}`)
 	if err != nil {
@@ -246,6 +254,32 @@ func TestMintHandlerRules(t *testing.T) {
 	if _, err := call(ctx, "acme.kv", `{"extra":1}`); err == nil {
 		t.Error("closed body")
 	}
+	// X32.2c: the answer lists the permissions and the operations they open; a permission the extension lacks, or that opens nothing, is refused
+	if len(m.Permissions) != 1 || m.Permissions[0] != "kv" || len(m.Operations) != 1 || m.Operations[0].ID != "extStorageGet" {
+		t.Errorf("map in the answer: %+v", m)
+	}
+	if c, _ := s.Minter().Verify(m.Token); strings.Join(c.Perms, ",") != "kv" {
+		t.Errorf("claims: %+v", c)
+	}
+	if _, err := call(ctx, "acme.kv", `{"permissions":["alerts:read"]}`); err == nil || !strings.Contains(err.Error(), "not been granted") {
+		t.Errorf("an ungranted permission: %v", err)
+	}
+	if _, err := call(ctx, "acme.kv", `{"permissions":["viz:render"]}`); err == nil || !strings.Contains(err.Error(), "not been granted") && !strings.Contains(err.Error(), "no operation") {
+		t.Errorf("a granted permission that opens no operation: %v", err)
+	}
+	if _, err := call(ctx, "acme.kv", `{"permissions":["Not A Perm"]}`); err == nil {
+		t.Error("a malformed permission")
+	}
+	// allGranted: every granted permission that opens an operation (viz:render opens none here), never together with an explicit list, never empty
+	if out, err := call(ctx, "acme.kv", `{"allGranted":true}`); err != nil || strings.Join(out.(Minted).Permissions, ",") != "kv" {
+		t.Errorf("allGranted: %+v %v", out, err)
+	}
+	if _, err := call(ctx, "acme.kv", `{"allGranted":true,"permissions":["kv"]}`); err == nil {
+		t.Error("allGranted and permissions together")
+	}
+	if _, err := call(ctx, "acme.nokv", `{"allGranted":true}`); err == nil || !strings.Contains(err.Error(), "none of the permissions") {
+		t.Errorf("allGranted with nothing that opens an operation: %v", err)
+	}
 	// a read only session cannot get a write token
 	ro := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "u", Scopes: []string{"read"}})
 	out, err = call(ro, "acme.kv", `{"scopes":["read","write"]}`)
@@ -267,4 +301,46 @@ func TestValidateKeyRefusesAShortKey(t *testing.T) {
 	if ValidateKey(nil) != nil || ValidateKey([]byte(strings.Repeat("k", 32))) != nil {
 		t.Fatal("empty and 32 byte keys are valid")
 	}
+}
+
+// X32.2c: the permissions of a token are signed claims; they cannot be added, widened or dropped without the key, and a token without any is no token.
+func TestTokenPermissionsAreSignedAndRequired(t *testing.T) {
+	m := NewMinter(nil)
+	tok, c, err := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}, Perms: []string{"kv", "kv", "alerts:read"}})
+	if err != nil || strings.Join(c.Perms, ",") != "alerts:read,kv" {
+		t.Fatalf("deduplicated and sorted: %+v %v", c, err)
+	}
+	p := PrincipalOf(c)
+	if strings.Join(p.ExtPerms, ",") != "alerts:read,kv" || !strings.HasPrefix(p.TokenID, "ext:") {
+		t.Errorf("principal: %+v", p)
+	}
+	parts := strings.Split(tok, ".")
+	raw, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	var cl map[string]any
+	_ = json.Unmarshal(raw, &cl)
+	cl["p"] = []string{"kv", "access:admin"}
+	b, _ := json.Marshal(cl)
+	if _, err := m.Verify("nbx1." + base64.RawURLEncoding.EncodeToString(b) + "." + parts[2]); err == nil {
+		t.Error("a token with permissions added after signing verified")
+	}
+	for name, bad := range map[string][]string{"none": nil, "malformed": {"KV!"}, "too many": manyPerms(MaxPerms + 1)} {
+		if _, _, err := m.Mint(Claims{Tenant: "A", User: "u", Ext: "acme.viz-x", Scopes: []string{"read"}, Perms: bad}); err == nil {
+			t.Errorf("%s: minted", name)
+		}
+	}
+	// A token signed without permissions (the format before X32.2c, or a bug) does not verify.
+	cl2 := map[string]any{"t": "A", "u": "u", "e": "acme.viz-x", "s": []string{"read"}, "i": time.Now().Unix(), "x": time.Now().Add(time.Minute).Unix(), "j": "z"}
+	b2, _ := json.Marshal(cl2)
+	p2 := base64.RawURLEncoding.EncodeToString(b2)
+	if _, err := m.Verify("nbx1." + p2 + "." + base64.RawURLEncoding.EncodeToString(m.mac(p2))); err == nil {
+		t.Error("a correctly signed token with no permissions verified")
+	}
+}
+
+func manyPerms(n int) []string {
+	var o []string
+	for i := 0; i < n; i++ {
+		o = append(o, "perm"+strings.Repeat("a", i+1))
+	}
+	return o
 }

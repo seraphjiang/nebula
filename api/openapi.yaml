@@ -1826,14 +1826,14 @@ paths:
       x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
-      summary: Mint a short lived token bound to this extension, the caller's tenant and the caller, for the shell to give the extension's sandbox frame (S-002, S-003, S-034). It carries read and/or write only, never admin, and works for the operations marked x-nebula-ext-token only (the extension's own storage). Needs the kv grant.
+      summary: Mint a short lived token bound to this extension, the caller's tenant and the caller, for the shell to give the extension's sandbox frame (S-002, S-003, S-034). It carries read and/or write only, never admin, and works for the operations that name a permission it holds (x-nebula-ext-permission; today kv, the extension's own storage). Every permission asked for must be granted to the extension.
       parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
       requestBody:
         required: false
-        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { scopes: { type: array, maxItems: 2, items: { enum: [read, write] } } } } } }
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { scopes: { type: array, maxItems: 2, items: { enum: [read, write] } }, permissions: { type: array, maxItems: 16, description: "Extension permissions the token holds (default kv). Each must be granted to the extension and named by some operation's x-nebula-ext-permission.", items: { type: string, maxLength: 64, pattern: "^[a-z][a-z0-9-]*(:[a-z0-9*.-]+)*$" } }, allGranted: { type: boolean, description: "true: every permission granted to the extension that opens at least one operation (the frame proxy of a framed page does not know the map in advance). Not together with permissions. 403 ext_token_not_granted when none does." } } } } }
       x-nebula-secret-response: true
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [token, expiresAt, extension, scopes], properties: { token: { type: string }, expiresAt: { type: string, format: date-time }, extension: { type: string }, scopes: { type: array, items: { type: string } } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [token, expiresAt, extension, scopes, permissions, operations], properties: { token: { type: string }, expiresAt: { type: string, format: date-time }, extension: { type: string }, scopes: { type: array, items: { type: string } }, permissions: { type: array, items: { type: string } }, operations: { type: array, description: "The permission to operation map for the permissions in the token: the operations the token may call (the shell's frame proxy allow-list; the server enforces it again).", items: { type: object, required: [id, method, path, permission], properties: { id: { type: string }, method: { type: string }, path: { type: string }, permission: { type: string } } } } } } } } }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:X36.5 (per object access: owner, grants, sharing; docs/SHARING.md, ADR 0004)
   /v1/resources/{type}/{id}/access:
@@ -2093,7 +2093,7 @@ paths:
       - { name: scope, in: path, required: true, description: "user: your own documents; tenant: workspace documents. For documents whose access is managed (dashboards) user means the ones you own and tenant the ones shared with you or the workspace", schema: { enum: [user, tenant] } }
     get:
       operationId: extStorageList
-      x-nebula-ext-token: true
+      x-nebula-ext-permission: kv
       x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
@@ -2111,7 +2111,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
     get:
       operationId: extStorageGet
-      x-nebula-ext-token: true
+      x-nebula-ext-permission: kv
       x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
@@ -2121,7 +2121,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: extStoragePut
-      x-nebula-ext-token: true
+      x-nebula-ext-permission: kv
       x-nebula-authz: { check: self }
       x-nebula-scope: write
       tags: [extensions]
@@ -2135,7 +2135,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: extStorageDelete
-      x-nebula-ext-token: true
+      x-nebula-ext-permission: kv
       x-nebula-authz: { check: self }
       x-nebula-scope: write
       tags: [extensions]
@@ -4463,6 +4463,7 @@ components:
       type: object
       required: [id, version, state, policy]
       properties:
+        pageFrame: { type: boolean, description: "Server verdict (G3.1): web.isolation is iframe and the manifest contributes navigation entries and nothing else. The shell then runs the pages in a sandboxed frame and never imports the entry into its own realm." }
         vizOnly: { type: boolean, description: "Server verdict (R49-01): the manifest contributes visualization types and nothing else. Only then can a third-party pack run in the sandbox frame; otherwise it runs in the shell realm with the full session." }
         id: { type: string }
         name: { type: string }

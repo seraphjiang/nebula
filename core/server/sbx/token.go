@@ -32,6 +32,12 @@ const MaxTokenBytes = 1024
 // AllowedScopes are the only scopes a token can carry. Never admin, never an approve or agent scope.
 var AllowedScopes = []string{"read", "write"}
 
+// MaxPerms bounds the permissions one token carries.
+const MaxPerms = 16
+
+// permPattern is the shape of an extension permission (the manifest vocabulary, simple form): lowercase words joined by ":" or "-".
+var permPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*(:[a-z0-9*.-]+)*$`)
+
 var extIDPattern = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
 
 // Claims is what a token binds: tenant, person, extension and the scopes asked for. Nothing else is in a token.
@@ -41,6 +47,9 @@ type Claims struct {
 	Name   string   `json:"n,omitempty"`
 	Ext    string   `json:"e"`
 	Scopes []string `json:"s"`
+	// Perms are the extension permissions the token holds (X32.2c): the tenant's grants, narrowed to what the shell asked for. The server lets
+	// the token call only operations whose x-nebula-ext-permission is one of them.
+	Perms []string `json:"p"`
 	Iat    int64    `json:"i"`
 	Exp    int64    `json:"x"`
 	ID     string   `json:"j"`
@@ -104,6 +113,20 @@ func (m *Minter) Mint(c Claims) (string, Claims, error) {
 	}
 	slices.Sort(sc)
 	c.Scopes = sc
+	var pm []string
+	for _, p := range c.Perms {
+		if !permPattern.MatchString(p) {
+			return "", Claims{}, errors.New("sbx: bad permission " + p)
+		}
+		if !slices.Contains(pm, p) {
+			pm = append(pm, p)
+		}
+	}
+	if len(pm) == 0 || len(pm) > MaxPerms {
+		return "", Claims{}, errors.New("sbx: a token holds between one and 16 permissions")
+	}
+	slices.Sort(pm)
+	c.Perms = pm
 	now := m.Now()
 	c.Iat, c.Exp = now.Unix(), now.Add(TokenTTL).Unix()
 	id := make([]byte, 9)
@@ -136,8 +159,13 @@ func (m *Minter) Verify(tok string) (Claims, error) {
 	}
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil || c.Tenant == "" || c.User == "" || !extIDPattern.MatchString(c.Ext) || len(c.Scopes) == 0 {
+	if err := dec.Decode(&c); err != nil || c.Tenant == "" || c.User == "" || !extIDPattern.MatchString(c.Ext) || len(c.Scopes) == 0 || len(c.Perms) == 0 || len(c.Perms) > MaxPerms {
 		return Claims{}, ErrToken
+	}
+	for _, p := range c.Perms {
+		if !permPattern.MatchString(p) {
+			return Claims{}, ErrToken
+		}
 	}
 	for _, s := range c.Scopes {
 		if !slices.Contains(AllowedScopes, s) {
@@ -153,7 +181,7 @@ func (m *Minter) Verify(tok string) (Claims, error) {
 // PrincipalOf turns verified claims into the principal a request runs as: the person, the extension, the token's scopes and no roles
 // (a role like admin never rides along, so a sandboxed extension cannot write tenant scope storage), an empty data source allowlist.
 func PrincipalOf(c Claims) tenant.Principal {
-	return tenant.Principal{AuthMethod: tenant.AuthExtBound, TenantID: c.Tenant, UserID: c.User, Name: c.Name, Roles: []string{}, Scopes: slices.Clone(c.Scopes), Datasources: []string{}, ExtID: c.Ext}
+	return tenant.Principal{AuthMethod: tenant.AuthExtBound, TenantID: c.Tenant, UserID: c.User, Name: c.Name, Roles: []string{}, Scopes: slices.Clone(c.Scopes), Datasources: []string{}, ExtID: c.Ext, ExtPerms: slices.Clone(c.Perms), TokenID: "ext:" + c.ID}
 }
 
 // Authenticate makes Minter an httpapi.Authenticator. It answers only to a bearer token in the Authorization header with the

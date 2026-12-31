@@ -57,10 +57,12 @@ type Operation struct {
 	ScopeExplicit bool
 	// Authz is the x-nebula-authz rule (nil when the operation has none; CheckAuthz reports it, S-032).
 	Authz *Authz
-	// ExtToken (x-nebula-ext-token: true) marks an operation an extension-bound capability token may call (X32.2, S-002/S-003/S-034).
-	// Every other operation, and every route outside the spec, answers 401 to such a token. A first slice of the permission to
-	// operation map; the permission names come with the rest of X32.2.
-	ExtToken bool
+	// ExtPermission (x-nebula-ext-permission: <permission>) is the one extension permission (the vocabulary of the manifest's `permissions`,
+	// for example "kv") that lets an extension-bound capability token call this operation (X32.2c, S-002/S-003/S-034). The token carries the
+	// permissions the tenant granted and the shell asked for; a request is allowed only when the operation names a permission and the
+	// token holds it. An operation without one, and every route outside the spec, answers 401 to such a token. This is the permission to
+	// operation map: the shell's frame proxy takes its allow-list from it, and the server enforces it again on every request.
+	ExtPermission string
 	// Service (x-nebula-service: true) marks an operation a service identity credential (`nbsi_`, X35.3b) may call. Default false: a new
 	// operation is closed to service credentials until someone opens it on purpose (SERVICE-IDENTITIES 3, S-087). CheckService limits what may be opened.
 	Service bool
@@ -160,7 +162,7 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 	}
 	op.SecretResponse, _ = ov["x-nebula-secret-response"].(bool)
 	op.Raw, _ = ov["x-nebula-raw-response"].(bool)
-	op.ExtToken, _ = ov["x-nebula-ext-token"].(bool)
+	op.ExtPermission, _ = ov["x-nebula-ext-permission"].(string)
 	op.Service, _ = ov["x-nebula-service"].(bool)
 	op.SessionOnly, _ = ov["x-nebula-session-only"].(bool)
 	op.SignedBody, _ = ov["x-nebula-signed-body"].(bool)

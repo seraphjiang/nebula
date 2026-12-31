@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,6 +91,24 @@ type Request struct {
 	// the body (spec SignedBody) use them: the scheduler trigger limits by source address before it reads the body.
 	RemoteAddr string
 	Header     http.Header
+	// extOps lists the operations an extension-bound token that holds a permission may call (the permission to operation map, X32.2c).
+	ExtOps func(perm string) []ExtOperation
+}
+
+// ExtOperation is one entry of the permission to operation map: an operation an extension-bound token may call when it holds Permission.
+type ExtOperation struct {
+	ID         string `json:"id"`
+	Method     string `json:"method"`
+	Path       string `json:"path"` // OpenAPI template, for example /v1/ext-storage/{extId}/{scope}/{key}
+	Permission string `json:"permission"`
+}
+
+// ExtOperations returns the operations that name perm in the spec (x-nebula-ext-permission), in spec order; nil when none does.
+func (r *Request) ExtOperations(perm string) []ExtOperation {
+	if r.ExtOps == nil {
+		return nil
+	}
+	return r.ExtOps(perm)
 }
 
 type Handler func(ctx context.Context, r *Request) (any, error)
@@ -107,8 +126,8 @@ type Server struct {
 	openapi  []byte
 	idem     *idemCache
 	log      *slog.Logger
-	// extPatterns are the route patterns an extension-bound token may call (operations marked x-nebula-ext-token, X32.2).
-	extPatterns map[string]bool
+	// extPerms maps a route pattern to the permission an extension-bound token needs to call it (x-nebula-ext-permission, X32.2c).
+	extPerms map[string]string
 	// servicePatterns are the route patterns a service identity credential may call (operations marked x-nebula-service, X35.3b).
 	servicePatterns map[string]bool
 	// frameSrc is the frame-src source list of the shell page when a sandbox frame host is configured (module hook); nil means 'none'.
@@ -132,10 +151,10 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	s.handlers = s.buildHandlers()
-	s.extPatterns = map[string]bool{}
+	s.extPerms = map[string]string{}
 	for _, op := range sp.Ops {
-		if op.ExtToken {
-			s.extPatterns[op.Method+" "+op.Path] = true
+		if op.ExtPermission != "" {
+			s.extPerms[op.Method+" "+op.Path] = op.ExtPermission
 		}
 	}
 	s.servicePatterns = map[string]bool{}
@@ -302,13 +321,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(rec, r)
 }
 
+func (s *Server) extOperations(perm string) []ExtOperation {
+	var out []ExtOperation
+	for _, op := range s.spec.Ops {
+		if op.ExtPermission != "" && op.ExtPermission == perm {
+			out = append(out, ExtOperation{ID: op.ID, Method: op.Method, Path: op.Path, Permission: perm})
+		}
+	}
+	return out
+}
+
 func (s *Server) authenticate(r *http.Request) (tenant.Principal, bool) {
 	for _, a := range s.cfg.Auth {
 		if p, ok := a.Authenticate(r); ok && p.TenantID != "" {
-			// An extension-bound token is valid for the few operations marked x-nebula-ext-token and nothing else: not another
-			// operation, not a route outside the spec, not the /ext/ cookie or MCP (X32.2). r.Pattern is the matched route.
-			if p.ExtID != "" && !s.extPatterns[r.Pattern] {
-				return tenant.Principal{}, false
+			// An extension-bound token is valid for the operations that name a permission (x-nebula-ext-permission) the token holds, and
+			// nothing else: not another operation, not a route outside the spec, not the /ext/ cookie or MCP (X32.2, X32.2c). r.Pattern is
+			// the matched route. The check is by exact permission string; an operation with none is closed to extension tokens.
+			if p.ExtID != "" {
+				need := s.extPerms[r.Pattern]
+				if need == "" || !slices.Contains(p.ExtPerms, need) {
+					return tenant.Principal{}, false
+				}
 			}
 			// A service credential or run principal is valid for the operations marked x-nebula-service and nothing else (S-087): the
 			// authenticator checks it too, this is the second barrier, whatever module produced the principal.
@@ -356,7 +389,7 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 		}
 		ctx := r.Context()
 		if authed {
-			if h := r.Header.Get("Authorization"); len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+			if h := r.Header.Get("Authorization"); p.TokenID == "" && len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
 				sum := sha256.Sum256([]byte(strings.TrimSpace(h[7:])))
 				p.TokenID = hex.EncodeToString(sum[:8])
 			}
@@ -372,6 +405,9 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 				return
 			}
 			ctx = tenant.WithExtCaller(ctx, p.ExtID)
+			// X32.2c: every call made with an extension token names the extension and the token (the jti, never the secret) in the log; every audit
+			// entry written while serving it carries the same pair as `via` (audit.Log.Record).
+			s.log.InfoContext(ctx, "extension call", "extension", p.ExtID, "token", p.TokenID, "operation", op.ID, "permission", s.extPerms[r.Pattern])
 		} else if x := r.Header.Get("X-Nebula-Ext"); x != "" && len(x) <= 128 && extIDPattern.MatchString(x) {
 			ctx = tenant.WithExtCaller(ctx, x) // legacy in-realm claim (first-party code): it can only narrow, extkv checks it
 		}
@@ -458,7 +494,7 @@ func (s *Server) renderResult(w http.ResponseWriter, r *http.Request, op *spec.O
 }
 
 func (s *Server) requestFrom(op *spec.Operation, r *http.Request) (*Request, error) {
-	req := &Request{Path: map[string]string{}, Query: r.URL.Query(), IdempotencyKey: r.Header.Get("Idempotency-Key"), LastEventID: r.Header.Get("Last-Event-ID")}
+	req := &Request{Path: map[string]string{}, Query: r.URL.Query(), IdempotencyKey: r.Header.Get("Idempotency-Key"), LastEventID: r.Header.Get("Last-Event-ID"), ExtOps: s.extOperations}
 	for _, p := range op.Params {
 		if p.In == "path" {
 			req.Path[p.Name] = r.PathValue(p.Name)
