@@ -23,7 +23,7 @@ test.describe("vanilla core", () => {
     await expect(page.getByText(/Connect one to start exploring/i)).toBeVisible();
     const links = await page.locator('nav[aria-label="Main"] a').evaluateAll((as) => as.map((a) => a.getAttribute("href")));
     // Home, My extensions and the admin screens: nothing from an extension
-    expect(links.sort()).toEqual(["/", "/admin/extensions", "/me/extensions", "/settings"].sort());
+    expect(links.sort()).toEqual(["/", "/admin/extensions", "/me/extensions", "/notices", "/settings"].sort());
     await expect(page).toHaveTitle(/Nebula/);
   });
 

@@ -59,26 +59,26 @@ test("X25.p22-7: a secret key pasted into Trust key says it looks like a secret 
   await context.close();
 });
 
-test("X25.p22-6: Settings shows the audit chain once, Check again honors the wait, and Home warns when it is broken", async ({ browser }, testInfo) => {
-  let calls = 0;
-  const okBody = JSON.stringify({ state: "ok", checkedAt: new Date().toISOString(), full: true, anchor: "none", anchorConfigured: false, rowsKeyed: true, headSealed: true, checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [] });
+test("X25.p22-6: Settings shows the audit chain once and says how old the answer is; Check now takes a cached answer; Home warns when it is broken", async ({ browser }, testInfo) => {
+  let calls = 0; const urls = [];
+  const body = (over) => JSON.stringify({ state: "ok", checkedAt: new Date().toISOString(), cached: false, full: true, anchor: "none", anchorConfigured: false, rowsKeyed: true, headSealed: true, checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [], ...over });
   const { page, context } = await view(browser, "/settings", VIEWS[0]);
-  await page.route("**/v1/audit/verify", (r) => { calls++; return calls === 2 ? r.fulfill({ status: 429, headers: { "Retry-After": "3", "Content-Type": "application/json" }, body: JSON.stringify({ code: "rate_limited", message: "slow down" }) }) : r.fulfill({ status: 200, contentType: "application/json", body: okBody }); });
+  await page.route("**/v1/audit/verify*", (r) => { calls++; urls.push(r.request().url()); return r.fulfill({ status: 200, contentType: "application/json", body: calls === 1 ? body({ cached: true, checkedAt: new Date(Date.now() - 4 * 60000).toISOString() }) : body({ cached: true, checkedAt: new Date(Date.now() - 31000).toISOString() }) }); });
   await page.goto(srv.url + "/settings"); await page.waitForSelector("html[data-ready]");
   await page.getByRole("tab", { name: "Workspace" }).click();
-  const row = page.getByTestId("settings-security");
   await expect(page.getByTestId("settings-audit-state")).toContainText("Sound.");
-  await expect(page.getByTestId("settings-audit-state")).toContainText("Last checked");
+  await expect(page.getByTestId("settings-audit-when")).toHaveText("Checked 4 minutes ago.");
   await expect(page.getByTestId("settings-audit-anchor")).toContainText("it would not be seen");
   await expect(page.getByTestId("settings-audit-anchor")).toContainText("operator");
   expect(calls).toBe(1);
+  expect(urls[0]).not.toContain("fresh");
   await shot(page, testInfo, "p22-6-settings-security.png");
   await page.getByTestId("settings-audit-again").click();
-  await expect(page.getByTestId("settings-audit-error")).toContainText("Try again in 3 seconds.");
-  await expect(page.getByTestId("settings-audit-again")).toBeDisabled();
-  await expect(page.getByTestId("settings-audit-again")).toBeEnabled({ timeout: 6000 });
+  await expect.poll(() => calls).toBe(2);
+  expect(urls[1]).toContain("fresh=1");
+  await expect(page.getByTestId("settings-audit-when")).toHaveText("Checked just now.");
+  await expect(page.getByTestId("settings-audit-error")).toHaveCount(0);
   await checkA11y(page, testInfo);
-  await expect(row).toBeVisible();
   await context.close();
   // broken: Home carries a banner
   const h = await view(browser, "/", VIEWS[0]);

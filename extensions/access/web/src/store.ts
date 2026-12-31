@@ -29,7 +29,7 @@ export function createStore(ctx: ExtensionContext) {
     if (!r.ok) {
       const e = (j.error && typeof j.error === "object" ? j.error : j) as Json;
       const wait = Number(r.headers?.get("Retry-After"));
-      throw Object.assign(failedRequest(r, e, { rawCode: true }), r.status === 429 && Number.isFinite(wait) && wait > 0 ? { wait } : {}); // R152-01: the whole wait of a lockout (the shared parser stops at 60 s)
+      throw Object.assign(failedRequest(r, e, { rawCode: true }), r.status === 429 && Number.isFinite(wait) && wait > 0 ? { wait } : {}, Number.isInteger(e.triesLeft) ? { triesLeft: e.triesLeft } : {}); // X25.p63: triesLeft of a wrong confirmation password; R152-01: the whole wait of a lockout (the shared parser stops at 60 s)
     }
     return j as T;
   };

@@ -1,27 +1,28 @@
-// The audit chain state (X25.p22-6): one GET /v1/audit/verify per page opening, shared by Settings and Home (the server allows one check per 30 s).
-import { ApiError, type Api } from "./api";
-import { tryAgainIn } from "../../extensions/_shared/src/plain";
+// The audit chain state (X25.p22-6, p63a): GET /v1/audit/verify, shared by Settings and Home. The server answers a result up to 5 minutes old (cached: true)
+// and never an error for asking too soon; `fresh=1` asks for a new check and gets the cached one when the last is under 30 seconds old.
+import { describeError, type Api } from "./api";
+import { rateLimited } from "../../extensions/_shared/src/plain";
 
-export interface Audit { state: "ok" | "broken"; checkedAt: string; anchor: string; anchorConfigured: boolean; reason?: string }
-export type AuditResult = { ok: true; audit: Audit; at: number } | { ok: false; text: string; wait: number };
+export interface Audit { state: "ok" | "broken"; checkedAt: string; cached: boolean; anchor: string; anchorConfigured: boolean; reason?: string }
+export type AuditResult = { ok: true; audit: Audit } | { ok: false; text: string; wait: number };
 
-let last: { at: number; result: AuditResult } | null = null;
-/** Checks the chain; within 30 s of the last answer the cached answer is returned (no second request). `force` is the Check again button. */
-export async function checkAudit(api: Api, force = false): Promise<AuditResult> {
-  if (!force && last && last.result.ok && Date.now() - last.at < 30_000) return last.result;
-  try {
-    const audit = await api.get<Audit>("/v1/audit/verify");
-    const result: AuditResult = { ok: true, audit, at: Date.now() };
-    last = { at: Date.now(), result };
-    return result;
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 429) return { ok: false, text: `The chain was checked a moment ago. ${tryAgainIn(e.wait, "Try again in a few seconds.")}`, wait: e.wait || 30 };
-    return { ok: false, text: e instanceof Error ? e.message.replace(/[.\s]*$/, ".") : "The check could not be run.", wait: 0 };
-  }
+/** A failed request as one plain sentence and the wait the server asked for (Retry-After on a 429). The shell's own sentence (describeError) is used rather than humanError: that table would add 1.2 KB gzip to the first paint and the sign-in page. */
+export function failure(e: unknown): { text: string; wait: number } {
+  const rl = rateLimited(e);
+  return rl ? { text: rl.text, wait: rl.retryAfter } : { text: describeError(e), wait: 0 };
 }
-export const forgetAudit = () => { last = null; };
-export const anchorOn = (a: Audit) => a.anchorConfigured;
-export const auditState = (a: Audit) => (a.state === "ok" ? "Sound" : "Broken");
-export const anchorText = (a: Audit) => anchorOn(a)
+export async function checkAudit(api: Api, fresh = false): Promise<AuditResult> {
+  try { return { ok: true, audit: await api.get<Audit>("/v1/audit/verify", fresh ? { fresh: "1" } : undefined) }; }
+  catch (e) { return { ok: false, ...failure(e) }; }
+}
+/** "just now", "5 minutes ago", "2 hours ago", "3 days ago" for an ISO time. */
+export function ago(iso: string, now = Date.now()): string {
+  const m = Math.floor((now - Date.parse(iso)) / 60000);
+  if (!(m >= 1)) return "just now";
+  if (m < 60) return `${m} ${m === 1 ? "minute" : "minutes"} ago`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h} ${h === 1 ? "hour" : "hours"} ago` : `${Math.floor(h / 24)} days ago`;
+}
+export const anchorText = (a: Audit) => a.anchorConfigured
   ? (a.anchor === "mismatch" ? "An external anchor is configured and does not match the chain." : "An external anchor is configured.")
   : "No external anchor is configured: if the end of the log were cut off, it would not be seen. The operator sets one in the server configuration (audit.anchor_file or audit.anchor_command).";

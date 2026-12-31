@@ -11,7 +11,7 @@ import { ShellHelpLink } from "./helplink";
 import { Alert, Loading, useAsync } from "./kit";
 import { LoadError } from "./loaderror";
 import { ops } from "./ops";
-import { anchorText, auditState, checkAudit, type AuditResult } from "./audit";
+import { ago, anchorText, checkAudit, type AuditResult } from "./audit";
 import { getCommands } from "../automation/instance";
 
 const DATASOURCES_PAGE = "/settings/datasources";
@@ -118,21 +118,18 @@ function AgentProvider(p: Props) {
 function SecurityRow(p: { api: Api }) {
   const [r, setR] = useState<AuditResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [left, setLeft] = useState(0);
-  const auto = useRef(false); // a check held back on opening is asked again by itself when the wait is over
-  const run1 = (force: boolean) => { setBusy(true); void checkAudit(p.api, force).then((x) => { auto.current = !force && !x.ok && x.wait > 0; setR(x); setLeft(x.ok ? 0 : x.wait); setBusy(false); }); };
-  useEffect(() => { run1(false); }, []);
-  useEffect(() => { if (left <= 0) { if (auto.current) { auto.current = false; run1(false); } return; } const t = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(t); }, [left]);
-  const when = r?.ok ? new Date(r.audit.checkedAt).toLocaleString() : "";
+  const [, tick] = useState(0);
+  const run1 = (fresh: boolean) => { setBusy(true); void checkAudit(p.api, fresh).then((x) => { setR(x); setBusy(false); }); };
+  useEffect(() => { run1(false); const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
   return (
     <div data-testid="settings-security">
       {!r && <p class="nbv-muted">Checking the audit log.</p>}
       {r?.ok && <>
-        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : `${r.audit.reason ?? "The audit log chain does not check out."} Treat the log as altered and tell the person who runs this server.`} Last checked {when}.</p>
+        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : `${r.audit.reason ?? "The audit log chain does not check out."} Treat the log as altered and tell the person who runs this server.`} <span data-testid="settings-audit-when" title={new Date(r.audit.checkedAt).toLocaleString()}>Checked {ago(r.audit.checkedAt)}.</span></p>
         <p class="nbv-muted" data-testid="settings-audit-anchor">{anchorText(r.audit)}</p>
       </>}
-      {r && !r.ok && <p role="alert" data-testid="settings-audit-error">{r.text}{left > 0 && <span aria-hidden="true"> ({left} s)</span>}</p>}
-      <Button variant="outline" disabled={busy || left > 0} onClick={() => run1(true)} data-testid="settings-audit-again">Check again</Button>
+      {r && !r.ok && <p role="alert" data-testid="settings-audit-error">{r.text}</p>}
+      <Button variant="outline" disabled={busy} onClick={() => run1(true)} data-testid="settings-audit-again">Check now</Button>
     </div>
   );
 }
