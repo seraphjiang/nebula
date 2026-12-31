@@ -38,6 +38,9 @@ type Policy struct {
 	BlockPrivate bool
 	// AllowInsecureTLS lets a datasource turn TLS verification off (tlsInsecureSkipVerify). Off by default.
 	AllowInsecureTLS bool
+	// AllowAWSEnvironmentCredentials lets a datasource sign AWS requests with the server's own AWS identity (environment variables, web identity,
+	// container or instance role) instead of keys stored in the datasource. Off by default: it lends the server's IAM permissions to whoever can edit a datasource.
+	AllowAWSEnvironmentCredentials bool
 	// ExtraBlocked extends the built-in metadata list (operator config connectors.extra_blocked_ranges). Like the
 	// built-in entries it can never be overridden by Allowed or by a datasource.
 	ExtraBlocked []netip.Prefix

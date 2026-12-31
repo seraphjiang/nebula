@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/connector/internal/cx"
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 const (
@@ -30,10 +32,13 @@ type Options struct {
 	// AllowLoopback permits 127.0.0.0/8 and ::1 (tests only; production opts in via config.allowedAddressRanges).
 	AllowLoopback bool
 	Now           func() time.Time
+	// AWS replaces the sources of the server's AWS identity (tests only).
+	AWS *AWSEnv
 }
 
 type Connector struct {
 	opt              Options
+	creds            *credCache
 	cfgS, secS, qryS *cx.Schema
 }
 
@@ -41,7 +46,7 @@ func New(o Options) *Connector {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Connector{opt: o, cfgS: cx.NewSchema(configSchema), secS: cx.NewSchema(secretsSchema), qryS: cx.NewSchema(querySchema)}
+	return &Connector{opt: o, creds: &credCache{}, cfgS: cx.NewSchema(configSchema), secS: cx.NewSchema(secretsSchema), qryS: cx.NewSchema(querySchema)}
 }
 
 func (c *Connector) Type() string                   { return typeID }
@@ -61,6 +66,7 @@ type config struct {
 	Username              string   `json:"username"`
 	Region                string   `json:"region"`
 	Service               string   `json:"service"`
+	AWSCredentials        string   `json:"awsCredentials"`
 	TimeoutSeconds        int      `json:"timeoutSeconds"`
 	PageSize              int      `json:"pageSize"`
 	MaxResponseBytes      int64    `json:"maxResponseBytes"`
@@ -91,6 +97,7 @@ type query struct {
 }
 
 type session struct {
+	conn   *Connector
 	cfg    config
 	sec    secrets
 	base   *url.URL
@@ -99,7 +106,7 @@ type session struct {
 }
 
 func (c *Connector) open(in connector.Instance) (*session, error) {
-	s := session{now: c.opt.Now}
+	s := session{now: c.opt.Now, conn: c}
 	if err := c.cfgS.Strict("config", in.Config, &s.cfg); err != nil {
 		return nil, err
 	}
@@ -131,8 +138,15 @@ func (c *Connector) open(in connector.Instance) (*session, error) {
 			return nil, cx.Errf(cx.KindBadRequest, "authType apiKey needs the apiKey secret")
 		}
 	case "sigv4":
-		if s.sec.AWSAccessKeyID == "" || s.sec.AWSSecretAccessKey == "" {
-			return nil, cx.Errf(cx.KindBadRequest, "authType sigv4 needs awsAccessKeyId and awsSecretAccessKey secrets")
+		if s.cfg.AWSCredentials == "environment" {
+			if !netguard.Platform().AllowAWSEnvironmentCredentials {
+				return nil, cx.Errf(cx.KindBadRequest, "awsCredentials environment is disabled by the operator (connectors.allow_aws_environment_credentials); store the keys in the datasource instead")
+			}
+			if s.sec.AWSAccessKeyID != "" || s.sec.AWSSecretAccessKey != "" || s.sec.AWSSessionToken != "" {
+				return nil, cx.Errf(cx.KindBadRequest, "awsCredentials environment uses the server's own AWS identity: remove the stored AWS keys from this datasource")
+			}
+		} else if s.sec.AWSAccessKeyID == "" || s.sec.AWSSecretAccessKey == "" {
+			return nil, cx.Errf(cx.KindBadRequest, "authType sigv4 needs awsAccessKeyId and awsSecretAccessKey secrets (or awsCredentials environment, when the operator allows it)")
 		}
 	}
 	var err error
@@ -177,19 +191,51 @@ func (s *session) call(ctx context.Context, method, path string, params url.Valu
 	case "apiKey":
 		req.Header.Set("Authorization", "ApiKey "+s.sec.APIKey)
 	case "sigv4":
-		signV4(req, payload, s.cfg.Service, s.cfg.Region, awsCreds{s.sec.AWSAccessKeyID, s.sec.AWSSecretAccessKey, s.sec.AWSSessionToken}, s.now())
+		cr := awsCreds{s.sec.AWSAccessKeyID, s.sec.AWSSecretAccessKey, s.sec.AWSSessionToken}
+		if s.cfg.AWSCredentials == "environment" {
+			var err error
+			if cr, err = s.conn.creds.get(ctx, s.conn.opt.AWS, s.cfg.Region); err != nil {
+				return err
+			}
+		}
+		signV4(req, payload, s.cfg.Service, s.cfg.Region, cr, s.now())
 	}
 	resp, err := cx.Do(s.client, req, s.cfg.MaxResponseBytes)
 	if err != nil {
 		return err
 	}
 	if resp.Status < 200 || resp.Status >= 300 {
-		return cx.StatusError(resp, errorDetail(resp.Body))
+		return s.serverlessHint(cx.StatusError(resp, errorDetail(resp.Body)))
 	}
 	if out == nil {
 		return nil
 	}
 	return cx.DecodeJSON(resp.Body, out)
+}
+
+// aoss is true for an OpenSearch Serverless collection (SigV4 service aoss).
+func (s *session) aoss() bool { return s.cfg.AuthType == "sigv4" && s.cfg.Service == "aoss" }
+
+// unsupportedHere is an upstream answer that, on a collection, usually means "this API is not offered" rather than "your request is wrong".
+func unsupportedHere(err error) bool {
+	var e *cx.Error
+	return errors.As(err, &e) && (e.Status == 400 || e.Status == 404 || e.Status == 405 || e.Status == 501)
+}
+
+// serverlessHint adds the plain next step to a refusal from a collection. A collection offers a subset of the OpenSearch API and grants access only
+// through a data access policy, so the same 403 or 404 means something different than on a domain. The upstream's own text stays in the message.
+func (s *session) serverlessHint(err error) error {
+	var e *cx.Error
+	if !s.aoss() || !errors.As(err, &e) {
+		return err
+	}
+	switch {
+	case e.Status == 401 || e.Status == 403:
+		e.Msg += ". OpenSearch Serverless allows a request only when a data access policy lists the signing identity for this collection and index (and a network policy lets this server in); check both in the AWS console"
+	case unsupportedHere(err):
+		e.Msg += ". OpenSearch Serverless supports a subset of the OpenSearch API; this call may not be available on a collection"
+	}
+	return e
 }
 
 // errorDetail extracts the reason from {"error":{"type","reason","details"}} or {"error":"text"}.
@@ -229,6 +275,9 @@ func (c *Connector) Test(ctx context.Context, in connector.Instance) error {
 	}
 	ctx, cancel := cx.Timeout(ctx, s.cfg.TimeoutSeconds, 30, 300)
 	defer cancel()
+	if s.aoss() {
+		return s.testCollection(ctx)
+	}
 	var info struct {
 		Version struct {
 			Number string `json:"number"`
@@ -241,6 +290,30 @@ func (c *Connector) Test(ctx context.Context, in connector.Instance) error {
 		return cx.Errf(cx.KindUpstream, "endpoint answered but does not look like OpenSearch or Elasticsearch")
 	}
 	return nil
+}
+
+// testCollection checks an OpenSearch Serverless collection. A collection has no cluster root (GET / is not offered), so the check is a signed read
+// the collection does offer: the index list, then the mappings. Any 2xx proves the endpoint, the signature and the access policy; an empty collection
+// answers with an empty list. When neither read is offered the error says so in plain words.
+func (s *session) testCollection(ctx context.Context) error {
+	var first error
+	for _, path := range []string{"/_cat/indices", "/_mapping"} {
+		params := url.Values{}
+		if path == "/_cat/indices" {
+			params.Set("format", "json")
+		}
+		err := s.call(ctx, http.MethodGet, path, params, nil, nil)
+		if err == nil {
+			return nil
+		}
+		if first == nil {
+			first = err
+		}
+		if !unsupportedHere(err) { // a refusal of the credentials or a network error is the answer; only "not offered" tries the next read
+			return err
+		}
+	}
+	return first
 }
 
 func (c *Connector) Query(ctx context.Context, in connector.Instance, req connector.Request) ([]connector.Frame, error) {
