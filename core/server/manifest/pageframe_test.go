@@ -26,7 +26,8 @@ func TestPageFrameVerdict(t *testing.T) {
 		"shadow":                  {mkPage(`{"entry":"web/index.js","isolation":"shadow"}`, navOnly, ""), false},
 		"no isolation":            {mkPage(`{"entry":"web/index.js"}`, navOnly, ""), false},
 		"no entry":                {mkPage(`{"isolation":"iframe"}`, navOnly, ""), false},
-		"nav and a command":       {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C"}]}`, ""), false},
+		"nav and a command":       {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C"}]}`, ""), true},
+		"commands without a nav":  {mkPage(webFrame, `{"commands":[{"id":"c","title":"C"}]}`, ""), false},
 		"nav and a topbar item":   {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"topbar":[]}`, ""), false},
 		"nav and visualizations":  {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"visualizations":[]}`, ""), false},
 		"no nav at all":           {mkPage(webFrame, `{}`, ""), false},
@@ -56,8 +57,8 @@ func TestIframeIsolationOfANonPageIsRefusedAtInstall(t *testing.T) {
 		t.Fatal("a pack with a command next to iframe isolation must be refused")
 	}
 	_, err := Parse(mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, ""))
-	if err == nil || !strings.Contains(err.Error(), "iframe") {
-		t.Fatalf("a command next to iframe isolation must be refused: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "only an id, a title") {
+		t.Fatalf("a framed command with a run field must be refused: %v", err)
 	}
 	if _, err := Parse(mkPage(`{"entry":"web/index.js","isolation":"shadow"}`, `{"nav":[{"id":"p","title":"P","route":"/mine"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, "")); err != nil && strings.Contains(err.Error(), "iframe") {
 		t.Fatalf("shadow isolation is unchanged: %v", err)
@@ -167,5 +168,31 @@ func TestPagesRoutesAreReservedForFramedPages(t *testing.T) {
 	}
 	if _, err := Parse([]byte(`{"id":"acme.page","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js","isolation":"shadow"},"contributes":{"nav":[{"id":"p","title":"Mine","route":"/pages/acme.page"}]}}`)); err == nil {
 		t.Error("a shadow isolation extension must not take /pages/<id>")
+	}
+}
+
+// G3.1 slice 2: a framed page may declare commands (id, title, when) and nothing more; the page's own code runs them in the frame.
+func TestFramedPageCommands(t *testing.T) {
+	nav := `"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}]`
+	ok := func(cmds string) error {
+		_, err := Parse(mkPage(webFrame, `{`+nav+`,"commands":`+cmds+`}`, ""))
+		return err
+	}
+	if err := ok(`[{"id":"sync","title":"Sync now"},{"id":"two","title":"Second","when":"route == '/x'"}]`); err != nil {
+		t.Fatalf("two plain commands: %v", err)
+	}
+	for name, c := range map[string]string{
+		"extra key":    `[{"id":"a","title":"A","keybinding":"ctrl+k"}]`,
+		"duplicate id": `[{"id":"a","title":"A"},{"id":"a","title":"B"}]`,
+		"bad id":       `[{"id":"A b","title":"A"}]`,
+		"empty title":  `[{"id":"a","title":""}]`,
+		"first party":  `[{"id":"a","title":"Access"}]`,
+		"authority":    `[{"id":"a","title":"Nebula official"}]`,
+		"too many":     `[{"id":"a1","title":"A1"},{"id":"a2","title":"A2"},{"id":"a3","title":"A3"},{"id":"a4","title":"A4"},{"id":"a5","title":"A5"},{"id":"a6","title":"A6"},{"id":"a7","title":"A7"},{"id":"a8","title":"A8"},{"id":"a9","title":"A9"}]`,
+		"bad when":     `[{"id":"a","title":"A","when":"((("}]`,
+	} {
+		if err := ok(c); err == nil {
+			t.Errorf("%s: must be refused", name)
+		}
 	}
 }

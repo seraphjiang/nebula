@@ -809,7 +809,7 @@ func ValidPermission(p string) bool {
 }
 
 // PageFrameJSON is the server's verdict (G3.1, X32.2b) that an extension's web part runs in a sandboxed frame as a page: `web.isolation` is
-// "iframe", it has a web entry, and it contributes navigation entries and nothing else (no commands, points, topbar items, agent parts,
+// "iframe", it has a web entry, and it contributes navigation entries and commands and nothing else (no points, topbar items, agent parts,
 // data source types or visualizations, and it owns no extension point). Unparseable input is not a frame page (fail closed). The browser
 // never infers this from the manifest; it follows the verdict (Extension.pageFrame).
 func PageFrameJSON(raw []byte) bool {
@@ -828,7 +828,7 @@ func PageFrameJSON(raw []byte) bool {
 	}
 	_, has := m.Contributes["nav"]
 	for k := range m.Contributes {
-		if k != "nav" {
+		if k != "nav" && k != "commands" { // G3.1 slice 2: commands run the page's own code through the frame, nothing else is added
 			return false
 		}
 	}
@@ -1009,9 +1009,17 @@ func framePageNavProblems(id string, raw []byte) error {
 				Route   string `json:"route"`
 				Section string `json:"section"`
 			} `json:"nav"`
+			Commands []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+				When  string `json:"when"`
+			} `json:"commands"`
 		} `json:"contributes"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	if err := frameCommandProblems(m.Contributes.Commands, raw); err != nil {
 		return err
 	}
 	if n := len(m.Contributes.Nav); n == 0 || n > MaxFramePageNav {
@@ -1134,4 +1142,51 @@ func routeFirstSegment(route string) string {
 		return ""
 	}
 	return out[0]
+}
+
+// MaxFrameCommands bounds the commands a framed page declares.
+const MaxFrameCommands = 8
+
+// frameCommandProblems checks contributes.commands of a framed page (G3.1 slice 2): only id, title and when are allowed (a command takes no
+// input and no keybinding, and carries no run function, the page's own code runs it in the frame), ids are unique lowercase, titles follow the
+// same wording rules as navigation titles, and `when` must parse.
+func frameCommandProblems(cmds []struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	When  string `json:"when"`
+}, raw []byte) error {
+	if len(cmds) == 0 {
+		return nil
+	}
+	if len(cmds) > MaxFrameCommands {
+		return fmt.Errorf("a framed page declares at most %d commands (this one has %d)", MaxFrameCommands, len(cmds))
+	}
+	var loose struct {
+		Contributes struct {
+			Commands []map[string]json.RawMessage `json:"commands"`
+		} `json:"contributes"`
+	}
+	_ = json.Unmarshal(raw, &loose)
+	seen := map[string]bool{}
+	for i, c := range cmds {
+		for k := range loose.Contributes.Commands[i] {
+			if k != "id" && k != "title" && k != "when" {
+				return fmt.Errorf("contributes.commands[%d].%s: a framed page command has only an id, a title and an optional when", i, truncate(k, 40))
+			}
+		}
+		if !frameNavID.MatchString(c.ID) || seen[c.ID] {
+			return fmt.Errorf("contributes.commands[%d].id %q: use a unique lowercase id of up to 64 characters", i, truncate(c.ID, 60))
+		}
+		seen[c.ID] = true
+		if err := ValidFrameTitle(c.Title); err != nil {
+			return fmt.Errorf("contributes.commands[%d].title: %v", i, err)
+		}
+		if err := TitleClaimsAuthority(c.Title); err != nil {
+			return fmt.Errorf("contributes.commands[%d].title: %v", i, err)
+		}
+		if ReservedNavTitle(c.Title) || titleSkeleton(c.Title) == "" {
+			return fmt.Errorf("contributes.commands[%d].title: it must not read as the name of a first-party page, or be blank", i)
+		}
+	}
+	return nil
 }

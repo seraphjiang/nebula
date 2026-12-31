@@ -16,7 +16,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
-import { addFrameRoute, frameNav } from "./ext/frameroute";
+import { addFrameRoute, frameCommands, frameNav } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -767,6 +767,7 @@ async function loadVizLoader() {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - last > 30_000) { last = Date.now(); void vizLoader?.refresh(); } });
 }
 // G3.1: the server decides (BootExtension.pageFrame): such an extension's entry is never imported here; its manifest routes open a sandboxed frame (shell/ext/pageframe.ts, lazy).
+const framedLiveCheck = new Map<string, () => boolean>(); // "<extension>/<command id>" -> whether its page is open (a framed command runs only then)
 async function loadFramePages() {
   const fx = boot.extensions.filter((e) => e.pageFrame === true);
   if (!fx.length) return;
@@ -775,7 +776,13 @@ async function loadFramePages() {
   const deps = { base, headers: G.headers, fetchImpl: f, frameUrl, audit: (x: string, id: string, ev: string, why?: string) => console.warn("[nebula] frame page", x, id, ev, why ?? "") };
   for (const e of fx) {
     const entry = boot.importMap.imports["@ext/" + e.id], routes = frameNav(e.id, e.manifest?.contributes?.nav).map((n) => n.route);
-    if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry }, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
+    const cmds = frameCommands((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands);
+    if (entry) for (const c of cmds) { // G3.1 slice 2: the shell owns the command; it runs the page's own code only while the page is open (pageframe.ts runFramedCommand)
+      if (registry.commands.has(c.id)) { console.warn("[nebula] frame page", e.id, "command", c.id, "is taken"); continue; }
+      registry.commands.set(c.id, { id: c.id, title: shownTitle({ title: c.title, ext: e.id }), extensionId: e.id, run: async () => { const r = await m.runFramedCommand(e.id, c.id); if (!r.ok) throw new Error(r.error); } } as never);
+      framedLiveCheck.set(e.id + "/" + c.id, () => m.framedLive(e.id));
+    }
+    if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry, commands: cmds.map((c) => c.id) }, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
   }
 }
 const loadExtensions = () => Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined))]);
@@ -831,8 +838,10 @@ function syncExtCommands() {
   for (const c of registry.commands.values()) {
     const id = `ext.${slug(c.extensionId)}.${slug(c.id)}`;
     const k = c.extensionId + "/" + c.id, w = manifestCmdWhen.get(k), has = manifestCmdWhen.has(k);
+    const live = framedLiveCheck.get(k);
     want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, run: async () => { await c.run(); return null; },
-      ...(has ? { when: typeof w === "string" ? w : "(invalid)", whenHolds: () => whenHolds(w), available: () => (whenHolds(w) ? true : "its condition does not hold here") } : {}) }); // G6.2: hidden and refused while the condition is false
+      ...(has ? { when: typeof w === "string" ? w : "(invalid)", whenHolds: () => whenHolds(w) } : {}),
+      ...(has || live ? { available: () => (live && !live() ? "open its page first" : whenHolds(w) ? true : "its condition does not hold here") } : {}) }); // G6.2: hidden and refused while the condition is false
   }
   for (const a of registry.actions.values()) {
     const id = `ext.${slug(a.extensionId)}.${slug(a.id)}`;
