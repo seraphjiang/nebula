@@ -90,6 +90,11 @@ export async function startServer(opts = {}) {
   }
 }
 
+/** X25.p28-4: a fixture that is hostile on purpose (page-sbx-hostile, viz-sbx-hostile) is refused by the install scan, so a server that holds one starts with the scan in warn mode unless the caller chose a mode. */
+export function fixtureEnv(fixtures, env = {}) {
+  const hostile = fixtures.some((f) => /sbx-hostile/.test(basename(f)));
+  return hostile && env.NEBULA_EXTENSIONS_SCAN_MODE === undefined ? { ...env, NEBULA_EXTENSIONS_SCAN_MODE: "warn" } : env;
+}
 async function startServerOnce({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [], isolateEnv = false, onSpawn = null } = {}) {
   if (!bin) throw new Error("startServer: no binary (the global setup sets NEBULA_UI_BIN)");
   const dir = mkdtempSync(join(tmpdir(), "nebula-ui-"));
@@ -116,7 +121,7 @@ async function startServerOnce({ bin = process.env.NEBULA_UI_BIN, basePath = "",
     const base = isolateEnv ? Object.fromEntries(["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : process.env;
     /** Start the process (again): `tm` is the test mode of this run. */
     const launch = async (tm, over = {}) => {
-      const childEnv = { ...base, ...env, ...over };
+      const childEnv = { ...base, ...fixtureEnv(fixtures, env), ...over };
       for (const [k, v] of Object.entries(over)) if (v === null) delete childEnv[k]; // null drops a variable for this run
       childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the harness binds 127.0.0.1 only; needed with a base path or proxy auth (R49-03b)
       if (tm) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;

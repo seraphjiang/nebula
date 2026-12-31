@@ -411,6 +411,7 @@ const navLink = (title: string, route: string, icon: string, ext?: string, owner
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";
   if (ext) a.dataset.ext = ext;
+  if (ext && boot.extensions.some((e) => e.id === ext && e.pageFrame === true)) { const t = el("span", "nb-nav-tp", "third-party"); t.title = "A third-party page: it runs in a sandboxed frame and is not part of Nebula."; a.append(" ", t); a.setAttribute("aria-label", title + ", third-party page"); } // X25.p28-3
   if (route === "/alerting" && alertNow) { // X25.p13-2, X25.p14-1: the number of alerts firing, or "!" when nothing is being checked, on the entry that leads to them
     const l = alertLine(alertNow), t = alertNow.firing > 0 ? String(alertNow.firing) : l.tone === "ok" || !alertNow.groups ? "" : "!"; // X25.p17-8: no "!" before any group exists (a badge is for something that went wrong)
     if (t) { const b = el("span", "nb-nav-badge", t); b.dataset.testid = "nav-alerting-firing"; b.title = l.text; if (t === "!") b.dataset.tone = "warning"; a.append(" ", b); a.setAttribute("aria-label", `${title} ${t}, ${l.text}`); } // the name holds the visible text "Alerting 1" (WCAG 2.5.3)
@@ -545,7 +546,7 @@ async function route() {
   for (const w of ["40%", "100%", "100%", "70%"]) { const s = el("span", "nb-skeleton"); s.style.width = w; loading.append(s); }
   main.append(host, loading);
   // R168-04: a page that runs in a frame is never shown without the shell's own label: a badge and the page's title, outside the frame and its closed root, so the page cannot style or hide them
-  if (hit && ext?.pageFrame === true) { const bar = el("div", "nb-frame-bar"); bar.dataset.testid = "frame-bar"; bar.append(el("span", "nb-frame-badge", "Third-party page"), el("strong", undefined, manifestNav.find((n) => n.route === path && n.ext === ext.id)?.title ?? ext.name ?? ext.id), el("span", "nbv-muted", " from " + String(ext.name ?? ext.id).slice(0, 40) + " (" + ext.id.slice(0, 64) + ")")); main.prepend(bar); }
+  if (hit && ext?.pageFrame === true) { const t = manifestNav.find((n) => n.route === path && n.ext === ext.id)?.title ?? ext.name ?? ext.id, bar = el("div", "nb-frame-bar"); bar.dataset.testid = "frame-bar"; bar.title = `${t}: a third-party page from ${ext.name ?? ext.id} (${ext.id}), shown in a sandboxed frame`; bar.append(el("span", "nb-frame-badge", "Third-party page"), el("h1", "nb-frame-title", t), el("span", "nb-frame-from", ` from ${ext.name ?? ext.id} (${ext.id})`)); main.prepend(bar); } // X25.p28-1, p28-2: wraps, names the extension id, the title is the page heading
   window.scrollTo(0, 0);
   const ac = new AbortController();
   const rec = { path, key, host, root: root2, ac } as Mounted;
