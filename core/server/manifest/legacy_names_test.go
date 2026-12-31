@@ -99,11 +99,11 @@ func TestScanRecordsEveryDrop(t *testing.T) {
 	got := map[string]bool{}
 	for _, d := range cat.Dropped() {
 		got[d.ID] = true
-		if d.Reason == "" || d.Dir == "" {
+		if d.Reason == "" || d.Dir == "" || !d.Local {
 			t.Errorf("incomplete record %+v", d)
 		}
 	}
-	if len(got) != 2 || !got["broken"] || !got["acme.a1"] {
+	if len(got) != 2 || !got["acme.broken"] || !got["acme.a1"] { // the id comes from the manifest, never the directory name (R172-03)
 		t.Errorf("dropped %v", got)
 	}
 }
@@ -169,7 +169,7 @@ func TestPutOfFirstPartyReclaimsInstalledTitle(t *testing.T) {
 	if len(gone) != 1 || gone[0].ID != "acme.upd" {
 		t.Errorf("drop handler got %v", gone)
 	}
-	if d := cat.Dropped(); len(d) != 1 || d[0].ID != "acme.upd" {
+	if d := cat.Dropped(); len(d) != 1 || d[0].ID != "acme.upd" || !d[0].Local || len(d[0].Tenants) != 0 {
 		t.Errorf("Dropped %v", d)
 	}
 }
@@ -201,7 +201,77 @@ func TestPutOfFirstPartyReclaimsStoreInstalledTitleAndAssignment(t *testing.T) {
 	if left != "" {
 		t.Error("the tenant assignment survives")
 	}
-	if d := cat.Dropped(); len(d) != 1 || d[0].ID != "acme.store" {
-		t.Errorf("Dropped %v", d)
+	if d := cat.Dropped(); len(d) != 1 || d[0].ID != "acme.store" || len(d[0].Tenants) != 1 || d[0].Tenants[0] != "t1" || d[0].Local {
+		t.Errorf("Dropped %+v (only the workspace that ran it, R172-03)", d)
+	}
+}
+
+// R172-04: a typo at the end of a brand word is refused like one in the middle; the honest near words stay.
+func TestBrandNearMissAnywhereInTheWord(t *testing.T) {
+	saveReserved(t)
+	typos := []string{"Nebulo", "Nebuls", "Nebulq", "Nebul", "Officiak", "Officiaj", "Verifiad", "Verifiec", "Trustd", "Trustec", "Certifiec", "Nebulas Tools", "Verifed", "Trvsted", "Nebulo Tools", "Certifed Tools"}
+	honest := []string{"Trustees", "Trustee Portal", "Verifier", "Verify", "Certify", "Certifies", "Unofficial", "Officially", "Officials Rota", "Nebulae", "Nebulae Atlas", "Rusted Gear", "Crusted Pies", "Versified"}
+	for _, n := range typos {
+		if NameClaimsAuthority(n) == nil {
+			t.Errorf("name %q accepted", n)
+		}
+		if TitleClaimsAuthority(n) == nil {
+			t.Errorf("title %q accepted", n)
+		}
+		if _, err := Parse([]byte(framedRaw("acme.t", n, "Mine"))); err == nil {
+			t.Errorf("framed name %q accepted", n)
+		}
+		if _, err := Parse([]byte(framedRaw("acme.t", "Acme", n))); err == nil {
+			t.Errorf("framed title %q accepted", n)
+		}
+	}
+	for _, n := range honest {
+		if err := NameClaimsAuthority(n); err != nil {
+			t.Errorf("name %q refused: %v", n, err)
+		}
+		if err := TitleClaimsAuthority(n); err != nil {
+			t.Errorf("title %q refused: %v", n, err)
+		}
+	}
+}
+
+// R172-05: more than one mark, and a hyphen, inside a word are still one edit from a first-party title.
+func TestInWordMarksTwoAndHyphen(t *testing.T) {
+	saveReserved(t)
+	ReserveTitles("Settings", "Audit")
+	for _, ti := range []string{"Se.tt.ngs", "Sett-ngs", "Aud-t", "S.e.t.t.ngs"} {
+		if !ReservedNavTitle(ti) {
+			t.Errorf("%q must read as a first-party title", ti)
+		}
+	}
+	for _, ti := range []string{"Auto-tune", "Node.js", "Vue.js Metrics", "ASP.NET", "Wi-Fi Map"} {
+		if ReservedNavTitle(ti) {
+			t.Errorf("%q must not", ti)
+		}
+	}
+}
+
+func TestDroppedCarriesTheRealIDAndTenants(t *testing.T) {
+	saveReserved(t)
+	dir := t.TempDir()
+	writeExt(t, dir, "dirname-with-words", `{"id":"acme.real","name":"x"}`) // broken manifest, readable id
+	writeExt(t, dir, "junk", `not json`)
+	writeExt(t, dir, "z1", realmRaw("acme.dup", "Dup", "Dup one"))
+	writeExt(t, dir, "z2", realmRaw("acme.dup", "Dup", "Dup two"))
+	cat, _ := Scan(dir)
+	byDir := map[string]Dropped{}
+	for _, d := range cat.Dropped() {
+		byDir[filepath.Base(d.Dir)] = d
+	}
+	if byDir["dirname-with-words"].ID != "acme.real" || byDir["junk"].ID != "" {
+		t.Errorf("ids %+v", byDir)
+	}
+	if d := byDir["z2"]; !d.Duplicate || d.ID != "acme.dup" {
+		t.Errorf("duplicate %+v", d)
+	}
+	for _, d := range byDir {
+		if !d.Local {
+			t.Errorf("a scanned drop is local: %+v", d)
+		}
 	}
 }

@@ -109,6 +109,16 @@ test("frameNav keeps own routes only, at most 8, short titles, no duplicates", (
   assert.deepEqual(FR.frameNav("acme.page", [{ id: 1, title: "x", route: "/pages/acme.page" }, { id: "a", title: 5, route: "/pages/acme.page" }, null, "x"]), []);
 });
 
+// R172-02: a framed page's `when` is kept so the shell can hide the entry (and loads the evaluator); one that is not a short string fails closed
+test("frameNav keeps the when of an entry and marks a bad one invalid", () => {
+  const r = "/pages/acme.page";
+  const got = FR.frameNav("acme.page", [{ id: "a", title: "A", route: r, when: "user.roles contains \"admin\"" }, { id: "b", title: "B", route: r + "/b" }, { id: "c", title: "C", route: r + "/c", when: 5 }, { id: "d", title: "D", route: r + "/d", when: "x".repeat(513) }]);
+  assert.equal(got[0].when, "user.roles contains \"admin\"");
+  assert.equal("when" in got[1], false);
+  assert.equal(got[2].when, "(invalid)");
+  assert.equal(got[3].when, "(invalid)");
+});
+
 // the registry is the shell's: host.ts put (first party) throws when another owner holds a key; the framed page's own owner check must be the same
 const put = (m, key, id) => { const prev = m.get(key); if (prev && prev.extensionId !== id) throw new Error(`${key} is already registered by ${prev.extensionId}`); m.set(key, { extensionId: id }); };
 test("registration order does not matter: a framed page never takes a first-party route and a first-party route never loses to it", () => {

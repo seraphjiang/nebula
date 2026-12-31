@@ -431,6 +431,9 @@ func Load(dir string) (*Manifest, error) {
 	return Parse(raw)
 }
 
+// ParseLenient is Parse for what is already installed (see LoadLenient).
+func ParseLenient(raw []byte) (*Manifest, error) { return parse(raw, false) }
+
 // LoadLenient is Load for what is already installed: the name-authority check is skipped, because the name was valid when it was installed (R171-01).
 func LoadLenient(dir string) (*Manifest, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, FileName))
@@ -462,7 +465,47 @@ type Catalog struct {
 
 // Dropped records an extension the catalog would not keep, so an administrator is told instead of it silently missing. Reason is for logs only; it can
 // quote manifest text and is not put into a notice.
-type Dropped struct{ ID, Dir, Reason string }
+//
+// R172-03: ID is the extension's own id (read from its manifest; empty when the manifest could not be read, so the notice says "an extension directory" and
+// never repeats a directory name). Tenants are the workspaces that ran it; Local says it came from the server's own extension directory, which every
+// workspace sees; with neither, only the log hears of it (a staged version nobody runs). Duplicate says another copy with the same id did load, so there
+// is nothing missing to tell anyone. Version distinguishes two different drops of one id.
+type Dropped struct {
+	ID, Dir, Reason, Version string
+	Tenants                  []string
+	Local, Duplicate         bool
+}
+
+// RecordDrop adds a drop found outside Scan (the extension store failing to restore a version) and calls the drop handler, if one is set.
+func (c *Catalog) RecordDrop(d Dropped) {
+	c.mu.Lock()
+	c.dropped = append(c.dropped, d)
+	h := c.onDrop
+	c.mu.Unlock()
+	if h != nil {
+		h(d)
+	}
+}
+
+// rawID reads the id of a manifest that failed to load, only when it is a plain extension id.
+func rawID(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		return ""
+	}
+	var v struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(b, &v) != nil || len(v.ID) > 80 {
+		return ""
+	}
+	for _, r := range v.ID {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_') {
+			return ""
+		}
+	}
+	return v.ID
+}
 
 // Dropped returns what Scan and later Puts refused to keep.
 func (c *Catalog) Dropped() []Dropped {
@@ -507,12 +550,12 @@ func Scan(dir string) (*Catalog, []error) {
 				continue
 			}
 			errs = append(errs, fmt.Errorf("%s: %w", p, err))
-			c.dropped = append(c.dropped, Dropped{ID: d.Name(), Dir: p, Reason: err.Error()})
+			c.dropped = append(c.dropped, Dropped{ID: rawID(p), Dir: p, Reason: err.Error(), Local: true})
 			continue
 		}
 		if prev, dup := c.entries[m.ID]; dup {
 			errs = append(errs, fmt.Errorf("%s: duplicate extension id %s (already at %s)", p, m.ID, prev.Dir))
-			c.dropped = append(c.dropped, Dropped{ID: m.ID, Dir: p, Reason: "duplicate extension id"})
+			c.dropped = append(c.dropped, Dropped{ID: m.ID, Dir: p, Reason: "duplicate extension id", Duplicate: true, Local: true})
 			continue
 		}
 		c.entries[m.ID] = &Entry{Manifest: m, Dir: p, Rev: m.Version}
@@ -534,7 +577,7 @@ func Scan(dir string) (*Catalog, []error) {
 		}
 		if err := e.Manifest.validateFramePage(); err != nil {
 			errs = append(errs, fmt.Errorf("%s: manifest invalid: %w", e.Dir, err))
-			c.dropped = append(c.dropped, Dropped{ID: id, Dir: e.Dir, Reason: err.Error()})
+			c.dropped = append(c.dropped, Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Version: e.Rev, Local: true})
 			delete(c.entries, id)
 		}
 	}
@@ -592,7 +635,7 @@ func (c *Catalog) revalidateLocked() []Dropped {
 	for id, e := range c.entries {
 		if !IsReservedID(id) {
 			if err := e.Manifest.validateFramePage(); err != nil {
-				gone = append(gone, Dropped{ID: id, Dir: e.Dir, Reason: err.Error()})
+				gone = append(gone, Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Version: e.Rev, Local: true})
 				delete(c.entries, id)
 			}
 		}
@@ -600,13 +643,16 @@ func (c *Catalog) revalidateLocked() []Dropped {
 	for key, e := range c.content {
 		if id := e.Manifest.ID; !IsReservedID(id) {
 			if err := e.Manifest.validateFramePage(); err != nil {
-				gone = append(gone, Dropped{ID: id, Dir: e.Dir, Reason: err.Error()})
+				d := Dropped{ID: id, Dir: e.Dir, Reason: err.Error(), Version: e.Rev}
 				delete(c.content, key)
-				for _, m := range c.tenants {
+				for tn, m := range c.tenants {
 					if m[id] == e.Rev {
 						delete(m, id)
+						d.Tenants = append(d.Tenants, tn)
 					}
 				}
+				sort.Strings(d.Tenants)
+				gone = append(gone, d)
 			}
 		}
 	}
@@ -933,8 +979,9 @@ func ReservedNavTitle(title string) bool {
 	}
 	// R171-03: a mark inside a word ("Sett.ngs", "Aud.t") is one edit from a first-party title of five or more letters
 	if sk := skeletonOf(title, true); strings.Contains(sk, ".") {
+		plain := titleSkeleton(title) // R172-05: with every mark dropped too, so two marks ("Se.tt.ngs") are one edit as well
 		for rs := range reservedSkeletons {
-			if len([]rune(rs)) >= 5 && editDistanceAtMostOne(sk, rs) {
+			if len([]rune(rs)) >= 5 && (editDistanceAtMostOne(sk, rs) || editDistanceAtMostOne(plain, rs)) {
 				return true
 			}
 		}

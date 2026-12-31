@@ -196,7 +196,13 @@ func build(files map[string][]byte, modes map[string]fs.FileMode) ([]byte, error
 }
 
 // Read parses and fully verifies an archive: structure, limits, hash list, manifest.
-func Read(archive []byte, lim Limits) (*Package, error) {
+func Read(archive []byte, lim Limits) (*Package, error) { return read(archive, lim, false) }
+
+// ReadInstalled is Read for a package the store already holds as installed: the manifest is read the way a restart reads it (manifest.ParseLenient, no
+// name-authority check, R172-01), because the name was valid when it was installed. Everything else is checked as in Read.
+func ReadInstalled(archive []byte, lim Limits) (*Package, error) { return read(archive, lim, true) }
+
+func read(archive []byte, lim Limits, installed bool) (*Package, error) {
 	lim = lim.withDefaults()
 	if int64(len(archive)) > lim.MaxArchive {
 		return nil, fmt.Errorf("archive is %d bytes, over the %d byte limit", len(archive), lim.MaxArchive)
@@ -297,7 +303,11 @@ func Read(archive []byte, lim Limits) (*Package, error) {
 	if !ok {
 		return nil, errors.New("missing " + manifest.FileName)
 	}
-	if p.Manifest, err = manifest.Parse(raw); err != nil {
+	parseManifest := manifest.Parse
+	if installed {
+		parseManifest = manifest.ParseLenient
+	}
+	if p.Manifest, err = parseManifest(raw); err != nil {
 		return nil, err
 	}
 	if w := p.Manifest.Web; w != nil {

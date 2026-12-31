@@ -38,6 +38,7 @@ type pubRegistry struct {
 	entries   []registry.Version
 	revoked   []registry.Revocation
 	rotations []registry.KeyRotation
+	mf        func(version string, perms []string) string // a test's own manifest text instead of manifestJSON
 }
 
 func newPubRegistry(t *testing.T) *pubRegistry { return &pubRegistry{t: t, dir: t.TempDir()} }
@@ -56,7 +57,11 @@ func (r *pubRegistry) release(version string, perms []string, signer *sign.Secre
 	r.t.Helper()
 	src := r.t.TempDir()
 	os.MkdirAll(filepath.Join(src, "web"), 0o755)
-	os.WriteFile(filepath.Join(src, "nebula.json"), []byte(manifestJSON(ext, version, perms)), 0o644)
+	mtext := manifestJSON(ext, version, perms)
+	if r.mf != nil {
+		mtext = r.mf(version, perms)
+	}
+	os.WriteFile(filepath.Join(src, "nebula.json"), []byte(mtext), 0o644)
 	os.WriteFile(filepath.Join(src, "web", "index.js"), []byte("export default {v:'"+version+"'}"), 0o644)
 	archive, err := pkg.Pack(src, pkg.Limits{})
 	if err != nil {

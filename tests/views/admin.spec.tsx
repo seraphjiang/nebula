@@ -236,6 +236,24 @@ test("X25.8: one Install and enable installs, approves exactly the listed permis
   m.unmount();
 });
 
+test("R172-05: a tab the link asks for beats the tab kept for a reload; the kept tab still returns without a link", async () => {
+  const mem = new Map<string, string>();
+  const ss = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+  const prev = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { value: ss, configurable: true });
+  try {
+    ss.setItem("nebula.admin-ext-tab", "audit");
+    const m = await mountShadow(<AdminExtensions api={storeApi()} initialTab="store" />);
+    assert.equal(m.q('[role="tab"][aria-selected="true"]').textContent, "Store", "the link's tab wins");
+    assert.equal(ss.getItem("nebula.admin-ext-tab"), null, "the kept tab is spent either way");
+    m.unmount();
+    ss.setItem("nebula.admin-ext-tab", "audit");
+    const m2 = await mountShadow(<AdminExtensions api={storeApi()} />);
+    assert.match(m2.q('[role="tab"][aria-selected="true"]').textContent!, /Audit/, "without a link the kept tab returns after a reload");
+    m2.unmount();
+  } finally { if (prev) Object.defineProperty(globalThis, "sessionStorage", prev); else delete (globalThis as { sessionStorage?: unknown }).sessionStorage; }
+});
+
 test("X25.8: permissions that were not shown are never granted by the one-action install", async () => {
   const api = storeApi({ "POST /v1/extensions": { ...hello, pendingPermissions: ["kv", "secrets:all"] } });
   const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
