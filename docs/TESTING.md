@@ -42,6 +42,18 @@ Total: about 1050 tests. Only the dev stack ones need containers: the 6 Go and 3
 | **One extension: conformance** | `npm run ext:test -- extensions/hello-ext` or `nebula ext test <dir>` | about 5 s |
 | Test inventory (counts per layer) | `npm run test:inventory` (`-- --json`) | 4 s |
 
+## Integration tests against OpenSearch, Prometheus and ClickHouse (M8.12)
+
+Some tests need real stores: the connector tests (`core/server/connector/devdata`), the sample data path (`core/server/sampledata` `TestLiveDevStack`: install into each store through the real service, check the data, remove it), the query languages (`core/server/datasource` `TestDevData*`) and the migration translators (`core/migrate/...` `TestLive*`). They are **opt in**: they skip with a hint unless `NEBULA_DEVDATA=1`, so `go test ./...` on a laptop needs no containers. Locally run `npm run devdata:up` and set `NEBULA_DEVDATA=1` (the stack's own env file supplies the ClickHouse password; see docs/DEVDATA.md).
+
+CI runs them in the `datastack` job of `.github/workflows/ci.yml`:
+- OpenSearch 2.17.1 and ClickHouse 24.8 are service containers and Prometheus v2.55.1 a `docker run` (it needs a command line flag), all on loopback ports, all pinned to a version. The ClickHouse password is made in the job from the run id; no secret is read and the box's `devdata.env` is never used (`NEBULA_DEVDATA_ENV=/nonexistent`).
+- The demo data is seeded, then the tests above run. A failing test fails the job. So does a **skipped or missing** one: `scripts/ci/require-ran.mjs` lists the tests that must pass, so a stack that was not reached cannot read as green.
+- The artifact `devdata-reports` (kept 30 days, uploaded even on failure) holds the `go test -json` output, the JUnit file and the logs of every container.
+- `tests/unit/ci-datastack.test.mjs` fails when the job drops a container, uses an unpinned tag or a literal secret, reaches for the devdata env file, loses the exit code or the artifact, or names a test that does not exist.
+
+An OpenSearch Serverless (`aoss`) case is deliberately **not** run: no emulator of the collection API exists and nothing here talks to a real cloud account. The write path for a collection is covered by `core/sampledata/sigv4_test.go` and `core/server/sampledata/sigv4_service_test.go` against a fake store that verifies the SigV4 signature and the collection's limits (X50.1); a real collection needs a person with an AWS account.
+
 ## Vanilla Nebula (`tests/vanilla/`)
 
 The vanilla suite proves the platform stands alone: the server starts with an empty extension directory and nothing installed. It uses the same harness as `tests/ui` (fixtures, roles, error gate, axe) with its own config (`tests/vanilla/playwright.config.mjs`) and global setup. When the extension bootstrap list exists (X17.2) the setup must leave it empty. With nothing installed, the Data sources entry is gone and `/admin/datasources` shows "Install the Datasources extension" (tests/vanilla/boot.spec.mjs); the full page is tested in `tests/ui/datasources.spec.mjs`.

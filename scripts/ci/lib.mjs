@@ -10,6 +10,26 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n... (truncated)" : s);
  * status is pass | fail | skip. A package that fails without any failing test (build error, panic, timeout)
  * gets a synthetic "[package]" case carrying its output so the failure is never silent.
  */
+/**
+ * The named tests (a test name, or "package-suffix:TestName") that did not run to a pass in `go test -json` text: missing (the package was not run or the
+ * name matches nothing) or skipped (no stack). A live integration job uses it so that a stack that was not reached never reads as green (M8.12).
+ */
+export function notPassed(text, required) {
+  const passed = new Set(), seen = [];
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (e.Test && e.Package && e.Action === "pass") passed.add(e.Package + ":" + e.Test);
+  }
+  for (const r of required) {
+    const [suffix, name] = r.includes(":") ? r.split(":") : ["", r];
+    const ok = [...passed].some((k) => { const i = k.lastIndexOf(":"); return k.slice(i + 1) === name && k.slice(0, i).endsWith(suffix); });
+    if (!ok) seen.push(r);
+  }
+  return seen;
+}
+
 export function goTestToSuites(text) {
   const pkgs = new Map();
   const get = (p) => { if (!pkgs.has(p)) pkgs.set(p, { tests: new Map(), out: [], result: null, elapsed: 0 }); return pkgs.get(p); };
