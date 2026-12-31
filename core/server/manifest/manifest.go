@@ -17,6 +17,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"nebula.dev/nebula/core/schemasafe"
 	"nebula.dev/nebula/core/server/semver"
+	"nebula.dev/nebula/core/server/when"
 	"nebula.dev/nebula/schema"
 )
 
@@ -196,6 +197,9 @@ func Parse(raw []byte) (*Manifest, error) {
 	}
 	m.Raw = append(json.RawMessage(nil), raw...)
 	if err := m.validateGraphFields(); err != nil {
+		return nil, fmt.Errorf("manifest invalid: %w", err)
+	}
+	if err := m.validateWhen(); err != nil {
 		return nil, fmt.Errorf("manifest invalid: %w", err)
 	}
 	return &m, nil
@@ -818,4 +822,34 @@ func truncate(s string, n int) string {
 		return s[:n] + "..."
 	}
 	return s
+}
+
+// validateWhen checks the syntax of every `when` condition (G6.1): contributes.nav, contributes.topbar and contributes.commands. The grammar is
+// core/server/when, the twin of packages/sdk/src/when.ts. Only syntax is checked here; the shell evaluates the condition against what the page knows.
+func (m *Manifest) validateWhen() error {
+	var c struct {
+		Contributes struct {
+			Nav      []map[string]any `json:"nav"`
+			Topbar   []map[string]any `json:"topbar"`
+			Commands []map[string]any `json:"commands"`
+		} `json:"contributes"`
+	}
+	if err := json.Unmarshal(m.Raw, &c); err != nil {
+		return nil // the shape is the JSON Schema's job
+	}
+	for kind, list := range map[string][]map[string]any{"nav": c.Contributes.Nav, "topbar": c.Contributes.Topbar, "commands": c.Contributes.Commands} {
+		for i, e := range list {
+			src, ok := e["when"].(string)
+			if !ok {
+				if _, has := e["when"]; has {
+					return fmt.Errorf("contributes.%s[%d].when must be text", kind, i)
+				}
+				continue
+			}
+			if err := when.Check(src); err != nil {
+				return fmt.Errorf("contributes.%s[%d].when: %w", kind, i, err)
+			}
+		}
+	}
+	return nil
 }

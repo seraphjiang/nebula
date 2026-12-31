@@ -15,6 +15,8 @@ export { applyDefaults, resolveOptions, checkEditorSchema } from "./viz-schema";
 export type { VizWidget, VizEditorField, VizEditorSection, VizEditorSchema, OptionsResult } from "./viz-schema";
 export type { TimeApi, TimeService, TimePersist, ResolvedRange } from "./time";
 export { resolveTimeRange, DEFAULT_TIME_RANGE } from "./time";
+export { parseWhen, evalWhen, when, WHEN_KEYS, WHEN_MAX_LENGTH, WHEN_MAX_TOKENS, WHEN_MAX_DEPTH, WHEN_MAX_LIST } from "./when";
+export type { WhenNode, WhenParse, WhenContext, WhenKey } from "./when";
 
 export const SDK_API_VERSION = "0.1.0";
 /**
