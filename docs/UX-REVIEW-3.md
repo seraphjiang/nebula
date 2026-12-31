@@ -2122,3 +2122,45 @@ None.
 3. Verify the command `when` in the palette (hide and show), with a fixture whose commands are registered.
 4. Walk the three unseen notice kinds with an operator-configured center.
 5. Zero serious axe, ratchet holds.
+
+## Pass 31 (2026-12-31)
+
+Merged main (fa098a09: p101a, p102a/b/c), rebuilt shell and extension bundles (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port with scan mode warn and `NEBULA_UI_AUTOMATION=1` (needed for the script-run dialog). Fixtures from the repo: `page-sbx-benign`, `page-sbx-hostile`, `page-sbx-commands`, `when-demo`; plus my long-named fixture outside the repo. Never the live address.
+
+### Method and limits
+
+- Hidden route and command `when` walked as `viewer-one` at 1440. Framed commands run from the palette (ok, fail, slow, hang) at 1440; the script-run confirm dialog and the hang timeout at 390 dark. Marker checks at 1440 and 390 in the top bar, the nav drawer and the document title.
+- Not walked: the same palette run at 390 (the palette was used at 1440 only); light and dark of every item (the bar and dialog were seen in light and dark; the palette rows in light).
+
+### Metrics against pass 30
+
+Median content 0.25 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18: unchanged. Task run: 74 runs, 1 failed: `add-panel:markdown (viz-text)@1440` timed out at Apply (the same load-sensitive Apply wait as `add-panel:controls` earlier); rerun alone it passes. Sweep: 108 loads (light and dark, 1440 and 390, framed and when pages), 0 serious, 0 sideways scroll; the only bad responses are the hostile fixture's own forbidden storage calls.
+
+### Closed since pass 30 (verified)
+
+- X25.p30-1 hidden route: a viewer who opens `/when-admin` now gets one answer: the standard "Page not found. There is nothing at /when-admin", title "Not found · Nebula". `shots/p31-05-when-admin-viewer-one-light-1440.jpg`, `video/p31-when-palette-viewer.webm`.
+- X25.p30-3 command `when`: with `viewer-one`, searching "when" in the palette lists `when.shown` only on /when-always (absent on Home), and `when.hidden` (the "Never shown" command) never. `shots/p31-04-pal-when-on-light-1440.jpg`.
+- Framed page commands, 1440: the palette lists "Framed ok (third-party)" and the other three with the marker. A failing command shows a toast "Command failed. <name> says: nope <b>x</b>" with the page's text shown inert (tags not rendered) and the page named as the speaker. A command that never answers shows "<name> did not answer in time." after about 11 seconds. `shots/p31-03-cmdres-Framed-fail-light-1440.jpg`, `video/p31-framed-commands.webm`, `video/p31-framed-confirm-hang-390.webm`.
+- Script-run dialog (agent confirm): "A script wants to run a destructive action", the command's title with "(third-party)", its id and the input `{}`, Cancel and Allow; focus lands on Cancel (the safe one); Cancel resolves the run as declined. `shots/p31-02-confirm-dark-390.jpg`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p31-1 | minor | X25.p30-2 is not fixed at 390 and is worse in the top bar: on a framed page the title "Framed commands (third-party)" is cut so that only "(third-pa" shows, with the page name gone. The name is invisible and the marker is cut. The bar below carries both, so nothing is hidden for good, but the header reads as "(third-pa". | `shots/p31-01-cmdpage-light-390.jpg` |
+| X25.p31-2 | minor | In the nav drawer at 390 the third-party marker is a sliver cut off by the drawer edge, and the long page title fills the row; the word is not readable. The accessible name has it. | `shots/p31-06-nav-390.jpg`, `shots/p31-07-long-390.jpg` |
+| X25.p31-3 | nit | A framed command that works ("Framed ok") and a slow one give no feedback at all from the palette: Enter closes it and nothing says it ran or is running. Only a failure or a timeout speaks (after about 11 s for a slow one). | `video/p31-framed-commands.webm` |
+| X25.p31-4 | nit | The script-run dialog shows a raw id (`ext.acme.page-sbx-commands/acme.cmd.ok`) and the input `{}` in code boxes under a plain title; "{}" for no input means nothing to a person. "No input" would read better. The dialog is otherwise clear. | `shots/p31-02-confirm-dark-390.jpg` |
+| X25.p31-5 | nit | The palette rows of the `when-demo` commands read as ids ("when.cmd", "when.plain", "when.shown") not the titles in the manifest ("When button command", "Plain command", "Shown on the always page"). May be that fixture's registration; not checked in code. | `shots/p31-04-pal-when-on-light-1440.jpg` |
+
+### Regressions
+
+X25.p30-2 (marker at 390) is the one that did not hold: see X25.p31-1 and p31-2.
+
+### Raised bar for pass 32
+
+1. At 390 the top bar title of a framed page shows the name first and is cut after it, never the marker alone (X25.p31-1); the nav marker is readable (X25.p31-2).
+2. A command run from the palette says that it ran (X25.p31-3).
+3. The script-run dialog says "no input" for `{}` (X25.p31-4).
+4. Walk the three notice kinds still unseen, with an operator-configured center.
+5. Zero serious axe, ratchet holds.
