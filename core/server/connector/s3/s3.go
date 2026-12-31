@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -497,7 +498,9 @@ func mapTransportError(ctx context.Context, err error) error {
 	if errors.As(err, &ue) && ue.Timeout() {
 		return apierr.New(http.StatusGatewayTimeout, "datasource_timeout", "S3 did not answer in time", "")
 	}
-	return apierr.New(http.StatusBadGateway, "datasource_unreachable", "cannot reach S3", "Check config.endpoint, region and network access.")
+	plain, class := netguard.PlainDialError(err)
+	slog.Warn("datasource transport error", "class", string(class), "detail", err.Error())
+	return apierr.New(http.StatusBadGateway, "datasource_unreachable", plain, "Check config.endpoint, region and network access.")
 }
 
 type s3Error struct {

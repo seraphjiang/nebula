@@ -32,7 +32,7 @@ func init() {
 			Description: "How long after start the audit watch first looks at the state of the chain to raise or close the notices (the notification service is not ready earlier than the first moments). Later looks are every 30 seconds. The watch logs `audit watch pass` at debug level after each look, with ready=true once the notices could be written."},
 		config.Key{Name: "audit.checkpoint_late_after", Type: config.Duration, Default: 2 * time.Minute, Min: ptr(int64(0)), Hot: true, Env: "NEBULA_AUDIT_CHECKPOINT_LATE_AFTER",
 			Description: "How long the newest audit head may wait for its checkpoint because another process holds the checkpoint file lock before /healthz says degraded and the administrators get the notice audit.checkpoint_late (0 turns it off). Audit writes never wait for that lock: the head is kept and written when the lock is free."},
-		config.Key{Name: "audit.watch_every", Type: config.Duration, Default: 30 * time.Second, Min: ptr(int64(1)), Env: "NEBULA_AUDIT_WATCH_EVERY",
+		config.Key{Name: "audit.watch_every", Type: config.Duration, Default: 30 * time.Second, Min: ptr(int64(0)), Env: "NEBULA_AUDIT_WATCH_EVERY",
 			Description: "How often the audit watch looks at the state of the chain, the row key and the checkpoint lateness to raise or close the notices (and runs the scheduled check when it is due)."},
 		config.Key{Name: "audit.verify_startup_rows", Type: config.Int, Default: 5000, Env: "NEBULA_AUDIT_VERIFY_STARTUP_ROWS", Min: ptr(int64(0)),
 			Description: "How many of the last audit rows the server recomputes at start, and compares with the checkpoints (0: no check at start; the state stays unverified until the first scheduled check)."},
@@ -313,7 +313,7 @@ func (w *auditWatch) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			t.Reset(w.cfg.Duration("audit.watch_every"))
+			t.Reset(max(w.cfg.Duration("audit.watch_every"), 10*time.Millisecond))
 		}
 		w.pass(ctx)
 	}
@@ -323,7 +323,8 @@ func (w *auditWatch) loop(ctx context.Context) {
 func (w *auditWatch) pass(ctx context.Context) {
 	ready := currentNotify != nil
 	w.resolveOpen(ctx)
-	w.notify() // a break found at start waits here for the notification service
+	w.notify()             // a break found at start waits here for the notification service
+	w.al.RetryCheckpoint() // a head that waited for the file lock is written as soon as it is free
 	w.checkLate(ctx)
 	w.passes++
 	w.log.Debug("audit watch pass", "n", w.passes, "ready", ready) // the barrier tests wait on: the notices are settled once ready is true

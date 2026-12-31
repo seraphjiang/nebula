@@ -95,6 +95,7 @@ A refusal from a collection names the data access policy and the network policy 
 
 **Keys.** By default the datasource stores `awsAccessKeyId`, `awsSecretAccessKey` and optionally `awsSessionToken` as secrets. **Role credentials.** With `awsCredentials: "environment"` the datasource signs with the server's own AWS identity instead, resolved like the AWS SDKs do: the `AWS_*` environment variables, then a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, as on EKS service accounts; STS `AssumeRoleWithWebIdentity` on the regional endpoint), then the container credentials endpoint (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, ECS and Fargate), then the EC2 instance role (IMDSv2 only, never v1). It is **off by default**, because it lends the server's IAM permissions to a workspace. It needs all of these (p73a, R159-01), checked when the datasource is saved and again on every call, before any credential is read:
 
+0. no stored keys in the same datasource: saving environment credentials together with stored `awsAccessKeyId`, `awsSecretAccessKey` or `awsSessionToken` is refused with 422 (p75a); remove the keys first.
 1. the operator switch `connectors.allow_aws_environment_credentials`;
 2. the workspace listed in `connectors.aws_environment_tenants` (empty: no workspace, so the switch alone lends nothing);
 3. `awsIdentityLabel` in the datasource equal to the operator's `connectors.aws_environment_identity`, the name of the lent role (empty: refused). Audit rows of create, update, test and query for that datasource carry it as `awsIdentity`;

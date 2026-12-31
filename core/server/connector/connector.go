@@ -94,6 +94,12 @@ type ConfigGuard interface {
 	CheckConfig(ctx context.Context, cfg json.RawMessage) error
 }
 
+// SecretsGuard is ConfigGuard for a rule that needs the secrets as well (a mix that can never work). The datasource service calls it after ConfigGuard
+// with the secrets the datasource would have after the write (the stored ones merged with the request's).
+type SecretsGuard interface {
+	CheckSecrets(ctx context.Context, cfg json.RawMessage, secrets map[string]string) error
+}
+
 // IdentityLender is implemented by a connector that can use an identity the server owns (not one the workspace stored). LentIdentity is the
 // operator's name for it, "" when the config uses none; audit rows of the datasource carry it so they say which role was lent.
 type IdentityLender interface {

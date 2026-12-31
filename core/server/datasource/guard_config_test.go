@@ -26,6 +26,12 @@ func (l *lentFake) CheckConfig(_ context.Context, cfg json.RawMessage) error {
 	}
 	return nil
 }
+func (l *lentFake) CheckSecrets(_ context.Context, cfg json.RawMessage, sec map[string]string) error {
+	if strings.Contains(string(cfg), "mixed") && sec["password"] != "" {
+		return errors.New("remove the stored keys")
+	}
+	return nil
+}
 func (l *lentFake) LentIdentity(cfg json.RawMessage) string {
 	var c struct{ Label string }
 	_ = json.Unmarshal(cfg, &c)
@@ -70,4 +76,20 @@ func TestAConnectorGuardRefusesCreateAndUpdateAndAuditsTheLentIdentity(t *testin
 		}
 	}
 	var _ connector.ConfigGuard = (*lentFake)(nil)
+}
+
+// p75a: a rule that needs the secrets too (the server's identity together with stored keys) is a 422 on create and on update, the update seeing
+// the secrets already stored.
+func TestASecretsGuardRefusesTheMixOnCreateAndOnUpdate(t *testing.T) {
+	e := newEnv(t, func(c *datasource.Config) { c.Registry.Register(&lentFake{fake: fake{rows: 1}}) })
+	cfg := func(u string) map[string]any { return map[string]any{"url": u, "label": "r"} }
+	r := e.do("POST", "/v1/datasources", "admin-a", map[string]any{"name": "m", "type": "lent", "config": cfg("http://mixed.example"), "secrets": map[string]any{"password": canary}})
+	e.want(r, 422, "")
+	if !strings.Contains(string(r.Raw), "remove the stored keys") || strings.Contains(string(r.Raw), canary) {
+		t.Fatalf("%s", r.Raw)
+	}
+	r = e.do("POST", "/v1/datasources", "admin-a", map[string]any{"name": "m2", "type": "lent", "config": cfg("http://fine.example"), "secrets": map[string]any{"password": canary}})
+	e.want(r, 201, "")
+	id := r.JSON["id"].(string)
+	e.want(e.do("PATCH", "/v1/datasources/"+id, "admin-a", map[string]any{"config": cfg("http://mixed.example")}), 422, "")
 }

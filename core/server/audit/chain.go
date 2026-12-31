@@ -891,3 +891,10 @@ func (l *Log) CheckpointIsLate() bool {
 	l.stMu.Unlock()
 	return f != nil && l.CheckpointLate(f())
 }
+
+// RetryCheckpoint writes the kept head if the checkpoint file lock is free now (the audit watch calls it on every look). It never waits.
+func (l *Log) RetryCheckpoint() {
+	if a := l.anchor; a != nil {
+		a.retryPending()
+	}
+}

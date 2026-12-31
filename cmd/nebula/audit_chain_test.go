@@ -36,7 +36,8 @@ type chainSite struct {
 	s      *authzServer
 	root   []string
 	anchor string
-	every  string // audit.checkpoint_every of the servers started here (default 5)
+	extra  []string // more environment for the servers started here
+	every  string   // audit.checkpoint_every of the servers started here (default 5)
 }
 
 func newChainSite(t *testing.T) *chainSite { return newChainSiteWith(t, "") }
@@ -78,6 +79,7 @@ func (c *chainSite) everyOr(d string) string {
 func (c *chainSite) start() {
 	c.t.Helper()
 	env := []string{"NEBULA_DB=" + filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=" + c.everyOr("5"), "NEBULA_LOG_LEVEL=debug", "NEBULA_AUDIT_WATCH_FIRST_LOOK=50ms"}
+	env = append(env, c.extra...)
 	if c.anchor != "" {
 		env = append(env, "NEBULA_AUDIT_ANCHOR_FILE="+c.anchor)
 	}
@@ -237,6 +239,7 @@ func TestAuditChainEditOfAnotherWorkspacesRowNamesNoRow(t *testing.T) {
 // Cutting the end leaves a chain that is sound by itself. Only the checkpoint says the log used to be longer.
 func TestAuditChainCutEndIsFoundByTheCheckpoint(t *testing.T) {
 	c := newChainSite(t)
+	c.extra = append(c.extra, "NEBULA_AUDIT_WATCH_FIRST_LOOK=1h") // the watch must not write its verify row before the route check: it would take the cut row numbers
 	c.restartAfter(func(db *sql.DB) {
 		if _, err := db.Exec(`DELETE FROM audit_events WHERE seq>(SELECT MAX(seq)-3 FROM audit_events)`); err != nil {
 			t.Fatal(err)
@@ -345,6 +348,7 @@ func TestAuditChainCutOrRemovedCheckpointFileIsFound(t *testing.T) {
 // head in the vault, so it is found; what still hides it is an older copy of vault.db restored with it, and a copy kept elsewhere finds even that.
 func TestAuditChainRowsAndCheckpointFileCutTogetherAreFoundBySealedHead(t *testing.T) {
 	c := newChainSiteWith(t, filepath.Join(t.TempDir(), "anchor-copy.log"))
+	c.extra = append(c.extra, "NEBULA_AUDIT_WATCH_FIRST_LOOK=1h") // the watch must not write its verify row before the route check: it would take the cut row numbers
 	c.s.Stop()
 	file := filepath.Join(c.dir, "audit.checkpoints")
 	vaultCopy := copyVault(t, c.dir) // the vault as it is now: its sealed head is the head now

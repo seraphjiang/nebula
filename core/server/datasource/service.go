@@ -566,6 +566,11 @@ func (s *Service) validateSettings(ctx context.Context, c connector.Connector, c
 	if sec == nil {
 		sec = map[string]string{}
 	}
+	if g, ok := c.(connector.SecretsGuard); ok && len(det) == 0 {
+		if err := g.CheckSecrets(ctx, cfg, sec); err != nil {
+			det = append(det, apierr.Detail{Path: "secrets", Issue: err.Error()})
+		}
+	}
 	sb, _ := json.Marshal(sec)
 	return append(det, s.check(c, "secrets", "secrets", sb)...)
 }
