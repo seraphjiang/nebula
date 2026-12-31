@@ -15,6 +15,7 @@ import (
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/tenant"
 )
 
@@ -34,7 +35,18 @@ const managedOwner = "r:"
 // ManagedKey ties a key prefix of an extension to a resource type.
 type ManagedKey struct {
 	Ext, Prefix, Type string
+	// Kind is set for a typed object kind an extension declares (G10.1, contributes.objects): every write is checked against its schema and
+	// its limits. Such a key is Generic: it shares the resource type ObjectType, and the dashboard specific rewriting of a document's "id"
+	// field does not apply to it.
+	Kind *manifest.ObjectKind
 }
+
+// Generic reports a key of a declared object kind (not a first party table entry).
+func (m ManagedKey) Generic() bool { return m.Kind != nil }
+
+// ObjectType is the resource type of every object of a declared kind (G10.1). The key "<kind id>:<id>" is the resource id; the kind id starts with
+// the extension id, so ids of two extensions never meet.
+const ObjectType = "nebula.ext.object"
 
 var managedKeys = []ManagedKey{{Ext: "nebula.dashboards", Prefix: "dashboards:", Type: "nebula.dashboards.dashboard"}}
 
@@ -52,9 +64,9 @@ func ManagedExtFor(prefix string) (string, bool) {
 // ManagedTypes are the resource types the managed keys need registered in the engine.
 func ManagedTypes() []authz.TypeDef {
 	var out []authz.TypeDef
-	for _, m := range managedKeys {
-		out = append(out, authz.TypeDef{
-			Name: m.Type, Title: "Dashboard",
+	def := func(name, title string) authz.TypeDef {
+		return authz.TypeDef{
+			Name: name, Title: title,
 			RolePerms: []authz.RolePerm{
 				// today: anyone who may write can keep personal documents; admins govern workspace documents and nothing private
 				{Scope: "write", Applies: authz.AppliesAll, Actions: []string{authz.Create}},
@@ -62,9 +74,14 @@ func ManagedTypes() []authz.TypeDef {
 				{Scope: "admin", Applies: authz.AppliesAll, Actions: []string{authz.Create, authz.CreateShared}},
 			},
 			Sharing: authz.Sharing{Everyone: "write", Groups: true, Users: true},
-		})
+		}
 	}
-	return out
+	for _, m := range managedKeys {
+		out = append(out, def(m.Type, "Dashboard"))
+	}
+	// G10.1: the one type of every declared object kind, with the same rules as a dashboard: private to its owner until shared, workspace objects
+	// written by admins and read by everyone, sharing to users and groups by whoever holds the share right.
+	return append(out, def(ObjectType, "Extension object"))
 }
 
 // SetAccess turns on resource authorization for the managed keys. Without it a managed key is refused (fail closed).
@@ -74,6 +91,38 @@ func managedFor(ext, key string) (ManagedKey, bool) {
 	for _, m := range managedKeys {
 		if m.Ext == ext && strings.HasPrefix(key, m.Prefix) {
 			return m, true
+		}
+	}
+	return ManagedKey{}, false
+}
+
+// KindSource tells the storage which object kinds an extension declares for the calling tenant (G10.1). It answers from the extension installed in
+// the tenant (enabled or not), so an object key can never be written as a plain document while its kind exists. ctx carries the principal.
+type KindSource interface {
+	ObjectKindsFor(ctx context.Context, extID string) []*manifest.ObjectKind
+	// AllObjectKinds lists the kinds of every extension installed for the tenant that the caller may see.
+	AllObjectKinds(ctx context.Context) []*manifest.ObjectKind
+}
+
+// SetKinds turns on typed objects (contributes.objects). Without it no key is a typed object.
+func (s *Service) SetKinds(k KindSource) { s.kinds = k }
+
+// managedForCtx is managedFor plus the declared object kinds of ext. The key of an object starts with its kind id, which starts with the extension id
+// and a dot, so a key that does not has no kind and costs no lookup.
+func (s *Service) managedForCtx(ctx context.Context, ext, key string) (ManagedKey, bool) {
+	if m, ok := managedFor(ext, key); ok {
+		return m, true
+	}
+	if s.kinds == nil {
+		return ManagedKey{}, false
+	}
+	i := strings.IndexByte(key, ':')
+	if i <= 0 || !strings.HasPrefix(key, ext+".") {
+		return ManagedKey{}, false
+	}
+	for _, k := range s.kinds.ObjectKindsFor(ctx, ext) {
+		if k.ID == key[:i] && k.Ext == ext {
+			return ManagedKey{Ext: ext, Prefix: k.Prefix(), Type: ObjectType, Kind: k}, true
 		}
 	}
 	return ManagedKey{}, false
@@ -140,7 +189,7 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	}
 	var v string
 	var sh, pv int
-	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared, provisioned FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh, &pv)
+	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared, provisioned, kind_version FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh, &pv, &it.KindVersion)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -150,7 +199,7 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	it.Shared = mShared(sh)
 	it.Provisioned = pv == 1
 	it.Value = json.RawMessage(v)
-	if owner != "" && owner != p.UserID { // R52-01: a document someone shared names itself by the key it has for me
+	if owner != "" && owner != p.UserID && !m.Generic() { // R52-01: a document someone shared names itself by the key it has for me
 		it.Value = rewriteValueID(it.Value, "", strings.TrimPrefix(key, m.Prefix))
 	}
 	return &it, nil
@@ -221,7 +270,7 @@ func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, s
 		}
 		if it != nil {
 			it.Key = x.shown
-			if x.owner != "" && x.owner != p.UserID {
+			if x.owner != "" && x.owner != p.UserID && !m.Generic() {
 				it.Value = rewriteValueID(it.Value, "", strings.TrimPrefix(x.stored, m.Prefix))
 			}
 			out = append(out, *it)
@@ -235,7 +284,7 @@ func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey,
 	it := Item{Key: key}
 	var v string
 	var sh, pv int
-	err := s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared, provisioned FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh, &pv)
+	err := s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared, provisioned, kind_version FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh, &pv, &it.KindVersion)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -262,6 +311,16 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	maxBytes, maxKeys := s.limits()
 	if len(value) > maxBytes {
 		return nil, fmt.Errorf("%w: %d bytes, limit %d", errTooBig, len(value), maxBytes)
+	}
+	if m.Kind != nil { // G10.1: the schema and the limits of the kind, before anything is decided about the key; the problems name fields and rules, never a value
+		if len(key) <= len(m.Prefix) {
+			return nil, apierr.Validation("the key must be \""+m.Prefix+"\" followed by the object's id", "Name the object after the kind id and a colon.")
+		}
+		if probs := m.Kind.Validate(value); len(probs) > 0 {
+			return nil, apierr.Validation("the object does not fit the kind "+m.Kind.ID+": "+strings.Join(probs, "; "), "Fix the fields named; GET /v1/ext-objects/kinds shows the schema.")
+		}
+		s.objMu.Lock() // the count of a kind and the write are one step: two writers cannot both take the last place
+		defer s.objMu.Unlock()
 	}
 	ap := authz.FromTenant(p)
 	asked := key // what the caller named; the answer always names it (R51-03)
@@ -297,7 +356,7 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		if s.provisionedRow(ctx, p.TenantID, m.Ext, key) && !tenant.Provisioning(ctx) { // after the access decision: someone who may not write it learns nothing; a dry run answers the same
 			return nil, errProvisioned(strings.TrimPrefix(key, m.Prefix))
 		}
-		if owner != "" && owner != p.UserID {
+		if owner != "" && owner != p.UserID && !m.Generic() {
 			// R53-01: a sharee reads the document under the stored key, so their copy carries that key as its id. Writing it back must
 			// not change what the owner reads: restore the id the owner knows (their alias, or the stored key when it never had one).
 			value = rewriteValueID(value, "", s.ownerID(ctx, p.TenantID, m, owner, key))
@@ -309,12 +368,15 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		}
 		n := 0
 		for _, it := range mine {
-			if it.Owner == p.UserID {
+			if it.Owner == p.UserID && (m.Kind == nil || strings.HasPrefix(it.ID, m.Prefix)) { // an object kind counts its own, not another extension's
 				n++
 			}
 		}
 		if n >= maxKeys {
 			return nil, fmt.Errorf("%w: limit %d", errFull, maxKeys)
+		}
+		if err := s.kindRoom(ctx, p, m, len(value)); err != nil {
+			return nil, err
 		}
 		if d := s.acl.Can(ctx, ap, authz.Create, ref); !d.Allow {
 			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason, Err: d.Err})
@@ -341,6 +403,9 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			}
 			return nil, apierr.Forbidden("tenant_storage_admin_only", "only an admin may write tenant-wide extension storage", "Use scope user for personal data.")
 		}
+		if err := s.kindRoom(ctx, p, m, len(value)); err != nil {
+			return nil, err
+		}
 		if !dry {
 			if err := s.acl.Create(ctx, ap, ref, authz.CreateOpts{Workspace: true, Grants: []authz.GrantSpec{{Kind: authz.KindEveryone, Level: authz.Read}}}); err != nil {
 				return nil, authz.APIError(err)
@@ -362,9 +427,13 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	// G7.2: only a provisioning request writing a workspace document marks it (a provisioning request for a personal document does not); an
 	// ordinary write never gets here for a marked one, so the update takes the new value of the mark as it is.
 	pv := b2i(scope == "tenant" && tenant.Provisioning(ctx))
-	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared,provisioned) VALUES(?,?,?,?,?,?,?,?)
-		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, shared=CASE WHEN ?=1 THEN ext_kv.shared ELSE excluded.shared END, provisioned=excluded.provisioned`,
-		p.TenantID, m.Ext, managedOwner, key, string(value), now, sh, pv, keep)
+	kv := 0
+	if m.Kind != nil {
+		kv = m.Kind.Version
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared,provisioned,kind_version) VALUES(?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, shared=CASE WHEN ?=1 THEN ext_kv.shared ELSE excluded.shared END, provisioned=excluded.provisioned, kind_version=excluded.kind_version`,
+		p.TenantID, m.Ext, managedOwner, key, string(value), now, sh, pv, kv, keep)
 	if err != nil {
 		if created {
 			ref.ID = key
@@ -381,7 +450,34 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		}
 		s.auditCreate(ctx, p, m, aliasOf, key)
 	}
-	return &Item{Key: asked, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, asked, sh), Provisioned: pv == 1}, nil
+	return &Item{Key: asked, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, asked, sh), Provisioned: pv == 1, KindVersion: kv}, nil
+}
+
+var (
+	errKindFull = errors.New("the kind has as many objects as it may have in this workspace")
+)
+
+// kindRoom checks the quotas a new object of a declared kind must fit (G10.1): the kind's own count in the workspace (maxObjects of the kind), and the
+// extension's whole share of the workspace (the same keys and bytes limit as its plain storage, R167-03). Objects that are changed need no room. It
+// does nothing for a first party table key.
+func (s *Service) kindRoom(ctx context.Context, p tenant.Principal, m ManagedKey, size int) error {
+	if m.Kind == nil {
+		return nil
+	}
+	_, maxKeys := s.limits()
+	var all, mine, bytes int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(substr(key,1,?)=?),0), COALESCE(SUM(LENGTH(CAST(value AS BLOB))),0) FROM ext_kv WHERE tenant=? AND ext=? AND owner=?`,
+		len(m.Prefix), m.Prefix, p.TenantID, m.Ext, managedOwner).Scan(&all, &mine, &bytes)
+	if err != nil {
+		return err
+	}
+	if mine >= m.Kind.MaxObjects {
+		return fmt.Errorf("%w: at most %d", errKindFull, m.Kind.MaxObjects)
+	}
+	if all >= maxKeys*ExtTotalKeysFactor || bytes+size > ExtTotalBytes {
+		return fmt.Errorf("%w: at most %d keys and %d MB", errTotal, maxKeys*ExtTotalKeysFactor, ExtTotalBytes>>20)
+	}
+	return nil
 }
 
 func b2i(b bool) int {
@@ -457,6 +553,15 @@ func (s *Service) ResolveManaged(ctx context.Context, p tenant.Principal, typ, i
 		if m.Type == typ {
 			if k := s.aliasFor(ctx, p, m, id); k != "" {
 				return k
+			}
+		}
+	}
+	if typ == ObjectType { // G10.1: the id of an object is "<kind id>:<id>"; the extension is the kind id minus its last segment
+		if i := strings.IndexByte(id, ':'); i > 0 {
+			if j := strings.LastIndexByte(id[:i], '.'); j > 0 {
+				if k := s.aliasFor(ctx, p, ManagedKey{Ext: id[:j], Prefix: id[:i+1], Type: ObjectType}, id); k != "" {
+					return k
+				}
 			}
 		}
 	}

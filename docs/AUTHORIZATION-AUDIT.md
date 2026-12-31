@@ -214,6 +214,8 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageGet | read | explicit | no | self | same |
 | PUT `/v1/ext-storage/{extId}/{scope}/{key}` | extStoragePut | write | explicit | no | self | tenant scope needs admin |
 | DELETE `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageDelete | write | explicit | no | self | tenant scope needs admin |
+| GET `/v1/ext-objects/kinds` | extObjectKinds | read | explicit | no | self | the declared kinds (schema and limits) of the extensions installed for the caller's tenant; a token bound to an extension sees only that extension's; a blocked extension is hidden from non admin; nothing about any object (G10.1) |
+| GET `/v1/ext-objects/{kind}` | extObjectList | read | explicit | no | self | each object is listed only when the authorization engine allows this caller to read it (own, shared with the caller or the workspace's); another extension needs kv:read:<owner> and its reads are audited; X-Nebula-Ext claim as for extStorageList (G10.1) |
 | GET `/v1/sampledata/datasets` | sampledataDatasets | read | explicit | tool | scope |  |
 | POST `/v1/sampledata/plan` | sampledataPlan | admin | explicit | tool | admin |  |
 | POST `/v1/sampledata/install` | sampledataInstall | admin | explicit | tool, approval | admin |  |

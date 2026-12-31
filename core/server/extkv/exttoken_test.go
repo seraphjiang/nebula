@@ -231,14 +231,14 @@ func TestPermissionMapIsEnforcedOnEveryRequest(t *testing.T) {
 	_ = json.Unmarshal([]byte(body), &m)
 	got := map[string]bool{}
 	for _, o := range m.Operations {
-		got[o.ID] = o.Permission == "kv" && o.Method != "" && strings.HasPrefix(o.Path, "/v1/ext-storage/")
+		got[o.ID] = o.Permission == "kv" && o.Method != "" && (strings.HasPrefix(o.Path, "/v1/ext-storage/") || strings.HasPrefix(o.Path, "/v1/ext-objects/"))
 	}
-	for _, id := range []string{"extStorageList", "extStorageGet", "extStoragePut", "extStorageDelete"} {
+	for _, id := range []string{"extStorageList", "extStorageGet", "extStoragePut", "extStorageDelete", "extObjectKinds", "extObjectList"} {
 		if !got[id] {
 			t.Errorf("%s is missing from the map: %s", id, body)
 		}
 	}
-	if len(m.Operations) != 4 || strings.Join(m.Permissions, ",") != "kv" {
+	if len(m.Operations) != 6 || strings.Join(m.Permissions, ",") != "kv" {
 		t.Errorf("the map holds exactly the kv operations: %s", body)
 	}
 	if code, body := do("u", "POST", "/v1/extensions/acme.a/sandbox-token", `{"permissions":["alerts:read"]}`); code != 403 || !strings.Contains(body, "ext_token_not_granted") {
