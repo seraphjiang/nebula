@@ -109,6 +109,7 @@ type foldRow struct {
 	target, caller, scope string
 	what                  string // cut to foldWhatMax bytes
 	whatLen               int
+	via                   map[string]any // R167-04: set when the reads were made with an extension token (extension and token id), so the closing row says token or legacy header
 }
 
 const (
@@ -184,6 +185,7 @@ var (
 	errScope  = errors.New("scope must be user or tenant")
 	errTooBig = errors.New("value too large")
 	errFull   = errors.New("too many keys")
+	errTotal  = errors.New("the extension has stored as much as it may in this workspace")
 )
 
 // owner resolves the row owner from the principal. Tenant-wide writes need the admin role or scope.
@@ -332,6 +334,15 @@ func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope,
 	if exists == 0 && n >= maxKeys {
 		return nil, fmt.Errorf("%w: limit %d", errFull, maxKeys)
 	}
+	// R167-03: the per person limits above do not bound an extension that many people use (a page is opened on purpose and stays open): the
+	// extension's whole share of this workspace is bounded too, at ten times the per person key limit and 64 MiB.
+	var tn, tbytes, old int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(value)),0), COALESCE(SUM(CASE WHEN owner=? AND key=? THEN LENGTH(value) ELSE 0 END),0) FROM ext_kv WHERE tenant=? AND ext=?`, o, key, p.TenantID, ext).Scan(&tn, &tbytes, &old); err != nil {
+		return nil, err
+	}
+	if (exists == 0 && tn >= maxKeys*ExtTotalKeysFactor) || tbytes-old+len(value) > ExtTotalBytes {
+		return nil, fmt.Errorf("%w: at most %d keys and %d MB", errTotal, maxKeys*ExtTotalKeysFactor, ExtTotalBytes>>20)
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	sh, keep := 0, 1
 	if shared != nil {
@@ -405,6 +416,12 @@ func (s *Service) access(ctx context.Context, p tenant.Principal, target string,
 	return true, nil
 }
 
+// ExtTotalKeysFactor and ExtTotalBytes bound one extension's whole storage in one workspace, across all people (R167-03).
+const (
+	ExtTotalKeysFactor = 10
+	ExtTotalBytes      = 64 << 20
+)
+
 // CoreNamespace is the id prefix of first-party extensions.
 const CoreNamespace = "nebula."
 
@@ -453,13 +470,17 @@ func cutWhat(w string) string {
 // the tenant is part of the key. The key is a hash of the whole text. The map is bounded: when it is full a new key is written at once and not stored.
 // The cost of a read is one hash and one map operation.
 func (s *Service) foldCross(ctx context.Context, target, caller, scope, what string) (count int, write bool) {
-	tn, who := "", ""
+	tn, who, viaExt := "", "", ""
+	var via map[string]any
 	if p, ok := tenant.PrincipalFrom(ctx); ok {
 		tn, who = p.TenantID, p.UserID
+		if p.ExtID != "" {
+			viaExt, via = p.ExtID, map[string]any{"extension": p.ExtID, "token": p.TokenID}
+		}
 	}
 	now := s.clock()
 	h := sha256.New()
-	for _, f := range []string{tn, who, caller, target, scope, what} {
+	for _, f := range []string{tn, who, caller, target, scope, what, viaExt} { // a token read and a legacy header read of the same key are different entries
 		fmt.Fprintf(h, "%d:%s", len(f), f)
 	}
 	var k [32]byte
@@ -474,7 +495,7 @@ func (s *Service) foldCross(ctx context.Context, target, caller, scope, what str
 		if len(s.folds) >= foldCap {
 			return 1, true // full: write at once, remember nothing
 		}
-		f = &foldRow{tenant: tn, actor: who, target: target, caller: caller, scope: scope, what: cutWhat(what), whatLen: len(what)}
+		f = &foldRow{tenant: tn, actor: who, target: target, caller: caller, scope: scope, what: cutWhat(what), whatLen: len(what), via: via}
 		s.folds[k] = f
 		s.armFoldTimer()
 	}
@@ -552,6 +573,9 @@ func (s *Service) writeClosing(rows []foldRow) {
 		if f.whatLen > foldWhatMax {
 			d["whatLen"] = f.whatLen
 		}
+		if f.via != nil {
+			d["via"] = f.via
+		}
 		_ = s.audit.Record(context.Background(), audit.Entry{Action: "extstorage.cross_read", Target: f.target, Outcome: "ok", Tenant: f.tenant, Actor: f.actor, Detail: d})
 	}
 }
@@ -565,6 +589,8 @@ func mapErr(err error) error {
 		return apierr.Validation(err.Error(), "Use user or tenant.")
 	case errors.Is(err, errTooBig):
 		return apierr.New(http.StatusRequestEntityTooLarge, "value_too_large", err.Error(), "Store less per key; the limit is the config key "+KeyMaxValueBytes+".")
+	case errors.Is(err, errTotal):
+		return apierr.Conflict("extension_storage_full", err.Error(), "Delete data this extension no longer needs, or ask the administrator to remove it.")
 	case errors.Is(err, errFull):
 		return apierr.Conflict("too_many_keys", err.Error(), "Delete keys you no longer need; the limit is the config key "+KeyMaxKeys+".")
 	}

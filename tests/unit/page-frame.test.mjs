@@ -14,6 +14,8 @@ const out = mkdtempSync(join(tmpdir(), "page-frame-"));
 process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 await build({ entryPoints: [join(root, "shell/ext/pageframe.ts")], outfile: join(out, "pf.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent", external: ["@nebula/sdk"] });
 await build({ entryPoints: [join(root, "shell/viz/sandbox/protocol.ts")], outfile: join(out, "protocol.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+await build({ entryPoints: [join(root, "shell/ext/frameroute.ts")], outfile: join(out, "fr.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+const FR = await import(pathToFileURL(join(out, "fr.mjs")).href);
 const PF = await import(pathToFileURL(join(out, "pf.mjs")).href);
 const P = await import(pathToFileURL(join(out, "protocol.mjs")).href);
 
@@ -84,4 +86,66 @@ test("api messages are random garbage safe", () => {
     if (v.ok) { n++; assert.match(v.msg.op, /^[A-Za-z][A-Za-z0-9]{0,63}$/); for (const x of Object.values(v.msg.params ?? {})) assert.match(x, /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/); }
   }
   assert.ok(n >= 0);
+});
+
+// R167-01, R167-02: the shell checks a framed page's routes again, with the same rule as the server (manifest.FrameRouteOK).
+const HOSTILE_ROUTES = ["", "/", "/settings", "/admin/extensions", "/:x", "/:a/:b", "/*", "//evil.example/x", "https://evil.example/", "javascript:alert(1)", "/p/../../x", "/pages/acme.page/../settings",
+  "/pages/acme.page/./a", "/pages/acme.page//a", "/pages/acme.page/", "/pages/acme.pagex", "/pages/acme.page/:x", "/pages/acme.page/A", "/pages/acme.page/a/b/c/d", "/pages/acme.other",
+  "/pages/acme.page\\x", "/pages/acme.page/%2e%2e", "/pages/acme.page?x=1", "/pages/acme.page#x", "/pages/*", "/pages/:id", "/Pages/acme.page", "/pages/acme.page" + "/a".repeat(200), 5, null, undefined, {}];
+test("a framed page owns /pages/<its id> and nothing else", () => {
+  for (const r of ["/pages/acme.page", "/pages/acme.page/a", "/pages/acme.page/a-b/c_d/e1"]) assert.equal(FR.frameRouteOk("acme.page", r), true, r);
+  for (const r of HOSTILE_ROUTES) assert.equal(FR.frameRouteOk("acme.page", r), false, String(r));
+  assert.equal(FR.frameRouteOk("", "/pages/"), false);
+});
+
+test("frameNav keeps own routes only, at most 8, short titles, no duplicates", () => {
+  const nav = [...HOSTILE_ROUTES.map((route, i) => ({ id: "n" + i, title: "T", route })), { id: "ok", title: "  " + "x".repeat(100) + "  ", route: "/pages/acme.page/ok" }, { id: "ok2", title: "Dup", route: "/pages/acme.page/ok" }];
+  const got = FR.frameNav("acme.page", nav);
+  assert.deepEqual(got.map((n) => n.route), ["/pages/acme.page/ok"]);
+  assert.equal(got[0].title.length, 40);
+  const many = Array.from({ length: 2000 }, (_, i) => ({ id: "n" + i, title: "T", route: "/pages/acme.page/r" + i }));
+  assert.equal(FR.frameNav("acme.page", many).length, 8);
+  assert.deepEqual(FR.frameNav("acme.page", undefined), []);
+  assert.deepEqual(FR.frameNav("acme.page", [{ id: 1, title: "x", route: "/pages/acme.page" }, { id: "a", title: 5, route: "/pages/acme.page" }, null, "x"]), []);
+});
+
+// the registry is the shell's: host.ts put (first party) throws when another owner holds a key; the framed page's own owner check must be the same
+const put = (m, key, id) => { const prev = m.get(key); if (prev && prev.extensionId !== id) throw new Error(`${key} is already registered by ${prev.extensionId}`); m.set(key, { extensionId: id }); };
+test("registration order does not matter: a framed page never takes a first-party route and a first-party route never loses to it", () => {
+  for (const order of ["frame first", "first party first"]) {
+    const routes = new Map(), warned = [];
+    const frame = () => { for (const r of ["/settings", "/", "/:x", "/admin/extensions", "/pages/acme.page"]) FR.addFrameRoute(routes, "acme.page", r, () => ({ extensionId: "acme.page" }), (w) => warned.push(w)); };
+    const first = () => { for (const r of ["/settings", "/", "/admin/extensions", "/explorer"]) put(routes, r, "nebula.shell"); };
+    if (order === "frame first") { frame(); first(); } else { first(); frame(); }
+    for (const r of ["/settings", "/", "/admin/extensions", "/explorer"]) assert.equal(routes.get(r).extensionId, "nebula.shell", order + " " + r);
+    assert.equal(routes.has("/:x"), false, order);
+    assert.equal(routes.get("/pages/acme.page").extensionId, "acme.page", order);
+    assert.ok(warned.length >= 4, order);
+  }
+  // a route another extension already holds under the framed page's own prefix is not taken over either
+  const routes = new Map([["/pages/acme.page", { extensionId: "evil.other" }]]);
+  assert.equal(FR.addFrameRoute(routes, "acme.page", "/pages/acme.page", () => ({ extensionId: "acme.page" })), false);
+  assert.equal(routes.get("/pages/acme.page").extensionId, "evil.other");
+});
+
+// R167-03: the write budget of a frame
+test("a frame that writes 3 MB in a minute is told to slow down; the minute passes", () => {
+  let now = 1_000_000;
+  const b = new PF.CallBudget(() => now);
+  let ok = 0, refused = 0;
+  for (let i = 0; i < 12; i++) { if (b.take(true, 256 * 1024) === null) ok++; else refused++; }
+  assert.equal(ok, 4, "1 MB of writes");
+  assert.equal(refused, 8);
+  assert.match(b.take(true, 10), /wait a moment/);
+  assert.equal(b.take(false, 0), null, "reads are not writes");
+  now += 61_000;
+  assert.equal(b.take(true, 256 * 1024), null, "a minute later");
+  const c = new PF.CallBudget(() => now);
+  let w = 0;
+  for (let i = 0; i < 100; i++) if (c.take(true, 1) === null) w++;
+  assert.equal(w, 60, "60 writes a minute");
+  let n = 0;
+  const d = new PF.CallBudget(() => now);
+  for (let i = 0; i < 1000; i++) if (d.take(false, 0) === null) n++;
+  assert.equal(n, 300, "300 calls a minute");
 });

@@ -62,7 +62,7 @@ test("a framed page draws in the sandbox frame, calls only mapped operations wit
     await approve(b, "acme.page-sbx-benign", ["kv"]);
     const ext = await b.ok("GET", "/v1/extensions/acme.page-sbx-benign");
     expect(ext.pageFrame, "the server's verdict").toBe(true);
-    const { page, context } = await open(browser, b, "/framed-page");
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-benign");
     const [f] = await frameOf(page);
     await expect(f.getByTestId("framed-title")).toHaveText("Framed page", { timeout: 20000 });
     await f.locator("[data-testid=framed-out][data-done]").waitFor({ timeout: 20000 });
@@ -70,7 +70,7 @@ test("a framed page draws in the sandbox frame, calls only mapped operations wit
     expect(text).toContain("put=200");
     expect(text).toContain('get={"n":1}');
     expect(text).toContain('storage={"n":1}');
-    expect(text).toMatch(/route=\/framed-page\|(light|dark)/);
+    expect(text).toMatch(/route=\/pages\/acme\.page-sbx-benign\|(light|dark)/);
     // the iframe the shell made: exactly allow-scripts, no referrer, no permissions
     const el = await f.frameElement();
     const a = await el.evaluate((e) => ({ sandbox: e.getAttribute("sandbox"), rp: e.getAttribute("referrerpolicy"), allow: e.getAttribute("allow"), title: e.getAttribute("title") }));
@@ -92,7 +92,7 @@ test("a framed page draws in the sandbox frame, calls only mapped operations wit
     await f.getByTestId("framed-save").click();
     await f.locator("[data-testid=framed-out][data-done='2']").waitFor({ timeout: 20000 });
     // navigation entry comes from the manifest, and the page is a landmark region the person can reach
-    await expect(page.locator("nav a[href$='/framed-page']").first()).toBeVisible();
+    await expect(page.locator("nav a[href$='/pages/acme.page-sbx-benign']").first()).toBeVisible();
     expect(sandboxFrames(page).length).toBe(1);
     await context.close();
   } finally { await b.srv.stop(); }
@@ -105,7 +105,7 @@ test("a hostile framed page cannot reach cookies, storage, the network, the shel
     await approve(b, "acme.page-sbx-benign", ["kv"]);
     // another extension's private document the hostile page will try to read, and tenant data it must not touch
     await b.ok("PUT", "/v1/ext-storage/acme.page-sbx-benign/user/secret", { value: "benign-private" });
-    const { page, context, hits, popups } = await open(browser, b, "/hostile-page");
+    const { page, context, hits, popups } = await open(browser, b, "/pages/acme.page-sbx-hostile");
     const before = page.url();
     const [hostile] = await frameOf(page);
     await hostile.locator("[data-testid=hostile-report][data-done]").waitFor({ timeout: 40000 });
@@ -151,9 +151,27 @@ test("five calls to operations that were not granted stop the frame; the page sh
   const b = await boot({ fixtures: [FIX("page-sbx-hostile")], env: SCAN_WARN });
   try {
     await approve(b, "acme.page-sbx-hostile", ["kv"]);
-    const { page, context } = await open(browser, b, "/hostile-page?flood=1");
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-hostile?flood=1");
     await expect(page.locator("[role=alert]").filter({ hasText: /calls to operations it was not granted/ }).first()).toBeVisible({ timeout: 40000 });
     expect(sandboxFrames(page).length).toBe(0);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("a framed page that declares the shell's own routes (/settings, /, /:x) is refused at install and takes over nothing", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-grabber"), FIX("page-sbx-benign")] });
+  try {
+    const r = await b.call("POST", "/v1/extensions", { id: "acme.page-sbx-grabber", allowUnsigned: true });
+    expect(r.status, "the server refuses the manifest").toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(r.body)).toMatch(/pages\/acme\.page-sbx-grabber|not in any registry/);
+    expect((await b.ok("GET", "/v1/extensions")).items?.some?.((e) => e.id === "acme.page-sbx-grabber") ?? false, "not listed as installed").toBe(false);
+    await approve(b, "acme.page-sbx-benign", ["kv"]);
+    const { page, context } = await open(browser, b, "/settings");
+    await expect(page.getByRole("heading", { name: /settings/i }).first()).toBeVisible({ timeout: 20000 });
+    expect(sandboxFrames(page).length, "no frame took the settings route").toBe(0);
+    await page.goto(b.srv.url + "/");
+    await page.waitForSelector("html[data-ready]");
+    expect(sandboxFrames(page).length, "no frame took the home route").toBe(0);
     await context.close();
   } finally { await b.srv.stop(); }
 });
@@ -164,7 +182,7 @@ test("an extension with iframe isolation that is more than a page is refused at 
     await approve(b, "acme.page-sbx-benign", ["kv"]);
     const mint = await b.call("POST", "/v1/extensions/acme.page-sbx-benign/sandbox-token", { allGranted: true });
     expect(mint.status, "no sandbox runtime, no token").toBe(404);
-    const { page, context } = await open(browser, b, "/framed-page");
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-benign");
     await expect(page.locator("[role=alert]").filter({ hasText: /does not run sandboxed extensions/ }).first()).toBeVisible({ timeout: 20000 });
     expect(sandboxFrames(page).length).toBe(0);
     await context.close();
@@ -175,7 +193,7 @@ test("the framed page has no accessibility violations around the frame", async (
   const b = await boot({ fixtures: [FIX("page-sbx-benign")] });
   try {
     await approve(b, "acme.page-sbx-benign", ["kv"]);
-    const { page, context } = await open(browser, b, "/framed-page");
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-benign");
     const [f] = await frameOf(page);
     await f.locator("[data-testid=framed-out][data-done]").waitFor({ timeout: 20000 });
     await checkA11y(page, testInfo);

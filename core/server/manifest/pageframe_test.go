@@ -1,6 +1,8 @@
 package manifest
 
 import (
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -11,7 +13,7 @@ func mkPage(web, contributes, extra string) []byte {
 
 const (
 	webFrame = `{"entry":"web/index.js","isolation":"iframe"}`
-	navOnly  = `{"nav":[{"id":"p","title":"P","route":"/p"}]}`
+	navOnly  = `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}]}`
 )
 
 // G3.1: the server decides which extensions run their pages in a sandboxed frame.
@@ -24,9 +26,9 @@ func TestPageFrameVerdict(t *testing.T) {
 		"shadow":                  {mkPage(`{"entry":"web/index.js","isolation":"shadow"}`, navOnly, ""), false},
 		"no isolation":            {mkPage(`{"entry":"web/index.js"}`, navOnly, ""), false},
 		"no entry":                {mkPage(`{"isolation":"iframe"}`, navOnly, ""), false},
-		"nav and a command":       {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/p"}],"commands":[{"id":"c","title":"C"}]}`, ""), false},
-		"nav and a topbar item":   {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/p"}],"topbar":[]}`, ""), false},
-		"nav and visualizations":  {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/p"}],"visualizations":[]}`, ""), false},
+		"nav and a command":       {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C"}]}`, ""), false},
+		"nav and a topbar item":   {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"topbar":[]}`, ""), false},
+		"nav and visualizations":  {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"visualizations":[]}`, ""), false},
 		"no nav at all":           {mkPage(webFrame, `{}`, ""), false},
 		"owns an extension point": {[]byte(`{"id":"acme.page","version":"1.0.0","web":` + webFrame + `,"contributes":` + navOnly + `,"provides":{"points":[{"id":"x"}]}}`), false},
 		"unparseable":             {[]byte(`{`), false},
@@ -53,11 +55,11 @@ func TestIframeIsolationOfANonPageIsRefusedAtInstall(t *testing.T) {
 	if _, err := Parse(mkPage(webFrame, `{"visualizations":[{"id":"acme.viz.x","version":"1.0.0","title":"X","category":"experimental","accepts":[{"shape":"table"}]}],"commands":[{"id":"c","title":"C","run":"x"}]}`, `"permissions":["viz:render"],`)); err == nil || !strings.Contains(err.Error(), "iframe") {
 		t.Fatal("a pack with a command next to iframe isolation must be refused")
 	}
-	_, err := Parse(mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/p"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, ""))
+	_, err := Parse(mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, ""))
 	if err == nil || !strings.Contains(err.Error(), "iframe") {
 		t.Fatalf("a command next to iframe isolation must be refused: %v", err)
 	}
-	if _, err := Parse(mkPage(`{"entry":"web/index.js","isolation":"shadow"}`, `{"nav":[{"id":"p","title":"P","route":"/p"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, "")); err != nil && strings.Contains(err.Error(), "iframe") {
+	if _, err := Parse(mkPage(`{"entry":"web/index.js","isolation":"shadow"}`, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, "")); err != nil && strings.Contains(err.Error(), "iframe") {
 		t.Fatalf("shadow isolation is unchanged: %v", err)
 	}
 }
@@ -73,4 +75,73 @@ func TestValidPermission(t *testing.T) {
 			t.Errorf("%q must not be valid", p)
 		}
 	}
+}
+
+// R167-01, R167-02: a framed page owns /pages/<its id> and nothing else; the nav data of the untrusted tier is checked at install.
+func TestFramePageRoutesAreOwnedAndNarrow(t *testing.T) {
+	good := []string{"/pages/acme.page", "/pages/acme.page/a", "/pages/acme.page/a-b/c_d/e1"}
+	for _, r := range good {
+		if !FrameRouteOK("acme.page", r) {
+			t.Errorf("%s must be accepted", r)
+		}
+	}
+	bad := []string{"", "/", "/settings", "/admin/extensions", "/:x", "/:a/:b", "/*", "//evil.example/x", "https://evil.example/", "javascript:alert(1)", "/p/../../x",
+		"/pages/acme.page/../settings", "/pages/acme.page/./a", "/pages/acme.page//a", "/pages/acme.page/", "/pages/acme.pagex", "/pages/acme.page/:x", "/pages/acme.page/A",
+		"/pages/acme.page/a/b/c/d", "/pages/acme.other", "/pages/acme.page\\x", "/pages/acme.page/%2e%2e", "/pages/acme.page?x=1", "/pages/acme.page#x", "/pages/acme.page/a b",
+		"/pages/acme.page/" + strings.Repeat("a", 40), "/pages/acme.page" + strings.Repeat("/a", 200), "/pages/*", "/pages/:id", "/Pages/acme.page"}
+	for _, r := range bad {
+		if FrameRouteOK("acme.page", r) {
+			t.Errorf("%q must be refused", r)
+		}
+	}
+	nav := func(items string) []byte { return mkPage(webFrame, `{"nav":[`+items+`]}`, "") }
+	item := func(route, title string) string {
+		return `{"id":"p","title":` + jsonStr(title) + `,"route":` + jsonStr(route) + `}`
+	}
+	for _, r := range bad {
+		if r == "" {
+			continue
+		}
+		if _, err := Parse(nav(item(r, "Mine"))); err == nil {
+			t.Errorf("install must refuse the route %q", r)
+		}
+	}
+	for name, raw := range map[string][]byte{
+		"a 200 KB title":       nav(item("/pages/acme.page", strings.Repeat("T", 200000))),
+		"a 41 character title": nav(item("/pages/acme.page", strings.Repeat("T", 41))),
+		"a first-party title":  nav(item("/pages/acme.page", " sETTINGS ")),
+		"Sign  in":             nav(item("/pages/acme.page", "Sign  in")),
+		"an empty title":       nav(item("/pages/acme.page", " ")),
+		"nine entries":         nav(strings.Join(repeatItems(9), ",")),
+		"2,000 entries":        nav(strings.Join(repeatItems(2000), ",")),
+		"a section":            nav(`{"id":"p","title":"Mine","route":"/pages/acme.page","section":"Workspace"}`),
+		"a duplicate route":    nav(item("/pages/acme.page", "A") + "," + strings.Replace(item("/pages/acme.page", "B"), `"id":"p"`, `"id":"q"`, 1)),
+		"a duplicate id":       nav(item("/pages/acme.page", "A") + "," + item("/pages/acme.page/b", "B")),
+		"a bad nav id":         nav(`{"id":"../x","title":"Mine","route":"/pages/acme.page"}`),
+		"over 64 KB":           mkPage(webFrame, navOnly, `"description":"`+strings.Repeat("d", 70000)+`",`),
+	} {
+		if _, err := Parse(raw); err == nil {
+			t.Errorf("%s must be refused", name)
+		}
+	}
+	if _, err := Parse(nav(item("/pages/acme.page", "My Metrics board") + "," + strings.Replace(item("/pages/acme.page/two", "Second"), `"id":"p"`, `"id":"q"`, 1))); err != nil {
+		t.Fatalf("a well formed framed page: %v", err)
+	}
+	// the rule is for framed pages only: a realm extension keeps its own routes (its owner check is the shell's put)
+	if _, err := Parse([]byte(`{"id":"acme.page","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"nav":[{"id":"p","title":"Mine","route":"/mine"}]}}`)); err != nil {
+		t.Fatalf("a realm extension is unchanged: %v", err)
+	}
+	if !ReservedNavTitle("  home ") || ReservedNavTitle("Homes") {
+		t.Fatal("reserved title folding")
+	}
+}
+
+func jsonStr(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func repeatItems(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = `{"id":"p` + strconv.Itoa(i) + `","title":"T","route":"/pages/acme.page/r` + strconv.Itoa(i) + `"}`
+	}
+	return out
 }

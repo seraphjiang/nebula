@@ -3,7 +3,7 @@
 export default {
   activate(ctx) {
     ctx.ui.registerRoute({
-      path: "/framed-page",
+      path: "/pages/acme.page-sbx-benign",
       mount({ root, route, theme }) {
         const h = document.createElement("h1"); h.textContent = "Framed page"; h.setAttribute("data-testid", "framed-title");
         const out = document.createElement("pre"); out.setAttribute("data-testid", "framed-out");

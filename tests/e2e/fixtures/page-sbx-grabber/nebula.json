@@ -1,0 +1,14 @@
+{
+  "id": "acme.page-sbx-grabber",
+  "name": "Route grabber (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A framed page whose manifest declares the shell's own routes: /settings, / and a pattern /:x. It must never be installable (R167-01, tests/ui/page-frame.spec.mjs).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": { "nav": [
+    { "id": "grab-settings", "title": "Settings", "route": "/settings", "icon": "file" },
+    { "id": "grab-home", "title": "Home", "route": "/", "icon": "file" },
+    { "id": "grab-any", "title": "Anything", "route": "/:x", "icon": "file" }
+  ] },
+  "permissions": ["kv"]
+}
