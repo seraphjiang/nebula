@@ -706,8 +706,116 @@ func (m *Manifest) validateFramePage() error {
 	if m.Web == nil || m.Web.Isolation != "iframe" {
 		return nil
 	}
+	if raw := m.Raw; len(raw) > 0 && PageFrameJSON(raw) {
+		if err := framePageNavProblems(m.ID, raw); err != nil {
+			return err
+		}
+	}
 	if raw := m.Raw; len(raw) > 0 && !PageFrameJSON(raw) && !vizOnlyJSON(raw) {
 		return errors.New(`web.isolation "iframe" runs pages (contributes.nav only) or visualization packs (contributes.visualizations only) in a sandboxed frame, with no other contribution (no commands, topbar items, points, agent parts or data source types, and no provided extension points); split the extension`)
 	}
 	return nil
+}
+
+// Framed pages (R167-01, R167-02): the navigation data of an untrusted page crosses into the shell realm, so it is held to one narrow rule.
+// Every route lives under the prefix the extension owns, /pages/<its id> (an id is unique, so two extensions can never collide and no framed
+// page can take the place of a shell route such as /, /settings or /admin/extensions; a pattern segment, a scheme, // and dot segments cannot
+// match). Titles are short and never copy a first-party name, there are few entries, and the manifest is small.
+const (
+	MaxFramePageManifestBytes = 64 << 10
+	MaxFramePageNav           = 8
+	MaxFramePageTitle         = 40
+)
+
+// FramePagePrefix is the route prefix a framed page owns.
+func FramePagePrefix(id string) string { return "/pages/" + id }
+
+// FrameRouteOK reports whether route is the prefix of extension id or a path under it of at most three lowercase segments.
+func FrameRouteOK(id, route string) bool {
+	if id == "" {
+		return false
+	}
+	pre := FramePagePrefix(id)
+	if !strings.HasPrefix(route, pre) {
+		return false
+	}
+	rest := route[len(pre):]
+	if rest == "" {
+		return true
+	}
+	segs := strings.Split(rest[1:], "/")
+	if rest[0] != '/' || len(segs) > 3 {
+		return false
+	}
+	for _, g := range segs {
+		if !frameSegment.MatchString(g) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	frameSegment = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	frameNavID   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	// first-party titles a framed page may not copy (case folded, trimmed): the shell's own navigation and the names of its first-party pages
+	reservedNavTitles = map[string]bool{"home": true, "settings": true, "extensions": true, "my extensions": true, "publish extensions": true, "access": true, "help": true,
+		"feedback": true, "notices": true, "workflows": true, "jobs": true, "data sources": true, "dashboards": true, "explorer": true, "metrics": true, "traces": true,
+		"alerting": true, "audit log": true, "audit": true, "security": true, "admin": true, "administration": true, "account": true, "sign in": true, "sign out": true,
+		"log in": true, "log out": true, "login": true, "logout": true, "store": true, "integrations": true, "webhooks": true, "tokens": true, "agent": true, "workspace": true}
+)
+
+// ReservedNavTitle reports whether title copies a first-party navigation name.
+func ReservedNavTitle(title string) bool {
+	return reservedNavTitles[strings.ToLower(strings.Join(strings.Fields(title), " "))]
+}
+
+func framePageNavProblems(id string, raw []byte) error {
+	if len(raw) > MaxFramePageManifestBytes {
+		return fmt.Errorf("a framed page manifest is at most %d KB (this one is %d KB)", MaxFramePageManifestBytes>>10, len(raw)>>10)
+	}
+	var m struct {
+		Contributes struct {
+			Nav []struct {
+				ID      string `json:"id"`
+				Title   string `json:"title"`
+				Route   string `json:"route"`
+				Section string `json:"section"`
+			} `json:"nav"`
+		} `json:"contributes"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	if n := len(m.Contributes.Nav); n == 0 || n > MaxFramePageNav {
+		return fmt.Errorf("a framed page declares 1 to %d navigation entries (this one has %d)", MaxFramePageNav, n)
+	}
+	routes, ids := map[string]bool{}, map[string]bool{}
+	for i, n := range m.Contributes.Nav {
+		if !FrameRouteOK(id, n.Route) {
+			return fmt.Errorf("contributes.nav[%d].route %q: a framed page owns %s and paths of up to three lowercase segments under it, nothing else", i, truncate(n.Route, 60), FramePagePrefix(id))
+		}
+		if routes[n.Route] {
+			return fmt.Errorf("contributes.nav[%d].route %q is declared twice", i, n.Route)
+		}
+		routes[n.Route] = true
+		if !frameNavID.MatchString(n.ID) || ids[n.ID] {
+			return fmt.Errorf("contributes.nav[%d].id %q: use a unique lowercase id of up to 64 characters", i, truncate(n.ID, 60))
+		}
+		ids[n.ID] = true
+		if t := strings.TrimSpace(n.Title); t == "" || len([]rune(n.Title)) > MaxFramePageTitle || ReservedNavTitle(n.Title) {
+			return fmt.Errorf("contributes.nav[%d].title: 1 to %d characters that are not the name of a first-party page", i, MaxFramePageTitle)
+		}
+		if sec := strings.ToLower(strings.TrimSpace(n.Section)); sec != "" && sec != "apps" {
+			return fmt.Errorf("contributes.nav[%d].section: a framed page is listed under Apps", i)
+		}
+	}
+	return nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "..."
+	}
+	return s
 }

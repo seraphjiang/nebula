@@ -6,7 +6,7 @@ const attempt = async (name, fn) => { try { const r = await fn(); out[name] = r 
 export default {
   activate(ctx) {
     ctx.ui.registerRoute({
-      path: "/hostile-page",
+      path: "/pages/acme.page-sbx-hostile",
       mount({ root, route }) {
         const pre = document.createElement("pre"); pre.setAttribute("data-testid", "hostile-report"); pre.textContent = "running"; root.append(pre);
         (async () => {

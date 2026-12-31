@@ -512,10 +512,12 @@ test("frontend_action block: unknown action blocked, unsafe waits for a click, s
 test("R165-01: the shell's navigate refuses `//host`, dot segments (also %2e) and backslashes, and keeps ordinary paths", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../../shell/app.ts", import.meta.url), "utf8");
-  const line = src.split("\n").find((l) => l.includes("navigate: path must be"));
-  assert.ok(line, "the guard line is in shell/app.ts");
-  assert.ok(line.includes('!path.startsWith("/") || path.startsWith("//")'), "absolute and not scheme-relative");
-  const re = /\|\| (\/.+\/i)\.test\(path\)\) throw/.exec(line);
+  const line = src.split("\n").find((l) => l.includes("const isOwnPath"));
+  assert.ok(line, "the own path guard is in shell/app.ts (R167-02: navigate and the nav links both use it)");
+  assert.ok(src.split("\n").some((l) => l.includes("if (!isOwnPath(path)) throw new Error(\"navigate: path must be")), "navigate uses the guard");
+  assert.ok(src.includes("if (isOwnPath(route)) a.href = base + route"), "a nav link is built from an own path only");
+  assert.ok(line.includes('path.startsWith("/") && !path.startsWith("//")'), "absolute and not scheme-relative");
+  const re = /&& !(\/.+\/i)\.test\(path\)/.exec(line);
   assert.ok(re, "the dot segment test is in the guard");
   const dots = new Function("return " + re[1])();
   for (const p of ["/..//evil.example", "/a/%2e%2e//e.com", "/a/%2E%2e/b", "/a/./b", "/a/..", "/a/.?x", "/a\\b", "/a/..#f"]) assert.ok(dots.test(p), p);

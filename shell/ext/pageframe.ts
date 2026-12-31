@@ -27,6 +27,26 @@ export async function sandboxFrameUrl(base: string, headers: () => Record<string
 }
 
 /** Builds the request of one `api` message from the permission map. Pure: the unit test drives it with hostile input. Returns the request or the reason it is refused. */
+/**
+ * R167-03: what one frame may write in a minute: a number of calls, a number of writes and a number of body bytes. A refusal is a plain error to the
+ * page (not a strike: a page that is only fast is not hostile), and the server's own per extension totals are the second line (extkv).
+ */
+export class CallBudget {
+  private at: Array<{ t: number; bytes: number; write: boolean }> = [];
+  constructor(private now: () => number = Date.now, private lim = { calls: LIMITS.apiCallsPerMin, writes: LIMITS.apiWritesPerMin, bytes: LIMITS.apiWriteBytesPerMin }) {}
+  /** Returns an error sentence when the call must wait, otherwise records it. */
+  take(write: boolean, bytes: number): string | null {
+    const t = this.now();
+    this.at = this.at.filter((x) => t - x.t < 60_000);
+    const writes = this.at.filter((x) => x.write), used = writes.reduce((n, x) => n + x.bytes, 0);
+    if (this.at.length >= this.lim.calls) return "This page is calling too fast; wait a moment and try again.";
+    if (write && (writes.length >= this.lim.writes || used + bytes > this.lim.bytes)) return "This page has saved a lot in the last minute (up to " + (this.lim.bytes >> 20) + " MB); wait a moment and try again.";
+    this.at.push({ t, bytes, write });
+    return null;
+  }
+}
+const budgets = new Map<string, CallBudget>(); // one per extension in this tab: a second frame of the same page shares it
+
 export function buildCall(ext: string, ops: ReadonlyMap<string, ExtOp>, m: Extract<FromFrame, { t: "api" }>): { method: string; path: string; body?: string } | { error: string } {
   const op = ops.get(m.op);
   if (!op) return { error: "the operation " + m.op.slice(0, 64) + " is not open to this extension" };
@@ -111,6 +131,8 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
       if (++denied >= LIMITS.apiDenied) chan()?.kill("calls to operations it was not granted");
       return;
     }
+    const wait = (budgets.get(ext.id) ?? budgets.set(ext.id, new CallBudget()).get(ext.id)!).take(built.method !== "GET", built.body?.length ?? 0);
+    if (wait) { reply("api.reply", { id: m.id, ok: false, error: wait }); return; }
     if (inFlight >= LIMITS.apiInFlight) { reply("api.reply", { id: m.id, ok: false, error: "too many calls in flight" }); return; }
     inFlight++;
     try {

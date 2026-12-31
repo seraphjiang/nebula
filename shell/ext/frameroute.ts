@@ -1,0 +1,44 @@
+// R167-01, R167-02: the navigation data of a framed page (an untrusted third party page that runs in a sandboxed frame) is the one thing that crosses
+// into the shell realm without the frame. It is held to one narrow rule, the same as the server's (core/server/manifest FrameRouteOK): every route
+// is /pages/<the extension's id> or a path of up to three lowercase segments under it. Nothing else can match: no first-party route, no pattern
+// segment, no scheme, no `//`, no dot segment. The shell checks again here because it never trusts what a boot answer carries.
+export const MAX_FRAME_NAV = 8, MAX_FRAME_TITLE = 40;
+const SEG = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+export function frameRouteOk(id: string, route: unknown): route is string {
+  if (typeof route !== "string" || typeof id !== "string" || !id) return false;
+  const pre = "/pages/" + id;
+  if (!route.startsWith(pre)) return false;
+  const rest = route.slice(pre.length);
+  if (rest === "") return true;
+  if (rest[0] !== "/") return false;
+  const segs = rest.slice(1).split("/");
+  return segs.length <= 3 && segs.every((g) => SEG.test(g));
+}
+
+export interface FrameNav { id: string; title: string; route: string; [k: string]: unknown }
+
+/** The nav entries of a framed page the shell will list: own routes only, at most 8, a title of at most 40 characters. Everything else is dropped. */
+export function frameNav(id: string, nav: readonly unknown[] | undefined): FrameNav[] {
+  const out: FrameNav[] = [], seen = new Set<string>();
+  for (const n of nav ?? []) {
+    if (out.length >= MAX_FRAME_NAV) break;
+    const o = n as Partial<FrameNav> | null;
+    if (!o || typeof o !== "object" || typeof o.title !== "string" || typeof o.id !== "string" || !frameRouteOk(id, o.route) || seen.has(o.route)) continue;
+    seen.add(o.route);
+    out.push({ id: o.id.slice(0, 64), title: o.title.trim().slice(0, MAX_FRAME_TITLE) || "Page", route: o.route, icon: typeof o.icon === "string" ? o.icon.slice(0, 32) : undefined, adminOnly: o.adminOnly === true });
+  }
+  return out;
+}
+
+/**
+ * Registers one route of a framed page the way every extension does (the owner check of host.ts `put`): an own route, and never over a route that
+ * another extension or the shell holds. Returns whether it was registered; a refusal is a warning, not a crash, so one bad page cannot stop the shell.
+ */
+export function addFrameRoute<T extends { extensionId: string }>(routes: Map<string, T>, id: string, route: unknown, make: (route: string) => T, warn: (m: string) => void = () => undefined): boolean {
+  if (!frameRouteOk(id, route)) { warn(`${id}: the route ${String(route).slice(0, 60)} is not under /pages/${id}`); return false; }
+  const prev = routes.get(route);
+  if (prev && prev.extensionId !== id) { warn(`${route} is already registered by ${prev.extensionId}`); return false; }
+  routes.set(route, make(route));
+  return true;
+}

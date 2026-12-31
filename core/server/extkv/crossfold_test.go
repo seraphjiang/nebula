@@ -180,3 +180,34 @@ func TestADroppedFoldEntryWritesAClosingRow(t *testing.T) {
 		t.Fatalf("flush: %d %+v", len(aud.e), last)
 	}
 }
+
+// R167-04: the closing row of reads made with an extension token says so (via with the extension and the token id); a legacy header read of the
+// same key is a different entry and its closing row carries no via.
+func TestTheClosingRowOfATokenReadSaysVia(t *testing.T) {
+	aud := &recAudit{}
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	s := &Service{audit: aud, now: func() time.Time { return now }}
+	tok := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "ann", ExtID: "acme.page", TokenID: "ext:jti1"})
+	hdr := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "ann"})
+	for i := 0; i < 3; i++ {
+		s.auditCross(tok, "nebula.dashboards", "acme.page", "user", "list:x", "ok")
+		s.auditCross(hdr, "nebula.dashboards", "acme.page", "user", "list:x", "ok")
+		now = now.Add(time.Minute)
+	}
+	now = now.Add(3 * time.Hour)
+	s.sweepFolds()
+	var viaRows, plainRows int
+	for _, e := range aud.e {
+		if e.Detail["closing"] != true {
+			continue
+		}
+		if v, _ := e.Detail["via"].(map[string]any); v != nil && v["extension"] == "acme.page" && v["token"] == "ext:jti1" {
+			viaRows++
+		} else if e.Detail["via"] == nil {
+			plainRows++
+		}
+	}
+	if viaRows != 1 || plainRows != 1 {
+		t.Fatalf("closing rows: via %d, plain %d, all %+v", viaRows, plainRows, aud.e)
+	}
+}

@@ -15,6 +15,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
+import { addFrameRoute, frameNav } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -354,8 +355,10 @@ const currentPath = () => {
   const p = location.pathname.startsWith(base) ? location.pathname.slice(base.length) : location.pathname;
   return p === "" ? "/" : p;
 };
+/** An own path: starts with one slash, no `//host`, no dot segment (also %2e), no backslash: the browser would collapse them past the base. */
+const isOwnPath = (path: string) => typeof path === "string" && path.startsWith("/") && !path.startsWith("//") && !/(^|\/)(\.|%2e){1,2}([/?#]|$)|\\/i.test(path);
 const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => {
-  if (!path.startsWith("/") || path.startsWith("//") || /(^|\/)(\.|%2e){1,2}([/?#]|$)|\\/i.test(path)) throw new Error("navigate: path must be an own path"); // no `//host`, no dot segment (also %2e), no backslash: the browser would collapse them past the base
+  if (!isOwnPath(path)) throw new Error("navigate: path must be an own path"); // no `//host`, no dot segment (also %2e), no backslash: the browser would collapse them past the base
   (opts?.replace ? history.replaceState : history.pushState).call(history, null, "", base + path);
   return route(); // resolves once the page is mounted, so automation (nav.go) sees the new page when it returns
 };
@@ -364,7 +367,7 @@ addEventListener("popstate", () => route());
 interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; adminOnly?: boolean; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
-for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
+for (const e of boot.extensions) for (const n of e.pageFrame === true ? frameNav(e.id, e.manifest?.contributes?.nav) : e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id } as NavEntry); // R167-01/02: a framed page's nav is its own routes only
 
 const manifestTopbar = boot.extensions.flatMap((e) => (e.manifest?.contributes?.topbar ?? []).map((t) => ({ ...t, ext: e.id })));
 function renderTopbarExt() {
@@ -404,7 +407,7 @@ const navLink = (title: string, route: string, icon: string, ext?: string, owner
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));
   a.setAttribute("aria-label", title); // the name survives the icon-only rail; the rail tooltip (railTip) shows it
-  a.href = base + route;
+  if (isOwnPath(route)) a.href = base + route; // R167-02: an entry whose route is not an own path never becomes a link
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";
   if (ext) a.dataset.ext = ext;
@@ -755,8 +758,8 @@ async function loadFramePages() {
   const frameUrl = (await m.sandboxFrameUrl(base, G.headers, f)) ?? "";
   const deps = { base, headers: G.headers, fetchImpl: f, frameUrl, audit: (x: string, id: string, ev: string, why?: string) => console.warn("[nebula] frame page", x, id, ev, why ?? "") };
   for (const e of fx) {
-    const entry = boot.importMap.imports["@ext/" + e.id], routes = (e.manifest?.contributes?.nav ?? []).map((n) => n.route);
-    if (entry) for (const r of routes) registry.routes.set(r, { path: r, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry }, routes, r, p) });
+    const entry = boot.importMap.imports["@ext/" + e.id], routes = frameNav(e.id, e.manifest?.contributes?.nav).map((n) => n.route);
+    if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry }, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
   }
 }
 const loadExtensions = () => Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined))]);

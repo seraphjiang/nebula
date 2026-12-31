@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -87,6 +88,54 @@ func TestLimitsAndList(t *testing.T) {
 	_ = s.Delete(ctx, p, "x.y", "user", "dash:a")
 	if it, _ := s.Get(ctx, p, "x.y", "user", "dash:a"); it != nil {
 		t.Fatal("delete")
+	}
+}
+
+// R167-03: one extension's whole share of a workspace is bounded across people (ten times the per person key limit, 64 MiB), not only per person.
+func TestAnExtensionHasAWorkspaceTotal(t *testing.T) {
+	s, _ := Open("", func() (int, int) { return 1 << 20, 2 }) // 2 keys per person: 20 keys in all
+	defer s.Close()
+	ctx := context.Background()
+	n := 0
+	for u := 0; u < 20; u++ {
+		for _, k := range []string{"a", "b"} {
+			_, err := s.Put(ctx, pr("A", "u"+strconv.Itoa(u), false), "x.y", "user", k, json.RawMessage(`1`))
+			if err == nil {
+				n++
+			} else if !errors.Is(err, errTotal) {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n != 20 {
+		t.Fatalf("keys stored across people: %d, want 20", n)
+	}
+	if _, err := s.Put(ctx, pr("A", "newcomer", false), "x.y", "user", "a", json.RawMessage(`1`)); !errors.Is(err, errTotal) {
+		t.Fatalf("a 21st key: %v", err)
+	}
+	if _, err := s.Put(ctx, pr("A", "u0", false), "x.y", "user", "a", json.RawMessage(`2`)); err != nil {
+		t.Fatalf("an overwrite at the total must work: %v", err)
+	}
+	if _, err := s.Put(ctx, pr("B", "u0", false), "x.y", "user", "a", json.RawMessage(`1`)); err != nil {
+		t.Fatalf("another workspace has its own total: %v", err)
+	}
+	if _, err := s.Put(ctx, pr("A", "u0", false), "z.y", "user", "a", json.RawMessage(`1`)); err != nil {
+		t.Fatalf("another extension has its own total: %v", err)
+	}
+	// bytes: 64 MiB per extension per workspace; an overwrite counts the difference
+	big := json.RawMessage(`"` + strings.Repeat("x", 1<<20) + `"`)
+	s2, _ := Open("", func() (int, int) { return 2 << 20, 1000 })
+	defer s2.Close()
+	stored := 0
+	for u := 0; u < 80; u++ {
+		if _, err := s2.Put(ctx, pr("A", "u"+strconv.Itoa(u), false), "x.y", "user", "k", big); err == nil {
+			stored++
+		} else if !errors.Is(err, errTotal) {
+			t.Fatal(err)
+		}
+	}
+	if stored < 60 || stored > 63 {
+		t.Fatalf("1 MiB values stored before the 64 MiB total: %d", stored)
 	}
 }
 

@@ -8,7 +8,7 @@ export const LIMITS = {
   msgPerSec: 60, burst: 120, bytesPerSec: 1024 * 1024, eventsPerSec: 30, strikes: 3, readyMs: 5000, heartbeatMs: 1000, missedBeats: 3, renderedMs: 5000,
   linkIntervalMs: 10_000, linkChars: 2000, bundleBytes: 8 * 1024 * 1024, storageKey: 128,
   // page frames (G3.1): the call proxy
-  apiBodyBytes: 256 * 1024, apiResponseBytes: 1024 * 1024, apiInFlight: 6, apiParams: 8, apiQuery: 16, apiParamChars: 128, apiDenied: 5, apiTimeoutMs: 20_000,
+  apiBodyBytes: 256 * 1024, apiResponseBytes: 1024 * 1024, apiInFlight: 6, apiParams: 8, apiQuery: 16, apiParamChars: 128, apiDenied: 5, apiTimeoutMs: 20_000, apiCallsPerMin: 300, apiWritesPerMin: 60, apiWriteBytesPerMin: 1024 * 1024,
 } as const;
 
 export type FromFrame =
