@@ -25,7 +25,7 @@ import {
 
 /** Where a dashboard lives: `user` (personal) or `tenant` (shared template everyone in the workspace sees). Not part of the saved document. */
 type Scope = "user" | "tenant";
-type Saved = DashboardV2 & { scope: Scope };
+type Saved = DashboardV2 & { scope: Scope; provisioned?: boolean };
 const isAdmin = (ctx: ExtensionContext) => !!ctx.user?.scopes?.includes("admin") || !!ctx.user?.roles?.includes("admin");
 
 export function Dashboards({ ctx, id }: { ctx: ExtensionContext; id?: string }) {
@@ -82,7 +82,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   const load = useCallback(() => {
     setLoadErr("");
     // Personal dashboards and the workspace's shared ones. A failing shared read must not hide the personal list.
-    const read = (scope: Scope) => ctx.storage.list<DashboardV2>(scope, DASH_PREFIX).then((l) => l.map((e) => ({ ...upgradeDashboard(e.value), scope }) as Saved));
+    const read = (scope: Scope) => ctx.storage.list<DashboardV2>(scope, DASH_PREFIX).then((l) => l.map((e) => ({ ...upgradeDashboard(e.value), scope, ...(e.provisioned === true ? { provisioned: true } : {}) }) as Saved));
     return Promise.all([read("user"), read("tenant").catch(() => [] as Saved[])]).then(([a, b]) => setItems([...a, ...b.filter((x) => !a.some((y) => y.id === x.id))].sort((x, y) => x.name.localeCompare(y.name))), (e) => { setLoadErr(errText(e)); setItems([]); });
   }, [ctx]);
   useEffect(() => { void load(); }, [load]);
@@ -194,18 +194,18 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
                     <button type="button" class="db-open" onClick={() => ctx.ui.navigate("/dashboards/" + d.id)} data-testid={`db-open-${d.id}`}>
                       <Thumb panels={d.panels} />
                       <span class="db-card-body">
-                        <span class="db-card-name">{d.name}{d.scope === "tenant" && <Badge tone="info">Shared</Badge>}</span>
+                        <span class="db-card-name">{d.name}{d.scope === "tenant" && <Badge tone="info">Shared</Badge>}{d.provisioned && <span title="Managed by provisioning: change it in the provisioning file" data-testid={`db-managed-${d.id}`}><Badge tone="neutral">Read only (provisioned)</Badge></span>}</span>
                         <span class="db-card-meta">{d.panels.length} {d.panels.length === 1 ? "panel" : "panels"} <i aria-hidden="true">·</i> {rangeLabel(d.timeRange)}{d.updatedAt ? <> <i aria-hidden="true">·</i> {ago(d.updatedAt)}</> : null}</span>
                         {d.panels.length > 0 && <span class="db-card-panels" data-testid={`db-panels-${d.id}`}>{d.panels.slice(0, 4).map((x) => x.title || "Untitled").join(", ")}{d.panels.length > 4 ? ` and ${d.panels.length - 4} more` : ""}</span>}
                       </span>
                     </button>
                     <RowMenu label={`Actions for ${d.name}`} testId={`db-menu-${d.id}`} items={[
                       { id: "open", label: "Open", icon: "external", onSelect: () => ctx.ui.navigate("/dashboards/" + d.id) },
-                      { id: "edit", label: "Edit layout", icon: "settings", onSelect: () => ctx.ui.navigate("/dashboards/" + d.id + "?edit=1") },
+                      ...(d.provisioned ? [] : [{ id: "edit", label: "Edit layout", icon: "settings", onSelect: () => ctx.ui.navigate("/dashboards/" + d.id + "?edit=1") }]),
                       { id: "export", label: "Export JSON", icon: "copy", onSelect: () => exportOne(d) },
                       ...(d.scope === "user" || isAdmin(ctx) ? [{ id: "share", label: "Share…", icon: "user", testId: `db-share-${d.id}`, onSelect: () => setSharing(d) }] : []),
                       "separator",
-                      ...(d.scope === "user" || isAdmin(ctx) ? [{ id: "delete", label: "Delete", icon: "trash", danger: true, testId: `db-delete-${d.id}`, onSelect: () => setDel(d) }] : []),
+                      ...(!d.provisioned && (d.scope === "user" || isAdmin(ctx)) ? [{ id: "delete", label: "Delete", icon: "trash", danger: true, testId: `db-delete-${d.id}`, onSelect: () => setDel(d) }] : []),
                     ]} />
                   </li>
                 ))}
@@ -238,11 +238,13 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const phone = usePhone();
   const [dash, setDash] = useState<DashboardV2 | null>(null);
   const [scope, setScope] = useState<Scope>("user");
+  const [provisioned, setProvisioned] = useState(false); // X25.p33-7: `nebula provision` manages this document (read only here)
   const [missing, setMissing] = useState(false);
   const [access, setAccess] = useState<Access | null>(null); // what the server says this person may do with it (X36.5a); null = not known
   const [sharing, setSharing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [editing, setEditing] = useState(() => new URLSearchParams(location.search).has("edit"));
+  useEffect(() => { if (provisioned) setEditing(false); }, [provisioned]);
   const [tick, setTick] = useState(0);
   const [editPanel, setEditPanel] = useState<{ panel: PanelV2; isNew: boolean } | null>(null);
   const [exp, setExp] = useState(false);
@@ -265,10 +267,15 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
     (async () => {
       try {
         const mine = await ctx.storage.get<DashboardV2>("user", DASH_PREFIX + id);
-        if (mine) { if (live) { setDash(upgradeDashboard(mine)); setScope("user"); } return; }
+        if (mine) { if (live) { setDash(upgradeDashboard(mine)); setScope("user"); setProvisioned(false); } return; }
         const shared = await ctx.storage.get<DashboardV2>("tenant", DASH_PREFIX + id).catch(() => undefined);
         if (!live) return;
-        if (shared) { setDash(upgradeDashboard(shared)); setScope("tenant"); } else setMissing(true);
+        if (shared) {
+          setDash(upgradeDashboard(shared)); setScope("tenant");
+          // X25.p33-7: only the list says whether `nebula provision` manages a document; ask for this one (an exact key) and show it read only when it does
+          const l = await ctx.storage.list("tenant", DASH_PREFIX + id, 5).catch(() => []);
+          if (live) setProvisioned(l.some((e) => e.key === DASH_PREFIX + id && e.provisioned === true));
+        } else setMissing(true);
       } catch (e) { if (live) setErr(errText(e)); }
     })();
     return () => { live = false; };
@@ -343,7 +350,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const needs = neededTypes(dash.panels, (t, v) => resolveType(ctx, t, v).status);
   const admin = isAdmin(ctx);
   // The server decides (owner, grants, the admin's role on workspace dashboards); the old rule only stands in when it could not be asked.
-  const readOnly = access ? !access.mine.includes("write") : scope === "tenant" && !admin;
+  const readOnly = provisioned || (access ? !access.mine.includes("write") : scope === "tenant" && !admin);
   const canShare = !!access && (access.mine.includes("share") || access.mine.includes("admin"));
   return (
     <div class="db" data-testid="dashboard">
@@ -365,6 +372,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
             <Button variant={editing ? "secondary" : "outline"} aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
             {(editing || dirty) && <Button onClick={() => void save()} disabled={!dirty}>Save</Button>}</>}
         </>} />
+      {provisioned && <div data-testid="db-provisioned"><Alert tone="info">This dashboard is managed by provisioning, so it is read only here. Change it in the provisioning file and run <code>nebula provision</code>; a change made here would be undone by the next run. Copy it to make a version of your own.</Alert></div>}
       <DataToolbar label="Dashboard options" actions={<>
         {dirty && <Badge tone="warning" dot>Unsaved changes</Badge>}
         {/* X25.57: the edit buttons share the row of Refresh, so the card is two rows on a phone, not four */}

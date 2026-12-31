@@ -14,6 +14,7 @@
         "mode": { "type": "string", "scope": "tenant", "title": "Mode", "enum": ["fast", "exact"], "default": "fast" },
         "compact": { "type": "boolean", "scope": "user", "title": "Compact tables", "default": false },
         "labels": { "type": "array", "scope": "tenant", "title": "Labels", "description": "One label per line.", "items": { "type": "string" }, "maxItems": 5 },
+        "code": { "type": "string", "scope": "tenant", "title": "Code", "description": "Three capital letters.", "pattern": "^[A-Z]{3}$" },
         "region": { "type": "string", "scope": "datasource", "title": "Region", "maxLength": 20 }
       }
     }

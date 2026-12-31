@@ -5,7 +5,7 @@ import { cleanReason } from "../../../_shared/src/reason";
 import type { Api } from "./api";
 
 export interface DsType { id: string; label: string; source?: string; configSchema: unknown; credentialSchema: unknown; queryLanguages?: string[]; capabilities?: string[]; testConnection?: boolean; datasourceCount?: number; defaultDatasourceId?: string }
-export interface Ds { id: string; name: string; type: string; default?: boolean; config?: Record<string, unknown>; queryLanguages?: string[]; capabilities?: string[] }
+export interface Ds { id: string; name: string; type: string; default?: boolean; /** read only: `nebula provision` manages it (G7.2), so an ordinary edit or delete is refused with 409 datasource_provisioned */ provisioned?: boolean; config?: Record<string, unknown>; queryLanguages?: string[]; capabilities?: string[] }
 export interface Draft { name: string; type: string; config: Record<string, unknown>; secrets?: Record<string, unknown>; default?: boolean }
 
 const enc = encodeURIComponent;

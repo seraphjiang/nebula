@@ -47,14 +47,56 @@ test("edit, save, reload and reset to the default", async ({ browser }) => {
   await context.close();
 });
 
-test("the server's refusal is shown in plain words next to the setting, and nothing is stored", async ({ browser }) => {
+test("the server's refusal is shown in plain words next to the setting, with a next step, and nothing is stored", async ({ browser }) => {
   const { page, context } = await open(browser);
-  await page.locator("#xs-refreshSeconds").fill("1");
+  await page.locator("#xs-code").fill("abc"); // the pattern is the server's to check: the form cannot know it
   await page.getByTestId("xs-save").click();
-  await expect(page.getByTestId("xs-error-refreshSeconds")).toContainText(/is below 5/);
+  await expect(page.getByTestId("xs-error-code")).toContainText(/^Code: /);
+  await expect(page.getByTestId("xs-top-error")).toContainText("Correct the marked ones and save again");
   await expect(page.getByTestId("xs-saved")).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("#xs-refreshSeconds")).toHaveValue("30");
+  await expect(page.locator("#xs-code")).toHaveValue("");
+  await context.close();
+});
+
+test("X25.p33-2: the limit is beside the field, the problem shows while typing and Save waits", async ({ browser }) => {
+  const { page, context } = await open(browser);
+  await expect(page.getByTestId("xs-prop-refreshSeconds")).toContainText("Allowed: 5 to 3600.");
+  await page.locator("#xs-refreshSeconds").fill("1");
+  await expect(page.getByTestId("xs-error-refreshSeconds")).toHaveText("Refresh every (seconds): must be at least 5; you entered 1.");
+  await expect(page.getByTestId("xs-save")).toBeDisabled();
+  await page.locator("#xs-refreshSeconds").fill("40");
+  await expect(page.getByTestId("xs-error-refreshSeconds")).toHaveCount(0);
+  await expect(page.getByTestId("xs-save")).toBeEnabled();
+  await context.close();
+});
+
+test("X25.p33-1: an editor (not an administrator) changes their own settings on My extensions and sees only theirs", async ({ browser }, testInfo) => {
+  const { page, context } = await openOn(browser, srv.url, "editor", "acme", "/me/extensions");
+  const sec = page.getByTestId("mine-settings");
+  await expect(sec).toBeVisible();
+  await expect(sec.getByTestId("xs-prop-refreshSeconds")).toBeVisible();
+  await expect(sec.getByTestId("xs-prop-compact")).toBeVisible();
+  for (const k of ["mode", "labels", "region", "code"]) await expect(sec.getByTestId("xs-prop-" + k)).toHaveCount(0);
+  await expect(sec.getByTestId("xs-datasource")).toHaveCount(0);
+  await expect(sec.getByTestId("xs-readonly-note")).toHaveCount(0);
+  await sec.locator("#xs-refreshSeconds").fill("75");
+  await sec.getByTestId("xs-save").click();
+  await expect(sec.getByTestId("xs-saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("mine-settings").locator("#xs-refreshSeconds")).toHaveValue("75");
+  await checkA11y(page, testInfo);
+  await context.close();
+});
+
+// The server needs the write scope for any change (x-nebula-scope: write), so a viewer reads their settings and is told, instead of a form that fails on Save.
+test("X25.p33-1: a viewer sees their own settings read only on My extensions, with the reason", async ({ browser }, testInfo) => {
+  const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/me/extensions");
+  const sec = page.getByTestId("mine-settings");
+  await expect(sec.getByTestId("xs-readonly-note")).toContainText("can read these settings but not change them");
+  await expect(sec.locator("#xs-refreshSeconds")).toBeDisabled();
+  await expect(sec.getByTestId("xs-save")).toBeDisabled();
+  await checkA11y(page, testInfo);
   await context.close();
 });
 
@@ -73,6 +115,23 @@ for (const scheme of ["light", "dark"]) {
     await context.close();
   });
 }
+
+test("X25.p33-5: at 390 Reset to default is on the chip row or right aligned, never an indented row of its own", async ({ browser }) => {
+  const { page, context } = await open(browser);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.locator("#xs-refreshSeconds").fill("41");
+  await page.getByTestId("xs-save").click();
+  await expect(page.getByTestId("xs-saved")).toBeVisible();
+  const prop = page.getByTestId("xs-prop-refreshSeconds");
+  await expect(page.getByTestId("xs-reset-refreshSeconds")).toBeVisible();
+  const m = await prop.evaluate((p) => {
+    const b = p.querySelector("[data-testid=xs-reset-refreshSeconds]").getBoundingClientRect(), chips = [...p.querySelectorAll(".nbx-meta .nb-badge, .nbx-meta [class*=badge]")].map((c) => c.getBoundingClientRect()), box = p.getBoundingClientRect();
+    return { btnRight: b.right, btnLeft: b.left, boxRight: box.right, boxLeft: box.left, sameRow: chips.some((c) => Math.abs(c.top - b.top) < b.height) };
+  });
+  expect(m.btnRight, "right aligned").toBeGreaterThan(m.boxRight - 12);
+  expect(m.btnLeft, "not indented from the left edge of its own row unless right aligned").toBeGreaterThan(m.boxLeft);
+  await context.close();
+});
 
 test("390px: the form fits, controls are reachable by keyboard", async ({ browser }) => {
   const { page, context } = await open(browser);

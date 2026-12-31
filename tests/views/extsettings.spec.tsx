@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "../../shell/views/api";
-import { ExtSettings, fromDraft, looksSecret, whoText } from "../../shell/views/extsettings";
+import { ExtSettings, fromDraft, looksSecret, problemLine, whoText } from "../../shell/views/extsettings";
 import { click, fakeApi, fire, mountShadow, settle, submit, type } from "./harness";
 
 const EXT = { id: "acme.reports", name: "Reports", version: "1.0.0", state: "enabled", policy: "default-on", manifest: { contributes: { settings: { type: "object" } } } };
@@ -67,17 +67,75 @@ test("saving checks first (dry run) and then stores only what changed", async ()
   m.unmount();
 });
 
-test("a refusal is shown in plain words next to its setting; nothing is stored", async () => {
-  const api = fakeApi(routes(state(), () => { throw new ApiError(422, "validation_failed", "the settings are invalid", "Fix the listed problems; nothing was changed.", 0, 0, [{ path: "values.refreshSeconds", issue: "must be at least 5" }]); }));
+test("a refusal of the server is shown in plain words next to its setting, with a next step; nothing is stored", async () => {
+  const api = fakeApi(routes(state(), () => { throw new ApiError(422, "validation_failed", "the settings are invalid", "Fix the listed problems; nothing was changed.", 0, 0, [{ path: "values.title", issue: "does not match ^[A-Z]{3}$" }]); }));
   const m = await mountShadow(<ExtSettings api={api} isAdmin />);
-  await type(m.q("#xs-refreshSeconds"), "1");
+  await type(m.q("#xs-title"), "abc");
   await submit(m.q('[data-testid="xs-form"]'));
-  assert.match(m.q('[data-testid="xs-error-refreshSeconds"]').textContent!, /must be at least 5/);
-  assert.match(m.q('[data-testid="xs-top-error"]').textContent!, /settings are invalid/);
+  assert.equal(m.q('[data-testid="xs-error-title"]').textContent, "Report title: does not match ^[A-Z]{3}$.");
+  assert.match(m.q('[data-testid="xs-top-error"]').textContent!, /Some settings were refused, so nothing was saved\. Correct the marked ones and save again\./);
   assert.equal(api.calls.filter((c) => c.method === "PUT").length, 1, "the dry run was refused, so the real save was never sent");
+  assert.equal(m.q("#xs-title").getAttribute("aria-invalid"), "true");
+  assert.match(m.q("#xs-title").getAttribute("aria-describedby")!, /xs-title-e/);
+  await type(m.q("#xs-title"), "ABC");
+  assert.equal(m.qa('[data-testid="xs-error-title"]').length, 0, "editing the field clears its refusal");
   m.unmount();
 });
 
+// X25.p33-2/3: the limit is beside the field, a problem shows while typing, Save waits, the message reads as one sentence for a plural name too.
+test("X25.p33-2/3: the limit is written beside the field, a problem shows while typing, Save is disabled until it is right", async () => {
+  const api = fakeApi(routes(state(), state()));
+  const m = await mountShadow(<ExtSettings api={api} isAdmin />);
+  assert.match(m.q('[data-testid="xs-prop-refreshSeconds"]').textContent!, /Allowed: 5 to 3600\./);
+  assert.match(m.q('[data-testid="xs-prop-tags"]').textContent ?? "", /\S/);
+  await type(m.q("#xs-refreshSeconds"), "1");
+  assert.equal(m.q('[data-testid="xs-error-refreshSeconds"]').textContent, "Refresh every (s): must be at least 5; you entered 1.");
+  assert.equal((m.q('[data-testid="xs-save"]') as HTMLButtonElement).disabled, true, "Save waits while a field is wrong");
+  assert.match(m.text(), /Correct the marked settings to save\./);
+  await type(m.q("#xs-refreshSeconds"), "99999");
+  assert.match(m.q('[data-testid="xs-error-refreshSeconds"]').textContent!, /must be at most 3600; you entered 99999/);
+  await type(m.q("#xs-refreshSeconds"), "60");
+  assert.equal(m.qa('[data-testid="xs-error-refreshSeconds"]').length, 0);
+  assert.equal((m.q('[data-testid="xs-save"]') as HTMLButtonElement).disabled, false);
+  m.unmount();
+});
+test("X25.p33-3: a plural name reads right: 'Labels: 6 items, the limit is 5.'", async () => {
+  const s = state(); (s.schema.find((x) => x.key === "tags") as { maxItems?: number }).maxItems = 5;
+  const m = await mountShadow(<ExtSettings api={fakeApi(routes(s, s))} isAdmin />);
+  assert.match(m.q('[data-testid="xs-prop-tags"]').textContent!, /Allowed: up to 5 items\./);
+  await type(m.q("#xs-tags"), "a\nb\nc\nd\ne\nf");
+  assert.equal(m.q('[data-testid="xs-error-tags"]').textContent, "tags: 6 items, the limit is 5.");
+  assert.equal(problemLine("Labels", "has 6 items, the limit is 5"), "Labels: 6 items, the limit is 5.");
+  assert.equal(problemLine("Refresh every", "is below 5"), "Refresh every: below 5.");
+  m.unmount();
+});
+test("X25.p33-4: a data source setting before a data source is chosen is not called read only", async () => {
+  const m = await mountShadow(<ExtSettings api={fakeApi(routes(state()))} isAdmin />);
+  const chips = m.q('[data-testid="xs-prop-region"]').textContent!;
+  assert.match(chips, /Choose a data source first/);
+  assert.ok(!/read only/.test(m.q('[data-testid="xs-prop-region"] .nbx-meta').textContent!), "no read only chip");
+  const s = state(); (s.schema[1] as { writable: boolean }).writable = false;
+  const m2 = await mountShadow(<ExtSettings api={fakeApi(routes(s))} isAdmin />);
+  assert.match(m2.q('[data-testid="xs-prop-mode"] .nbx-meta').textContent!, /read only/, "a really read only setting still says so");
+  m.unmount(); m2.unmount();
+});
+
+// X25.p33-1: on My extensions only the person's own settings, for any person.
+test("X25.p33-1: with mine, only user scope settings are listed, no data source picker, and an extension with none is left out", async () => {
+  const other = { ...EXT, id: "acme.other", name: "Other", manifest: { contributes: { settings: { type: "object", properties: { x: { type: "string", scope: "tenant" } } } } } };
+  const mineExt = { ...EXT, manifest: { contributes: { settings: { type: "object", properties: { refreshSeconds: { type: "integer", scope: "user" }, mode: { type: "string", scope: "tenant" } } } } } };
+  const api = fakeApi({ ...routes(state(), state()), "GET /v1/extensions": { items: [mineExt, other], nextCursor: null } });
+  const m = await mountShadow(<ExtSettings api={api} mine />);
+  assert.deepEqual([...m.qa("[data-testid^=xs-prop-]")].map((e) => e.getAttribute("data-scope")), ["user", "user"], "refreshSeconds and dark only");
+  assert.equal(m.qa('[data-testid="xs-datasource"]').length, 0);
+  assert.equal(m.qa('[data-testid="xs-extension"]').length, 1);
+  assert.ok(!m.text().includes("Other"), "the extension without a user setting is not offered");
+  m.unmount();
+  const none = await mountShadow(<ExtSettings api={fakeApi({ "GET /v1/extensions": { items: [other], nextCursor: null } })} mine />);
+  assert.equal(none.qa('[data-testid="xs-none"]').length, 0, "no empty note on My extensions");
+  assert.equal(none.host.textContent?.trim() ?? "", "");
+  none.unmount();
+});
 test("a number that is not a number is caught before sending, in plain words", async () => {
   const api = fakeApi(routes(state(), state()));
   const m = await mountShadow(<ExtSettings api={api} isAdmin />);
@@ -139,5 +197,14 @@ test("with no extension that declares settings the tab says so", async () => {
   const api = fakeApi({ "GET /v1/extensions": { items: [{ ...EXT, manifest: { contributes: {} } }], nextCursor: null } });
   const m = await mountShadow(<ExtSettings api={api} isAdmin />);
   assert.match(m.q('[data-testid="xs-none"]').textContent!, /declares settings/);
+  m.unmount();
+});
+
+test("X25.p33-1: readOnly shows the values, disables every control and says why", async () => {
+  const mineExt = { ...EXT, manifest: { contributes: { settings: { type: "object", properties: { refreshSeconds: { type: "integer", scope: "user" } } } } } };
+  const m = await mountShadow(<ExtSettings api={fakeApi({ ...routes(state()), "GET /v1/extensions": { items: [mineExt], nextCursor: null } })} mine readOnly />);
+  assert.match(m.q('[data-testid="xs-readonly-note"]').textContent!, /can read these settings but not change them/);
+  assert.equal((m.q("#xs-refreshSeconds") as HTMLInputElement).disabled, true);
+  assert.equal((m.q('[data-testid="xs-save"]') as HTMLButtonElement).disabled, true);
   m.unmount();
 });
