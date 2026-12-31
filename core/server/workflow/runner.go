@@ -645,7 +645,7 @@ func (r *runner) transform(ctx context.Context, st Step, sc *scope) (any, int64,
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
-	out, err := transform(st.Op, in, args, max)
+	out, err := transform(ctx, st.Op, in, args, max)
 	if err != nil {
 		return nil, 0, err
 	}
