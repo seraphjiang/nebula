@@ -1,5 +1,5 @@
 {
- "_about": "One table for the dashboard format, read by the Go validator (core/server/dashformat) and the TypeScript reader (extensions/_shared importDashboardV2). Each case is the base document with `set` (path, value) edits and `fill` (path, repeat `unit` `count` times) applied. `valid` is the verdict of the strict write path. A case with `strictOnly` is one the lenient reader of stored data may still accept (docs/adr/0012-dashboard-format.md, decision 4); the reader suite may skip the verdict of those. Lengths are counted in code points (what JSON Schema maxLength counts), not UTF-16 units.",
+ "_about": "One table for the dashboard format, read by the Go validator (core/server/dashformat) and the TypeScript reader (extensions/_shared importDashboardV2). Each case is the base document with `set` (path, value) edits and `fill` (path, repeat `unit` `count` times) applied. `valid` is the verdict of the strict write path. A case with `strictOnly` is one the lenient reader of stored data may still accept (docs/adr/0012-dashboard-format.md, decision 4); the reader suite may skip the verdict of those. Lengths are counted in code points (what JSON Schema maxLength counts), not UTF-16 units. A case with `tsPending` is decided by the Go validator already and waits for the TypeScript reader (the id names the backlog item); the reader suite skips its verdict until the field is removed.",
  "base": {
   "id": "cases",
   "name": "Cases",
@@ -452,6 +452,294 @@
      }
     }
    ]
+  },
+  {
+   "name": "blank name: a combining grapheme joiner",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "͏"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: a variation selector 16",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "️"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: a khmer inherent vowel",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "឴"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: a mongolian variation selector",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "᠋"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: the object replacement character",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "￼"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: a lone combining acute accent",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "́"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: a variation selector supplement",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "󠄀"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: a tag character",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "󠁁"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
+  },
+  {
+   "name": "blank name: a hangul choseong filler",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "ᅟ"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
+  },
+  {
+   "name": "blank name: a halfwidth hangul filler",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "ﾠ"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
+  },
+  {
+   "name": "blank name: a braille blank",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "⠀"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
+  },
+  {
+   "name": "blank name: only marks and joiners",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "͏️́‍"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "blank name: a space and a lone mark",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": " ́"
+    }
+   ],
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
+   "tsPending": "R177-06"
+  },
+  {
+   "name": "name of a letter with a combining mark",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "é"
+    }
+   ],
+   "why": "a mark after a base is fine"
+  },
+  {
+   "name": "name of a precomposed letter",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "é"
+    }
+   ]
+  },
+  {
+   "name": "name of an emoji",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "🙂"
+    }
+   ]
+  },
+  {
+   "name": "name of one punctuation mark",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "!"
+    }
+   ]
+  },
+  {
+   "name": "name of a digit",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "7"
+    }
+   ]
+  },
+  {
+   "name": "name of a currency symbol",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "€"
+    }
+   ]
+  },
+  {
+   "name": "name of a han character",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "日"
+    }
+   ]
+  },
+  {
+   "name": "name of a letter and invisible marks",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "a͏️"
+    }
+   ]
+  },
+  {
+   "name": "blank name: a hangul jungseong filler",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "name"
+     ],
+     "value": "ᅠ"
+    }
+   ],
+   "why": "a name needs a base character (R177-06)"
   }
  ]
 }

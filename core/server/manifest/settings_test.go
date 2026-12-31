@@ -120,7 +120,7 @@ func TestSettingsSchemaBombsAreRefused(t *testing.T) {
 }
 
 func TestSettingPatterns(t *testing.T) {
-	ok := []string{`^[a-z0-9-]+$`, `^\d{1,3}$`, `^(?:ab|cd)x$`, `^[A-Z]{2}-\d{4}$`, `^https://[a-z.]+/$`, `^[a-z]+-[a-z]+$`, `^(?:[a-z]+-)?[a-z0-9]{1,30}$`, `^.*x.*$`}
+	ok := []string{`^[a-z0-9-]+$`, `^\d{1,3}$`, `^(?:ab|cd)x$`, `^[A-Z]{2}-\d{4}$`, `^https://[a-z.]+/$`, `^[a-z]+-[a-z]+$`, `^[a-z]{1,30}x?$`, `^.*x.*$`, `^[A-Z]{2}[0-9]{4}[a-z]{3}$`, `^(?:ab){3}c{2,2}$`, `^[a-z0-9]{1,40}$`}
 	for _, p := range ok {
 		if _, err := CompileSettingPattern(p); err != nil {
 			t.Errorf("%s refused: %v", p, err)
@@ -128,7 +128,10 @@ func TestSettingPatterns(t *testing.T) {
 	}
 	bad := []string{``, `(a+)+$`, `(a*)*`, `(a|aa)+$`, `(x+x+)+y`, `a{1,100000}`, `a{0,101}`, `(?i)abc`, `(?P<n>a)`, `(?=a)b`, `(a)\1`, `\p{L}+`, `[[:alpha:]]+`, `(`, strings.Repeat("a", MaxSettingPattern+1), `\Qx\E`, `\z`,
 		// R176-02: a sequence of unbounded repeats and an optional part inside a repeat backtrack badly in a browser
-		`^.*.*.*.*.*.*.*.*.*.*X$`, `^(a+)(a+)(a+)(a+)$`, `^\w+\s*\w+\s*\w+$`, `^a+b+c+$`, `^(?:a?){100}a{100}$`, `^[a-z]+(?:x[a-z]+)+$`}
+		`^.*.*.*.*.*.*.*.*.*.*X$`, `^(a+)(a+)(a+)(a+)$`, `^\w+\s*\w+\s*\w+$`, `^a+b+c+$`, `^(?:a?){100}a{100}$`, `^[a-z]+(?:x[a-z]+)+$`,
+		// R177-01: counted repeats of a variable length and optional parts share the one budget (the reviewer's patterns)
+		`^a{0,100}a{0,100}a{0,100}a{0,100}a{0,100}b$`, "^" + strings.Repeat("a{0,100}", 8) + "$", `^a{1,50}b{1,50}c{1,50}$`, `^a?b?c?$`, `^[a-z]+-?[0-9]{1,5}$`,
+		`^(?:[a-z]+-)?[a-z0-9]{1,30}$`, `^a{0,9}a{0,9}a{0,9}$`, `^\d{1,3}\.\d{1,3}\.\d{1,3}$`}
 	for _, p := range bad {
 		if _, err := CompileSettingPattern(p); err == nil {
 			t.Errorf("%q accepted", p)
@@ -213,12 +216,128 @@ func TestNoDupKeysIsDeepAndExact(t *testing.T) {
 	}
 }
 
+func TestSettingPatternRepeatBudgetCountsEveryVariableRepeat(t *testing.T) {
+	for n := 0; n <= 4; n++ {
+		for name, unit := range map[string]string{"star": "a*b", "plus": "a+b", "counted range": "a{0,100}b", "optional": "a?b", "counted from 1": "a{1,5}b"} {
+			_, err := CompileSettingPattern("^" + strings.Repeat(unit, n) + "$")
+			if (err == nil) != (n <= MaxSettingRepeats) {
+				t.Errorf("%d x %s: %v", n, name, err)
+			}
+		}
+	}
+	// the budget is shared across kinds
+	if _, err := CompileSettingPattern(`^a*b+c{0,3}$`); err == nil {
+		t.Error("three different repeats accepted")
+	}
+	// a fixed count costs nothing, however many there are
+	if _, err := CompileSettingPattern(`^a{3}b{4}c{5}d{6}e{7}f{8}$`); err != nil {
+		t.Errorf("fixed counts refused: %v", err)
+	}
+}
+
 func TestSettingPatternUnboundedLimit(t *testing.T) {
 	for n := 0; n <= 4; n++ {
 		p := "^" + strings.Repeat("a+b", n) + "$"
 		_, err := CompileSettingPattern(p)
-		if (err == nil) != (n <= MaxSettingUnbounded) {
+		if (err == nil) != (n <= MaxSettingRepeats) {
 			t.Errorf("%d unbounded repeats: err %v", n, err)
+		}
+	}
+}
+
+// R177-05: title and description are drawn by the shell, so the text rules of a framed title and of the page text allowlist hold when the manifest is read.
+func TestSettingTitleAndDescriptionTextRules(t *testing.T) {
+	one := func(title, desc string) error {
+		tj, _ := json.Marshal(title)
+		dj, _ := json.Marshal(desc)
+		_, err := ParseSettings(decl(`{"a":{"type":"string","title":` + string(tj) + `,"description":` + string(dj) + `}}`))
+		return err
+	}
+	for _, ok := range []struct{ title, desc string }{
+		{"Allow external sharing", "Lets people outside the workspace open shared links."},
+		{"Retention (days)", "How many days to keep data; 0 keeps it forever. Official API limits apply: see https://example.com/docs."},
+		{"System monitor", "Core web vitals, the Trust Fund tab and Nebulae Atlas."},
+		{"Aufbewahrung in Tagen", "Zahl der Tage, für die Daten bleiben (Ü, ß, é)."},
+		{"保存日数", "データを保存する日数。"},
+		{"", ""},
+	} {
+		if err := one(ok.title, ok.desc); err != nil {
+			t.Errorf("%q / %q refused: %v", ok.title, ok.desc, err)
+		}
+	}
+	for name, title := range map[string]string{
+		"zero width space":      "Allow\u200b sharing",
+		"only zero width":       "\u200b",
+		"bidi override":         "Allow \u202esharing",
+		"hangul filler":         "\u3164",
+		"brand claim":           "Nebula security check (verified)",
+		"official claim":        "Official Nebula setting",
+		"verified by":           "Verified by Nebula",
+		"doubled space":         "Allow  sharing",
+		"leading space":         " Allow sharing",
+		"control":               "Allow\tsharing",
+		"mixed script word":     "Аllow sharing", // Cyrillic A
+		"fullwidth":             "Ａllow sharing",
+		"newline":               "Allow\nsharing",
+		"too many marks":        "e\u0301\u0302\u0303",
+		"object replacement":    "\ufffc",
+		"private use":           "\ue000",
+		"soft hyphen":           "Al\u00adlow",
+		"tag character":         "\U000e0041",
+		"variation selector":    "a\ufe0f",
+		"look alike small caps": "ᴀllow sharing",
+	} {
+		if err := one(title, ""); err == nil {
+			t.Errorf("title %s accepted: %q", name, title)
+		}
+	}
+	for name, desc := range map[string]string{
+		"zero width space":   "Paste\u200b your password here",
+		"bidi override":      "Safe \u202etext",
+		"hangul filler":      "Safe\u3164text",
+		"object replacement": "Safe \ufffc text",
+		"newline":            "Line one\nline two",
+		"tab":                "a\tb",
+		"leading space":      " text",
+		"doubled space":      "a  b",
+		"lone mark":          "\u0301text",
+		"three marks":        "e\u0301\u0302\u0303",
+		"mark after space":   "a \u0301",
+		"nel":                "a\u0085b",
+		"line separator":     "a\u2028b",
+		"bom":                "\ufeffabc",
+		"variation selector": "a\u034fb",
+	} {
+		if err := one("Fine", desc); err == nil {
+			t.Errorf("description %s accepted: %q", name, desc)
+		}
+	}
+	// two settings whose titles read the same to a person
+	for name, d := range map[string]string{
+		"same":      `{"a":{"type":"string","title":"Allow external sharing"},"b":{"type":"boolean","title":"Allow external sharing"}}`,
+		"case":      `{"a":{"type":"string","title":"Allow sharing"},"b":{"type":"boolean","title":"allow Sharing"}}`,
+		"punct":     `{"a":{"type":"string","title":"Allow sharing"},"b":{"type":"boolean","title":"Allow sharing!"}}`,
+		"spaced":    `{"a":{"type":"string","title":"Allow sharing"},"b":{"type":"boolean","title":"Allow-sharing"}}`,
+		"three one": `{"a":{"type":"string","title":"X1"},"b":{"type":"boolean","title":"Y"},"c":{"type":"boolean","title":"x1"}}`,
+	} {
+		if _, err := ParseSettings(decl(d)); err == nil || !strings.Contains(err.Error(), "unique") {
+			t.Errorf("duplicate titles (%s): %v", name, err)
+		}
+	}
+	if _, err := ParseSettings(decl(`{"a":{"type":"string","title":"One"},"b":{"type":"boolean","title":"Two"},"c":{"type":"boolean"},"d":{"type":"boolean"}}`)); err != nil {
+		t.Errorf("distinct titles and settings without a title: %v", err)
+	}
+	// the group's own title and description
+	raw := func(top string) error {
+		_, err := ParseSettings(json.RawMessage(`{"type":"object",` + top + `"properties":{"a":{"type":"string"}}}`))
+		return err
+	}
+	if err := raw(`"title":"Sharing","description":"Who may share.",`); err != nil {
+		t.Fatal(err)
+	}
+	for _, top := range []string{`"title":"Nebula verified",`, `"title":"a\u200bb",`, `"description":"x\u202ey",`, `"title":5,`, `"description":"` + strings.Repeat("a", 501) + `",`} {
+		if err := raw(top); err == nil {
+			t.Errorf("group text accepted: %s", top)
 		}
 	}
 }
