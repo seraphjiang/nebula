@@ -508,17 +508,25 @@ export function createHostContext(d: HostDeps): HostContext {
       d.bus.emit(settingsTopic, v);
       return v;
     },
-    onChange(fn) { need("settings", "ctx.settings"); return track(d.bus.on(settingsTopic, (v) => fn(v as Readonly<Record<string, unknown>>))); },
+    // R177-04: the topic only says "something changed"; the payload on a shared bus is whatever the sender put there, so it is never handed on. The values are read again from the server.
+    onChange(fn) {
+      need("settings", "ctx.settings");
+      return track(d.bus.on(settingsTopic, () => { void settings.get().then((v) => fn(v), () => undefined); }));
+    },
   };
 
   // R107-01: an extension may listen to its own topics, to the few content-free core topics below, and to what it holds an `events:<topic>` permission for.
   // Every other core.* topic is the shell's own (the agent panel's layout and toggles, the audit stream, a draft being prefilled) and is closed to extensions.
+  // R177-04: a `<id>.settings.changed` topic is never matched by a prefix: `acme.x` does not hear `acme.x.y.settings.changed` (that carries the values of acme.x.y); only the exact own topic.
+  const isSettingsTopic = (topic: string) => /\.settings\.changed$/i.test(topic);
   const canOn = (topic: string) =>
-    (!/^core\./i.test(topic) && topic.startsWith(id + ".")) || CORE_LISTEN.includes(topic) || d.grantedPermissions.includes("events:" + topic);
+    (!/^core\./i.test(topic) && (isSettingsTopic(topic) ? topic === settingsTopic : topic.startsWith(id + "."))) || CORE_LISTEN.includes(topic) || d.grantedPermissions.includes("events:" + topic);
   const events: EventsApi = {
     emit: (topic, payload) => {
       // R106-01: core.* topics belong to the shell: an extension that could emit core.agent.ask itself would skip ctx.agent.ask and could forge who asked
       if (/^core\./i.test(topic)) throw new Error(`events: ${id} cannot emit ${topic}: core.* topics are the shell's`);
+      // R177-04: a settings.changed topic is the shell's and ctx.settings.set's own signal; an extension that could emit another's would make its onChange run on a forged signal
+      if (isSettingsTopic(topic)) throw new Error(`events: ${id} cannot emit ${topic}: settings.changed topics belong to the settings form and ctx.settings.set`);
       d.bus.emit(topic, payload);
     },
     on(topic, fn) {

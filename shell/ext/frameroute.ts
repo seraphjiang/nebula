@@ -76,11 +76,27 @@ export function plainPermission(p: string): string {
   if (p === "viz:render") return "see the data shown in panels of its charts";
   return `use the permission "${p.slice(0, 60)}"`;
 }
-/** The permissions as one plain sentence tail: "keep its own small data in this workspace, and call x over the network". */
-export function plainPermissions(perms: readonly string[]): string {
-  const l = perms.slice(0, 12).map(plainPermission);
-  const more = perms.length > 12 ? ` and ${perms.length - 12} more` : "";
-  return l.length ? l.join(", ") + more : "nothing beyond showing its own page";
+/** The permissions as one plain sentence tail: "keep its own small data in this workspace, and call x over the network". R177-02: at most `max` characters, then "and N more", so the list can never push the question out of a dialog. */
+export function plainPermissions(perms: readonly string[], max = 150): string {
+  if (!perms.length) return "nothing beyond showing its own page";
+  let out = "", used = 0;
+  for (const p of perms) {
+    const t = plainPermission(p), next = out ? out + ", " + t : t;
+    if (used > 0 && next.length > max) break;
+    out = next.length > max ? next.slice(0, max - 1) + "…" : next; used++;
+  }
+  return used < perms.length ? `${out}, and ${perms.length - used} more` : out;
+}
+/** R177-02: a part of a sentence cut on its own (an extension id has no length limit on the wire), so cutting the whole text can never remove the facts after it. */
+export const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+/** R177-02: the first-run question. The question and the permissions come first; every part is cut on its own, so no id or name can push them out of the dialog's text. */
+export function firstRunText(name: string, id: string, perms: readonly string[]): string {
+  return `Run it? It may: ${plainPermissions(perms)}. It is code of ${clip(name, 40)} (${clip(id, 60)}), a third-party page; the name of a command says nothing about what it does. You are asked once for each command.`;
+}
+/** R177-02: the description of a framed command in the script and agent dialog (the dialog shows the title and the automation id itself). */
+export function ownerText(title: string, name: string, id: string, perms: readonly string[]): string {
+  return `${clip(title, 60)}: runs third-party code that may: ${plainPermissions(perms)}. From ${clip(name, 40)} (${clip(id, 60)}).`;
 }
 
 /** R175-03: the key of a person's "yes" to run a framed command. It carries the extension's version and a hash of the permissions it holds, so an update or a new grant asks again. */

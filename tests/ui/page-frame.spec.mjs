@@ -346,7 +346,7 @@ test("R173-01/05: a framed command is listed as ext.<extension>/<command>, destr
     const dialog = allow.locator("xpath=ancestor::*[@role='alertdialog'][1]");
     await expect(dialog).toContainText("Framed ok");
     await expect(dialog).toContainText("No input");
-    await expect(dialog).not.toContainText("ext.acme.page-sbx-commands");
+    await expect(page.getByTestId("automation-confirm-id")).toHaveText("ext.acme.page-sbx-commands/acme.cmd.ok"); // R177-02: the automation id is shown again, small, under the title
     await expect(dialog).not.toContainText("{}");
     await expect(dialog).toContainText("Sandboxed page with commands"); // R175-03: whose code runs ...
     await expect(dialog).toContainText("acme.page-sbx-commands");
@@ -421,7 +421,7 @@ test("R174-01: the first run of a framed command asks once, naming the extension
     await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
     await ask.waitFor({ timeout: 10000 }); await page.waitForTimeout(450); await ask.click();
     await expect(f.getByTestId("cmd-out")).toContainText("ran=1", { timeout: 10000 });
-    await expect(page.locator(".nb-toast").filter({ hasText: "Done" })).toBeVisible({ timeout: 10000 }); // X25.p31-3: a command that worked says so
+    await expect(page.locator(".nb-toast").filter({ hasText: /reports it is done/ })).toBeVisible({ timeout: 10000 }); // X25.p31-3: a command that worked says so, R177-07: as the page's word, not the shell's
     await openPalette(page); await page.keyboard.type("Framed ok"); await page.keyboard.press("Enter");
     await expect(f.getByTestId("cmd-out")).toContainText("ran=2", { timeout: 10000 });
     await expect(ask).toHaveCount(0); // asked once for this command

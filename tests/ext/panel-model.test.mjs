@@ -304,7 +304,7 @@ test("the schema is closed and refuses what the format does not have", () => {
 const TABLE = JSON.parse(readFileSync(join(root, "tests/unit/fixtures/dashboard-cases.json"), "utf8"));
 const setAt = (doc, path, value) => { let o = doc; for (const k of path.slice(0, -1)) o = o[k]; o[path[path.length - 1]] = value; return doc; };
 for (const c of TABLE.cases) {
-  if (c.strictOnly || c.tsPending) continue; // tsPending: the Go validator decides it, the reader catches up in its own lane (R177-06). The lenient reader of stored data may accept these; the strict write path (Go) decides them
+  if (c.strictOnly) continue; // the lenient reader of stored data may accept these; the strict write path (Go) decides them
   test(`R176-03 shared case: ${c.name}: parseV2 says ${c.valid ? "valid" : "refused"}`, () => {
     let doc = structuredClone(TABLE.base);
     for (const e of c.set ?? []) doc = setAt(doc, e.path, e.value);

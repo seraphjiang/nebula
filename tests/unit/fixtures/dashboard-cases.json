@@ -1,5 +1,5 @@
 {
- "_about": "One table for the dashboard format, read by the Go validator (core/server/dashformat) and the TypeScript reader (extensions/_shared importDashboardV2). Each case is the base document with `set` (path, value) edits and `fill` (path, repeat `unit` `count` times) applied. `valid` is the verdict of the strict write path. A case with `strictOnly` is one the lenient reader of stored data may still accept (docs/adr/0012-dashboard-format.md, decision 4); the reader suite may skip the verdict of those. Lengths are counted in code points (what JSON Schema maxLength counts), not UTF-16 units. A case with `tsPending` is decided by the Go validator already and waits for the TypeScript reader (the id names the backlog item); the reader suite skips its verdict until the field is removed.",
+ "_about": "One table for the dashboard format, read by the Go validator (core/server/dashformat) and the TypeScript reader (extensions/_shared importDashboardV2). Each case is the base document with `set` (path, value) edits and `fill` (path, repeat `unit` `count` times) applied. `valid` is the verdict of the strict write path. A case with `strictOnly` is one the lenient reader of stored data may still accept (docs/adr/0012-dashboard-format.md, decision 4); the reader suite may skip the verdict of those. Lengths are counted in code points (what JSON Schema maxLength counts), not UTF-16 units.",
  "base": {
   "id": "cases",
   "name": "Cases",
@@ -62,7 +62,7 @@
      "path": [
       "name"
      ],
-     "value": "😀🚀"
+     "value": "\ud83d\ude00\ud83d\ude80"
     }
    ]
   },
@@ -74,7 +74,7 @@
      "path": [
       "name"
      ],
-     "value": "a​"
+     "value": "a\u200b"
     }
    ]
   },
@@ -86,7 +86,7 @@
      "path": [
       "name"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 200
     }
    ],
@@ -100,7 +100,7 @@
      "path": [
       "name"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 201
     }
    ]
@@ -139,7 +139,7 @@
      "path": [
       "name"
      ],
-     "value": " "
+     "value": "\u00a0"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -152,7 +152,7 @@
      "path": [
       "name"
      ],
-     "value": "　"
+     "value": "\u3000"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -165,7 +165,7 @@
      "path": [
       "name"
      ],
-     "value": "​"
+     "value": "\u200b"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -178,7 +178,7 @@
      "path": [
       "name"
      ],
-     "value": "​⁠﻿"
+     "value": "\u200b\u2060\ufeff"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -191,7 +191,7 @@
      "path": [
       "name"
      ],
-     "value": " ​ "
+     "value": " \u200b "
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -204,7 +204,7 @@
      "path": [
       "name"
      ],
-     "value": "ㅤ"
+     "value": "\u3164"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -217,7 +217,7 @@
      "path": [
       "name"
      ],
-     "value": "⠀"
+     "value": "\u2800"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -230,7 +230,7 @@
      "path": [
       "name"
      ],
-     "value": "‮"
+     "value": "\u202e"
     }
    ],
    "why": "a name that shows nothing is refused (R176-03)"
@@ -259,7 +259,7 @@
       "source",
       "text"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 3000
     }
    ],
@@ -276,7 +276,7 @@
       "source",
       "text"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 4096
     }
    ]
@@ -292,7 +292,7 @@
       "source",
       "text"
      ],
-     "unit": "😀",
+     "unit": "\ud83d\ude00",
      "count": 4097
     }
    ]
@@ -461,11 +461,10 @@
      "path": [
       "name"
      ],
-     "value": "͏"
+     "value": "\u034f"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: a variation selector 16",
@@ -475,11 +474,10 @@
      "path": [
       "name"
      ],
-     "value": "️"
+     "value": "\ufe0f"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: a khmer inherent vowel",
@@ -489,11 +487,10 @@
      "path": [
       "name"
      ],
-     "value": "឴"
+     "value": "\u17b4"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: a mongolian variation selector",
@@ -503,11 +500,10 @@
      "path": [
       "name"
      ],
-     "value": "᠋"
+     "value": "\u180b"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: the object replacement character",
@@ -517,11 +513,10 @@
      "path": [
       "name"
      ],
-     "value": "￼"
+     "value": "\ufffc"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: a lone combining acute accent",
@@ -531,11 +526,10 @@
      "path": [
       "name"
      ],
-     "value": "́"
+     "value": "\u0301"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: a variation selector supplement",
@@ -545,11 +539,10 @@
      "path": [
       "name"
      ],
-     "value": "󠄀"
+     "value": "\udb40\udd00"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: a tag character",
@@ -559,7 +552,7 @@
      "path": [
       "name"
      ],
-     "value": "󠁁"
+     "value": "\udb40\udc41"
     }
    ],
    "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
@@ -572,7 +565,7 @@
      "path": [
       "name"
      ],
-     "value": "ᅟ"
+     "value": "\u115f"
     }
    ],
    "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
@@ -585,7 +578,7 @@
      "path": [
       "name"
      ],
-     "value": "ﾠ"
+     "value": "\uffa0"
     }
    ],
    "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
@@ -598,7 +591,7 @@
      "path": [
       "name"
      ],
-     "value": "⠀"
+     "value": "\u2800"
     }
    ],
    "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
@@ -611,11 +604,10 @@
      "path": [
       "name"
      ],
-     "value": "͏️́‍"
+     "value": "\u034f\ufe0f\u0301\u200d"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "blank name: a space and a lone mark",
@@ -625,11 +617,10 @@
      "path": [
       "name"
      ],
-     "value": " ́"
+     "value": " \u0301"
     }
    ],
-   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)",
-   "tsPending": "R177-06"
+   "why": "a name needs a base character: a letter, number, punctuation mark or symbol that draws something (R177-06)"
   },
   {
    "name": "name of a letter with a combining mark",
@@ -639,7 +630,7 @@
      "path": [
       "name"
      ],
-     "value": "é"
+     "value": "e\u0301"
     }
    ],
    "why": "a mark after a base is fine"
@@ -652,7 +643,7 @@
      "path": [
       "name"
      ],
-     "value": "é"
+     "value": "\u00e9"
     }
    ]
   },
@@ -664,7 +655,7 @@
      "path": [
       "name"
      ],
-     "value": "🙂"
+     "value": "\ud83d\ude42"
     }
    ]
   },
@@ -700,7 +691,7 @@
      "path": [
       "name"
      ],
-     "value": "€"
+     "value": "\u20ac"
     }
    ]
   },
@@ -712,7 +703,7 @@
      "path": [
       "name"
      ],
-     "value": "日"
+     "value": "\u65e5"
     }
    ]
   },
@@ -724,7 +715,7 @@
      "path": [
       "name"
      ],
-     "value": "a͏️"
+     "value": "a\u034f\ufe0f"
     }
    ]
   },
@@ -736,10 +727,209 @@
      "path": [
       "name"
      ],
-     "value": "ᅠ"
+     "value": "\u1160"
     }
    ],
    "why": "a name needs a base character (R177-06)"
+  },
+  {
+   "name": "__proto__ in the options at depth 3 (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "viz",
+      "options"
+     ],
+     "value": {
+      "a": {
+       "a": {
+        "a": {
+         "__proto__": {
+          "x": 1
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in the options at depth 13 (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "viz",
+      "options"
+     ],
+     "value": {
+      "a": {
+       "a": {
+        "a": {
+         "a": {
+          "a": {
+           "a": {
+            "a": {
+             "a": {
+              "a": {
+               "a": {
+                "a": {
+                 "a": {
+                  "a": {
+                   "__proto__": {
+                    "x": 1
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in the options at depth 20 (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "viz",
+      "options"
+     ],
+     "value": {
+      "a": {
+       "a": {
+        "a": {
+         "a": {
+          "a": {
+           "a": {
+            "a": {
+             "a": {
+              "a": {
+               "a": {
+                "a": {
+                 "a": {
+                  "a": {
+                   "a": {
+                    "a": {
+                     "a": {
+                      "a": {
+                       "a": {
+                        "a": {
+                         "a": {
+                          "__proto__": {
+                           "x": 1
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in a query (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "prom",
+       "query": {
+        "__proto__": {
+         "x": 1
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "__proto__ in a variable (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "variables",
+      0
+     ],
+     "value": {
+      "name": "env",
+      "kind": "custom",
+      "options": [
+       "a"
+      ],
+      "__proto__": {
+       "x": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "constructor key in a query (R177-03)",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "prom",
+       "query": {
+        "constructor": {
+         "x": 1
+        }
+       }
+      }
+     ]
+    }
+   ]
   }
  ]
 }

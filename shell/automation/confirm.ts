@@ -37,6 +37,9 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     const d = lead && req.description.startsWith(lead) ? req.description.slice(lead.length) : req.description;
     p.textContent = (d.charAt(0).toUpperCase() + d.slice(1)).slice(0, 480);
     const id = document.createElement("code"); id.textContent = (req.label ?? req.id).slice(0, 120);
+    // R177-02: the automation id is shown again (the label is the title); the shell's own first-run question has no id of its own to show
+    const aid = req.label && req.label !== req.id && req.id.startsWith("ext.") ? document.createElement("small") : null;
+    if (aid) { aid.textContent = req.id.slice(0, 160); aid.dataset.testid = "automation-confirm-id"; aid.style.cssText = "display:block;margin:0 0 8px;color:var(--nb-muted-fg);font-size:var(--nb-text-sm);overflow-wrap:anywhere"; }
     const inp = document.createElement("pre"); inp.textContent = Object.keys(req.input ?? {}).length ? JSON.stringify(maskSecrets(req.input), null, 2).slice(0, 600) : "No input";
     const row = document.createElement("div"); row.className = "row";
     const mk = (label: string, cls: string, testid: string, ok: boolean) => {
@@ -47,7 +50,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     const cancel = mk("Cancel", "nb-btn-outline", "automation-confirm-cancel", false);
     const allow = mk("Allow", "nb-btn-danger", "automation-confirm-allow", true);
     row.append(cancel, allow);
-    box.append(h, p, id, inp, row);
+    box.append(h, p, id, ...(aid ? [aid] : []), inp, row);
     scrim.append(box);
     root.append(link, style, scrim);
     const timer = setTimeout(() => done(false), deps.timeoutMs ?? 60_000);

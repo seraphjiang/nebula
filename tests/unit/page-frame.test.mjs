@@ -323,7 +323,7 @@ test("R174-03: the error text of a framed command keeps letters and single space
 
 
 test("R175-04: the error text of a framed command passes an allowlist: invisible fillers, stacked marks, private use and unassigned characters are gone", () => {
-  const bad = ["\u3164", "\u115F", "\u1160", "\uFFA0", "\u2800", "\u034F", "\u17B4", "\u180B", "\uFE0F", "\uE000", "\u0378", "\u20DD"];
+  const bad = ["\u3164", "\u115F", "\u1160", "\uFFA0", "\u2800", "\u034F", "\u17B4", "\u180B", "\uFE0F", "\uE000", "\u0378", "\u20DD", "\uFFFC"]; // U+FFFC (R177-07) draws a box
   for (const ch of bad) assert.equal(PF.plainCommandError("A", "x" + ch + "y"), "A says: x y", "U+" + ch.codePointAt(0).toString(16));
   assert.equal(PF.plainCommandError("A", "e" + "\u0336".repeat(40) + "z"), "A says: e\u0336\u0336z", "stacked marks are capped at 2");
   assert.equal(PF.plainCommandError("A", "\u0301lead"), "A says: lead", "a mark with no base is dropped");

@@ -38,7 +38,11 @@ export const looksSecret = (v: unknown): boolean => (typeof v === "string" ? CRE
 type Draft = string | boolean;
 const toDraft = (p: SettingProp, v: unknown): Draft => (p.type === "boolean" ? v === true : p.type === "array" ? (Array.isArray(v) ? v.map(String).join("\n") : "") : v === undefined || v === null ? "" : String(v));
 function scalar(type: string | undefined, t: string): { ok: true; v: unknown } | { ok: false; msg: string } {
-  if (type === "integer") return /^-?\d{1,16}$/.test(t) ? { ok: true, v: Number(t) } : { ok: false, msg: "Enter a whole number." };
+  if (type === "integer") {
+    if (!/^-?\d{1,16}$/.test(t)) return { ok: false, msg: "Enter a whole number." };
+    // R177-07: a JavaScript number holds a whole number exactly only up to 2^53 - 1; beyond it the figure typed would be sent as a different one
+    return Number.isSafeInteger(Number(t)) ? { ok: true, v: Number(t) } : { ok: false, msg: "Enter a whole number between -9007199254740991 and 9007199254740991; larger ones cannot be kept exactly here." };
+  }
   if (type === "number") return t !== "" && Number.isFinite(Number(t)) ? { ok: true, v: Number(t) } : { ok: false, msg: "Enter a number." };
   if (type === "boolean") return t === "true" || t === "false" ? { ok: true, v: t === "true" } : { ok: false, msg: "Write true or false." };
   return { ok: true, v: t };
@@ -99,7 +103,7 @@ function Form(p: { api: Api; extId: string; name: string; isAdmin: boolean; emit
   const rev = useMemo(() => ++REV, [cur.data]); // a fresh load (after a save or a reset) starts the form from what the server now holds
   if (cur.error) return <LoadError a={cur} />;
   if (!cur.data) return <Loading rows={3} />;
-  return <FormBody key={p.extId + "|" + (cur.data.datasource ?? "") + "|" + rev} {...p} s={cur.data} saved={saved} setSaved={setSaved} ds={ds} setDs={setDs} datasources={dss.data ?? []} reload={cur.reload} />;
+  return <FormBody key={p.extId + "|" + (cur.data.datasource ?? "") + "|" + rev} {...p} s={cur.data} saved={saved} setSaved={setSaved} ds={ds} setDs={(v: string) => { setSaved(false); setDs(v); }} /* R177-07: "Saved." was for the other source */ datasources={dss.data ?? []} reload={cur.reload} />;
 }
 
 function FormBody(p: { saved: boolean; setSaved(v: boolean): void; api: Api; extId: string; name: string; s: Settings; ds: string; setDs(v: string): void; datasources: Ds[]; reload(): void; emit?(topic: string, v: unknown): void }) {

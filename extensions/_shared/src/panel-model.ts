@@ -110,7 +110,10 @@ export type ImportV2 = { ok: true; dashboard: DashboardV2; requires: Requirement
 /** Reads a v1 or v2 file. v1 goes through the v1 validator and the in-memory mapper; v2 is validated here. */
 export function importDashboardV2(text: string, opts: { freshId?: boolean; now?: string } = {}): ImportV2 {
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch (e) { return { ok: false, errors: ["Not valid JSON: " + (e as Error).message] }; }
+  let bad = false;
+  // R177-03: the reviver sees every key of the text at any depth, so a prototype key is found before anything is built from the document (a v1 file too)
+  try { raw = JSON.parse(text, function (k, v) { if (FORBIDDEN_KEYS.has(k)) bad = true; return v; }); } catch (e) { return { ok: false, errors: ["Not valid JSON: " + (e as Error).message] }; }
+  if (bad) return { ok: false, errors: ["The file has a key that is not allowed (__proto__, constructor or prototype)."] };
   if (!isObj(raw)) return { ok: false, errors: ["Expected a JSON object."] };
   const ver = typeof raw.schemaVersion === "number" ? raw.schemaVersion : 0;
   if (ver > DASHBOARD_SCHEMA_V2) return { ok: false, errors: [`This file uses schema version ${ver}; this build understands up to ${DASHBOARD_SCHEMA_V2}. Update Nebula and try again.`] };
@@ -128,15 +131,33 @@ export function importDashboardV2(text: string, opts: { freshId?: boolean; now?:
 
 const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,30}$/;
 
-// the same set the Go validator calls blank: white space, control, format, separators and the letters that draw nothing (hangul fillers, mongolian vowel separator, braille blank)
-const BLANK = /^[\p{White_Space}\p{Cc}\p{Cf}\p{Z}\u115F\u1160\u180E\u2800\u3164\uFFA0]*$/u;
+// R177-06: a name needs a BASE character: a letter, digit, symbol or punctuation mark that draws something. Invisible marks (U+034F, variation selectors, U+17B4, the Mongolian
+// free variation selectors, tag variation selectors), the hangul fillers, the braille blank and the object replacement character do not count, and a lone combining mark has no base.
+// The list is the one `cleanPageText` uses (shell/ext/pageframe.ts BLANK_LOOKING) plus U+FFFC and the Go validator's blank set.
+const INVISIBLE = /[\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0\u034F\uFFFC]|[\u{E0100}-\u{E01EF}]/gu;
+const BASE = /[\p{L}\p{N}\p{S}\p{P}]/u;
+const isBlankName = (n: string): boolean => !BASE.test(n.replace(INVISIBLE, ""));
 /** True when an object, at any depth, has an own key that would reach the prototype chain. */
-const hasProtoKey = (v: unknown, depth = 0): boolean => depth < 12 && v !== null && typeof v === "object" && (Object.prototype.hasOwnProperty.call(v, "__proto__") || Object.values(v as object).some((x) => hasProtoKey(x, depth + 1)));
+/** R177-03: a key that reaches the prototype of an object, ANYWHERE in the document at any depth (the Go validator refuses the same names everywhere). Walks without recursion; a document of more than 200,000 values is refused as well (fail closed). */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+export function hasForbiddenKey(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  let seen = 0;
+  while (stack.length) {
+    const v = stack.pop();
+    if (v === null || typeof v !== "object") continue;
+    if (++seen > 200_000) return true;
+    if (Array.isArray(v)) { for (const x of v) stack.push(x); continue; }
+    for (const k of Object.keys(v)) { if (FORBIDDEN_KEYS.has(k)) return true; stack.push((v as Record<string, unknown>)[k]); }
+  }
+  return false;
+}
 /** Validates a v2 dashboard object (file or template). Collects every problem, never throws. */
 export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}): { ok: true; dashboard: DashboardV2 } | { ok: false; errors: string[] } {
   const errors: string[] = [];
+  if (hasForbiddenKey(d)) return { ok: false, errors: ["The dashboard has a key that is not allowed (__proto__, constructor or prototype)."] };
   // R176-03: a name made only of white space or invisible format characters (NBSP, tab, U+200B) is as empty as "" and is refused, as the Go validator does.
-  if (typeof d.name !== "string" || BLANK.test(d.name)) errors.push("dashboard.name must be a non-empty string.");
+  if (typeof d.name !== "string" || isBlankName(d.name)) errors.push("dashboard.name must be a non-empty string.");
   else if ([...d.name.trim()].length > 200) errors.push("dashboard.name is longer than 200 characters.");
   const tr = d.timeRange;
   if (tr !== undefined && !(isObj(tr) && typeof tr.from === "string" && typeof tr.to === "string")) errors.push("dashboard.timeRange must be {from, to} strings.");
@@ -148,7 +169,6 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     if (!isV2Panel(p)) { errors.push(`panels[${i}].viz must be {type, options}.`); return; }
     if (!/^[a-z][a-z0-9.:-]{2,80}$/.test(p.viz.type)) errors.push(`panels[${i}].viz.type is not a valid type id.`);
     if (p.viz.options !== undefined && !isObj(p.viz.options)) errors.push(`panels[${i}].viz.options must be an object.`);
-    else if (hasProtoKey(p.viz.options)) errors.push(`panels[${i}].viz.options has a key that is not allowed.`);
     const qs = p.queries as unknown;
     if (qs !== undefined && !Array.isArray(qs)) errors.push(`panels[${i}].queries must be an array.`);
     (Array.isArray(qs) ? qs : []).forEach((q: unknown, j: number) => { if (!isObj(q) || typeof q.datasourceId !== "string") errors.push(`panels[${i}].queries[${j}].datasourceId must be a string.`); });
