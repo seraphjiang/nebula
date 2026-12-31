@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "../../shell/views/api";
-import { LoginApp, oidcUrl, validateSetup } from "../../shell/views/login";
+import { LoginApp, oidcUrl, signInError, validateSetup } from "../../shell/views/login";
 import { byText, click, fakeApi, field, mountShadow, settle, submit, type } from "./harness";
 
 test("validateSetup mirrors the server's password rule and requires a match", () => {
@@ -81,4 +81,14 @@ test("when auth endpoints are missing the page explains instead of crashing", as
   assert.match(m.q('[role="alert"]').textContent!, /Sign-in is not available on this server. Contact your administrator/);
   await click(m.q("h1"));
   m.unmount();
+});
+
+test("X25.p23-6: a locked sign-in says the time once and names the real username only when the form has one", () => {
+  const locked = new ApiError(429, "locked", "too many failed logins", "The lock lasts 15 minutes. If you cannot wait, ask an administrator ... nebula auth unlock <username> ...", 60, 900);
+  const t = signInError(locked, "una");
+  assert.equal(t.match(/15 minutes/g)?.length, 1, "the time is said once");
+  assert.match(t, /^Too many wrong passwords in a row\. Try again in 15 minutes\. If you cannot wait, ask an administrator to unlock the account\./);
+  assert.match(t, /"nebula auth unlock una"/);
+  assert.doesNotMatch(signInError(locked, ""), /nebula auth unlock|<username>/);
+  assert.doesNotMatch(signInError(locked, "a b; rm"), /nebula auth unlock/, "an odd name is not echoed into a command");
 });

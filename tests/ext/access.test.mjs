@@ -536,3 +536,14 @@ test("X25.p63: a wrong confirmation password says how many tries are left; a loc
     api: { fetch: async () => new Response(JSON.stringify({ code: "step_up_required", message: "x", triesLeft: 3 }), { status: 403, headers: { "Content-Type": "application/json" } }) } };
   await assert.rejects(() => S.createStore(ctx).removePerson("u_x", "pw", "u_ann", true), (e) => /3 tries left/.test(e.text));
 });
+
+test("X25.p23-3: unlocking a person posts the administrator's own password and says whether a lock was holding; a wrong password has tries left", async () => {
+  const seen = [];
+  const mk = (status, body) => ({ user: { id: "u_ann", roles: ["admin"], scopes: ["admin"] }, log: { warn() {} }, api: { fetch: async (url, init) => { seen.push({ url, method: init?.method, body: init?.body }); return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }); } } });
+  const ok = await S.createStore(mk(200, { dryRun: false, signInLocked: true, stepUpLocked: false })).unlockPerson("u_x", "pw");
+  assert.deepEqual(ok, { signInLocked: true, stepUpLocked: false });
+  assert.equal(seen[0].method, "POST"); assert.equal(seen[0].url, "/v1/auth/users/u_x/unlock"); assert.deepEqual(JSON.parse(seen[0].body), { password: "pw" });
+  assert.deepEqual(await S.createStore(mk(200, { dryRun: false, signInLocked: false, stepUpLocked: false })).unlockPerson("u_x", "pw"), { signInLocked: false, stepUpLocked: false });
+  await assert.rejects(() => S.createStore(mk(403, { code: "step_up_required", message: "x", triesLeft: 4 })).unlockPerson("u_x", "bad"), (e) => /4 tries left/.test(e.text));
+  await assert.rejects(() => S.createStore(mk(403, { code: "escalation_refused", message: "x" })).unlockPerson("u_x", "pw"), (e) => /cannot give access you do not have/.test(e.text) || e.code === "escalation_refused");
+});
