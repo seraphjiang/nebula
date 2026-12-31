@@ -29,6 +29,8 @@ export const KIT_ENTRIES = {
 export const KIT_SPECIFIERS = Object.keys(KIT_ENTRIES);
 const kitAlias = (rootDir) => ({ "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui/viz": join(rootDir, "packages/ui/src/viz.ts"), "@nebula/ui/data": join(rootDir, "packages/ui/src/data.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") });
 const kitName = (spec) => spec.replace(/^@nebula\//, "").replace(/\//g, "-");
+/** The shell bundles the kit's stylesheet text once, as the page's own shell.css (shell/kit/pagecss.ts), instead of a second 59 KB copy (X48.1). */
+const shellKitCss = (rootDir) => ({ name: "shell-kit-css", setup(b) { b.onResolve({ filter: /(^|\/)styles\.css$/ }, (a) => (a.importer.endsWith("packages/ui/src/styles.ts") ? { path: join(rootDir, "shell/kit/pagecss.ts") } : undefined)); } });
 const common = { bundle: true, format: "esm", target: "es2022", minify: true, legalComments: "none", logLevel: "silent" };
 
 export function sizes(dir) {
@@ -70,7 +72,7 @@ export async function buildShell(rootDir = root, opts = {}) {
   // 2. The shell. @nebula/sdk is supplied through the import map. preact and the kit are NOT shared with extensions: the shell bundles a private copy
   //    (shell/kit/private.ts seals it), so no extension can hook the rendering of sign-in, token, confirm and settings views (docs/ISOLATION.md, "Shared kit").
   //    app, login and the lazily loaded agent panel share their code through chunk-*.js; the admin and "my extensions" screens are lazy chunks.
-  await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]",
+  await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]", plugins: [shellKitCss(rootDir)],
     external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")] });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
@@ -83,7 +85,7 @@ export async function buildShell(rootDir = root, opts = {}) {
   copyFileSync(join(rootDir, "shell/index.html"), join(out, "index.html"));
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
   // views share one source of truth) followed by the few shell-only rules.
-  writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
+  writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n.nb-shell-rules{}\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
   // The bundled UI font (Inter, SIL OFL, latin subset, about 28 KB woff2): same origin, referenced from shell.css with a relative URL.
   mkdirSync(join(out, "fonts"), { recursive: true });
   for (const f of readdirSync(join(rootDir, "shell/fonts"))) copyFileSync(join(rootDir, "shell/fonts", f), join(out, "fonts", f));
