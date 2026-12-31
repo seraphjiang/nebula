@@ -1848,3 +1848,6 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] R176-04 (minor, backend lane p109a) dashformat/CLI `shown()` strips only bytes below 0x20 and 0x7f; C1 controls (U+009B CSI), bidi and zero-width characters in an untrusted file's keys or file name are echoed raw (terminal escape injection); strip \p{Cc} \p{Cf} \p{Zl} \p{Zp}
 - [ ] R176-05 (nit, backend lane p109a) settings per-owner budget is checked on every write including admin-scope writes; check only user-scope writes against it
 - [ ] R176-06 (note, reviewer pass 177) the shell diffs of p103c/p106b (consent key, cleanPageText allowlist, slot penalty, 20 s wait, phone marker, toasts) were not read in pass 176; read them in pass 177, plus the settings API probes (stale handling, settingReserved, enum/default/array bypass)
+
+- [ ] flake-ui-e2e-4: `tests/ui/layout.spec.mjs:34` (X25.22 hover label on the icon rail) failed once in batch 172 at load ~29 and passed alone (168 s). Watch; if it repeats at low load, give the hover a longer wait and find what delays the label.
+- [ ] flake-center-195: p109b saw `tests/ui/center.spec.mjs:195` ("the publisher submits a package...", `gate-result` never shows acme.tool@1.0.0) fail in ui-e2e-2 on its branch, also with its files reverted; it passed in batch 172 on main. Re-check in batch 173; if it fails again find the owner.
