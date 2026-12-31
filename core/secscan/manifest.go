@@ -41,7 +41,7 @@ var manifestRules = []Rule{
 	{ID: "MAN-CORE-CLAIM", Severity: Medium, Category: "trust", Message: "coreExtension is set; only first-party extensions of the repository may set it", Fix: "Remove the field for third-party extensions."},
 }
 
-var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|notify:provide|notify:send|alerts:read|alerts:write|alerts:silence|access:share|access:admin|agent:admin|center:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
+var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|settings|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|notify:provide|notify:send|alerts:read|alerts:write|alerts:silence|access:share|access:admin|agent:admin|center:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
 
 var privHost = regexp.MustCompile(`(?i)^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?|\[?fe80|metadata\.google)`)
 

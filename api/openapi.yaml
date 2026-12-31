@@ -1860,6 +1860,38 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:G9.1 (extension settings: values of contributes.settings, docs/INTERFACES.md section 2h)
+  /v1/ext-settings/{extId}:
+    parameters:
+      - { name: extId, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+    get:
+      operationId: getExtSettings
+      x-nebula-ext-permission: settings
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: "The settings an installed extension declares (contributes.settings) with their effective values for the caller: the stored value or the declared default. Tenant settings are the workspace's, user settings the caller's own, datasource settings only when a datasource is named. An extension reads only its own."
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: datasource, in: query, description: "Include the settings of scope datasource for this datasource", schema: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExtSettings" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putExtSettings
+      x-nebula-ext-permission: settings
+      x-nebula-authz: { check: self }
+      x-nebula-scope: write
+      tags: [extensions]
+      summary: "Change settings: {values: {key: value, key: null}}, all or none. A value is checked against the declared schema (type, range, enum, length, pattern); null puts a setting back to its default; a key the extension did not declare, or text that looks like a credential, is refused. Tenant and datasource scope settings need the admin scope (an extension-bound token never has it); user scope settings are always the caller's own. An extension changes only its own."
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [values], properties: { values: { type: object, minProperties: 1, maxProperties: 32, additionalProperties: true }, datasource: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" } } } } }
+      responses:
+        "200": { description: Stored (or validated, with dryRun); the settings as GET shows them, content: { application/json: { schema: { $ref: "#/components/schemas/ExtSettings" } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:X32.2 (sandboxed extension runtime: extension-bound capability tokens, docs/ISOLATION.md, ADR 0002 section 15)
   /v1/extensions/{id}/sandbox-token:
     post:
@@ -5620,6 +5652,19 @@ components:
               type: object
               maxProperties: 8
               additionalProperties: { type: string, maxLength: 500, description: "A template. {{value}}, {{field}}, {{datasource}}, {{from}}, {{to}} and {{row.<field>}} are replaced once; nothing else is dynamic" }
+    ExtSettings:
+      type: object
+      required: [extId, schema, values, set, stale]
+      properties:
+        extId: { type: string }
+        datasource: { type: string }
+        schema:
+          type: array
+          description: The declared settings in key order; writable says whether the caller may change that one
+          items: { type: object, required: [key, type, scope, writable], additionalProperties: true, properties: { key: { type: string }, type: { enum: [string, integer, number, boolean, array] }, scope: { enum: [tenant, user, datasource] }, writable: { type: boolean } } }
+        values: { type: object, additionalProperties: true, description: "Effective value per key: the stored value or the default" }
+        set: { type: array, items: { type: string }, description: Keys that have a stored value }
+        stale: { type: array, items: { type: string }, description: Keys whose stored value the current declaration no longer accepts (the default is shown) }
     Correlation:
       allOf:
         - $ref: "#/components/schemas/CorrelationInput"

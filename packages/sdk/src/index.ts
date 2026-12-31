@@ -52,6 +52,8 @@ export interface ExtensionContext {
   readonly data: DataApi;
   readonly agent: AgentApi;
   readonly storage: StorageApi;
+  /** The settings this extension declares in contributes.settings (G9.1). Needs the permission `settings`; absent on hosts that predate it. */
+  readonly settings?: SettingsApi;
   readonly api: ApiClient;
   readonly events: EventsApi;
   readonly log: Logger;
@@ -370,6 +372,17 @@ export interface StorageApi {
   list<T = unknown>(scope: StorageScope, prefix?: string, limit?: number): Promise<StorageEntry<T>[]>;
   /** Read (never write) another extension's storage. Needs the manifest permission `kv:read:<extension id>`. */
   listFrom<T = unknown>(extensionId: string, scope: StorageScope, prefix?: string, limit?: number): Promise<StorageEntry<T>[]>;
+}
+
+/** Values of the settings an extension declares (contributes.settings, G9.1). The server validates every value and decides who may write a scope: a person
+ * changes their own `user` settings, an administrator the `tenant` and `datasource` ones. Values are a null-prototype object; a setting without a stored value shows its declared default. */
+export interface SettingsApi {
+  /** Effective values: the stored value or the declared default. `datasource` adds the settings of scope datasource for that datasource. */
+  get(opts?: { datasource?: string }): Promise<Readonly<Record<string, unknown>>>;
+  /** Change settings all or none; `null` puts one back to its default. Rejects with the server's reason (unknown key, bad value, not allowed) and changes nothing. Resolves to the new effective values. */
+  set(values: Record<string, unknown>, opts?: { datasource?: string }): Promise<Readonly<Record<string, unknown>>>;
+  /** Called with the new effective values after this extension's settings change in this window (by set() or the settings form). */
+  onChange(fn: (values: Readonly<Record<string, unknown>>) => void): Disposable;
 }
 
 export interface ApiClient {

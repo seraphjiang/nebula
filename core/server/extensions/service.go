@@ -456,6 +456,24 @@ func (s *Service) CallerGrants(ctx context.Context, id string) ([]string, bool) 
 	return te.Granted, true
 }
 
+// SettingsFor returns the contributes.settings the calling tenant's version of extension id declares, what the tenant granted it, and whether it is
+// installed, approved and loading now (G9.1). A nil schema with ok true means the extension declares no settings.
+func (s *Service) SettingsFor(ctx context.Context, id string) (schema *manifest.SettingsSchema, granted []string, ok bool) {
+	if _, err := principal(ctx); err != nil {
+		return nil, nil, false
+	}
+	te, found, err := s.st.GetExt(ctx, id)
+	if err != nil || !found {
+		return nil, nil, false
+	}
+	entry, _ := s.entryFor(ctx, te)
+	on, err := s.loads(ctx, te, entry)
+	if err != nil || !on || entry == nil {
+		return nil, nil, false
+	}
+	return entry.Manifest.Settings, te.Granted, true
+}
+
 // effectiveEnabled says whether the extension loads for the current user.
 func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
 	if entry == nil || te.Policy == "blocked" || s.revoked(ctx, te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {

@@ -59,6 +59,8 @@ type Manifest struct {
 		Points map[string][]json.RawMessage `json:"points"`
 	} `json:"contributes"`
 	Raw json.RawMessage `json:"-"`
+	// Settings is contributes.settings parsed and validated (G9.1); nil when the extension declares none.
+	Settings *SettingsSchema `json:"-"`
 }
 
 // Dependency is one entry of dependencies[]. Range matches the dependency's version, API its provides.apiVersion
@@ -200,6 +202,18 @@ func parse(raw []byte, checkName bool) (*Manifest, error) {
 		return nil, err
 	}
 	m.Raw = append(json.RawMessage(nil), raw...)
+	var sc struct {
+		Contributes struct {
+			Settings json.RawMessage `json:"settings"`
+		} `json:"contributes"`
+	}
+	if json.Unmarshal(raw, &sc) == nil {
+		st, err := ParseSettings(sc.Contributes.Settings)
+		if err != nil {
+			return nil, fmt.Errorf("manifest invalid: %w", err)
+		}
+		m.Settings = st
+	}
 	if err := m.validateGraphFields(checkName); err != nil {
 		return nil, fmt.Errorf("manifest invalid: %w", err)
 	}

@@ -632,3 +632,35 @@ test("bestRoute: the same answer in any registration order, the literal further 
   assert.equal(H.bestRoute([{ path: "/pages/x.y", id: "lit" }, { path: "/:a/x.y", id: "par" }], "/pages/x.y").def.id, "lit", "R170-04 still holds");
   assert.deepEqual(H.bestRoute([A], "/q/b").params, { a: "q" });
 });
+
+test("ctx.settings reads and writes only this extension's settings, needs the settings permission and tells onChange", async () => {
+  const r = recorder([
+    [/GET \/base\/v1\/ext-settings\/a\.b(\?.*)?$/, (u) => ok({ values: u.includes("datasource=ds1") ? { region: "eu-1", title: "Hi" } : { title: "Hi", ["__proto__"]: 1 } })],
+    [/PUT \/base\/v1\/ext-settings\/a\.b$/, (_u, init) => ok({ values: { title: JSON.parse(init.body).values.title } })],
+  ]);
+  const { hc } = mk({ grantedPermissions: ["settings"], fetchImpl: r.fetchImpl });
+  const s = hc.ctx.settings;
+  const v = await s.get();
+  assert.equal(v.title, "Hi");
+  assert.equal(Object.getPrototypeOf(v), null, "values are a null-prototype object: no key can reach Object.prototype");
+  assert.ok(Object.isFrozen(v));
+  assert.equal((await s.get({ datasource: "ds1" })).region, "eu-1");
+  assert.ok(r.calls.some((c) => c.url.endsWith("?datasource=ds1")));
+  const heard = [];
+  const sub = s.onChange((x) => heard.push(x.title));
+  const nv = await s.set({ title: "New" });
+  assert.equal(nv.title, "New");
+  assert.deepEqual(heard, ["New"]);
+  assert.deepEqual(r.calls.find((c) => c.method === "PUT").body, { values: { title: "New" } });
+  sub.dispose();
+  await s.set({ title: "Again" });
+  assert.deepEqual(heard, ["New"], "a disposed listener hears nothing");
+  const { hc: no } = mk({ grantedPermissions: ["kv"], fetchImpl: r.fetchImpl });
+  const before = r.calls.length;
+  await assert.rejects(no.ctx.settings.get(), /"settings"/);
+  await assert.rejects(no.ctx.settings.set({ a: 1 }), /"settings"/);
+  assert.throws(() => no.ctx.settings.onChange(() => {}), /"settings"/);
+  assert.equal(r.calls.length, before, "no call without the permission");
+  assert.throws(() => hc.ctx.api.fetch("/v1/ext-settings/x.y"), /another extension/);
+  assert.ok(await hc.ctx.api.fetch("/v1/ext-settings/a.b"));
+});
