@@ -4,6 +4,7 @@ package manifest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,8 +34,9 @@ type Manifest struct {
 	// CoreExtension marks a required core extension (installed default-on by provisioning, the dev server and the test harness).
 	CoreExtension bool `json:"coreExtension"`
 	Web           *struct {
-		Entry  string   `json:"entry"`
-		Styles []string `json:"styles"`
+		Entry     string   `json:"entry"`
+		Styles    []string `json:"styles"`
+		Isolation string   `json:"isolation"`
 	} `json:"web"`
 	Server *Server `json:"server"`
 	// Dependencies are the extensions this one needs (ADR 0001); core/server/extdeps resolves them.
@@ -244,6 +246,9 @@ func (m *Manifest) validateGraphFields() error {
 		return err
 	}
 	if err := m.validateDetectors(); err != nil {
+		return err
+	}
+	if err := m.validateFramePage(); err != nil {
 		return err
 	}
 	return m.validateVisualizations()
@@ -625,4 +630,84 @@ func VizOnlyJSON(raw []byte) bool {
 		}
 	}
 	return has
+}
+
+// ValidPermission reports whether p is a permission string the manifest schema accepts in `permissions`. The permission to operation map of the
+// API spec (x-nebula-ext-permission, X32.2c) is checked against it, so the map cannot name a grant no extension can hold.
+func ValidPermission(p string) bool {
+	var probe struct {
+		Items struct {
+			Pattern string `json:"pattern"`
+		} `json:"items"`
+	}
+	var doc struct {
+		Properties struct {
+			Permissions json.RawMessage `json:"permissions"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema.Manifest, &doc) != nil || json.Unmarshal(doc.Properties.Permissions, &probe) != nil || probe.Items.Pattern == "" {
+		return false
+	}
+	re, err := regexp.Compile(probe.Items.Pattern)
+	return err == nil && re.MatchString(p)
+}
+
+// PageFrameJSON is the server's verdict (G3.1, X32.2b) that an extension's web part runs in a sandboxed frame as a page: `web.isolation` is
+// "iframe", it has a web entry, and it contributes navigation entries and nothing else (no commands, points, topbar items, agent parts,
+// data source types or visualizations, and it owns no extension point). Unparseable input is not a frame page (fail closed). The browser
+// never infers this from the manifest; it follows the verdict (Extension.pageFrame).
+func PageFrameJSON(raw []byte) bool {
+	var m struct {
+		Web struct {
+			Entry     string `json:"entry"`
+			Isolation string `json:"isolation"`
+		} `json:"web"`
+		Contributes map[string]json.RawMessage `json:"contributes"`
+		Provides    struct {
+			Points []json.RawMessage `json:"points"`
+		} `json:"provides"`
+	}
+	if json.Unmarshal(raw, &m) != nil || m.Web.Isolation != "iframe" || m.Web.Entry == "" || len(m.Provides.Points) > 0 {
+		return false
+	}
+	_, has := m.Contributes["nav"]
+	for k := range m.Contributes {
+		if k != "nav" {
+			return false
+		}
+	}
+	return has
+}
+
+// vizOnlyJSON is the X32.2 kind that already runs in a frame: a visualization pack (contributes.visualizations and nothing else).
+func vizOnlyJSON(raw []byte) bool {
+	var m struct {
+		Contributes map[string]json.RawMessage `json:"contributes"`
+		Provides    struct {
+			Points []json.RawMessage `json:"points"`
+		} `json:"provides"`
+	}
+	if json.Unmarshal(raw, &m) != nil || len(m.Provides.Points) > 0 {
+		return false
+	}
+	_, has := m.Contributes["visualizations"]
+	for k := range m.Contributes {
+		if k != "visualizations" {
+			return false
+		}
+	}
+	return has
+}
+
+// validateFramePage refuses, at install, an extension that asks for web.isolation "iframe" but is more than a page: the frame host runs pages
+// only so far, and running the rest in the shell realm anyway would make the declared isolation a lie. Split the extension: its pages in one
+// package with isolation iframe, the rest in another.
+func (m *Manifest) validateFramePage() error {
+	if m.Web == nil || m.Web.Isolation != "iframe" {
+		return nil
+	}
+	if raw := m.Raw; len(raw) > 0 && !PageFrameJSON(raw) && !vizOnlyJSON(raw) {
+		return errors.New(`web.isolation "iframe" runs pages (contributes.nav only) or visualization packs (contributes.visualizations only) in a sandboxed frame, with no other contribution (no commands, topbar items, points, agent parts or data source types, and no provided extension points); split the extension`)
+	}
+	return nil
 }

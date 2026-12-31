@@ -147,6 +147,9 @@ type Extension struct {
 	// in the sandbox frame (third-party) or be left unloaded at boot; the shell never infers it from the manifest. Any other contribution
 	// (nav, commands, points) means the extension runs in the shell realm with the full session.
 	VizOnly bool `json:"vizOnly,omitempty"`
+	// PageFrame is the server's verdict (G3.1): the extension's pages run in a sandboxed frame (web.isolation "iframe" and nav only,
+	// manifest.PageFrameJSON). The shell then never imports its entry into the shell realm.
+	PageFrame bool `json:"pageFrame,omitempty"`
 	// Security is the static scan result stored at install (X29.3); absent when scanning is off.
 	Security *extscan.Summary `json:"security,omitempty"`
 	// FirstParty is for in-process consumers (the visualization in-realm policy, R44-01); it is not part of the API. True only
@@ -478,6 +481,7 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		m := entry.Manifest
 		v.Name, v.Publisher, v.Manifest = m.Name, m.Publisher, m.Raw
 		v.VizOnly = manifest.VizOnlyJSON(m.Raw)
+		v.PageFrame = manifest.PageFrameJSON(m.Raw)
 		v.RequestedPermissions = nz(m.Permissions)
 		for _, ip := range implicitPermissions {
 			if slices.Contains(m.Permissions, ip) && !slices.Contains(v.GrantedPermissions, ip) {

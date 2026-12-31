@@ -167,6 +167,14 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 	tn, actor := SystemTenant, "system"
 	if p, ok := tenant.PrincipalFrom(ctx); ok {
 		tn, actor = p.TenantID, p.UserID
+		if p.ExtID != "" { // X32.2c: the call was made by a sandboxed extension with its own token, not by the person's session
+			d := make(map[string]any, len(en.Detail)+1)
+			for k, v := range en.Detail {
+				d[k] = v
+			}
+			d["via"] = map[string]any{"extension": p.ExtID, "token": p.TokenID}
+			en.Detail = d
+		}
 	}
 	if en.Tenant != "" {
 		tn = en.Tenant

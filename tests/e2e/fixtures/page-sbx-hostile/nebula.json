@@ -1,0 +1,10 @@
+{
+  "id": "acme.page-sbx-hostile",
+  "name": "Sandboxed hostile page (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A page that tries every way out of the sandbox frame and every operation it was not granted, and writes what happened into its own page (tests/ui/page-frame.spec.mjs, G3.1).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": { "nav": [{ "id": "page-sbx-hostile", "title": "Hostile framed page", "route": "/hostile-page", "icon": "file" }] },
+  "permissions": ["kv"]
+}

@@ -56,7 +56,7 @@
 
   // ---- helpers ----
   var port = null, seq = 0, mounted = null, loaded = false, types = {}, declared = [], activating = false, instance = null, root = null, hostEl = null;
-  var storagePending = {}, storageSeq = 0;
+  var storagePending = {}, storageSeq = 0, apiPending = {}, apiSeq = 0, apiOpen = 0, pageMode = false, pageAbort = null;
 
   function send(t, body, transfer) {
     if (!port) return;
@@ -107,6 +107,7 @@
         case "focus": if (instance && instance.focus) instance.focus(); return;
         case "destroy": return destroy();
         case "storage.reply": return storageReply(m);
+        case "api.reply": return apiReply(m);
       }
     } catch (err) { fail(err); }
   }
@@ -115,8 +116,25 @@
     if (loaded || !(m.bytes instanceof ArrayBuffer) || m.bytes.byteLength > MAX_BYTES || !isArray(m.ids)) return;
     loaded = true;
     declared = m.ids.filter(function (x) { return typeof x === "string" && x.length <= 100; });
+    pageMode = m.kind === "page"; // G3.1: the pack is an extension's pages (ui.registerRoute, api.call), not visualization types
     var url = createObjectURL(new Blob_([m.bytes], { type: "text/javascript" }));
-    var ctx = freeze({
+    var storageApi = freeze({
+      get: function (k) { return storage({ op: "get", key: k }); },
+      set: function (k, v, o) { return storage({ op: "put", key: k, value: v, shared: !!(o && o.shared) }); },
+      delete: function (k) { return storage({ op: "delete", key: k }); },
+      list: function (p) { return storage({ op: "list", prefix: p }); },
+    });
+    var ctx = pageMode ? freeze({
+      runtime: "frame",
+      ui: freeze({
+        registerRoute: function (def) {
+          if (!activating || !def || typeof def.path !== "string" || declared.indexOf(def.path) < 0 || types[def.path] || typeof def.mount !== "function") throw new Error("This extension may not register the route " + String(def && def.path).slice(0, 100));
+          types[def.path] = { mount: function (r, p) { return mountPage(def, r, p); } };
+        },
+      }),
+      api: freeze({ call: apiCall }),
+      storage: storageApi,
+    }) : freeze({
       runtime: "frame",
       viz: freeze({
         register: function (id, type) {
@@ -126,12 +144,7 @@
         },
         list: function () { return []; },
       }),
-      storage: freeze({
-        get: function (k) { return storage({ op: "get", key: k }); },
-        set: function (k, v, o) { return storage({ op: "put", key: k, value: v, shared: !!(o && o.shared) }); },
-        delete: function (k) { return storage({ op: "delete", key: k }); },
-        list: function (p) { return storage({ op: "list", prefix: p }); },
-      }),
+      storage: storageApi,
     });
     // A dynamic import of a blob: URL is allowed by script-src blob:. Bare specifiers (preact, @nebula/sdk) do not resolve here: a pack
     // for the frame is one self contained module (nebula ext build --bundle-kit).
@@ -147,7 +160,7 @@
   // ---- (4) draw ----
   var cur = null; // last props, merged
   function merge(p) { cur = cur || {}; for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) cur[k] = p[k]; applyTheme(); }
-  function sizeHost(s) { if (hostEl && s && s.width >= 0 && s.height >= 0) { hostEl.style.width = s.width + "px"; hostEl.style.height = s.height + "px"; } }
+  function sizeHost(s) { if (!pageMode && hostEl && s && s.width >= 0 && s.height >= 0) { hostEl.style.width = s.width + "px"; hostEl.style.height = s.height + "px"; } }
   function applyTheme() {
     var t = cur && cur.theme; if (!t || !hostEl) return;
     var st = hostEl.style, i;
@@ -167,12 +180,12 @@
   function mount(m) {
     if (mounted || !loaded || typeof m.typeId !== "string" || !types[m.typeId] || !m.props || typeof m.props !== "object") { if (!types[m.typeId]) fail("Type " + String(m.typeId).slice(0, 100) + " is not registered by this pack"); return; }
     mounted = m.typeId; cur = null;
-    D.documentElement.style.cssText = "margin:0;overflow:hidden;background:transparent";
-    D.body.style.cssText = "margin:0;overflow:hidden;background:transparent";
-    hostEl = D.createElement("div"); hostEl.style.cssText = "position:relative;overflow:hidden;contain:strict";
+    D.documentElement.style.cssText = pageMode ? "margin:0;height:100%;background:transparent" : "margin:0;overflow:hidden;background:transparent";
+    D.body.style.cssText = pageMode ? "margin:0;height:100%;background:transparent" : "margin:0;overflow:hidden;background:transparent";
+    hostEl = D.createElement("div"); hostEl.style.cssText = pageMode ? "position:relative;overflow:auto;width:100%;height:100%" : "position:relative;overflow:hidden;contain:strict";
     D.body.appendChild(hostEl);
     root = hostEl.attachShadow({ mode: "closed" });
-    merge(m.props); sizeHost(m.props.size);
+    merge(m.props); if (!pageMode) sizeHost(m.props.size);
     var p = {};
     for (var k in cur) if (Object.prototype.hasOwnProperty.call(cur, k)) p[k] = cur[k];
     p.emit = function (ev) { if (ev && typeof ev === "object" && plain(ev, 0)) send("event", { event: ev }); };
@@ -181,6 +194,16 @@
     instance = types[m.typeId].mount(root, p);
     if (!instance || typeof instance.destroy !== "function") throw new Error("mount must return an instance with destroy()");
     send("rendered", {});
+  }
+  // A page: the extension's own mount gets what a route mount gets in the shell (a closed root, the route, the theme mode, an abort signal), nothing about the shell.
+  function mountPage(def, r, p) {
+    var ac = new AbortController(); pageAbort = ac;
+    var rt = p.route || {};
+    var done = Promise.resolve(def.mount({ root: r, route: { path: String(rt.path || def.path), params: rt.params && typeof rt.params === "object" ? rt.params : {}, query: new URLSearchParams(typeof rt.query === "string" ? rt.query : "") }, theme: p.theme || {}, signal: ac.signal }));
+    return {
+      update: function () {}, resize: function () {}, focus: function () {},
+      destroy: function () { try { ac.abort(); } catch (e) { /* ignore */ } done.then(function (d) { if (d && typeof d.dispose === "function") d.dispose(); else if (typeof d === "function") d(); }).catch(function () { /* the page is going away */ }); },
+    };
   }
   function destroy() {
     try { if (instance) instance.destroy(); } catch (e) { /* ignore */ }
@@ -195,6 +218,29 @@
       if (!(b instanceof Blob_)) throw new Error("export must return a Blob");
       return b.arrayBuffer().then(function (buf) { send("exported", { id: m.id, kind: m.kind, mime: String(b.type).slice(0, 100), bytes: buf }, [buf]); });
     }).catch(function (err) { send("exported", { id: m.id, kind: m.kind, error: String(err && err.message || err).slice(0, 200) }); });
+  }
+
+  // ---- api: a call is an operation id and its arguments; the shell checks it against the permission map and makes the request ----
+  function apiCall(op, args) {
+    return new Promise(function (ok, bad) {
+      if (!port) return bad(new Error("not connected"));
+      if (typeof op !== "string" || args !== undefined && (args === null || typeof args !== "object")) return bad(new Error("call(operationId, {params, query, body})"));
+      if (apiOpen >= 6) return bad(new Error("too many calls in flight"));
+      var req = { op: op };
+      if (args && args.params !== undefined) req.params = args.params;
+      if (args && args.query !== undefined) req.query = args.query;
+      if (args && args.body !== undefined) { if (!plain(args.body, 0)) return bad(new Error("the body must be plain JSON")); req.body = args.body; }
+      var id = ++apiSeq; req.id = id; apiOpen++;
+      var timer = setTimeout_(function () { if (apiPending[id]) { delete apiPending[id]; apiOpen--; bad(new Error("the call timed out")); } }, 25000);
+      apiPending[id] = { ok: ok, bad: bad, timer: timer };
+      send("api", req);
+    });
+  }
+  function apiReply(m) {
+    var p = apiPending[m.id]; if (!p) return;
+    delete apiPending[m.id]; apiOpen--; clearTimeout_(p.timer);
+    if (m.ok === true && typeof m.status === "number") p.ok({ ok: m.status >= 200 && m.status < 300, status: m.status, body: m.value === undefined ? null : m.value });
+    else p.bad(new Error(typeof m.error === "string" ? m.error.slice(0, 200) : "the call was refused"));
   }
 
   // ---- storage: requests only; the shell owns the credential ----

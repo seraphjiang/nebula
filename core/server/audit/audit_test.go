@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +151,39 @@ func TestRecordCarriesCorrelationID(t *testing.T) {
 	}
 	if err := l.Verify(ctx); err != nil {
 		t.Errorf("chain: %v", err)
+	}
+}
+
+// X32.2c: an entry written while serving a call made with an extension token names the extension and the token, whatever the handler put in
+// its own detail, and the person is still the actor. A handler cannot name a different "via".
+func TestRecordNamesTheExtensionTokenAsVia(t *testing.T) {
+	l := open(t)
+	ctx := corr.Detached(tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "t1", UserID: "alice", Scopes: []string{"read"}, ExtID: "acme.page", TokenID: "ext:j1"}))
+	in := map[string]any{"k": "v", "via": "forged"}
+	if err := l.Record(ctx, Entry{Action: "x.y", Target: "t", Detail: in}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := l.Query(ctx, Filter{Limit: 5})
+	if err != nil || len(p.Items) != 1 {
+		t.Fatal(err, p)
+	}
+	var d struct {
+		K   string
+		Via struct{ Extension, Token string }
+	}
+	_ = json.Unmarshal(p.Items[0].Detail, &d)
+	if d.K != "v" || d.Via.Extension != "acme.page" || d.Via.Token != "ext:j1" || p.Items[0].Actor != "alice" {
+		t.Errorf("%+v %s", p.Items[0], p.Items[0].Detail)
+	}
+	if in["via"] != "forged" {
+		t.Error("caller's map was changed")
+	}
+	// An ordinary session entry carries no via.
+	if err := l.Record(corr.Detached(ctxFor("t1", "alice")), Entry{Action: "x.z", Target: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = l.Query(ctx, Filter{Action: "x.z", Limit: 5})
+	if len(p.Items) != 1 || strings.Contains(string(p.Items[0].Detail), "via") {
+		t.Errorf("session entry: %s", p.Items[0].Detail)
 	}
 }

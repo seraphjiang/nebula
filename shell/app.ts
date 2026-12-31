@@ -18,7 +18,7 @@ import type { installAutomation as InstallAutomation } from "./automation/instal
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
-  id: string; firstParty?: boolean; vizOnly?: boolean; version: string; name?: string; grantedPermissions: string[];
+  id: string; firstParty?: boolean; vizOnly?: boolean; pageFrame?: boolean; version: string; name?: string; grantedPermissions: string[];
   manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
@@ -747,7 +747,19 @@ async function loadVizLoader() {
   let last = Date.now();
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - last > 30_000) { last = Date.now(); void vizLoader?.refresh(); } });
 }
-const loadExtensions = () => Promise.all(boot.extensions.filter((e) => !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined)));
+// G3.1: the server decides (BootExtension.pageFrame): such an extension's entry is never imported here; its manifest routes open a sandboxed frame (shell/ext/pageframe.ts, lazy).
+async function loadFramePages() {
+  const fx = boot.extensions.filter((e) => e.pageFrame === true);
+  if (!fx.length) return;
+  const m = await import("./ext/pageframe"), f = diag.fetch("shell");
+  const frameUrl = (await m.sandboxFrameUrl(base, G.headers, f)) ?? "";
+  const deps = { base, headers: G.headers, fetchImpl: f, frameUrl, audit: (x: string, id: string, ev: string, why?: string) => console.warn("[nebula] frame page", x, id, ev, why ?? "") };
+  for (const e of fx) {
+    const entry = boot.importMap.imports["@ext/" + e.id], routes = (e.manifest?.contributes?.nav ?? []).map((n) => n.route);
+    if (entry) for (const r of routes) registry.routes.set(r, { path: r, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry }, routes, r, p) });
+  }
+}
+const loadExtensions = () => Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined))]);
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
 views = await installViews({ bell: bellBtn, fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,

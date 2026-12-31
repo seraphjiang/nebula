@@ -1,0 +1,10 @@
+{
+  "id": "acme.page-sbx-benign",
+  "name": "Sandboxed page (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A well behaved page that runs in the sandboxed frame: it draws, reads and writes its own storage with ctx.api.call and ctx.storage (tests/ui/page-frame.spec.mjs, G3.1).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": { "nav": [{ "id": "page-sbx-benign", "title": "Framed page", "route": "/framed-page", "icon": "file" }] },
+  "permissions": ["kv"]
+}

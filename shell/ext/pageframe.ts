@@ -1,0 +1,158 @@
+// Frame host for the pages of an extension that runs isolated (G3.1, X32.2b, docs/ISOLATION.md "Pages in a frame").
+//
+// The server decides which extensions are framed (Extension.pageFrame: web.isolation "iframe", navigation only). The shell never imports such an
+// extension's entry into its own realm. It registers the manifest's routes itself; when the person opens one it creates the sandboxed frame of the
+// visualization runtime (same core owned document, same iframe attributes, same bridge, same validator: shell/viz/sandbox), sends the extension's
+// bytes over the private channel, and relays what the page asks for:
+//   - api: an operation id and arguments, checked against the permission to operation map the token mint returned (x-nebula-ext-permission), turned
+//     into a request with the extension-bound token (never the session, never a cookie), and answered with a size capped JSON body;
+//   - storage: the extension's own namespace, same token.
+// Nothing else crosses: the frame sees no token, no header, no URL of the server, no identity beyond the route it was mounted for.
+import type { Disposable, MountProps } from "@nebula/sdk";
+import { acquireFrame, bindFrame, bundleOf, createFrame, releaseFrame, storageCall, tokenFor, type BoundFrame, type ExtOp, type SandboxDeps } from "../viz/sandbox/host";
+import { LIMITS, type FromFrame } from "../viz/sandbox/protocol";
+
+export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string }
+export type PageFrameDeps = SandboxDeps;
+
+/** Where the frame document lives: the server tells it with the visualization list; absent when the sandbox runtime is off. */
+export async function sandboxFrameUrl(base: string, headers: () => Record<string, string>, fetchImpl: typeof fetch): Promise<string | undefined> {
+  try {
+    const r = await fetchImpl(`${base}/v1/visualizations`, { headers: headers(), credentials: "same-origin" });
+    if (!r.ok) return undefined;
+    const j = (await r.json()) as { sandbox?: { frameUrl?: string } };
+    const u = j.sandbox?.frameUrl;
+    return typeof u === "string" && u.length < 2000 ? u : undefined;
+  } catch { return undefined; }
+}
+
+/** Builds the request of one `api` message from the permission map. Pure: the unit test drives it with hostile input. Returns the request or the reason it is refused. */
+export function buildCall(ext: string, ops: ReadonlyMap<string, ExtOp>, m: Extract<FromFrame, { t: "api" }>): { method: string; path: string; body?: string } | { error: string } {
+  const op = ops.get(m.op);
+  if (!op) return { error: "the operation " + m.op.slice(0, 64) + " is not open to this extension" };
+  const need = [...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)].map((x) => x[1]!);
+  const given = m.params ?? {};
+  if ("extId" in given) return { error: "extId is set by the shell" };
+  for (const k of Object.keys(given)) if (!need.includes(k)) return { error: "unknown parameter " + k };
+  let path = "";
+  for (const seg of op.path.split(/(\{[A-Za-z][A-Za-z0-9]*\})/)) {
+    const mm = /^\{(.+)\}$/.exec(seg);
+    if (!mm) { path += seg; continue; }
+    const v = mm[1] === "extId" ? ext : given[mm[1]!];
+    if (typeof v !== "string") return { error: "missing parameter " + mm[1] };
+    path += encodeURIComponent(v);
+  }
+  if (!path.startsWith("/v1/") || path.includes("..")) return { error: "bad path" };
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(m.query ?? {})) q.append(k, String(v));
+  const qs = q.toString();
+  const hasBody = m.body !== undefined;
+  if (hasBody && !/^(POST|PUT|PATCH)$/.test(op.method)) return { error: op.method + " takes no body" };
+  return { method: op.method, path: path + (qs ? "?" + qs : ""), body: hasBody ? JSON.stringify(m.body) : undefined };
+}
+
+async function readCapped(r: Response, cap: number): Promise<string | null> {
+  const len = Number(r.headers.get("content-length") ?? "0");
+  if (len > cap) return null;
+  if (!r.body) return await r.text();
+  const rd = r.body.getReader(), dec = new TextDecoder();
+  let n = 0, out = "";
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) return out + dec.decode();
+    n += value.byteLength;
+    if (n > cap) { void rd.cancel(); return null; }
+    out += dec.decode(value, { stream: true });
+  }
+}
+
+/** Mounts one page of a framed extension into `props.root` (the closed root the shell made for the route). */
+export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[], routePath: string, props: MountProps): Disposable {
+  const root = props.root, doc = root.ownerDocument;
+  const note = doc.createElement("div");
+  note.setAttribute("role", "alert");
+  note.style.cssText = "display:none;border:1px solid var(--nb-danger-border);background:var(--nb-danger-bg);color:var(--nb-fg);border-radius:10px;padding:10px 14px;margin:8px 0";
+  const say = (text: string) => { note.textContent = text; note.style.display = "block"; };
+  root.append(note);
+  if (!d.frameUrl) { say("This server does not run sandboxed extensions, so " + ext.name + " cannot be shown."); return { dispose() { /* nothing mounted */ } }; }
+  try { acquireFrame(d, ext.id, ext.name); } catch (e) { say(String((e as Error).message)); return { dispose() { /* nothing mounted */ } }; }
+
+  const iframe = createFrame(doc, ext.id, `${ext.name} (third party page, sandboxed)`);
+  const fit = () => { const top = iframe.getBoundingClientRect().top; iframe.style.height = Math.max(360, innerHeight - Math.max(0, top) - 16) + "px"; };
+  iframe.style.cssText = "border:0;display:block;width:100%;contain:strict;isolation:isolate;background:transparent;opacity:0";
+  iframe.style.colorScheme = (props.theme as { mode?: string } | undefined)?.mode === "dark" ? "dark" : "light";
+  iframe.style.height = "480px";
+  root.append(iframe);
+  addEventListener("resize", fit);
+  queueMicrotask(fit);
+
+  let bound: BoundFrame | undefined, done = false, mounted = false, denied = 0, inFlight = 0;
+  const chan = () => bound?.channel;
+  let opsP: Promise<Map<string, ExtOp>> | undefined;
+  const ops = () => opsP ??= tokenFor(d, ext.id, false, true).then((t) => new Map(t.operations.map((o) => [o.id, o])), (e) => { opsP = undefined; throw e; });
+
+  const stop = (reason: string | undefined) => {
+    if (done) return; done = true; removeEventListener("resize", fit);
+    releaseFrame(ext.id, !!reason);
+    if (reason) d.audit?.(ext.id, routePath, "denied", "frame killed: " + reason);
+    chan()?.close();
+    iframe.remove();
+    if (reason) say(`${ext.name} was stopped (${reason}).`);
+  };
+  const reply = (t: string, body: Record<string, unknown>) => chan()?.send(t, body);
+
+  const apiCall = async (m: Extract<FromFrame, { t: "api" }>) => {
+    let map: Map<string, ExtOp>;
+    try { map = await ops(); } catch (e) { reply("api.reply", { id: m.id, ok: false, error: String((e as Error).message ?? e).slice(0, 200) }); return; }
+    const built = buildCall(ext.id, map, m);
+    if ("error" in built) {
+      reply("api.reply", { id: m.id, ok: false, error: built.error });
+      d.audit?.(ext.id, routePath, "denied", "api " + m.op.slice(0, 64) + ": " + built.error);
+      if (++denied >= LIMITS.apiDenied) chan()?.kill("calls to operations it was not granted");
+      return;
+    }
+    if (inFlight >= LIMITS.apiInFlight) { reply("api.reply", { id: m.id, ok: false, error: "too many calls in flight" }); return; }
+    inFlight++;
+    try {
+      const once = async (force: boolean) => {
+        const tok = (await tokenFor(d, ext.id, force, true)).token;
+        const h: Record<string, string> = { Authorization: "Bearer " + tok, Accept: "application/json" };
+        if (built.body !== undefined) h["Content-Type"] = "application/json";
+        return d.fetchImpl(d.base + built.path, { method: built.method, headers: h, body: built.body, credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(LIMITS.apiTimeoutMs) });
+      };
+      let r = await once(false);
+      if (r.status === 401) { opsP = undefined; r = await once(true); } // the token expired between the check and the call
+      const text = await readCapped(r, LIMITS.apiResponseBytes);
+      if (text === null) { reply("api.reply", { id: m.id, ok: false, error: "the response is larger than 1 MB" }); return; }
+      let value: unknown = null;
+      if (text) { try { value = JSON.parse(text); } catch { value = null; } }
+      reply("api.reply", { id: m.id, ok: true, status: r.status, value });
+    } catch (e) {
+      reply("api.reply", { id: m.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) });
+    } finally { inFlight--; }
+  };
+
+  const handle = (m: FromFrame) => {
+    switch (m.t) {
+      case "hello":
+        void bundleOf(d, { bundle: ext.entry } as never).then((buf) => { if (done) return; const copy = buf.slice(0); chan()?.send("load", { bytes: copy, ids: routes, kind: "page" }, [copy]); }, (e) => { if (!done) { say(String(e?.message ?? e).slice(0, 300)); stop(undefined); } });
+        break;
+      case "ready":
+        if (!m.types.includes(routePath)) { say(`${ext.name} did not register ${routePath}.`); stop(undefined); break; }
+        if (!mounted) { mounted = true; chan()?.send("mount", { typeId: routePath, props: { route: { path: props.route.path, params: props.route.params, query: props.route.query.toString() }, theme: { mode: (props.theme as { mode?: string } | undefined)?.mode === "dark" ? "dark" : "light" } } }); chan()?.expectRendered(); }
+        break;
+      case "rendered": iframe.style.opacity = ""; break;
+      case "report": if (m.state === "error") say(m.message ?? "The page failed to draw."); break;
+      case "error": say(m.message); break;
+      case "storage":
+        void storageCall(d, ext.id, m, true).then((value) => reply("storage.reply", { id: m.id, ok: true, value }), (err) => reply("storage.reply", { id: m.id, ok: false, error: String(err?.message ?? err).slice(0, 200) }));
+        break;
+      case "api": void apiCall(m); break;
+      case "exported": chan()?.kill("unsolicited export"); break; // a page asks for no export
+      default: break; // heartbeat is handled by the channel; events, state and links mean nothing to a page and are dropped
+    }
+  };
+  bound = bindFrame(iframe, d.frameUrl, { onMessage: handle, onKill: (reason) => stop(reason), isDone: () => done });
+  props.signal.addEventListener("abort", () => { try { chan()?.send("destroy"); } catch { /* closing */ } stop(undefined); }, { once: true });
+  return { dispose() { try { chan()?.send("destroy"); } catch { /* closing */ } stop(undefined); } };
+}

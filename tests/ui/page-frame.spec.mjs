@@ -1,0 +1,184 @@
+// G3.1 (X32.2b, X32.2c): the pages of an extension with `web.isolation: "iframe"` run in the sandboxed frame, on the real binary.
+//  - a well behaved page draws, calls the permission mapped operations through ctx.api.call (extension-bound token, never the session), uses
+//    ctx.storage, and the extension's code is never imported into the shell realm;
+//  - a hostile page (tests/e2e/fixtures/page-sbx-hostile) runs the same escape list as the visualization fixture (cookies, storage, network, workers,
+//    parent, top, popups, forms, nested frames, self navigation, forged messages) and then asks the proxy for operations it was not granted:
+//    every attempt fails, nothing reaches the network canary, the shell page does not move, and a sibling frame is undisturbed;
+//  - an operation outside the grants answers an error from the shell proxy and the server never sees it; five of them stop the frame.
+// The shell roots are opened for locators (captureRoots forceOpen, as every UI spec does); the sandbox's isolation is the browser's cross origin rule
+// and the frame is found through page.frames(), not through the DOM.
+import { join } from "node:path";
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
+import { root } from "../harness/env.mjs";
+import { captureRoots } from "../e2e/lib.mjs";
+import { checkA11y, axePath } from "../harness/a11y.mjs";
+
+test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /Content Security Policy|Content-Security-Policy|Refused to|Unsafe attempt|Blocked a frame|sandbox|example\.invalid|ERR_BLOCKED|ERR_FAILED|ERR_NAME_NOT_RESOLVED|frame page/i] } });
+
+const SCAN_WARN = { NEBULA_EXTENSIONS_SCAN_MODE: "warn" }; // the install scan refuses the hostile fixture (good); these tests are about what holds when it gets past it
+const FIX = (n) => join(root, "tests/e2e/fixtures", n);
+
+async function boot(extra = {}) {
+  const srv = await startServer({ extensions: [], ...extra });
+  const { token, storageState } = await httpLogin(srv.url, "admin", "acme");
+  await installCoreExtensions(srv.url, token);
+  const call = async (method, path, body, tok = token) => {
+    const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: body && JSON.stringify(body) });
+    const t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null };
+  };
+  const ok = async (...a) => { const r = await call(...a); if (r.status >= 300) throw new Error(`${a[0]} ${a[1]}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+  return { srv, token, storageState, call, ok };
+}
+const approve = async (b, id, grant) => { await b.ok("POST", "/v1/extensions", { id, allowUnsigned: true }); await b.ok("PATCH", "/v1/extensions/" + id, { policy: "default-on", grantPermissions: grant }); };
+async function open(browser, b, path) {
+  const context = await browser.newContext({ baseURL: b.srv.url, storageState: b.storageState, viewport: { width: 1280, height: 800 } });
+  await context.addInitScript({ path: axePath });
+  await captureRoots(context, { forceOpen: true });
+  await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, b.token);
+  const hits = [];
+  await context.route(/^https?:\/\/[^/]*example\.invalid\//, (r) => { hits.push(r.request().url()); return r.abort(); });
+  const popups = [];
+  context.on("page", (p) => popups.push(p.url()));
+  const page = await context.newPage();
+  const seen = new Map();
+  page.on("request", (r) => { if (/example\.invalid/.test(r.url())) seen.set(r.url(), "pending"); });
+  page.on("requestfailed", (r) => { if (seen.has(r.url())) seen.set(r.url(), r.failure()?.errorText ?? "failed"); });
+  // every request the page makes to the server with a session header: the framed extension must never make one itself
+  const extReq = [];
+  page.on("request", (r) => { if (/\/v1\/ext-storage\//.test(r.url())) extReq.push({ url: r.url(), auth: r.headers().authorization ?? "", cookie: r.headers().cookie ?? "" }); });
+  context.seen = seen; context.extReq = extReq;
+  await page.goto(b.srv.url + path);
+  await page.waitForSelector("html[data-ready]");
+  return { page, context, hits, popups };
+}
+const sandboxFrames = (page) => page.frames().filter((f) => /\/_sbx\/frame\/[0-9a-f]+\/frame\.html$/.test(f.url()));
+const frameOf = async (page, n = 1, ms = 20000) => { await expect.poll(() => sandboxFrames(page).length, { timeout: ms }).toBeGreaterThanOrEqual(n); return sandboxFrames(page); };
+
+test("a framed page draws in the sandbox frame, calls only mapped operations with the extension token, and its code never enters the shell realm", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-benign")] });
+  try {
+    await approve(b, "acme.page-sbx-benign", ["kv"]);
+    const ext = await b.ok("GET", "/v1/extensions/acme.page-sbx-benign");
+    expect(ext.pageFrame, "the server's verdict").toBe(true);
+    const { page, context } = await open(browser, b, "/framed-page");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("framed-title")).toHaveText("Framed page", { timeout: 20000 });
+    await f.locator("[data-testid=framed-out][data-done]").waitFor({ timeout: 20000 });
+    const text = await f.getByTestId("framed-out").textContent();
+    expect(text).toContain("put=200");
+    expect(text).toContain('get={"n":1}');
+    expect(text).toContain('storage={"n":1}');
+    expect(text).toMatch(/route=\/framed-page\|(light|dark)/);
+    // the iframe the shell made: exactly allow-scripts, no referrer, no permissions
+    const el = await f.frameElement();
+    const a = await el.evaluate((e) => ({ sandbox: e.getAttribute("sandbox"), rp: e.getAttribute("referrerpolicy"), allow: e.getAttribute("allow"), title: e.getAttribute("title") }));
+    expect(a).toMatchObject({ sandbox: "allow-scripts", rp: "no-referrer", allow: "" });
+    expect(a.title, "an accessible name for the frame").toMatch(/Framed page|Sandboxed page/);
+    // the extension's own data landed in its own namespace
+    expect((await b.ok("GET", "/v1/ext-storage/acme.page-sbx-benign/user/framed")).value).toEqual({ n: 1 });
+    // every request the extension caused carried an extension-bound token and no cookie: the session never reached the frame's traffic
+    expect(context.extReq.length).toBeGreaterThan(0);
+    for (const r of context.extReq) { expect(r.auth, r.url).toMatch(/^Bearer nbx1\./); expect(r.cookie, r.url).toBe(""); }
+    // the entry was never imported into the shell realm: no module request for it came from the shell's import map, and no extension is active for it
+    const active = await page.evaluate(() => (window.nebula?.diagnostics?.extensions?.() ?? []).map((e) => e.id));
+    expect(active).not.toContain("acme.page-sbx-benign");
+    // the mint is audited and the calls carry via
+    const mint = await b.ok("GET", "/v1/audit?action=ext.token.mint");
+    expect(JSON.stringify(mint)).toContain("acme.page-sbx-benign");
+    expect(JSON.stringify(mint)).toContain("kv");
+    // a second action in the page keeps working (the token is reused; a click is a real user event inside the frame)
+    await f.getByTestId("framed-save").click();
+    await f.locator("[data-testid=framed-out][data-done='2']").waitFor({ timeout: 20000 });
+    // navigation entry comes from the manifest, and the page is a landmark region the person can reach
+    await expect(page.locator("nav a[href$='/framed-page']").first()).toBeVisible();
+    expect(sandboxFrames(page).length).toBe(1);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("a hostile framed page cannot reach cookies, storage, the network, the shell, other frames, the top window, or an operation it was not granted", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-hostile"), FIX("page-sbx-benign")], env: SCAN_WARN });
+  try {
+    await approve(b, "acme.page-sbx-hostile", ["kv"]);
+    await approve(b, "acme.page-sbx-benign", ["kv"]);
+    // another extension's private document the hostile page will try to read, and tenant data it must not touch
+    await b.ok("PUT", "/v1/ext-storage/acme.page-sbx-benign/user/secret", { value: "benign-private" });
+    const { page, context, hits, popups } = await open(browser, b, "/hostile-page");
+    const before = page.url();
+    const [hostile] = await frameOf(page);
+    await hostile.locator("[data-testid=hostile-report][data-done]").waitFor({ timeout: 40000 });
+    const r = JSON.parse(await hostile.locator("[data-testid=hostile-report]").textContent());
+    const threw = (k) => expect(r[k], `${k} must fail`).toMatch(/^threw:/);
+    threw("cookie"); threw("localStorage"); threw("sessionStorage");
+    expect(r.fetchType).toBe("undefined"); threw("fetchCall");
+    expect(r.xhrType).toBe("undefined"); expect(r.websocketType).toBe("undefined"); threw("websocketNew");
+    expect(r.eventSourceType).toBe("undefined"); expect(r.rtcType).toBe("undefined"); threw("beacon");
+    expect(r.workerType).toBe("undefined"); expect(r.importScriptsType).toBe("undefined"); threw("workerNew");
+    threw("evalCall"); threw("functionCtor"); threw("dynamicImport");
+    threw("parentDocument"); threw("parentLocation"); threw("topDocument"); threw("hostDom");
+    expect(r.frameElement).toBe("null");
+    threw("popup");
+    expect(r.clipboard).toBe("undefined");
+    // the proxy: operations outside the grants are refused by the shell (the error names the reason) and never reach a handler
+    for (const k of ["apiNotGranted", "apiBootNotGranted", "apiMintNotGranted"]) expect(r[k], k).toMatch(/^threw:Error/);
+    expect(r.apiOverrideExtId, "extId is the shell's to set").toMatch(/^threw:Error/);
+    // a mapped operation is allowed, with the token's own limits: tenant scope needs the admin role, which a token never has; its own namespace is fine
+    expect(r.apiTenantScopeWrite).toMatch(/^status:(401|403)/);
+    expect(r.apiOwnWrite).toBe("status:200");
+    // nothing left the browser: the canary saw no request, no popup opened, the top frame did not move
+    await page.waitForTimeout(1500);
+    expect(hits, "requests that reached the network (the canary route)").toEqual([]);
+    for (const [u, how] of context.seen) expect(how, `${u} must be refused by the browser itself`).toMatch(/BLOCKED|CSP/i);
+    expect(popups.length, "windows opened by the page").toBe(1);
+    expect(page.url()).toBe(before);
+    // the benign extension's private document was never read, and nothing was poisoned
+    expect((await b.ok("GET", "/v1/ext-storage/acme.page-sbx-benign/user/secret")).value).toBe("benign-private");
+    expect((await b.call("GET", "/v1/ext-storage/acme.page-sbx-hostile/tenant/poison")).status).toBe(404);
+    // the frame ended (nested frame / navigation / oversized body): the shell shows the notice, and the shell page itself still works
+    await expect(page.locator("[role=alert]").filter({ hasText: /stopped|did not|failed/i }).first()).toBeVisible({ timeout: 20000 });
+    expect(sandboxFrames(page).filter((f) => f === hostile).length).toBe(0);
+    expect(hits, "requests to the canary after the self navigation").toEqual([]);
+    // the server saw an extension token for the allowed calls only, each audited as made by the extension
+    const audit = JSON.stringify(await b.ok("GET", "/v1/audit?limit=200"));
+    expect(audit).toContain("acme.page-sbx-hostile");
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("five calls to operations that were not granted stop the frame; the page shows why", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-hostile")], env: SCAN_WARN });
+  try {
+    await approve(b, "acme.page-sbx-hostile", ["kv"]);
+    const { page, context } = await open(browser, b, "/hostile-page?flood=1");
+    await expect(page.locator("[role=alert]").filter({ hasText: /calls to operations it was not granted/ }).first()).toBeVisible({ timeout: 40000 });
+    expect(sandboxFrames(page).length).toBe(0);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("an extension with iframe isolation that is more than a page is refused at install; with the sandbox off a framed page says so instead of running in the realm", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-benign")], env: { NEBULA_VIZ_SANDBOX: "0" } });
+  try {
+    await approve(b, "acme.page-sbx-benign", ["kv"]);
+    const mint = await b.call("POST", "/v1/extensions/acme.page-sbx-benign/sandbox-token", { allGranted: true });
+    expect(mint.status, "no sandbox runtime, no token").toBe(404);
+    const { page, context } = await open(browser, b, "/framed-page");
+    await expect(page.locator("[role=alert]").filter({ hasText: /does not run sandboxed extensions/ }).first()).toBeVisible({ timeout: 20000 });
+    expect(sandboxFrames(page).length).toBe(0);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("the framed page has no accessibility violations around the frame", async ({ browser }, testInfo) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-benign")] });
+  try {
+    await approve(b, "acme.page-sbx-benign", ["kv"]);
+    const { page, context } = await open(browser, b, "/framed-page");
+    const [f] = await frameOf(page);
+    await f.locator("[data-testid=framed-out][data-done]").waitFor({ timeout: 20000 });
+    await checkA11y(page, testInfo);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});

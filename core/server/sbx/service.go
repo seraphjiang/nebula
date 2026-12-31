@@ -104,6 +104,12 @@ func (s *Service) Module() httpapi.Module {
 
 type mintBody struct {
 	Scopes []string `json:"scopes"`
+	// Permissions are the extension permissions the token should hold (X32.2c); each must be granted to the extension and name at least one
+	// operation in the spec. Omitted: kv, which is what storage tokens always asked for.
+	Permissions []string `json:"permissions"`
+	// AllGranted asks for every permission granted to the extension that opens at least one operation (the page proxy of a framed extension
+	// does not know the map in advance). It excludes Permissions, and fails when the grants open nothing.
+	AllGranted bool `json:"allGranted"`
 }
 
 // Minted is the mintExtensionToken answer.
@@ -112,6 +118,9 @@ type Minted struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	Extension string    `json:"extension"`
 	Scopes    []string  `json:"scopes"`
+	// Permissions the token holds and Operations those permissions open (the allow-list the shell's frame proxy uses; the server checks again).
+	Permissions []string               `json:"permissions"`
+	Operations  []httpapi.ExtOperation `json:"operations"`
 }
 
 func (s *Service) mint(ctx context.Context, r *httpapi.Request) (any, error) {
@@ -119,7 +128,7 @@ func (s *Service) mint(ctx context.Context, r *httpapi.Request) (any, error) {
 	if !ok {
 		return nil, apierr.Unauthorized("missing or invalid credentials")
 	}
-	if p.ExtID != "" { // belt and braces: an extension-bound token never reaches this operation (it is not marked x-nebula-ext-token)
+	if p.ExtID != "" { // belt and braces: an extension-bound token never reaches this operation (it names no x-nebula-ext-permission)
 		return nil, apierr.Forbidden("ext_token_cannot_mint", "an extension-bound token cannot mint another token", "Ask the shell.")
 	}
 	id := r.Path["id"]
@@ -156,18 +165,50 @@ func (s *Service) mint(ctx context.Context, r *httpapi.Request) (any, error) {
 	if !loaded {
 		return nil, apierr.NotFound("extension "+id+" is not installed and approved for this tenant", "Install and approve it first.")
 	}
-	if !slices.Contains(granted, KVPermission) {
-		return nil, apierr.Forbidden("ext_token_not_granted", "extension "+id+" has not been granted "+KVPermission, "Declare the permission in its manifest and have an admin approve it.")
+	perms := b.Permissions
+	if b.AllGranted {
+		if len(perms) > 0 {
+			return nil, apierr.Validation("give permissions or allGranted, not both", "")
+		}
+		for _, g := range granted {
+			if permPattern.MatchString(g) && len(r.ExtOperations(g)) > 0 && !slices.Contains(perms, g) {
+				perms = append(perms, g)
+			}
+		}
+		if len(perms) == 0 {
+			return nil, apierr.Forbidden("ext_token_not_granted", "none of the permissions granted to "+id+" opens an operation an extension token may call", "Declare kv or another mapped permission in its manifest and have an admin approve it.")
+		}
+		slices.Sort(perms)
 	}
-	tok, c, err := s.minter.Mint(Claims{Tenant: p.TenantID, User: p.UserID, Name: p.Name, Ext: id, Scopes: want})
+	if len(perms) == 0 {
+		perms = []string{KVPermission}
+	}
+	if len(perms) > MaxPerms {
+		return nil, apierr.Validation("a token holds at most 16 permissions", "")
+	}
+	var ops []httpapi.ExtOperation
+	for _, perm := range perms {
+		if !permPattern.MatchString(perm) {
+			return nil, apierr.Validation("not an extension permission: "+perm, "")
+		}
+		if !slices.Contains(granted, perm) {
+			return nil, apierr.Forbidden("ext_token_not_granted", "extension "+id+" has not been granted "+perm, "Declare the permission in its manifest and have an admin approve it.")
+		}
+		o := r.ExtOperations(perm)
+		if len(o) == 0 { // a permission no operation names opens nothing: asking for it is a mistake, not a grant
+			return nil, apierr.Validation("no operation can be called with the permission "+perm, "Only permissions named by x-nebula-ext-permission in the API spec can go in a token.")
+		}
+		ops = append(ops, o...)
+	}
+	tok, c, err := s.minter.Mint(Claims{Tenant: p.TenantID, User: p.UserID, Name: p.Name, Ext: id, Scopes: want, Perms: perms})
 	if err != nil {
 		return nil, err
 	}
 	if s.audit != nil {
 		// R49-08: no record, no token. A mint that cannot be audited is refused (fail closed, like R47-04).
-		if err := s.audit.Record(ctx, audit.Entry{Action: "ext.token.mint", Target: id, Outcome: "ok", Detail: map[string]any{"scopes": c.Scopes, "jti": c.ID, "expires": time.Unix(c.Exp, 0).UTC().Format(time.RFC3339)}}); err != nil {
+		if err := s.audit.Record(ctx, audit.Entry{Action: "ext.token.mint", Target: id, Outcome: "ok", Detail: map[string]any{"scopes": c.Scopes, "permissions": c.Perms, "jti": c.ID, "expires": time.Unix(c.Exp, 0).UTC().Format(time.RFC3339)}}); err != nil {
 			return nil, apierr.Internal()
 		}
 	}
-	return Minted{Token: tok, ExpiresAt: time.Unix(c.Exp, 0).UTC(), Extension: id, Scopes: c.Scopes}, nil
+	return Minted{Token: tok, ExpiresAt: time.Unix(c.Exp, 0).UTC(), Extension: id, Scopes: c.Scopes, Permissions: c.Perms, Operations: ops}, nil
 }

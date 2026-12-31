@@ -7,6 +7,8 @@ export const LIMITS = {
   depth: 8, string: 64 * 1024, array: 100_000, eventBytes: 4096, stateBytes: 8192, storageValueBytes: 256 * 1024, exportBytes: 20 * 1024 * 1024,
   msgPerSec: 60, burst: 120, bytesPerSec: 1024 * 1024, eventsPerSec: 30, strikes: 3, readyMs: 5000, heartbeatMs: 1000, missedBeats: 3, renderedMs: 5000,
   linkIntervalMs: 10_000, linkChars: 2000, bundleBytes: 8 * 1024 * 1024, storageKey: 128,
+  // page frames (G3.1): the call proxy
+  apiBodyBytes: 256 * 1024, apiResponseBytes: 1024 * 1024, apiInFlight: 6, apiParams: 8, apiQuery: 16, apiParamChars: 128, apiDenied: 5, apiTimeoutMs: 20_000,
 } as const;
 
 export type FromFrame =
@@ -20,7 +22,8 @@ export type FromFrame =
   | { t: "error"; message: string }
   | { t: "exported"; id: number; kind: ExportKind; mime?: string; bytes?: ArrayBuffer; error?: string }
   | { t: "storage"; id: number; op: "get" | "put" | "delete" | "list"; key?: string; value?: unknown; prefix?: string; shared?: boolean }
-  | { t: "link"; url: string };
+  | { t: "link"; url: string }
+  | { t: "api"; id: number; op: string; params?: Record<string, string>; query?: Record<string, string | number | boolean>; body?: unknown };
 export type ExportKind = "png" | "svg" | "csv" | "json";
 export type Verdict = { ok: true; msg: FromFrame } | { ok: false; reason: string; fatal: boolean };
 
@@ -56,6 +59,11 @@ const REPORT_STATES = new Set(["loading", "ready", "empty", "error"]);
 const EXPORT_KINDS = new Set(["png", "svg", "csv", "json"]);
 const STORAGE_OPS = new Set(["get", "put", "delete", "list"]);
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+/** An operation id, a path parameter name or a query name: plain identifiers, so nothing in them can reach the URL's structure. */
+export const OPID = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+export const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+/** A path parameter value: one segment of the characters the spec allows for ids and keys. No slash, no dot segment, no percent. */
+export const PARAM_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 /** Closed per type check of the fields; `m` has already been measured (plain, capped). Unknown fields are refused. */
 function shape(m: Record<string, unknown>): Verdict {
@@ -86,6 +94,18 @@ function shape(m: Record<string, unknown>): Verdict {
       else if (typeof m.key !== "string" || !KEY.test(m.key)) return bad("bad storage key");
       if (m.op === "put") { const n = measure(m.value); if (n < 0 || n > LIMITS.storageValueBytes) return bad("storage value too large"); } else if (m.value !== undefined) return bad("bad storage");
       if (m.shared !== undefined && typeof m.shared !== "boolean") return bad("bad storage");
+      return { ok: true, msg: m as never };
+    }
+    case "api": {
+      if (!only("id", "op", "params", "query", "body") || !isInt(m.id) || typeof m.op !== "string" || !OPID.test(m.op)) return bad("bad api call");
+      for (const [k, cap, valid] of [["params", LIMITS.apiParams, (v: unknown) => typeof v === "string" && PARAM_VALUE.test(v)], ["query", LIMITS.apiQuery, (v: unknown) => (typeof v === "string" && v.length <= 256) || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))]] as const) {
+        const o = m[k];
+        if (o === undefined) continue;
+        if (!o || typeof o !== "object" || Array.isArray(o)) return bad("bad api " + k);
+        const ks = Object.keys(o);
+        if (ks.length > cap || !ks.every((n) => PARAM_NAME.test(n) && valid((o as Record<string, unknown>)[n]))) return bad("bad api " + k);
+      }
+      if (m.body !== undefined) { const n = measure(m.body); if (n < 0 || n > LIMITS.apiBodyBytes) return bad("api body too large"); }
       return { ok: true, msg: m as never };
     }
     case "link": return only("url") && typeof m.url === "string" && m.url.length <= LIMITS.linkChars ? { ok: true, msg: m as never } : bad("bad link");
