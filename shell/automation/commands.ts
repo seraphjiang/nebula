@@ -21,9 +21,12 @@ export interface CommandSpec {
   source?: string;
   /** Return false (or a reason) to hide the command from list() on this page (for example no agent panel yet). */
   available?(): boolean | string;
+  /** G6.2: the `when` condition text the manifest declared for this command, and whether it holds now (listAll shows both; the command is unavailable while it does not). */
+  when?: string;
+  whenHolds?(): boolean;
   run(input: Record<string, unknown>, ctx: { source: Source }): unknown | Promise<unknown>;
 }
-export interface CommandInfo { id: string; description: string; input: Schema; scope: string | null; destructive: boolean; source: string; available: boolean; reason?: string; allowed: boolean }
+export interface CommandInfo { id: string; description: string; input: Schema; scope: string | null; destructive: boolean; source: string; available: boolean; reason?: string; allowed: boolean; when?: string; whenHolds?: boolean }
 export interface ConfirmRequest { id: string; description: string; input: Record<string, unknown> }
 export type ErrorCode = "unknown_command" | "invalid_input" | "automation_disabled" | "forbidden" | "confirm_required" | "unavailable" | "confirm_declined" | "rate_limited" | "failed";
 export class CommandError extends Error {
@@ -57,7 +60,7 @@ export function createCommands(policy: Policy) {
   const info = (c: CommandSpec): CommandInfo => {
     const a = c.available?.() ?? true;
     return { id: c.id, description: c.description, input: c.input, scope: c.scope ?? null, destructive: !!c.destructive, source: c.source ?? "shell",
-      available: a === true, ...(typeof a === "string" ? { reason: a } : a === false ? { reason: "not available on this page" } : policy.scopes === undefined && c.scope ? { reason: "scopes unknown" } : {}), allowed: has(c.scope) };
+      available: a === true, ...(typeof a === "string" ? { reason: a } : a === false ? { reason: "not available on this page" } : policy.scopes === undefined && c.scope ? { reason: "scopes unknown" } : {}), allowed: has(c.scope), ...(c.when !== undefined ? { when: c.when, whenHolds: c.whenHolds?.() === true } : {}) };
   };
 
   // What ran, newest last (ids and outcomes only, never inputs): lets a script or a test confirm that a click and a call share the dispatcher.

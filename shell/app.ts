@@ -4,6 +4,7 @@ import { markOwnKit } from "./kitmode";
 import { sealPreact as sealPreactInstance } from "./kit/seal";
 import { bestRoute, createHostContext, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
 import { newTimeService } from "../packages/sdk/src/time";
+import type { WhenContext } from "../packages/sdk/src/when";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
 import { alertLine, alertState, type AlertState } from "./firing";
@@ -364,14 +365,26 @@ const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => 
 };
 addEventListener("popstate", () => route());
 
-interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; adminOnly?: boolean; ext: string; icon?: string; section?: string }
+interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; adminOnly?: boolean; when?: unknown; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.pageFrame === true ? frameNav(e.id, e.manifest?.contributes?.nav) : e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id } as NavEntry); // R167-01/02: a framed page's nav is its own routes only
 
+/**
+ * G6.2: whether a `when` condition (manifest nav, topbar and commands; grammar docs/INTERFACES.md section 2f) holds now. The context is what the shell knows: the
+ * route, the selected datasource's type when its page said it, the person's roles. A condition that does not parse, is not text, or throws is false: the entry is
+ * hidden, never shown. This only hides; every call is still checked by the server, so no authorization depends on it.
+ */
+let selectedDsType: string | undefined;
+const whenContext = (): WhenContext => ({ route: currentPath(), "user.roles": [...(boot.user.roles ?? [])], ...(selectedDsType ? { "datasource.type": selectedDsType } : {}) });
+let whenMod: typeof import("./when-holds") | null = null; // the evaluator is a lazy chunk, loaded only when a manifest declares a `when`; until it is there every condition is false (hidden)
+const whenHolds = (src: unknown): boolean => (src === undefined ? true : whenMod?.holds(src, whenContext()) ?? false);
+const manifestCmdWhen = new Map<string, unknown>(); // "<extension>/<command id>" -> the `when` the manifest declared
+for (const e of boot.extensions) for (const c of ((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands ?? []) as { id?: string; when?: unknown }[]) if (c && typeof c.id === "string" && "when" in c) manifestCmdWhen.set(e.id + "/" + c.id, c.when);
 const manifestTopbar = boot.extensions.flatMap((e) => (e.manifest?.contributes?.topbar ?? []).map((t) => ({ ...t, ext: e.id })));
+if (manifestNav.some((n) => "when" in n) || manifestTopbar.some((t) => "when" in t) || manifestCmdWhen.size) void import("./when-holds").then((m) => { whenMod = m; renderNav(); renderTopbarExt(); });
 function renderTopbarExt() {
-  const items = manifestTopbar.filter((t) => { const c = registry.commands.get(t.command); return c && c.extensionId === t.ext; })
+  const items = manifestTopbar.filter((t) => { const c = registry.commands.get(t.command); return c && c.extensionId === t.ext && whenHolds((t as { when?: unknown }).when); })
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
   const key = items.map((t) => t.ext + ":" + t.id).join("|");
   if (topbarSlot.dataset.key === key) return;
@@ -388,7 +401,7 @@ function renderTopbarExt() {
 const isAdminUser = () => (boot.user.scopes ?? []).includes("admin") || (boot.user.roles ?? []).includes("admin");
 const allNav = (): NavEntry[] => {
   const seen = new Set<string>();
-  return [...manifestNav.filter((n) => !n.adminOnly || isAdminUser()).map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))]
+  return [...manifestNav.filter((n) => (!n.adminOnly || isAdminUser()) && whenHolds(n.when)).map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))]
     .filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title));
 };
@@ -524,6 +537,7 @@ async function route() {
   }
   main.textContent = "";
   renderNav();
+  renderTopbarExt(); // G6.2: a top bar button with a `when` follows the route
   const def = hit ? hit.def! : { path, extensionId: SHELL_EXT, mount: (p: MountProps) => views!.notFound(p) };
   const ext = boot.extensions.find((e) => e.id === def.extensionId);
   const host = el("div");
@@ -763,7 +777,7 @@ async function loadFramePages() {
 }
 const loadExtensions = () => Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined))]);
 let selectedDatasource: string | null = null;
-bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
+bus.on("core.datasource.selected", (v) => { const o = v as { id?: string; type?: unknown } | null, x = typeof v === "string" ? v : o?.id; selectedDatasource = x ? x.slice(0, 128) : null; selectedDsType = typeof o?.type === "string" && o.type ? o.type.slice(0, 64) : undefined; renderNav(); renderTopbarExt(); });
 views = await installViews({ bell: bellBtn, fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
@@ -813,7 +827,9 @@ function syncExtCommands() {
   const want = new Map<string, Parameters<typeof commands.register>[0]>();
   for (const c of registry.commands.values()) {
     const id = `ext.${slug(c.extensionId)}.${slug(c.id)}`;
-    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, run: async () => { await c.run(); return null; } });
+    const k = c.extensionId + "/" + c.id, w = manifestCmdWhen.get(k), has = manifestCmdWhen.has(k);
+    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, run: async () => { await c.run(); return null; },
+      ...(has ? { when: typeof w === "string" ? w : "(invalid)", whenHolds: () => whenHolds(w), available: () => (whenHolds(w) ? true : "its condition does not hold here") } : {}) }); // G6.2: hidden and refused while the condition is false
   }
   for (const a of registry.actions.values()) {
     const id = `ext.${slug(a.extensionId)}.${slug(a.id)}`;

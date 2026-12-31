@@ -1,0 +1,24 @@
+{
+  "id": "acme.when-demo",
+  "name": "When demo",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. Nav entries, a top bar button and commands with `when` conditions (G6.2); used by tests/ui/when.spec.mjs.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "shadow" },
+  "contributes": {
+    "nav": [
+      { "id": "always", "title": "When always", "route": "/when-always" },
+      { "id": "admin", "title": "When admin", "route": "/when-admin", "when": "'admin' in user.roles" },
+      { "id": "viewer", "title": "When viewer", "route": "/when-viewer", "when": "!('admin' in user.roles)" },
+      { "id": "prom", "title": "When prom", "route": "/when-prom", "when": "datasource.type == 'prometheus'" },
+      { "id": "here", "title": "When here", "route": "/when-here", "when": "route == '/when-here'" }
+    ],
+    "topbar": [{ "id": "wd", "title": "When button", "command": "when.cmd", "icon": "sparkles", "when": "route == '/when-always'" }],
+    "commands": [
+      { "id": "when.cmd", "title": "When button command" },
+      { "id": "when.shown", "title": "Shown on the always page", "when": "route == '/when-always'" },
+      { "id": "when.hidden", "title": "Never shown", "when": "route == '/nowhere'" },
+      { "id": "when.plain", "title": "Plain command" }
+    ]
+  }
+}

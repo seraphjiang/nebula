@@ -262,7 +262,7 @@ test("no HTML sinks, no storage of secrets, administrator-only navigation, the a
   const nav = man.contributes.nav[0];
   assert.equal(nav.adminOnly, true); assert.equal(nav.pageDensity, "dense"); assert.equal(nav.route, "/access");
   const shell = readFileSync(join(root, "shell/app.ts"), "utf8");
-  assert.match(shell, /manifestNav\.filter\(\(n\) => !n\.adminOnly \|\| isAdminUser\(\)\)/);
+  assert.match(shell, /manifestNav\.filter\(\(n\) => \(!n\.adminOnly \|\| isAdminUser\(\)\) && whenHolds\(n\.when\)\)/);
 });
 
 // R60-03: the order of a multi-step preset and what a failure in the middle says
