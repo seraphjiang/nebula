@@ -252,6 +252,11 @@ func (m *Manifest) validateGraphFields() error {
 	if err := m.validateDetectors(); err != nil {
 		return err
 	}
+	if !IsReservedID(m.ID) && m.Name != "" { // R170-03: the name is the extension's own claim; only the first-party set may say it is the product
+		if err := NameClaimsAuthority(m.Name); err != nil {
+			return fmt.Errorf("name: %v", err)
+		}
+	}
 	if err := m.validateFramePage(); err != nil {
 		return err
 	}
@@ -476,8 +481,25 @@ func Scan(dir string) (*Catalog, []error) {
 			continue
 		}
 		c.entries[m.ID] = &Entry{Manifest: m, Dir: p, Rev: m.Version}
-		if IsReservedID(m.ID) { // R169-02: the first-party names are the ones this server really has, not only a list written once
-			reserveFirstPartyTitles(m.Raw)
+	}
+	// R169-02, R170-02: the first-party names are the ones this server really has. They are reserved in a first pass over everything that loaded, and
+	// only then is each other extension held to them, so the result never depends on the order the directory is read in.
+	ids := make([]string, 0, len(c.entries))
+	for id, e := range c.entries {
+		ids = append(ids, id)
+		if IsReservedID(id) {
+			reserveFirstPartyTitles(e.Manifest.Raw)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		e := c.entries[id]
+		if IsReservedID(id) {
+			continue
+		}
+		if err := e.Manifest.validateFramePage(); err != nil {
+			errs = append(errs, fmt.Errorf("%s: manifest invalid: %w", e.Dir, err))
+			delete(c.entries, id)
 		}
 	}
 	return c, errs
@@ -508,6 +530,9 @@ func (c *Catalog) All() []*Entry {
 func (c *Catalog) Put(e *Entry) error {
 	if e == nil || e.Manifest == nil || e.Rev == "" || e.Dir == "" {
 		return fmt.Errorf("catalog: entry needs manifest, rev and dir")
+	}
+	if IsReservedID(e.Manifest.ID) { // a first-party extension installed from the store reserves its names too
+		reserveFirstPartyTitles(e.Manifest.Raw)
 	}
 	c.mu.Lock()
 	c.content[e.Manifest.ID+"/"+e.Rev] = e
@@ -941,7 +966,9 @@ func (m *Manifest) validateReservedPagesRoutes() error {
 		return nil
 	}
 	for i, n := range v.Contributes.Nav {
-		if first := routeFirstSegment(n.Route); first == "pages" {
+		if first := routeFirstSegment(n.Route); strings.HasPrefix(first, ":") || strings.HasPrefix(first, "*") { // R170-04: the router reads `:a` as any one segment, so `/:a/x.y` answers /pages/x.y
+			return fmt.Errorf("contributes.nav[%d].route %q: the first segment of a route is a name, not a parameter or a wildcard", i, truncate(n.Route, 60))
+		} else if first == "pages" {
 			return fmt.Errorf("contributes.nav[%d].route %q: /pages is reserved for pages that run in a sandboxed frame (web.isolation \"iframe\")", i, truncate(n.Route, 60))
 		}
 	}

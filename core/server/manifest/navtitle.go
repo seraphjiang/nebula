@@ -29,22 +29,82 @@ func ValidFrameTitle(title string) error { return validFrameText(title, MaxFrame
 const MaxFramePageName = 60
 
 // ValidFrameName holds the `name` of a framed page, which the shell shows in the third-party bar (R169-03), to the same allowlist as a title with a
-// longer limit, and refuses a name that claims to be the product or a certification: its skeleton may not contain nebula, official, verified or
-// trusted, nor equal a first-party name.
+// longer limit, and refuses a name that claims to be the product or a certification (NameClaimsAuthority) or that is a first-party name.
 func ValidFrameName(name string) error {
 	if err := validFrameText(name, MaxFramePageName); err != nil {
 		return err
 	}
-	k := titleSkeleton(name)
-	for _, w := range []string{"nebula", "official", "verified", "trusted"} {
-		if strings.Contains(k, titleSkeleton(w)) {
-			return errors.New("a name may not claim to be Nebula, official, verified or trusted")
-		}
+	if err := NameClaimsAuthority(name); err != nil {
+		return err
 	}
 	if ReservedNavTitle(name) {
 		return errors.New("a name may not be the name of a first-party page")
 	}
 	return nil
+}
+
+// authorityWords are the words by which a name says "this is the product, its staff or a checked publisher". A word matches when its skeleton equals one
+// of these, starts with "trust", or is one edit away from a word of six or more letters (Verifed, Trvsted); the whole skeleton may also contain the four
+// brand words with the spaces left out (R170-03).
+var authorityWords = []string{"nebula", "official", "verified", "certified", "trusted", "authentic", "genuine", "security", "admin", "administrator", "core", "builtin", "system", "staff", "settings"}
+
+// NameClaimsAuthority refuses a name that claims to be Nebula, official, verified, a security or admin function or built in. It is applied to the name of every
+// extension that is not first-party, because the name is shown beside the extension's own entries wherever it appears.
+func NameClaimsAuthority(name string) error {
+	whole := titleSkeleton(name)
+	for _, w := range []string{"nebula", "official", "verified", "trusted"} {
+		if strings.Contains(whole, titleSkeleton(w)) {
+			return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
+		}
+	}
+	for _, tok := range strings.FieldsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me)
+	}) {
+		k := titleSkeleton(tok)
+		if k == "" {
+			continue
+		}
+		if strings.HasPrefix(k, titleSkeleton("trust")) {
+			return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
+		}
+		for _, w := range authorityWords {
+			wk := titleSkeleton(w)
+			if k == wk || len(wk) >= 6 && editDistanceAtMostOne(k, wk) {
+				return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
+			}
+		}
+	}
+	// built-in is two tokens ("Built", "in"); the whole skeleton catches it
+	if strings.Contains(whole, titleSkeleton("builtin")) {
+		return errors.New("a name may not claim to be Nebula, official, verified, trusted, a security or admin function, or built in")
+	}
+	return nil
+}
+
+func editDistanceAtMostOne(a, b string) bool {
+	x, y := []rune(a), []rune(b)
+	if len(x) < len(y) {
+		x, y = y, x
+	}
+	if len(x)-len(y) > 1 {
+		return false
+	}
+	i, j, diff := 0, 0, 0
+	for i < len(x) && j < len(y) {
+		if x[i] == y[j] {
+			i++
+			j++
+			continue
+		}
+		if diff++; diff > 1 {
+			return false
+		}
+		if len(x) == len(y) {
+			j++
+		}
+		i++
+	}
+	return diff+(len(x)-i)+(len(y)-j) <= 1
 }
 
 func validFrameText(title string, max int) error {
@@ -94,6 +154,13 @@ func validFrameText(title string, max int) error {
 		if ascii && native {
 			return errors.New("a word does not mix 0 to 9 with native digits")
 		}
+		if native { // R170-01: native digits belong to words of their own script (an Arabic-Indic five inside a Latin word is a look-alike of o)
+			for sc := range scripts {
+				if sc == "Latin" || sc == "Cyrillic" || sc == "Greek" || sc == "Japanese" || sc == "Hangul" {
+					return errors.New("native digits go with letters of their own script only")
+				}
+			}
+		}
 		if len(scripts) > 1 {
 			for sc := range scripts {
 				if sc != "Latin" && sc != "Japanese" && sc != "Hangul" {
@@ -110,16 +177,31 @@ func validFrameText(title string, max int) error {
 		}
 		return nil
 	}
-	prevMark := false
-	for _, r := range title {
+	rs := []rune(title)
+	isAN := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me)
+	}
+	for i, r := range rs {
+		if invisibleLetter(r) {
+			return errors.New("a title may not use characters that draw nothing (fillers, joiners)")
+		}
 		switch {
 		case r == ' ' || strings.ContainsRune(framePunct, r):
+			// R170-01: a mark of punctuation between two letters or digits is how `!` becomes an i and `+` a t (Sett!ngs, Aler+ing). Only the marks that
+			// belong inside a word may sit there: ' . - & , _ , a slash next to a digit (Q4/2026) and a colon between digits (12:30).
+			if r != ' ' && i > 0 && i+1 < len(rs) && isAN(rs[i-1]) && isAN(rs[i+1]) {
+				ok := strings.ContainsRune("'.-&,_", r) ||
+					r == '/' && (unicode.IsDigit(rs[i-1]) || unicode.IsDigit(rs[i+1])) ||
+					r == ':' && unicode.IsDigit(rs[i-1]) && unicode.IsDigit(rs[i+1])
+				if !ok {
+					return fmt.Errorf("%q may not sit between two letters or digits", string(r))
+				}
+			}
 			if err := flush(); err != nil {
 				return err
 			}
-			prevMark = false
 		case unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me):
-			if len(word) == 0 && !prevMark {
+			if len(word) == 0 {
 				return errors.New("a combining mark needs a letter before it")
 			}
 			word = append(word, r)
@@ -132,9 +214,26 @@ func validFrameText(title string, max int) error {
 	return flush()
 }
 
-// commonLatin is the everyday part of the Latin script: Basic Latin, Latin-1, Extended A and B (without the click letters) and Latin Extended Additional.
+// A Latin letter is allowed when it is an ASCII letter, or an accented ASCII letter (its canonical decomposition starts with an ASCII letter, so the
+// skeleton reads it as that letter), or one of the few honest letters that do not decompose (R170-01). Everything else Latin (phonetic, small capital,
+// click, turned and barred letters) is refused as a class, not letter by letter.
+var honestLatin = map[rune]string{'ß': "ss", 'ẞ': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'ð': "d", 'þ': "p", 'ħ': "h", 'ı': "l"}
+
 func commonLatin(r rune) bool {
-	return r < 0x250 && !(r >= 0x1c0 && r <= 0x1c3) || r >= 0x1e00 && r <= 0x1eff
+	l := unicode.ToLower(r)
+	if _, ok := honestLatin[l]; ok {
+		return true
+	}
+	if r < 0x80 {
+		return true
+	}
+	d := []rune(norm.NFD.String(string(r)))
+	return len(d) > 1 && d[0] < 0x80 && unicode.IsLetter(d[0])
+}
+
+// invisibleLetter reports a code point that is a letter (or a mark) by category but draws nothing: the Hangul fillers and the other default ignorable code points.
+func invisibleLetter(r rune) bool {
+	return unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) || r == 0x115f || r == 0x1160 || r == 0x3164 || r == 0xffa0
 }
 
 // scriptGroup names the script of a letter; Han, Hiragana and Katakana are one group (they mix in Japanese words). "" for an unknown script.
@@ -158,6 +257,8 @@ var confusable = map[rune]rune{
 	'ο': 'o', 'α': 'a', 'ν': 'v', 'ρ': 'p', 'ι': 'i', 'τ': 't', 'κ': 'k', 'ε': 'e', 'η': 'n', 'υ': 'u', 'χ': 'x', 'ζ': 'z', 'β': 'b', 'γ': 'y', 'μ': 'u', 'ω': 'w',
 	'0': 'o', '1': 'l', '5': 's', '3': 'e', '4': 'a', '8': 'b', 'ı': 'i', 'ß': 's', '|': 'l', 'ǀ': 'l', 'ɩ': 'l', 'ǃ': 'l',
 	// small capitals and click letters (refused by the allowlist; folded here so the skeleton is complete by itself)
+	'ø': 'o', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'p', 'ħ': 'h', 'ǝ': 'e', 'ƫ': 't', 'ŧ': 't', 'ƀ': 'b', 'ɨ': 'l', 'ƶ': 'z', 'ɉ': 'j',
+	'2': 'z', '6': 'b', '7': 't', '9': 'g',
 	'ꜱ': 's', 'ᴇ': 'e', 'ᴛ': 't', 'ɪ': 'i', 'ɴ': 'n', 'ɢ': 'g', 'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ʜ': 'h', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ᴏ': 'o', 'ᴘ': 'p', 'ʀ': 'r', 'ᴜ': 'u', 'ᴠ': 'v', 'ᴡ': 'w', 'ʏ': 'y', 'ᴢ': 'z', 'ɑ': 'a',
 }
 
@@ -167,7 +268,7 @@ var capitalConfusable = map[rune]rune{'Η': 'h', 'Μ': 'm', 'Ν': 'n', 'Ο': 'o'
 // as the same name.
 func titleSkeleton(title string) string {
 	var b strings.Builder
-	for _, r := range norm.NFKD.String(norm.NFKC.String(title)) {
+	for _, r := range norm.NFKD.String(latinLigatures.Replace(norm.NFKC.String(title))) {
 		if c, ok := capitalConfusable[r]; ok { // a capital that looks like a Latin capital reads as that letter whatever its lower case form looks like (Greek Eta is H)
 			r = c
 		}
@@ -185,5 +286,7 @@ func titleSkeleton(title string) string {
 	// two letters that read as one (R169-01): rn is m, vv is w, cl is d
 	return skeletonPairs.Replace(b.String())
 }
+
+var latinLigatures = strings.NewReplacer("ß", "ss", "ẞ", "ss", "æ", "ae", "Æ", "ae", "œ", "oe", "Œ", "oe")
 
 var skeletonPairs = strings.NewReplacer("rn", "m", "vv", "w", "cl", "d")

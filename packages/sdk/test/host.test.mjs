@@ -63,6 +63,19 @@ test("a route with empty segments cannot dodge another extension's route", () =>
   assert.ok(registry.routes.has("/mine/x"));
 });
 
+// R170-04: a parameter route registered first cannot answer a path a literal route owns.
+test("a literal route beats a parameter route that registered first; a trailing slash is the same key", () => {
+  const { hc, registry } = mk();
+  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
+  other.ctx.ui.registerRoute({ path: "/:a/x.y", mount() {} });
+  hc.ctx.ui.registerRoute({ path: "/pages/x.y/", mount() {} });
+  assert.ok(registry.routes.has("/pages/x.y"), "trailing slash collapsed");
+  assert.equal(H.bestRoute(registry.routes.values(), "/pages/x.y").def.extensionId, "a.b");
+  assert.equal(H.bestRoute(registry.routes.values(), "/other/x.y").def.extensionId, "c.d");
+  assert.equal(H.bestRoute(registry.routes.values(), "/nothing"), null);
+  assert.throws(() => other.ctx.ui.registerRoute({ path: "/pages/x.y//", mount() {} }), /already registered by a\.b/);
+});
+
 test("events: own and core topics are free, foreign topics need the events:<topic> permission", () => {
   const { hc } = mk();
   const seen = [];

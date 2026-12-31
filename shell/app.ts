@@ -2,7 +2,7 @@
 import { native } from "./native"; // R38-01: capture the DOM APIs the shell's click-time checks use, before any extension can replace them
 import { markOwnKit } from "./kitmode";
 import { sealPreact as sealPreactInstance } from "./kit/seal";
-import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
+import { bestRoute, createHostContext, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
 import { newTimeService } from "../packages/sdk/src/time";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
@@ -506,11 +506,7 @@ const pageKind = (path: string) => { const o = ownerRoute(path); return manifest
 const pageDense = (path: string) => { const o = ownerRoute(path); return manifestNav.some((n) => n.route === o && n.pageDensity === "dense"); };
 async function route() {
   const path = currentPath();
-  let hit: { def: ReturnType<typeof registry.routes.get>; params: Record<string, string> } | null = null;
-  for (const def of registry.routes.values()) {
-    const params = matchRoute(def.path, path);
-    if (params) { hit = { def, params }; break; }
-  }
+  const hit = bestRoute(registry.routes.values(), path);
   if (!hit && (!views || !extsLoaded)) return; // not found is drawn only once the extension list is in (a cold deep link would flash it); the final route() call below renders it
   const key = hit ? hit.def!.extensionId + "|" + hit.def!.path + "|" + location.pathname + location.search : "404|" + location.pathname;
   // Same page already shown (or still mounting): nothing to do. This must come before bumping the sequence, otherwise a second
