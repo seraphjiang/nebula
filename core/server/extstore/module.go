@@ -287,7 +287,13 @@ type verifyFlight struct {
 
 func newVerifier(al *audit.Log) *verifier {
 	v := &verifier{al: al, now: time.Now}
-	v.check = func(ctx context.Context) (audit.Result, error) { return al.Check(ctx, al.Options(0)) }
+	v.check = func(ctx context.Context) (audit.Result, error) {
+		r, err := al.Check(ctx, al.Options(0))
+		if err == nil {
+			al.Observe(ctx, r) // the state word, the notice and the resolve are the same as for the scheduled check (p70a)
+		}
+		return r, err
+	}
 	return v
 }
 

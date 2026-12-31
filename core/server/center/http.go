@@ -100,7 +100,15 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return s.Signup(ctx, req)
 		},
-		"getMyCenterPublisher": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.Me(ctx) },
+		"getMyCenterPublisher": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			switch r.Query.Get("optional") {
+			case "":
+				return s.Me(ctx)
+			case "true":
+				return s.MeOrNone(ctx)
+			}
+			return nil, apierr.Validation("optional must be true", "Leave it out, or send optional=true.")
+		},
 		"setCenterPublisherStatus": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[StatusRequest](r.Body)
 			if err != nil {

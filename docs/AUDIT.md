@@ -70,3 +70,5 @@ Restoring `audit.db` and its checkpoint file without the vault they were sealed 
 `audit.verify_interval`, `audit.verify_startup_rows`, `audit.checkpoint_every`, `audit.anchor_file`, `audit.anchor_command` in docs/CONFIG.md.
 
 Several processes on one data directory (p69a): the command line (`nebula auth unlock`) writes an audit row next to a running server. Rows are written under `BEGIN IMMEDIATE`, so a second process waits (busy timeout) rather than failing. A checkpoint line is appended under an exclusive lock on the checkpoint file after re-reading its last valid line, so the MAC chain cannot fork however many writers there are. Commands that are not the server close the log with `Detach`, which writes no final checkpoint; the server's shutdown still does.
+
+Check now and the notice (p70a): a check that the verify route runs (not a cached answer) keeps its result as the state of the log and goes through the same path as the scheduled and start-up checks: a break logs, turns /healthz to degraded and raises the `audit.chain_broken` notice once per break (same key rules), and a sound result resolves it.

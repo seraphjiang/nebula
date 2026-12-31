@@ -1022,3 +1022,39 @@ func TestAuthUnlockCommandClearsALockAndAuditsIt(t *testing.T) {
 		t.Fatal("the server is not sound after the unlock row")
 	}
 }
+
+// p70a (p23-1): Check now (GET /v1/audit/verify) found a broken chain and Settings said so, but the Notices page stayed empty because only the
+// scheduled and start-up checks raised the notice. Every check that runs, from the route too, takes the same path: the state word, the log
+// line and the notice. The row is edited while the server runs, so nothing but the route's own check can find it.
+func TestAuditVerifyRouteRaisesTheBrokenNoticeOnce(t *testing.T) {
+	c := newChainSite(t)
+	if st, _ := c.noticeStates(c.root); len(st) != 0 {
+		t.Fatalf("a sound site has notices: %v", st)
+	}
+	c.cutTo(func(db *sql.DB) {
+		if _, err := db.Exec(`UPDATE audit_events SET target='forged' WHERE seq=(SELECT MAX(seq)-1 FROM audit_events)`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r := c.s.Do("GET", "/v1/audit/verify?fresh=1", "", nil, c.root...)
+	c.s.mustStatus(t, "verify", r, 200)
+	if r.JSON["state"] != "broken" {
+		t.Fatalf("the route did not find the edit: %s", r.Raw)
+	}
+	st, unread := c.noticeStates(c.root)
+	if st["audit.chain_broken"] != "open" || unread != 1 {
+		t.Fatalf("the notice was not raised by the route's check: %v unread %v", st, unread)
+	}
+	if h := c.healthz(); h != "degraded" {
+		t.Fatalf("healthz = %q after the route found a break", h)
+	}
+	// marked read, then asked again (cached answer, then the same break): no second notice, and the read one stays read
+	its := items(c.s.Do("GET", "/v1/notices", "", nil, c.root...))
+	id, _ := its[0]["id"].(string)
+	c.s.mustStatus(t, "read", c.s.Do("POST", "/v1/notices/"+id+"/read", "", nil, c.root...), 204)
+	c.s.mustStatus(t, "verify again", c.s.Do("GET", "/v1/audit/verify", "", nil, c.root...), 200)
+	st, unread = c.noticeStates(c.root)
+	if len(items(c.s.Do("GET", "/v1/notices", "", nil, c.root...))) != 1 || unread != 0 {
+		t.Fatalf("a second check raised another notice or reopened it: %v unread %v", st, unread)
+	}
+}
