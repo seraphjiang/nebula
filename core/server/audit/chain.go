@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -110,13 +111,23 @@ type Anchor struct {
 	Log      *slog.Logger
 	// Seal, when set, records every checkpoint's head in the vault (R155-01). It must not write an audit row.
 	Seal func(seq int64, hash string) error
+	// Now is the clock of lateness (tests); nil: time.Now.
+	Now func() time.Time
 
 	mu      sync.Mutex // guards last, n, stopped and the kick channel: Write and Stop never race on it
 	last    string     // MAC of the last line written
 	n       int64      // number of lines in File
+	size    int64      // the size of File when last, n were read or written (Ref reads again when it differs)
 	stopped bool
-	kick    chan struct{}
-	wg      sync.WaitGroup
+	// pending is the newest head whose checkpoint could not be written because the file lock was busy (R159-03, R160-01); lateSince is when it first
+	// had to wait (unix nanoseconds, zero when none waits).
+	pending *struct {
+		seq  int64
+		hash string
+	}
+	lateSince atomic.Int64
+	kick      chan struct{}
+	wg        sync.WaitGroup
 
 	dmu      sync.Mutex // guards the delivery cursors and the counters
 	sentFile int64
@@ -167,7 +178,7 @@ func (a *Anchor) Start() error {
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
-		t := time.NewTicker(30 * time.Second)
+		t := time.NewTicker(workerTick)
 		defer t.Stop()
 		a.deliver() // seeds a new copy
 		for {
@@ -178,7 +189,8 @@ func (a *Anchor) Start() error {
 					return
 				}
 			case <-t.C:
-				a.deliver() // retries what failed
+				a.retryPending() // a checkpoint that waited for the file lock
+				a.deliver()      // retries what failed
 			}
 		}
 	}()
@@ -199,9 +211,22 @@ func (a *Anchor) Stop() {
 }
 
 // Ref is the reference to the last checkpoint that the next audit rows carry: its line number and MAC ("" before the first).
+//
+// The file is the truth (p69b): another process (the command line next to the server) may have appended lines since this one read it. When the
+// file's size is not the size this Anchor last saw, the last valid line is read again, so a row never names an older checkpoint than rows before it
+// (or none, which reads as a downgrade).
 func (a *Anchor) Ref() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if fi, err := os.Stat(a.File); err == nil && fi.Size() != a.size {
+		if f, err := os.Open(a.File); err == nil {
+			if cps, _, _ := readCheckpointsFrom(f, a.Key); len(cps) > 0 {
+				a.last, a.n = cps[len(cps)-1].MAC, int64(len(cps))
+			}
+			f.Close()
+		}
+		a.size = fi.Size()
+	}
 	if a.n == 0 {
 		return ""
 	}
@@ -229,15 +254,113 @@ func (a *Anchor) Status() AnchorStatus {
 func (a *Anchor) Write(seq int64, hash string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.writeLocked(seq, hash, 0)
+}
+
+// ErrCheckpointLocked says the checkpoint file lock was busy: another process (the command line, a second server) holds it. The head is kept and
+// written by the next Write or by the delivery worker, whichever comes first; how long it has been waiting is LateFor (R160-01).
+var ErrCheckpointLocked = errors.New("the checkpoint file is locked by another process")
+
+// workerTick is how often the delivery worker retries what failed; a variable so a test can shorten it.
+var workerTick = 30 * time.Second
+
+// shutdownLockWait is how long the last checkpoint at shutdown waits for the file lock: nothing is waiting behind it then.
+var shutdownLockWait = 5 * time.Second
+
+func (a *Anchor) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+// LateFor is how long the newest head has been waiting for its checkpoint because the file lock was busy (zero when none waits). It reads an atomic,
+// so a health check never waits for a write.
+func (a *Anchor) LateFor() time.Duration {
+	since := a.lateSince.Load()
+	if since == 0 {
+		return 0
+	}
+	return max(a.now().Sub(time.Unix(0, since)), 0)
+}
+
+func (a *Anchor) keepPending(seq int64, hash string) {
+	if a.pending == nil || seq >= a.pending.seq {
+		a.pending = &struct {
+			seq  int64
+			hash string
+		}{seq, hash}
+	}
+}
+
+// lockFailed keeps the head and starts the clock of lateness (once per episode: an error line and the count are made when it starts).
+func (a *Anchor) lockFailed(seq int64, hash string) error {
+	a.keepPending(seq, hash)
+	if a.lateSince.CompareAndSwap(0, a.now().UnixNano()) {
+		a.dmu.Lock()
+		a.failures++
+		a.dmu.Unlock()
+		if a.Log != nil {
+			a.Log.Error("AUDIT CHECKPOINT NOT WRITTEN: the checkpoint file is locked by another process (a stopped or hung command?); the head is kept and written when the lock is free", "seq", seq, "file", a.File)
+		}
+	}
+	return ErrCheckpointLocked
+}
+
+// retryPending writes the kept head once the lock is free (called by the worker on its tick). It never waits for the lock.
+func (a *Anchor) retryPending() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pending == nil {
+		return
+	}
+	p := *a.pending
+	_ = a.writeLocked(p.seq, p.hash, 0)
+}
+
+// WriteWait is Write for the last checkpoint at shutdown: it waits up to wait for the lock.
+func (a *Anchor) WriteWait(seq int64, hash string, wait time.Duration) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.writeLocked(seq, hash, wait)
+}
+
+// writeLocked appends the checkpoint. wait is how long to wait for the file lock: 0 (the request path) tries once and keeps the head when it is busy.
+func (a *Anchor) writeLocked(seq int64, hash string, wait time.Duration) error {
+	// The file is the truth, not this process's memory: another process (the command line, a second server) may have appended since. Under an
+	// exclusive file lock the last valid line is read again, so the new line chains to it and the chain never forks (p69a).
+	f, err := os.OpenFile(a.File, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := lockExclusive(f, wait); err != nil {
+		if errors.Is(err, errLockTimeout) {
+			return a.lockFailed(seq, hash)
+		}
+		return err
+	}
+	defer unlockFile(f)
+	if cps, _, _ := readCheckpointsFrom(f, a.Key); len(cps) > 0 {
+		a.last, a.n = cps[len(cps)-1].MAC, int64(len(cps))
+	}
 	c := Checkpoint{V: 1, Seq: seq, Hash: hash, At: time.Now().UTC().Format(time.RFC3339), Prev: a.last}
 	c.MAC = c.mac(a.Key)
 	line, _ := json.Marshal(c)
 	line = append(line, '\n')
-	if err := appendFile(a.File, line); err != nil {
+	if _, err := f.Write(line); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
 		return err
 	}
 	a.last = c.MAC
 	a.n++
+	a.pending = nil // this head is newer than any that was kept
+	a.lateSince.Store(0)
+	if fi, err := f.Stat(); err == nil {
+		a.size = fi.Size()
+	}
 	if a.Seal != nil {
 		if err := a.Seal(seq, hash); err != nil {
 			a.Log.Error("the audit head could not be sealed in the vault", "err", err)
@@ -355,6 +478,15 @@ func ReadCheckpoints(path string, key []byte) ([]Checkpoint, error) {
 		return nil, err
 	}
 	defer f.Close()
+	out, _, err := readCheckpointsFrom(f, key)
+	return out, err
+}
+
+// readCheckpointsFrom is ReadCheckpoints on an open file, read from its start.
+func readCheckpointsFrom(f *os.File, key []byte) ([]Checkpoint, int, error) {
+	if _, err := f.Seek(0, 0); err != nil {
+		return nil, 0, err
+	}
 	var out []Checkpoint
 	prev := ""
 	sc := bufio.NewScanner(f)
@@ -367,12 +499,12 @@ func ReadCheckpoints(path string, key []byte) ([]Checkpoint, error) {
 		}
 		var c Checkpoint
 		if json.Unmarshal(sc.Bytes(), &c) != nil || c.V != 1 || c.Prev != prev || !hmac.Equal([]byte(c.MAC), []byte(c.mac(key))) {
-			return out, fmt.Errorf("line %d does not verify", n)
+			return out, n, fmt.Errorf("line %d does not verify", n)
 		}
 		out = append(out, c)
 		prev = c.MAC
 	}
-	return out, sc.Err()
+	return out, n, sc.Err()
 }
 
 // ---- the check ----
@@ -655,6 +787,26 @@ func (l *Log) CheckAndRecord(ctx context.Context, o CheckOptions) (Result, bool,
 	return r, broke, nil
 }
 
+// SetCheckHook sets what Observe calls after it keeps a result: the server's alarm path (log line, notice, resolve), the same for every check.
+func (l *Log) SetCheckHook(f func(ctx context.Context, r Result, becameBroken bool)) {
+	l.stMu.Lock()
+	l.onCheck = f
+	l.stMu.Unlock()
+}
+
+// Observe keeps a result that Check returned as the state of the chain and runs the check hook, so a check from the route (Check now) does what
+// the scheduled and start-up checks do: the state word, the notice to the administrators, the resolve of an old notice (p70a).
+func (l *Log) Observe(ctx context.Context, r Result) bool {
+	broke := l.SetResult(r)
+	l.stMu.Lock()
+	f := l.onCheck
+	l.stMu.Unlock()
+	if f != nil {
+		f(ctx, r, broke)
+	}
+	return broke
+}
+
 // Options is the check the server runs with its own checkpoint files (tail 0 is the whole chain).
 func (l *Log) Options(tail int64) CheckOptions {
 	o := CheckOptions{Tail: tail}
@@ -717,4 +869,32 @@ func (l *Log) Tenants(ctx context.Context) []string {
 		}
 	}
 	return out
+}
+
+// CheckpointLate says whether the newest head has waited for its checkpoint longer than after (zero turns it off). /healthz reads it.
+func (l *Log) CheckpointLate(after time.Duration) bool {
+	a := l.anchor
+	return a != nil && after > 0 && a.LateFor() > after
+}
+
+// SetLateAfter gives the threshold of CheckpointIsLate (read each time, so a configuration change takes effect).
+func (l *Log) SetLateAfter(f func() time.Duration) {
+	l.stMu.Lock()
+	l.lateAfter = f
+	l.stMu.Unlock()
+}
+
+// CheckpointIsLate is CheckpointLate with the configured threshold: the instance wide condition /healthz and the notice use.
+func (l *Log) CheckpointIsLate() bool {
+	l.stMu.Lock()
+	f := l.lateAfter
+	l.stMu.Unlock()
+	return f != nil && l.CheckpointLate(f())
+}
+
+// RetryCheckpoint writes the kept head if the checkpoint file lock is free now (the audit watch calls it on every look). It never waits.
+func (l *Log) RetryCheckpoint() {
+	if a := l.anchor; a != nil {
+		a.retryPending()
+	}
 }

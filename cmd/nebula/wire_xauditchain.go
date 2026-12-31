@@ -28,6 +28,12 @@ func init() {
 	config.Default.Register(
 		config.Key{Name: "audit.verify_interval", Type: config.Duration, Default: 24 * time.Hour, Min: ptr(int64(0)), Hot: true,
 			Description: "How often the server verifies the whole audit chain in the background (0 turns it off). The result is written as an audit event `audit.verify`; a break is logged as an error, raises a notice to the administrators and turns /healthz to degraded (no detail there). `nebula audit verify` and GET /v1/audit/verify check on demand (docs/AUDIT.md)."},
+		config.Key{Name: "audit.watch_first_look", Type: config.Duration, Default: 2 * time.Second, Min: ptr(int64(0)), Env: "NEBULA_AUDIT_WATCH_FIRST_LOOK",
+			Description: "How long after start the audit watch first looks at the state of the chain to raise or close the notices (the notification service is not ready earlier than the first moments). Later looks are every 30 seconds. The watch logs `audit watch pass` at debug level after each look, with ready=true once the notices could be written."},
+		config.Key{Name: "audit.checkpoint_late_after", Type: config.Duration, Default: 2 * time.Minute, Min: ptr(int64(0)), Hot: true, Env: "NEBULA_AUDIT_CHECKPOINT_LATE_AFTER",
+			Description: "How long the newest audit head may wait for its checkpoint because another process holds the checkpoint file lock before /healthz says degraded and the administrators get the notice audit.checkpoint_late (0 turns it off). Audit writes never wait for that lock: the head is kept and written when the lock is free."},
+		config.Key{Name: "audit.watch_every", Type: config.Duration, Default: 30 * time.Second, Min: ptr(int64(0)), Env: "NEBULA_AUDIT_WATCH_EVERY",
+			Description: "How often the audit watch looks at the state of the chain, the row key and the checkpoint lateness to raise or close the notices (and runs the scheduled check when it is due)."},
 		config.Key{Name: "audit.verify_startup_rows", Type: config.Int, Default: 5000, Env: "NEBULA_AUDIT_VERIFY_STARTUP_ROWS", Min: ptr(int64(0)),
 			Description: "How many of the last audit rows the server recomputes at start, and compares with the checkpoints (0: no check at start; the state stays unverified until the first scheduled check)."},
 		config.Key{Name: "audit.checkpoint_every", Type: config.Int, Default: 1000, Env: "NEBULA_AUDIT_CHECKPOINT_EVERY", Min: ptr(int64(0)),
@@ -62,6 +68,8 @@ func init() {
 				w.keyNotice = true
 			}
 			w.al.SetRowKeys(ring)
+			w.al.SetLateAfter(func() time.Duration { return env.Config.Duration("audit.checkpoint_late_after") })
+			w.al.SetCheckHook(func(ctx context.Context, r audit.Result, broke bool) { w.after(ctx, r, broke, "route") })
 			if ring == nil && env.Services.Secrets == nil {
 				w.log.Warn("the audit rows have no vault key to be keyed with: they guard against accident, not against someone who edits the file")
 			}
@@ -105,7 +113,7 @@ var currentAudit *audit.Log
 
 // auditChainBroken is the instance wide condition that turns /healthz to degraded: the state word only, never a detail.
 func auditChainBroken() bool {
-	return currentAudit != nil && (currentAudit.State().State == audit.StateBroken || currentAudit.RowKeyError() != nil)
+	return currentAudit != nil && (currentAudit.State().State == audit.StateBroken || currentAudit.RowKeyError() != nil || currentAudit.CheckpointIsLate())
 }
 
 // auditKeyName is the vault secret that holds the checkpoint key: 32 random bytes made once. It lives in the vault, sealed by the master key that is kept
@@ -207,10 +215,12 @@ type auditWatch struct {
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 
-	mu        sync.Mutex
-	lastFull  time.Time
-	pending   bool // a break that no notice has been sent for yet
-	keyNotice bool // the row key could not be read at start and no notice has been sent for it yet
+	mu           sync.Mutex
+	lastFull     time.Time
+	pending      bool // a break that no notice has been sent for yet
+	passes       int  // looks done by the loop (only the loop touches it)
+	lateNotified bool // the checkpoint lateness notice was raised and not yet closed
+	keyNotice    bool // the row key could not be read at start and no notice has been sent for it yet
 }
 
 // verify runs a check (tail rows, 0 for all), keeps the state, writes the audit event and raises the alarm on a break.
@@ -226,6 +236,13 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 	}
 	_ = w.al.Record(ctx, audit.Entry{Action: "audit.verify", Target: "audit", Outcome: out, Tenant: audit.SystemTenant, Actor: "system",
 		Detail: map[string]any{"trigger": trigger, "state": r.State, "rows": r.Rows, "full": r.Full, "headSeq": r.HeadSeq, "firstBadSeq": r.BadSeq, "kind": r.Kind, "checkpoints": r.Marks, "anchor": r.Anchor}})
+	w.after(ctx, r, broke, trigger)
+	return r
+}
+
+// after is what every check that ran leads to, whoever started it (schedule, start, the verify route): resolve what no longer holds, and on a
+// break log it and raise the notice once (p70a, p23-1).
+func (w *auditWatch) after(ctx context.Context, r audit.Result, broke bool, trigger string) {
 	w.resolveOpen(ctx)
 	if r.State == audit.StateBroken {
 		w.log.Error("AUDIT LOG INTEGRITY CHECK FAILED: the audit log was changed outside the server or its end was removed. Run `nebula audit verify` on the server and treat this as a security incident.",
@@ -237,7 +254,6 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 		}
 		w.notify()
 	}
-	return r
 }
 
 // resolveOpen marks the notices in the inbox resolved whose condition no longer holds (R157-03): the chain notice when the last check came back
@@ -290,26 +306,64 @@ func (w *auditWatch) notify() {
 }
 
 func (w *auditWatch) loop(ctx context.Context) {
-	t := time.NewTimer(2 * time.Second) // the first look is early: a break found at start and a notice of an earlier process are handled at once
+	t := time.NewTimer(w.cfg.Duration("audit.watch_first_look")) // the first look is early: a break found at start and a notice of an earlier process are handled at once
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			t.Reset(30 * time.Second)
+			t.Reset(max(w.cfg.Duration("audit.watch_every"), 10*time.Millisecond))
 		}
-		w.resolveOpen(ctx)
-		w.notify() // a break found at start waits here for the notification service
-		iv := w.cfg.Duration("audit.verify_interval")
+		w.pass(ctx)
+	}
+}
+
+// pass is one look of the watch: it closes and raises the notices from the state, and runs the scheduled check when it is due.
+func (w *auditWatch) pass(ctx context.Context) {
+	ready := currentNotify != nil
+	w.resolveOpen(ctx)
+	w.notify()             // a break found at start waits here for the notification service
+	w.al.RetryCheckpoint() // a head that waited for the file lock is written as soon as it is free
+	w.checkLate(ctx)
+	w.passes++
+	w.log.Debug("audit watch pass", "n", w.passes, "ready", ready) // the barrier tests wait on: the notices are settled once ready is true
+	iv := w.cfg.Duration("audit.verify_interval")
+	w.mu.Lock()
+	due := iv > 0 && time.Since(w.lastFull) >= iv
+	if due {
+		w.lastFull = time.Now()
+	}
+	w.mu.Unlock()
+	if due {
+		w.verify(ctx, 0, "schedule")
+	}
+}
+
+// checkLate raises audit.checkpoint_late once when the newest head has waited for its checkpoint longer than audit.checkpoint_late_after, and closes it
+// from the state when the head is written (R160-01). A notice that was read is not raised again for the same episode.
+func (w *auditWatch) checkLate(ctx context.Context) {
+	if currentNotify == nil {
+		return
+	}
+	late := w.al.CheckpointIsLate()
+	w.mu.Lock()
+	raise := late && !w.lateNotified
+	if late {
+		w.lateNotified = true
+	}
+	w.mu.Unlock()
+	switch {
+	case raise:
+		for _, tn := range w.al.Tenants(ctx) {
+			currentNotify.Notice(ctx, tn, "audit-late:"+tn, "audit.checkpoint_late", map[string]any{"link": "/"}, "", true)
+		}
+	case !late:
 		w.mu.Lock()
-		due := iv > 0 && time.Since(w.lastFull) >= iv
-		if due {
-			w.lastFull = time.Now()
-		}
+		w.lateNotified = false
 		w.mu.Unlock()
-		if due {
-			w.verify(ctx, 0, "schedule")
+		for _, tn := range w.al.Tenants(ctx) {
+			currentNotify.ResolveNotices(ctx, tn, "audit.checkpoint_late")
 		}
 	}
 }

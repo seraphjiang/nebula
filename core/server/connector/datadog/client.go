@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 const (
@@ -119,7 +121,9 @@ func (s *session) do(ctx context.Context, method, path string, q url.Values, bod
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, apierr.New(http.StatusBadGateway, "upstream_unreachable", "cannot reach Datadog", "Check the site and network egress.")
+			plain, class := netguard.PlainDialError(err)
+			slog.Warn("datasource transport error", "class", string(class), "detail", err.Error())
+			return nil, apierr.New(http.StatusBadGateway, "upstream_unreachable", plain, "Check the site and network egress.")
 		}
 		data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 		resp.Body.Close()

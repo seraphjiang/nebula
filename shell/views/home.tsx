@@ -1,6 +1,6 @@
 // Home: a working surface, not a menu. Greeting, quick actions, a getting-started checklist while the workspace is new, recent pages,
 // the health of data sources and extensions, and the apps. All data comes from calls the user is allowed to make; every failure degrades to a quiet line.
-import { checkAudit } from "./audit";
+import { brokenText, checkAudit } from "./audit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, Skeleton } from "@nebula/ui";
 import type { Api } from "./api";
@@ -61,7 +61,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
       setDs(r.items ?? []);
     }).catch(() => { if (!ac.signal.aborted) setDs([]); });
     if (p.isAdmin) void import("./notices").then((m) => { if (!ac.signal.aborted) setUnread(() => m.UnreadNotices); });
-    if (p.isAdmin) void checkAudit(p.api).then((r) => { if (!ac.signal.aborted && r.ok && r.audit.state === "broken") setChainBroken(r.audit.reason ?? "The audit log does not check out."); });
+    if (p.isAdmin) void checkAudit(p.api).then((r) => { if (!ac.signal.aborted && r.ok && r.audit.state === "broken") setChainBroken(brokenText(r.audit, "Treat the log as altered.")); });
     if (p.isAdmin) (async () => {
       // Follow nextCursor (up to EXT_PAGES pages); when pages are still left the counts read "N+", never a silent cut.
       const all: Ext[] = []; let cursor: string | undefined;
@@ -158,7 +158,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
         </div>
       </div>
 
-      {chainBroken && <div class="nbh-chain" role="alert" data-testid="home-chain-broken"><strong>The audit log chain is broken.</strong> {chainBroken} Treat the log as altered. <a class="nb-link" href="/settings" onClick={go("/settings")}>Open Settings, Workspace</a>.</div>}
+      {chainBroken && <div class="nbh-chain" role="alert" data-testid="home-chain-broken"><strong>The audit log chain is broken.</strong> {chainBroken} <a class="nb-link" href="/settings" onClick={go("/settings")}>Open Settings, Workspace</a>.</div>}
 
       {p.isAdmin && p.api && Unread && <Unread api={p.api} navigate={p.navigate} />}
 

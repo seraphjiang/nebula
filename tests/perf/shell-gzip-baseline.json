@@ -1,6 +1,7 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 291000,
+  "gzipBytes": 279000,
+  "_lowered_x481": "279000: X48.1 (the kit stylesheet text is no longer embedded a second time in the scripts; shell.css is the page's own sheet and the views copy from it) measured 278,886 B gzip against 291,085 before; baseline 291,200 -> 279,000",
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -80,6 +81,7 @@
   "_raised73": "285310: merge of X25.p37 (kit button colour fade) with R126-02 (p36a shared helpers) measured 285,310 B gzip, 10 B over p37a alone measured on its own base; no code added in the merge, only the two lanes together.",
   "_raised72": "285300: X25.p37 (a kit button fades its colours only on hover and focus, so a colour scheme change cannot pass through a failing contrast pair; packages/ui/src/styles.css), measured 285,297 B, 20 B over 285277; still under the 300 KB budget.",
   "_raised77": "285814: p40a measured on the merged tree is 285,814 B gzip, 7 B above the 285,807 the lane measured on its own base (the gzip of the combined bundle moves a few bytes with its neighbours, as in _raised75); no code added in the merge.",
+  "_raised92": "291200: p74a (the Notices bell returns a stop function that clears its poll and listeners on sign-out, R159-05) measured 291,088 B in the lane worktree against 291,000; still under the 307200 budget (X38.9). X48.1 trims first paint.",
   "_raised90": "291000: p63a (admin notice inbox: the Notices button and bell chunk, the Notices page, the Home notices list, tries-left and lock sentences) measured 290,793 B in the lane worktree against 288,224; still under the 307200 budget (X38.9). Trimming first paint stays a backlog item.",
   "_raised88": "288224: merging p61a (Security row, shared wait text) and p62a onto main measured 8 B higher in the main tree than in the lane worktree (288216); still far under the 307200 budget (X38.9).",
   "_raised87": "288216: X25.p22 (p61a: the held-back sentence builder and the wait on ApiError for the sign-in page, the audit Security row in Settings and the Home banner, the Trust key secret text, the Home sentence for an administrator with no alert group) measured 288,216 B gzip, baseline 286,272 -> 288,216",

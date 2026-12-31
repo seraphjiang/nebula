@@ -438,9 +438,12 @@ type User struct {
 	Groups   []string `json:"groups"`
 	Disabled bool     `json:"disabled"`
 	External bool     `json:"external"`
-	Created  int64    `json:"-"`
-	tenantID string
-	pwHash   string
+	// SignInLockedUntil is set only by the administrator's list and update answers, and only for a person that administrator may manage and whose
+	// sign-in is locked now (RFC 3339, UTC); absent otherwise (p70a).
+	SignInLockedUntil string `json:"signInLockedUntil,omitempty"`
+	Created           int64  `json:"-"`
+	tenantID          string
+	pwHash            string
 }
 
 const userCols = `id, username, pw_hash, roles, groups, disabled, ext_issuer, created_at`

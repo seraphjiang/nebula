@@ -5,6 +5,7 @@ import { Button, Dialog, Icon, Radio, Select } from "@nebula/ui";
 import { CAPS, LEVELS, accountLevel, currentLevels, describeVia, dsLabel, groupName, has, levelWarnings, lostByUnbind, mayGive, missing, planLevel, reachOf, roleWarnings, whyText, type Directory, type Actor, type Plain, type Subject } from "./model";
 import { FieldError, Warnings } from "./common";
 import { RemovePerson } from "./remove-person";
+import { UnlockPerson } from "./unlock-person";
 import type { Store } from "./store";
 
 export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go, onRemoved }: { onRemoved?: (name: string) => void; go?: (path: string) => void; x: Store; dir: Directory; actor: Actor; subject: Subject; onClose: () => void; busy: boolean }) {
@@ -132,6 +133,7 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go, onRemo
           </Dialog>
         );
       })()}
+      {subject.kind === "user" && <UnlockPerson x={x} subject={subject} self={subject.id === actor.me} />}
       {subject.kind === "user" && <RemovePerson x={x} dir={dir} actor={actor} subject={subject} busy={busy} onRemoved={(n) => { onClose(); onRemoved?.(n); }} />}
       {done && <p class="ac-ok" role="status" data-testid="panel-done" ref={doneLine}><Icon name="check" size={14} />{done}</p>}
       {subject.kind === "group" && <p class="ac-note">{groupName(subject.id, dir)} has {dir.groups.find((g) => g.id === subject.id)?.memberCount ?? 0} members. Add or remove members on the Groups tab.</p>}

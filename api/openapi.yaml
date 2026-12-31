@@ -590,7 +590,7 @@ paths:
       tags: [store]
       summary: Check the integrity of the audit log (admin). Answers whether the hash chain and the checkpoints still agree, in plain words.
       description: |
-        Recomputes the whole hash chain and compares it with the checkpoints (docs/AUDIT.md). A check reads every row, so the server runs at most one at a time and at most one every 30 seconds for the whole instance; callers who arrive meanwhile share it or get the last result, never a 429. The answer says `cached: true` when it is the result of an earlier check and `checkedAt` says when that was. Without `fresh` a result up to 5 minutes old is answered; `fresh=1` asks for a new check, which it gets only when the last one is older than 30 seconds (so no workspace can force more than one check per 30 seconds), otherwise it is answered from the cache. The answer is for your workspace: it says whether the log is sound and, when it is not, what kind of break it is; the row number and the row's own words are given only when the first bad row is one of your workspace's (another workspace's is `elsewhere: true`). Counts of rows, hashes and the head of the log are not given (they would show other workspaces' activity); `nebula audit verify` on the server prints them. This route only reads: it does not raise the alarm or the notice a scheduled check raises.
+        Recomputes the whole hash chain and compares it with the checkpoints (docs/AUDIT.md). A check reads every row, so the server runs at most one at a time and at most one every 30 seconds for the whole instance; callers who arrive meanwhile share it or get the last result, never a 429. The answer says `cached: true` when it is the result of an earlier check and `checkedAt` says when that was. Without `fresh` a result up to 5 minutes old is answered; `fresh=1` asks for a new check, which it gets only when the last one is older than 30 seconds (so no workspace can force more than one check per 30 seconds), otherwise it is answered from the cache. The answer is for your workspace: it says whether the log is sound and, when it is not, what kind of break it is; the row number and the row's own words are given only when the first bad row is one of your workspace's (another workspace's is `elsewhere: true`). Counts of rows, hashes and the head of the log are not given (they would show other workspaces' activity); `nebula audit verify` on the server prints them. A check this route runs keeps its result as the state of the log and raises the notice (or resolves it) like a scheduled check (p70a); a cached answer raises nothing new.
       parameters:
         - { name: fresh, in: query, schema: { type: string, enum: ["1", "true"] }, description: "Ask for a new check (see above). Never an error: when it is too soon the cached result is answered." }
       responses:
@@ -842,8 +842,11 @@ paths:
       x-nebula-session-only: true
       tags: [center]
       summary: "The caller's own publisher account, keys and namespaces (session only)"
+      description: "A caller who has no publisher account gets 404. With `optional=true` that is answered as a fact instead: 200 with `{ registered: false }` (an administrator who only reviews has no account, and a 404 is logged by the browser as an error)."
+      parameters:
+        - { name: optional, in: query, schema: { type: string, enum: ["true"] }, description: "Answer 200 `{ registered: false }` instead of 404 when the caller has no publisher account." }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        "200": { description: OK, content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/CenterPublisher" }, { $ref: "#/components/schemas/CenterNoPublisher" } ] } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/center/publishers/{id}/status:
     post:
@@ -1408,7 +1411,7 @@ paths:
       x-nebula-scope: admin
       x-nebula-session-only: true
       tags: [auth]
-      summary: Change roles, disable, reset the password or unlock a user (admin)
+      summary: Change roles, disable or reset the password of a user (admin; clearing a lock is POST .../unlock)
       parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
@@ -3949,6 +3952,12 @@ components:
         createdAt: { type: string, format: date-time }
         keys: { type: array, items: { $ref: "#/components/schemas/CenterPublisherKey" } }
         namespaces: { type: array, items: { $ref: "#/components/schemas/CenterNamespace" } }
+    CenterNoPublisher:
+      type: object
+      required: [registered]
+      additionalProperties: false
+      properties:
+        registered: { type: boolean, enum: [false] }
     CenterStatusRequest:
       type: object
       required: [status, reason]
@@ -5064,7 +5073,7 @@ components:
       additionalProperties: false
       properties:
         id: { type: string, pattern: "^ni_[a-z2-7]{26}$" }
-        kind: { type: string, enum: [audit.chain_broken, audit.row_key_unreadable, store.source_unreachable, store.version_blocked, notify.channel_no_recipients] }
+        kind: { type: string, enum: [audit.chain_broken, audit.row_key_unreadable, audit.checkpoint_late, store.source_unreachable, store.version_blocked, notify.channel_no_recipients] }
         title: { type: string }
         text: { type: string, description: The template's text with its checked variables. No address, reason or person name. }
         link: { type: string, description: An own path in the shell that shows the details to people who may see them, e.g. /store. }
@@ -5236,6 +5245,7 @@ components:
         groups: { type: array, items: { type: string } }
         disabled: { type: boolean }
         external: { type: boolean }
+        signInLockedUntil: { type: string, format: date-time, description: "Present only in the administrator's list and update answers, only for a person that administrator may manage, and only while the sign-in lock has not expired (UTC). Absent otherwise; clear it with POST /v1/auth/users/{id}/unlock." }
     UserCreate:
       type: object
       required: [username, password]
@@ -5249,7 +5259,7 @@ components:
         roles: { type: array, items: { type: string } }
         disabled: { type: boolean }
         password: { type: string, writeOnly: true }
-        unlock: { type: boolean }
+        unlock: { type: boolean, deprecated: true, description: "Refused with 400 `validation_failed`: clearing a lock needs the administrator's own password and an audit row, so it is `POST /v1/auth/users/{id}/unlock` (R158-03)." }
     UserDelete:
       type: object
       required: [password]

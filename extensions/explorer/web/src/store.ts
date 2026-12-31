@@ -46,7 +46,7 @@ const PREFS_KEY = "explorer.prefs";
 interface Prefs { ds?: string; view?: "events" | "table"; columns?: Record<string, string[]>; sources?: Record<string, string>; recent?: string[]; bannerSeen?: boolean; histOpen?: boolean }
 const DAY = 864e5;
 /** A datasource that cannot be reached, as opposed to a query it refused. */
-const downError = (e: { code?: string; message?: string }) => /^(datasource_unreachable|upstream_unreachable|upstream_timeout|http_50[34])$/.test(e.code ?? "") || /unreachable|connection refused|timed? ?out|no route to host/i.test(e.message ?? "");
+const downError = (e: { code?: string; message?: string }) => /^(datasource_unreachable|upstream_unreachable|upstream_timeout|http_50[34])$/.test(e.code ?? "") || /unreachable|connection refused|connection was refused|timed? ?out|did not answer in time|no route to host|name could not be found|secure connection could not be set up|connection failed/i.test(e.message ?? "");
 
 export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean; prefsDelayMs?: number } = {}) {
   let s: State = { ...initial };

@@ -110,7 +110,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/center/invites` | createCenterInvite | admin | explicit | no | admin | single use code shown once, only its hash is stored; bound to a user and an end date; audited |
 | GET `/v1/center/publishers` | listCenterPublishers | admin | explicit | no | admin | keys, namespaces and contact addresses (private); audited reads are not needed |
 | POST `/v1/center/publishers` | createCenterPublisher | read | explicit | no | self | needs a valid invite for this person (unknown, used, expired and foreign invites read the same); one account per person; a key is registered for one publisher only; audited |
-| GET `/v1/center/publishers/me` | getMyCenterPublisher | read | explicit | no | self | the caller's own account only |
+| GET `/v1/center/publishers/me` | getMyCenterPublisher | read | explicit | no | self | the caller's own account only; ?optional=true answers 200 {registered:false} instead of 404 when there is none (p70a) |
 | POST `/v1/center/publishers/{id}/status` | setCenterPublisherStatus | admin | explicit | no | admin | reason required; suspended stops submissions and publishing; audited |
 | POST `/v1/center/publishers/me/keys` | addCenterPublisherKey | read | explicit | no | self | own account only; at most 8 keys; a suspended publisher cannot; audited |
 | DELETE `/v1/center/publishers/me/keys/{keyId}` | retireCenterPublisherKey | read | explicit | no | self | own keys only; the last active key stays; the key keeps verifying what it signed; audited |
@@ -151,7 +151,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/auth/group-mappings` | listGroupMappings | admin | explicit | no | admin |  |
 | PUT `/v1/auth/group-mappings` | putGroupMapping | admin | explicit | no | admin |  |
 | DELETE `/v1/auth/group-mappings` | deleteGroupMapping | admin | explicit | no | admin |  |
-| GET `/v1/auth/users` | listUsers | admin | explicit | no | admin |  |
+| GET `/v1/auth/users` | listUsers | admin | explicit | no | admin | signInLockedUntil is set only for a person the administrator may manage (the unlock hold rule), of the administrator's own workspace, while the lock has not expired (p70a) |
 | POST `/v1/auth/users` | createUser | admin | explicit | no | admin |  |
 | PATCH `/v1/auth/users/{id}` | updateUser | admin | explicit | no | admin |  |
 | DELETE `/v1/auth/users/{id}` | deleteUser | admin | explicit | no | admin | session only, the administrator's own password again (step-up), cannot remove yourself or the last administrator, must hold what the person holds, audited before anything is erased, another tenant answers 404 (R143-02); ?dryRun=true runs every one of these checks and answers 200 with counts, changing nothing (R150-01) |

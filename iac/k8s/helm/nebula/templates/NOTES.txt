@@ -1,0 +1,12 @@
+Nebula {{ .Values.image.tag | default .Chart.AppVersion }} is installed as release {{ .Release.Name }}.
+
+First start: the server prints a one-time setup token. Read it and create the first administrator:
+  kubectl --namespace {{ .Release.Namespace }} logs {{ include "nebula.fullname" . }}-0 | grep -A3 -i setup
+  (POST /auth/setup with that token, a user name and a password; see docs/GETTING-STARTED.md)
+
+Update: change image.tag (or upgrade the chart) and run the same `helm upgrade --install` command.
+Data: one replica on one volume ({{ .Values.persistence.size }}). It is kept when you uninstall; delete the claim yourself to erase it.
+{{- if not .Values.backup.volumeSnapshot.enabled }}
+
+No snapshot is taken before an upgrade (backup.volumeSnapshot.enabled is false). Take one yourself first if your cluster supports it.
+{{- end }}

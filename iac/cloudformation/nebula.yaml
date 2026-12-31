@@ -1,0 +1,400 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Nebula on one EC2 instance behind an HTTPS load balancer, with the data on a separate encrypted EBS volume that survives updates.
+  One instance, never two: Nebula keeps its state in SQLite files in one data directory. Update = change NebulaVersion (a change set,
+  a few minutes of downtime). Read docs/IAC.md before the first deploy. Validated offline with cfn-lint only; never deployed by the authors.
+
+# Updating: aws cloudformation deploy with a new NebulaVersion (iac/cloudformation/launch.sh does it, after an EBS snapshot).
+# Rolling back: re-deploy the previous NebulaVersion. That works only when the new version applied no schema change (migrations are
+# append-only and forward only); otherwise restore the pre-update snapshot into a new volume (docs/IAC.md, "Roll back").
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Version }
+        Parameters: [NebulaVersion, ImageRepository, ImageDigest]
+      - Label: { default: Network }
+        Parameters: [VpcId, PublicSubnetIds, InstanceSubnetId, AvailabilityZone, AlbScheme, AllowedCidr, HttpsEgressCidr, CertificateArn, PublicUrl]
+      - Label: { default: Compute and data }
+        Parameters: [InstanceType, Architecture, DataVolumeSizeGiB, VolumeKmsKeyArn, RestoreFromSnapshotId, BackupRetentionDays, LogRetentionDays]
+      - Label: { default: Sign-in (optional single sign-on) }
+        Parameters: [OidcIssuer, OidcClientId, OidcClientSecretArn]
+
+Parameters:
+  NebulaVersion:
+    Type: String
+    AllowedPattern: "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$"
+    Description: Nebula release to run (the image tag). Change it to update.
+  ImageRepository:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-zA-Z0-9./_:-]*$"
+    Description: Image repository without a tag, for example registry.example.com/nebula (a private registry you push the release image to).
+  ImageDigest:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(sha256:[a-f0-9]{64})?$"
+    Description: Optional. When set the image is pinned by digest (repository@digest) and NebulaVersion is only a label.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  PublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: At least two subnets for the load balancer (public ones for internet-facing, private ones for internal).
+  InstanceSubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Private subnet for the instance. It needs egress over HTTPS (NAT gateway or VPC endpoints) for packages, the image and your data sources.
+  AvailabilityZone:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Description: The zone of InstanceSubnetId. The data volume lives in one zone, so the instance must too.
+  AlbScheme:
+    Type: String
+    Default: internal
+    AllowedValues: [internal, internet-facing]
+  AllowedCidr:
+    Type: String
+    AllowedPattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
+    Description: Who may reach the load balancer on 443. No default on purpose; say 0.0.0.0/0 only if you mean it.
+  HttpsEgressCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    AllowedPattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
+    Description: Where the instance may open HTTPS connections (packages, image registry, OIDC, your data sources). Narrow it with a firewall or endpoints if you can.
+  CertificateArn:
+    Type: String
+    Description: ACM certificate for the HTTPS listener (TLS ends at the load balancer).
+  PublicUrl:
+    Type: String
+    AllowedPattern: "^https://[a-z0-9.-]+(:[0-9]+)?$"
+    Description: The public address people use, for example https://nebula.example.com (no trailing slash). Cookies and OIDC use it.
+  InstanceType:
+    Type: String
+    Default: t3.small
+  Architecture:
+    Type: String
+    Default: x86_64
+    AllowedValues: [x86_64, arm64]
+    Description: Must match the image you pushed and InstanceType (t4g is arm64).
+  DataVolumeSizeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 8
+  VolumeKmsKeyArn:
+    Type: String
+    Default: ""
+    Description: Optional customer managed key for the data volume. Empty uses the AWS managed EBS key. The volume is always encrypted.
+  RestoreFromSnapshotId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(snap-[0-9a-f]{8,17})?$"
+    Description: Optional. Creates the data volume from this snapshot (a roll back after a schema change). Replaces the volume; the old one is snapshotted first. Clear it again afterwards.
+  BackupRetentionDays:
+    Type: Number
+    Default: 14
+    MinValue: 1
+    MaxValue: 365
+    Description: Daily snapshots of the data volume are kept this many days.
+  LogRetentionDays:
+    Type: Number
+    Default: 90
+    AllowedValues: [30, 60, 90, 120, 150, 180, 365, 400, 545, 731]
+  OidcIssuer:
+    Type: String
+    Default: ""
+    Description: Optional. Issuer URL of your identity provider. Empty means local accounts only.
+  OidcClientId:
+    Type: String
+    Default: ""
+  OidcClientSecretArn:
+    Type: String
+    Default: ""
+    Description: Optional ARN of a Secrets Manager secret (plain string) with the OIDC client secret. Never put the secret in a parameter.
+
+Conditions:
+  HasDigest: !Not [!Equals [!Ref ImageDigest, ""]]
+  HasVolumeKey: !Not [!Equals [!Ref VolumeKmsKeyArn, ""]]
+  HasRestore: !Not [!Equals [!Ref RestoreFromSnapshotId, ""]]
+  HasOidcSecret: !Not [!Equals [!Ref OidcClientSecretArn, ""]]
+
+Resources:
+  # The data. Kept when the stack or the volume resource is deleted or replaced: a snapshot is taken first (DeletionPolicy Snapshot).
+  DataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !Ref AvailabilityZone
+      Size: !Ref DataVolumeSizeGiB
+      SnapshotId: !If [HasRestore, !Ref RestoreFromSnapshotId, !Ref "AWS::NoValue"]
+      VolumeType: gp3
+      Encrypted: true
+      KmsKeyId: !If [HasVolumeKey, !Ref VolumeKmsKeyArn, !Ref "AWS::NoValue"]
+      Tags:
+        - { Key: Name, Value: !Sub "${AWS::StackName}-data" }
+        - { Key: nebula-backup, Value: !Ref "AWS::StackName" }
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  AlbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Nebula load balancer, HTTPS from AllowedCidr only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref AllowedCidr, Description: HTTPS }]
+
+  InstanceSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Nebula instance, port 8210 from the load balancer only, no SSH (use Session Manager), HTTPS egress
+      VpcId: !Ref VpcId
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 8210, ToPort: 8210, SourceSecurityGroupId: !Ref AlbSg, Description: From the load balancer }]
+      SecurityGroupEgress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref HttpsEgressCidr, Description: HTTPS out }]
+
+  AlbToInstance:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref AlbSg
+      IpProtocol: tcp
+      FromPort: 8210
+      ToPort: 8210
+      DestinationSecurityGroupId: !Ref InstanceSg
+
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Scheme: !Ref AlbScheme
+      Subnets: !Ref PublicSubnetIds
+      SecurityGroups: [!Ref AlbSg]
+      LoadBalancerAttributes:
+        - { Key: routing.http.drop_invalid_header_fields.enabled, Value: "true" }
+        - { Key: routing.http.desync_mitigation_mode, Value: strictest }
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      Protocol: HTTP
+      Port: 8210
+      TargetType: instance
+      HealthCheckPath: /healthz
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: "20" }]
+
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates: [{ CertificateArn: !Ref CertificateArn }]
+      DefaultActions: [{ Type: forward, TargetGroupArn: !Ref TargetGroup }]
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: !Sub "ec2.${AWS::URLSuffix}" }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: nebula-host
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Describe calls cannot be limited to a resource.
+              - { Sid: FindVolume, Effect: Allow, Action: "ec2:DescribeVolumes", Resource: "*" }
+              - { Sid: AttachOwnVolume, Effect: Allow, Action: "ec2:AttachVolume", Resource: [!Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/${DataVolume}", !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"] }
+              - { Sid: Logs, Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !Sub "${LogGroup.Arn}:*" }
+              - !If
+                - HasVolumeKey
+                - { Sid: VolumeKey, Effect: Allow, Action: ["kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKeyWithoutPlaintext"], Resource: !Ref VolumeKmsKeyArn }
+                - !Ref "AWS::NoValue"
+              - !If
+                - HasOidcSecret
+                - { Sid: OidcSecret, Effect: Allow, Action: "secretsmanager:GetSecretValue", Resource: !Ref OidcClientSecretArn }
+                - !Ref "AWS::NoValue"
+              - { Sid: EcrLogin, Effect: Allow, Action: "ecr:GetAuthorizationToken", Resource: "*" }
+              - { Sid: EcrPull, Effect: Allow, Action: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"], Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/*" }
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Sub "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-${Architecture}}}"
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: { Arn: !GetAtt InstanceProfile.Arn }
+        SecurityGroupIds: [!Ref InstanceSg]
+        # IMDSv2 only, one hop: containers on the instance cannot reach the metadata service (an SSRF in a connector cannot steal the role).
+        MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1, HttpEndpoint: enabled }
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: { VolumeSize: 12, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+        TagSpecifications:
+          - { ResourceType: instance, Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}" }] }
+        UserData:
+          Fn::Base64: !Join
+            - ""
+            - - !Sub
+                - |
+                  #!/bin/bash
+                  mkdir -p /etc/nebula && (umask 077; cat > /etc/nebula/boot.env) <<'ENVFILE'
+                  AWS_REGION=${AWS::Region}
+                  VOLUME_ID=${DataVolume}
+                  LOG_GROUP=${LogGroup}
+                  PUBLIC_URL=${PublicUrl}
+                  NEBULA_IMAGE=${Image}
+                  OIDC_ISSUER=${OidcIssuer}
+                  OIDC_CLIENT_ID=${OidcClientId}
+                  OIDC_SECRET_ARN=${OidcClientSecretArn}
+                  ENVFILE
+                - Image: !If [HasDigest, !Sub "${ImageRepository}@${ImageDigest}", !Sub "${ImageRepository}:${NebulaVersion}"]
+              # ---- begin iac/common/boot.sh (a test keeps this block equal to the file) ----
+              - |
+                #!/bin/bash
+                # Nebula host bootstrap, shared by the CloudFormation, Terraform and CDK projects (iac/common/boot.sh is the source; `make -C iac sync`
+                # copies it, and a test fails when a copy differs). The caller writes /etc/nebula/boot.env first (see the project's user data).
+                #
+                # What it does, in order: install Docker, attach the encrypted data volume (waiting for the previous instance to let go of it), mount it,
+                # fetch the optional OIDC client secret into a 0600 file, and run Nebula as a systemd service with a hardened `docker run`.
+                # Update model: a new instance does this again against the SAME volume. One instance at a time may hold the volume, and Nebula's SQLite
+                # files must never be opened by two servers, so the old instance is stopped before the new one starts (min healthy 0%).
+                set -euo pipefail
+                exec > >(tee -a /var/log/nebula-boot.log) 2>&1
+                . /etc/nebula/boot.env
+
+                dnf install -y docker
+                systemctl enable --now docker
+
+                # IMDSv2 only (the launch template requires tokens and a hop limit of 1, so containers cannot reach the metadata service).
+                imds() { curl -sS -H "X-aws-ec2-metadata-token: $(curl -sS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" "http://169.254.169.254/latest/meta-data/$1"; }
+                INSTANCE_ID="$(imds instance-id)"
+                export AWS_DEFAULT_REGION="$AWS_REGION"
+
+                # The volume is detached when the previous instance is terminated; wait up to 15 minutes for it.
+                for i in $(seq 1 90); do
+                  state="$(aws ec2 describe-volumes --volume-ids "$VOLUME_ID" --query 'Volumes[0].State' --output text)"
+                  if [ "$state" = available ]; then
+                    aws ec2 attach-volume --volume-id "$VOLUME_ID" --instance-id "$INSTANCE_ID" --device /dev/sdf && break
+                  elif [ "$state" = in-use ]; then
+                    holder="$(aws ec2 describe-volumes --volume-ids "$VOLUME_ID" --query 'Volumes[0].Attachments[0].InstanceId' --output text)"
+                    [ "$holder" = "$INSTANCE_ID" ] && break
+                  fi
+                  sleep 10
+                done
+                DEV="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${VOLUME_ID//-/}"
+                for i in $(seq 1 60); do [ -b "$DEV" ] && break; sleep 5; done
+                [ -b "$DEV" ] || { echo "the data volume did not appear" >&2; exit 1; }
+
+                blkid "$DEV" >/dev/null 2>&1 || mkfs.ext4 -q -L nebula-data "$DEV"
+                mkdir -p /var/lib/nebula
+                grep -q ' /var/lib/nebula ' /proc/mounts || mount -o noatime,nodev,nosuid "$DEV" /var/lib/nebula
+                chown 65532:65532 /var/lib/nebula
+                chmod 700 /var/lib/nebula
+
+                mkdir -p /run/nebula-secrets && chmod 700 /run/nebula-secrets
+                OIDC_ARGS=""
+                if [ -n "${OIDC_ISSUER:-}" ]; then
+                  OIDC_ARGS="--oidc-issuer $OIDC_ISSUER --oidc-client-id $OIDC_CLIENT_ID --oidc-redirect-url ${PUBLIC_URL}/auth/oidc/callback"
+                  if [ -n "${OIDC_SECRET_ARN:-}" ]; then
+                    umask 077
+                    aws secretsmanager get-secret-value --secret-id "$OIDC_SECRET_ARN" --query SecretString --output text > /run/nebula-secrets/oidc
+                    chown 65532:65532 /run/nebula-secrets /run/nebula-secrets/oidc
+                    OIDC_ARGS="$OIDC_ARGS --oidc-client-secret-file /secrets/oidc"
+                  fi
+                fi
+
+                case "$NEBULA_IMAGE" in
+                  *.dkr.ecr.*) aws ecr get-login-password | docker login --username AWS --password-stdin "${NEBULA_IMAGE%%/*}" ;;
+                esac
+                docker pull "$NEBULA_IMAGE"
+
+                cat > /etc/systemd/system/nebula.service <<UNIT
+                [Unit]
+                Description=Nebula
+                After=docker.service
+                Requires=docker.service
+                RequiresMountsFor=/var/lib/nebula
+
+                [Service]
+                Restart=always
+                RestartSec=5
+                ExecStartPre=-/usr/bin/docker rm -f nebula
+                ExecStart=/usr/bin/docker run --rm --name nebula --user 65532:65532 --read-only --cap-drop ALL \\
+                  --security-opt no-new-privileges --pids-limit 512 --tmpfs /tmp:rw,noexec,nosuid,size=64m \\
+                  --log-driver awslogs --log-opt awslogs-region=$AWS_REGION --log-opt awslogs-group=$LOG_GROUP --log-opt awslogs-stream=$INSTANCE_ID \\
+                  -v /var/lib/nebula:/data -v /run/nebula-secrets:/secrets:ro -p 8210:8210 -e NEBULA_ADDR=0.0.0.0:8210 \\
+                  $NEBULA_IMAGE serve --auth --auth-trusted-origins $PUBLIC_URL $OIDC_ARGS
+                ExecStop=/usr/bin/docker stop -t 30 nebula
+
+                [Install]
+                WantedBy=multi-user.target
+                UNIT
+                systemctl daemon-reload
+                systemctl enable --now nebula
+              # ---- end iac/common/boot.sh ----
+  # One instance, replaced one at a time, old one first (the volume attaches to one instance). A change to NebulaVersion changes the launch
+  # template, which rolls the instance. Downtime: the old instance stops, the new one boots, attaches the volume and passes the health check.
+  Asg:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: Listener
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: 0
+        MaxBatchSize: 1
+        PauseTime: PT10M
+    Properties:
+      MinSize: "1"
+      MaxSize: "1"
+      DesiredCapacity: "1"
+      VPCZoneIdentifier: [!Ref InstanceSubnetId]
+      TargetGroupARNs: [!Ref TargetGroup]
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 900
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      Tags:
+        - { Key: Name, Value: !Sub "${AWS::StackName}", PropagateAtLaunch: true }
+
+  DlmRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: !Sub "dlm.${AWS::URLSuffix}" }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: snapshots
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["ec2:CreateSnapshot", "ec2:CreateSnapshots", "ec2:DeleteSnapshot", "ec2:DescribeVolumes", "ec2:DescribeSnapshots"], Resource: "*" }
+              - { Effect: Allow, Action: "ec2:CreateTags", Resource: !Sub "arn:${AWS::Partition}:ec2:*::snapshot/*" }
+
+  DailySnapshots:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: !Sub "Daily snapshots of the Nebula data volume of ${AWS::StackName}"
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt DlmRole.Arn
+      PolicyDetails:
+        ResourceTypes: [VOLUME]
+        TargetTags: [{ Key: nebula-backup, Value: !Ref "AWS::StackName" }]
+        Schedules:
+          - Name: daily
+            CopyTags: true
+            CreateRule: { Interval: 24, IntervalUnit: HOURS, Times: ["03:00"] }
+            RetainRule: { Count: !Ref BackupRetentionDays }
+
+Outputs:
+  LoadBalancerDnsName: { Value: !GetAtt Alb.DNSName, Description: Point your DNS name (PublicUrl) at this }
+  DataVolumeId: { Value: !Ref DataVolume, Description: Snapshot this before an update (launch.sh does) }
+  LogGroupName: { Value: !Ref LogGroup, Description: The one-time setup token of a first start is printed here }
+  RunningVersion: { Value: !Ref NebulaVersion }

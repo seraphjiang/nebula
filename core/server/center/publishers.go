@@ -260,6 +260,23 @@ func (s *Service) Me(ctx context.Context) (*Publisher, error) {
 	return s.loadPublisher(ctx, p.TenantID, pub.ID, true)
 }
 
+// MeOrNone is Me for a caller who may not be a publisher: that is answered as a fact ({"registered": false}), not as a 404 the browser logs
+// as an error on every visit of an administrator who only reviews (p70a, p23-5). Everything else, including a center that is off, is as for Me.
+func (s *Service) MeOrNone(ctx context.Context) (any, error) {
+	p, err := s.person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM publishers WHERE tenant=? AND user_id=?`, p.TenantID, p.UserID).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return map[string]any{"registered": false}, nil
+	}
+	return s.Me(ctx)
+}
+
 // ListPublishers is the administrator's list.
 func (s *Service) ListPublishers(ctx context.Context) ([]Publisher, error) {
 	p, err := s.admin(ctx)

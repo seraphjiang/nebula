@@ -60,6 +60,9 @@ func (a auditLogAuditor) entry(ctx context.Context, e datasource.AuditEvent) (au
 	default:
 		out = "failed"
 	}
+	if e.Identity != "" {
+		d["awsIdentity"] = e.Identity // the role the server lent to this datasource (connectors.aws_environment_identity)
+	}
 	en := audit.Entry{Target: e.DatasourceID, Outcome: out, Detail: d}
 	switch e.Action {
 	case "create", "update", "delete":

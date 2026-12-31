@@ -2,6 +2,7 @@ package opensearch
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,7 +19,23 @@ func (s *session) runIndices(ctx context.Context, q query, maxRows int) ([]conne
 	}
 	var raw []map[string]string
 	params := url.Values{"format": {"json"}, "bytes": {"b"}, "h": {"index,health,status,pri,rep,docs.count,store.size"}}
-	if err := s.call(ctx, http.MethodGet, "/_cat/indices/"+pattern, params, nil, &raw); err != nil {
+	var warn []string
+	err := s.call(ctx, http.MethodGet, "/_cat/indices/"+pattern, params, nil, &raw)
+	if err != nil && s.aoss() && unsupportedHere(err) {
+		// a collection may not take the column and unit options: ask for its own default columns
+		err = s.call(ctx, http.MethodGet, "/_cat/indices/"+pattern, url.Values{"format": {"json"}}, nil, &raw)
+	}
+	if err != nil && s.aoss() && unsupportedHere(err) {
+		// and may not offer _cat/indices at all: list the names from the mappings, without sizes or counts
+		names, merr := s.indexNamesFromMapping(ctx, pattern)
+		if merr != nil {
+			return nil, err
+		}
+		raw = names
+		warn = []string{"this collection does not offer _cat/indices: the list is built from _mapping and has no health, shard, document or size columns"}
+		err = nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	sort.Slice(raw, func(i, j int) bool { return raw[i]["index"] < raw[j]["index"] })
@@ -51,7 +68,7 @@ func (s *session) runIndices(ctx context.Context, q query, maxRows int) ([]conne
 			f.Values[i] = []any{}
 		}
 	}
-	f.Meta = connector.Meta{ExecutedQuery: "GET /_cat/indices/" + pattern, Truncated: truncated}
+	f.Meta = connector.Meta{ExecutedQuery: "GET /_cat/indices/" + pattern, Truncated: truncated, Warnings: warn}
 	return []connector.Frame{f}, nil
 }
 
@@ -108,4 +125,17 @@ func (s *session) runMapping(ctx context.Context, q query, maxRows int) ([]conne
 		Fields: []connector.Field{{Name: "index", Type: connector.TypeString}, {Name: "field", Type: connector.TypeString}, {Name: "type", Type: connector.TypeString}},
 		Values: [][]any{idx, field, typ},
 		Meta:   connector.Meta{ExecutedQuery: "GET /" + q.Index + "/_mapping", Truncated: truncated}}}, nil
+}
+
+// indexNamesFromMapping lists the index names a pattern matches from GET /<pattern>/_mapping (the one discovery call a collection always offers).
+func (s *session) indexNamesFromMapping(ctx context.Context, pattern string) ([]map[string]string, error) {
+	var resp map[string]json.RawMessage
+	if err := s.call(ctx, http.MethodGet, "/"+pattern+"/_mapping", nil, nil, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]map[string]string, 0, len(resp))
+	for n := range resp {
+		out = append(out, map[string]string{"index": n})
+	}
+	return out, nil
 }

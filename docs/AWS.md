@@ -6,7 +6,7 @@ Status: design plus a sketch. Read the "What exists today" table first, because 
 
 | Piece | State |
 |---|---|
-| Single static binary, distroless image, `nebula healthcheck` | Built and tested (see `Dockerfile`, `Makefile`) |
+| Single static binary, distroless image, `nebula healthcheck` | Built and tested (see `Dockerfile`, `Makefile`). Two image targets: `core` (the platform alone, default) and `allinone` (with every shipped extension, no network needed at start); see `docs/RELEASING.md` |
 | ALB OIDC integration (`--proxy-secret-file` + `--alb-signer`, signed `x-amzn-oidc-data` check) | Built (see `docs/HOSTING.md`) |
 | Tenant from `tenant.PrincipalFrom(ctx)`, tenant-scoped store calls | Built. In memory or SQLite only |
 | Proxy auth maps every user to ONE tenant (`--proxy-tenant`) | Built. So proxy auth is a silo mechanism today |
@@ -79,6 +79,30 @@ Nebula connectors and extensions fetch URLs the tenant configures. That is an SS
 - Nothing secret in the image, the task definition's `Environment`, the repo or logs. Nebula already refuses secret files that are group/world readable.
 - Tenant-supplied credentials (data source passwords) belong in the vault (M4.1) with envelope encryption under the tenant KMS key, not in Secrets Manager entries per credential (cost and quota).
 
+## Amazon OpenSearch: a domain and a Serverless collection (X46.1)
+
+The `opensearch` data source type signs requests with SigV4 for both AWS products. Set `authType` to `sigv4`, `region`, and `service`:
+
+| | Domain (`service: es`) | Serverless collection (`service: aoss`) |
+|---|---|---|
+| Endpoint | `https://<domain-endpoint>` (the endpoint shown in the AWS console) (or the VPC endpoint) | `https://<collection-endpoint>` (the endpoint shown in the AWS console) |
+| API | the full OpenSearch API | a subset: no root info call, no cluster APIs; some `_cat` calls or options may be missing |
+| Access | IAM policy on the domain, optionally fine grained access control | a **data access policy** that lists the signing identity for the collection and its indices, and a **network policy** that lets this server in |
+| Connection test | `GET /` (version check) | the index list (`_cat/indices`), then `_mapping` when that is not offered; any 2xx passes, an empty collection answers with an empty list |
+| Index list | `_cat/indices` with sizes and counts | the collection's own `_cat/indices` columns; when it is not offered the names come from `_mapping` and the frame carries a warning |
+
+A refusal from a collection names the data access policy and the network policy as the first things to check, and an API a collection does not offer is reported as "a subset of the OpenSearch API", with the upstream's own words kept. These responses are modelled on the documented behavior in `core/server/connector/opensearch/aoss_test.go`; this repository could not reach a live collection, so the first run against a real one may still find another difference.
+
+**Keys.** By default the datasource stores `awsAccessKeyId`, `awsSecretAccessKey` and optionally `awsSessionToken` as secrets. **Role credentials.** With `awsCredentials: "environment"` the datasource signs with the server's own AWS identity instead, resolved like the AWS SDKs do: the `AWS_*` environment variables, then a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, as on EKS service accounts; STS `AssumeRoleWithWebIdentity` on the regional endpoint), then the container credentials endpoint (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, ECS and Fargate), then the EC2 instance role (IMDSv2 only, never v1). It is **off by default**, because it lends the server's IAM permissions to a workspace. It needs all of these (p73a, R159-01), checked when the datasource is saved and again on every call, before any credential is read:
+
+0. no stored keys in the same datasource: saving environment credentials together with stored `awsAccessKeyId`, `awsSecretAccessKey` or `awsSessionToken` is refused with 422 (p75a); remove the keys first.
+1. the operator switch `connectors.allow_aws_environment_credentials`;
+2. the workspace listed in `connectors.aws_environment_tenants` (empty: no workspace, so the switch alone lends nothing);
+3. `awsIdentityLabel` in the datasource equal to the operator's `connectors.aws_environment_identity`, the name of the lent role (empty: refused). Audit rows of create, update, test and query for that datasource carry it as `awsIdentity`;
+4. a `baseUrl` that is `https`, on the default port, and whose host is an AWS OpenSearch endpoint for the datasource's own region and service (`<name>.<region>.<service-domain>`: one name label, then the region, then the service domain shown for the domain or collection in the AWS console, and the China partition forms in a `cn-` region), or matches a pattern in `connectors.aws_environment_hosts` (an exact name or `*.suffix`, never an IP address; empty: the AWS endpoints only).
+
+The connection refuses loopback, unspecified, multicast and link-local addresses whatever name resolved to them (the check is on the address that is dialed, so a changed DNS answer cannot turn an allowed name into the server itself, even where the operator allowed loopback for something else), and redirects are never followed. A request that fails any of this gets no signature: the key id and session token never leave the server for such a host. What the switch still lends: any domain or collection in the opted-in workspaces' region that the role can read, so grant the server's role only what those workspaces may read, and list that role in the collection's data access policy. Stored keys together with `environment` are refused. If the server cannot find its own credentials the editor sees one plain sentence; the detail (which sources were tried and why each failed) is in the server log at WARN. The calls go to fixed addresses only (the two link-local metadata addresses and the regional STS endpoint for the configured region, the region checked against the AWS region pattern); the connector's own client keeps blocking those addresses for any datasource URL. Credentials are cached until five minutes before they expire, a failed lookup is held for 15 seconds, and no key, token or role name is logged or returned. Not supported: `AWS_CONTAINER_CREDENTIALS_FULL_URI`, shared credentials files and profiles.
+
 ## Backup and recovery
 
 - RDS: automated backups with PITR (35 days), deletion protection, final snapshot, copy snapshots to a second region via AWS Backup if the tenant needs DR. Test restores quarterly.
@@ -121,7 +145,7 @@ Pool onboarding (future): create tenant row, KMS key and role, S3 prefix policy,
 | T8 | Secrets leak via logs, env, image | Config | ECS `Secrets`, Secrets Manager, no secrets in `Environment`, request logs omit headers and bodies | The init container briefly holds the secret as env; it exits |
 | T9 | Telemetry leaks PII or tenant data | Observability | Spans carry only normalized route, status, tenant; tested for leaks; `--telemetry-no-tenant` | Operators must not add high-cardinality attributes |
 | T10 | Data loss | State | Backups, versioned S3, deletion protection | EBS/SQLite sketch not durable until verified; build Postgres |
-| T11 | Supply chain (image, deps) | Build | Reproducible `-trimpath` build, SHA256SUMS, SBOM on release, govulncheck, distroless, pin image digest | Base images in CI are tag-pinned, not digest-pinned. Pin GitHub Actions by SHA for stricter setups |
+| T11 | Supply chain (image, deps) | Build | Reproducible `-trimpath` build, SHA256SUMS, an SBOM per distribution (docs/RELEASING.md), signed extension tree, govulncheck, distroless, pin image digest | Base images in CI are tag-pinned, not digest-pinned. Pin GitHub Actions by SHA for stricter setups |
 | T12 | DoS / noisy neighbour | Edge | WAF rate rules, body limit in nginx, ALB desync mitigation, per-tenant quotas (backlog) | Quotas not built |
 | T13 | Key compromise / offboarding residue | KMS | Per-tenant key, rotation on, key deletion = crypto-shred | Requires all tenant data encrypted under that key (RDS, S3, EBS, vault) |
 
@@ -130,3 +154,7 @@ Pool onboarding (future): create tenant row, KMS key and role, S3 prefix policy,
 One CloudFormation template for a single silo: KMS key (rotation on), versioned SSE-KMS S3 bucket with TLS-only policy, ALB with `authenticate-oidc`, Fargate service (init, nebula, nginx sidecar), encrypted gp3 EBS volume, log group, least-privilege roles.
 
 Validation: passes `cfn-lint` 1.64 (schema and reference checks). It has NOT been deployed, so runtime behaviour is unverified, in particular: the ECS-managed EBS volume lifecycle, the nginx envsubst template wiring, the busybox init command, that the ALB ARN from `!Ref Alb` is accepted by `--alb-signer`, and Fn::Sub resolution of the Secrets Manager dynamic reference. Treat it as a starting point. Not covered: RDS, WAF, Network Firewall, ADOT collector, Route 53, Backup plans, multi-account vending.
+
+## Install and update with one command
+
+For a ready-made install and update path in Helm, CloudFormation, Terraform and CDK (one instance, persistent encrypted volume, snapshot before update), see [IAC.md](IAC.md) and the `iac/` folder.

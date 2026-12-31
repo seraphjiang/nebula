@@ -185,6 +185,8 @@ var Templates = map[string]Template{
 		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
 	"audit.row_key_unreadable": {ID: "audit.row_key_unreadable", Class: ClassWorkflow, Title: "The audit log cannot read its key", Summary: "The server could not read the audit log's signing key from the vault, so it takes no new keyed audit rows and actions that need an audit record are refused until it can. Ask the person who runs the server to check the vault, then restart.",
 		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
+	"audit.checkpoint_late": {ID: "audit.checkpoint_late", Class: ClassWorkflow, Title: "The audit log is behind with its checkpoint", Summary: "The newest audit head has been waiting for its checkpoint because another process holds the checkpoint file lock. Audit rows are still written and the chain is intact, but the checkpoint that proves it is late. Ask the person who runs the server to look for a stopped or hung `nebula` command.",
+		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
 	"store.version_blocked": {ID: "store.version_blocked", Class: ClassWorkflow, Title: "An extension was blocked", Summary: "{{extension}} {{version}} was blocked because a source you subscribed to revoked it. Open the store to see why.",
 		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
 	"store.source_unreachable": {ID: "store.source_unreachable", Class: ClassWorkflow, Title: "An extension source cannot be reached", Summary: "The extension source {{source}} did not answer several times in a row, so its revocations are not being read. Open the store to check it.",

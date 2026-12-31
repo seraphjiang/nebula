@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +36,8 @@ type chainSite struct {
 	s      *authzServer
 	root   []string
 	anchor string
+	extra  []string // more environment for the servers started here
+	every  string   // audit.checkpoint_every of the servers started here (default 5)
 }
 
 func newChainSite(t *testing.T) *chainSite { return newChainSiteWith(t, "") }
@@ -66,9 +69,17 @@ func (c *chainSite) churn(n int, prefix string) {
 	}
 }
 
+func (c *chainSite) everyOr(d string) string {
+	if c.every != "" {
+		return c.every
+	}
+	return d
+}
+
 func (c *chainSite) start() {
 	c.t.Helper()
-	env := []string{"NEBULA_DB=" + filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=5"}
+	env := []string{"NEBULA_DB=" + filepath.Join(c.dir, "nebula.db"), "NEBULA_AUDIT_CHECKPOINT_EVERY=" + c.everyOr("5"), "NEBULA_LOG_LEVEL=debug", "NEBULA_AUDIT_WATCH_FIRST_LOOK=50ms"}
+	env = append(env, c.extra...)
 	if c.anchor != "" {
 		env = append(env, "NEBULA_AUDIT_ANCHOR_FILE="+c.anchor)
 	}
@@ -228,6 +239,7 @@ func TestAuditChainEditOfAnotherWorkspacesRowNamesNoRow(t *testing.T) {
 // Cutting the end leaves a chain that is sound by itself. Only the checkpoint says the log used to be longer.
 func TestAuditChainCutEndIsFoundByTheCheckpoint(t *testing.T) {
 	c := newChainSite(t)
+	c.extra = append(c.extra, "NEBULA_AUDIT_WATCH_FIRST_LOOK=1h") // the watch must not write its verify row before the route check: it would take the cut row numbers
 	c.restartAfter(func(db *sql.DB) {
 		if _, err := db.Exec(`DELETE FROM audit_events WHERE seq>(SELECT MAX(seq)-3 FROM audit_events)`); err != nil {
 			t.Fatal(err)
@@ -336,6 +348,7 @@ func TestAuditChainCutOrRemovedCheckpointFileIsFound(t *testing.T) {
 // head in the vault, so it is found; what still hides it is an older copy of vault.db restored with it, and a copy kept elsewhere finds even that.
 func TestAuditChainRowsAndCheckpointFileCutTogetherAreFoundBySealedHead(t *testing.T) {
 	c := newChainSiteWith(t, filepath.Join(t.TempDir(), "anchor-copy.log"))
+	c.extra = append(c.extra, "NEBULA_AUDIT_WATCH_FIRST_LOOK=1h") // the watch must not write its verify row before the route check: it would take the cut row numbers
 	c.s.Stop()
 	file := filepath.Join(c.dir, "audit.checkpoints")
 	vaultCopy := copyVault(t, c.dir) // the vault as it is now: its sealed head is the head now
@@ -878,19 +891,23 @@ func (c *chainSite) noticeStates(root []string) (map[string]string, float64) {
 	return out, u
 }
 
-// waitNotice waits for the inbox to show kind in the wanted state (the server looks a moment after start).
+// waitNotice waits for the server's first settled look of the audit watch (the log line "audit watch pass" with ready=true: the notification
+// service existed, so the notices were raised and closed from the state of the check), then reads the inbox ONCE and requires kind in the wanted
+// state. The wait is on that event, not on the inbox changing, and not on a timer: the watch is told to look at once (audit.watch_first_look) and
+// the test never depends on its 2 second default.
 func (c *chainSite) waitNotice(kind, want string) map[string]string {
 	c.t.Helper()
-	var st map[string]string
-	root := c.s.SignIn("root", chainPass) // once: sign-ins are rate limited per address
-	for i := 0; i < 80; i++ {
-		st, _ = c.noticeStates(root)
-		if st[kind] == want {
-			return st
+	settled := regexp.MustCompile(`"msg":"audit watch pass"[^\n]*"ready":true`)
+	for deadline := time.Now().Add(60 * time.Second); !settled.MatchString(c.s.stderr.String()); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			c.t.Fatalf("the audit watch never settled:\n%s", tail(c.s.stderr.String(), 2000))
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
-	c.t.Fatalf("notice %s: want %s, have %v", kind, want, st)
+	root := c.s.SignIn("root", chainPass) // once: sign-ins are rate limited per address
+	st, _ := c.noticeStates(root)
+	if st[kind] != want {
+		c.t.Fatalf("notice %s: want %s, have %v", kind, want, st)
+	}
 	return st
 }
 
@@ -1020,5 +1037,97 @@ func TestAuthUnlockCommandClearsALockAndAuditsIt(t *testing.T) {
 	}
 	if c.healthz() != "ok" {
 		t.Fatal("the server is not sound after the unlock row")
+	}
+}
+
+// p70a (p23-1): Check now (GET /v1/audit/verify) found a broken chain and Settings said so, but the Notices page stayed empty because only the
+// scheduled and start-up checks raised the notice. Every check that runs, from the route too, takes the same path: the state word, the log
+// line and the notice. The row is edited while the server runs, so nothing but the route's own check can find it.
+func TestAuditVerifyRouteRaisesTheBrokenNoticeOnce(t *testing.T) {
+	c := newChainSite(t)
+	if st, _ := c.noticeStates(c.root); len(st) != 0 {
+		t.Fatalf("a sound site has notices: %v", st)
+	}
+	c.cutTo(func(db *sql.DB) {
+		if _, err := db.Exec(`UPDATE audit_events SET target='forged' WHERE seq=(SELECT MAX(seq)-1 FROM audit_events)`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r := c.s.Do("GET", "/v1/audit/verify?fresh=1", "", nil, c.root...)
+	c.s.mustStatus(t, "verify", r, 200)
+	if r.JSON["state"] != "broken" {
+		t.Fatalf("the route did not find the edit: %s", r.Raw)
+	}
+	st, unread := c.noticeStates(c.root)
+	if st["audit.chain_broken"] != "open" || unread != 1 {
+		t.Fatalf("the notice was not raised by the route's check: %v unread %v", st, unread)
+	}
+	if h := c.healthz(); h != "degraded" {
+		t.Fatalf("healthz = %q after the route found a break", h)
+	}
+	// marked read, then asked again (cached answer, then the same break): no second notice, and the read one stays read
+	its := items(c.s.Do("GET", "/v1/notices", "", nil, c.root...))
+	id, _ := its[0]["id"].(string)
+	c.s.mustStatus(t, "read", c.s.Do("POST", "/v1/notices/"+id+"/read", "", nil, c.root...), 204)
+	c.s.mustStatus(t, "verify again", c.s.Do("GET", "/v1/audit/verify", "", nil, c.root...), 200)
+	st, unread = c.noticeStates(c.root)
+	if len(items(c.s.Do("GET", "/v1/notices", "", nil, c.root...))) != 1 || unread != 0 {
+		t.Fatalf("a second check raised another notice or reopened it: %v unread %v", st, unread)
+	}
+}
+
+// p73a (R159-04): Idempotency-Key on POST /v1/auth/users/{id}/unlock. A replay with the same key and body answers the first answer and writes no
+// second audit row; a different key is a new unlock; the same key with a wrong password is still checked.
+func TestUnlockRouteReplayWritesOneAuditRow(t *testing.T) {
+	c := newChainSite(t)
+	ann := ""
+	for _, u := range items(c.s.Do("GET", "/v1/auth/users", "", nil, c.root...)) {
+		if u["username"] == "ann" {
+			ann, _ = u["id"].(string)
+		}
+	}
+	lock := func() {
+		for i := 0; i < 5; i++ {
+			c.s.Do("POST", "/auth/login", "", map[string]string{"username": "ann", "password": "wrong-password-x"})
+		}
+	}
+	rows := func() int {
+		rd, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "audit.db")+"?mode=ro&_pragma=busy_timeout(5000)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rd.Close()
+		var n int
+		if err := rd.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE action='access.user.unlock' AND outcome='ok'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	lock()
+	path := "/v1/auth/users/" + ann + "/unlock"
+	key := []string{"Idempotency-Key", "unlock-ann-1"}
+	first := c.s.Do("POST", path, "", map[string]any{"password": chainPass}, append(append([]string{}, c.root...), key...)...)
+	c.s.mustStatus(t, "unlock", first, 200)
+	second := c.s.Do("POST", path, "", map[string]any{"password": chainPass}, append(append([]string{}, c.root...), key...)...)
+	c.s.mustStatus(t, "replay", second, 200)
+	if string(first.Raw) != string(second.Raw) {
+		t.Fatalf("the replay answered something else:\n%s\n%s", first.Raw, second.Raw)
+	}
+	if n := rows(); n != 1 {
+		t.Fatalf("audit rows after a replay: %d, want 1", n)
+	}
+	// the same key with another body is refused, not run
+	bad := c.s.Do("POST", path, "", map[string]any{"password": "wrong-password-x"}, append(append([]string{}, c.root...), key...)...)
+	if bad.Status != 422 && bad.Status != 403 {
+		t.Fatalf("same key, other body: %d %s", bad.Status, bad.Raw)
+	}
+	if n := rows(); n != 1 {
+		t.Fatalf("audit rows after a bad replay: %d", n)
+	}
+	// a new key is a new unlock
+	lock()
+	c.s.mustStatus(t, "unlock again", c.s.Do("POST", path, "", map[string]any{"password": chainPass}, append(append([]string{}, c.root...), "Idempotency-Key", "unlock-ann-2")...), 200)
+	if n := rows(); n != 2 {
+		t.Fatalf("audit rows after a second unlock: %d, want 2", n)
 	}
 }

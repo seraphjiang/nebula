@@ -100,6 +100,8 @@ function AckDialog({ inst, rules, api, onClose, onDone }: { inst: Instance; rule
 
 function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can; api: Api; reload: () => void; go: (path: string) => void; toTab: (t: string) => void }) {
   const [all, setAll] = useState(false);
+  const [dsCount, setDsCount] = useState<number | null>(null); // X25.p23-4: with no data source, connecting one is the first step
+  useEffect(() => { void api.datasources().then((l) => setDsCount(l.length)); }, []);
   const [ack, setAck] = useState<Instance | null>(null);
   const [hist, setHist] = useState<Rule | null>(null);
   const shown = data.instances.filter((i) => all || ATTENTION.has(i.state));
@@ -113,12 +115,16 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
   const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "failing" ? "Nothing is firing among the rules that could be checked." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : cov.kind === "unknown" ? "You cannot see whether the groups are being checked." : "Nothing is being checked yet.";
   // X25.p18-4: alerts and rules are visible but no group is: the groups are not shared with this person. That is not "no rule group exists".
   const hiddenGroups = cov.kind === "none" && (data.instances.length > 0 || data.rules.length > 0);
+  const noDs = dsCount === 0 && !can.roleLimited && can.write;
   if (cov.kind === "none" && !hiddenGroups) return ( // X25.p16-5: the first screen says it once, with the three first steps, and offers no filter for a list that is empty
     <div class="al-stack" data-testid="tab-alerts">
       <section class="al-first" data-testid="coverage" data-kind="none" aria-labelledby="al-first-h">
         <h2 id="al-first-h" class="al-first-h">No alerts to watch yet</h2>
-        <p class="al-first-lead">{can.roleLimited || !can.write ? "No rule group is shared with you, so this page cannot say whether anything is being checked. Rule groups are seen by the people they are shared with." : "Nothing is being checked because there is no rule group. Three steps set it up, one after the other."}</p>
+        <p class="al-first-lead">{can.roleLimited || !can.write ? "No rule group is shared with you, so this page cannot say whether anything is being checked. Rule groups are seen by the people they are shared with." : `Nothing is being checked because there is no rule group. ${noDs ? "Four" : "Three"} steps set it up, one after the other.`}</p>
         <ol class="al-steps" data-testid="coverage-text">
+          {noDs && <li class="al-step" data-testid="coverage-ds-step"><h3>Connect a data source</h3>
+            <p>{can.admin ? "Rules read their numbers from a data source, and none is connected yet. Connect one first." : "Rules read their numbers from a data source, and none is connected yet. Ask an administrator to connect one first."}</p>
+            {can.admin && <Button size="sm" onClick={() => go("/settings/datasources")} data-testid="coverage-datasource">Connect a data source</Button>}</li>}
           <li class="al-step"><h3>Make a service identity</h3>
             <p>{can.admin ? "The checks run as a service identity made for alerts, with the right to run queries on the data sources the rules read. It is made in Access." : "Ask an administrator for a service identity for alerts that may run queries."}</p>
             {can.admin && <Button size="sm" onClick={() => go("/access/identities")} data-testid="coverage-identity">Make an identity in Access</Button>}</li>

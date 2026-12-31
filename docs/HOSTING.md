@@ -12,6 +12,9 @@ Placeholders used in this document (this repository never records real values; k
 | `<repo>` | the checkout or install directory |
 | `<config-dir>` | directory with the Nebula config file and secret files |
 
+## Which build to deploy
+Three distributions are built and released (`docs/RELEASING.md`): `nebula-core-<os>-<arch>` (the platform alone, install extensions from your registry or center), `nebula-allinone-<os>-<arch>` (every shipped extension available at the first start, no network) and the Extension Center pack `nebula-extensions-<version>.tgz` (a signed static registry you can host, or unpack and name in `extensions.bootstrap_tree`). Check each against the release's `SHA256SUMS`. The container images follow the same split (`--target core`, `--target allinone`). Everything else on this page is the same for all of them.
+
 ## How a request flows
 ```
 browser -> load balancer (OIDC login, adds x-amzn-oidc-identity and x-amzn-oidc-data)

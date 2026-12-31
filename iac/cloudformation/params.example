@@ -1,0 +1,10 @@
+# One Key=Value per line. Copy to params.txt (not tracked), fill in, then: ./launch.sh nebula params.txt
+NebulaVersion=0.1.0
+ImageRepository=registry.example.com/nebula
+VpcId=vpc-0123456789abcdef0
+PublicSubnetIds=subnet-0123456789abcdef0,subnet-0fedcba9876543210
+InstanceSubnetId=subnet-0aaaaaaaaaaaaaaa1
+AvailabilityZone=us-east-1a
+AllowedCidr=203.0.113.0/24
+CertificateArn=arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000
+PublicUrl=https://nebula.example.com

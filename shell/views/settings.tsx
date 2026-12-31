@@ -11,7 +11,7 @@ import { ShellHelpLink } from "./helplink";
 import { Alert, Loading, useAsync } from "./kit";
 import { LoadError } from "./loaderror";
 import { ops } from "./ops";
-import { ago, anchorText, checkAudit, type AuditResult } from "./audit";
+import { ago, anchorText, brokenText, checkAudit, type AuditResult } from "./audit";
 import { getCommands } from "../automation/instance";
 
 const DATASOURCES_PAGE = "/settings/datasources";
@@ -125,7 +125,7 @@ function SecurityRow(p: { api: Api }) {
     <div data-testid="settings-security">
       {!r && <p class="nbv-muted">Checking the audit log.</p>}
       {r?.ok && <>
-        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : `${r.audit.reason ?? "The audit log chain does not check out."} Treat the log as altered and tell the person who runs this server.`} <span data-testid="settings-audit-when" title={new Date(r.audit.checkedAt).toLocaleString()}>Checked {ago(r.audit.checkedAt)}.</span></p>
+        <p data-testid="settings-audit-state" data-state={r.audit.state}><strong>{r.audit.state === "ok" ? "Sound" : "Broken"}.</strong> {r.audit.state === "ok" ? "The audit log chain checks out." : brokenText(r.audit)} <span data-testid="settings-audit-when" title={new Date(r.audit.checkedAt).toLocaleString()}>Checked {ago(r.audit.checkedAt)}.</span></p>
         <p class="nbv-muted" data-testid="settings-audit-anchor">{anchorText(r.audit)}</p>
       </>}
       {r && !r.ok && <p role="alert" data-testid="settings-audit-error">{r.text}</p>}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -28,6 +29,13 @@ type NetPolicy struct {
 	Narrow []netip.Prefix
 	// AllowLoopback is a unit test switch (httptest servers) and is never set from configuration.
 	AllowLoopback bool
+	// NoLocal refuses loopback, unspecified, multicast and link-local addresses at dial time, whatever the operator allowed (connectors.allowed_address_ranges):
+	// a request that carries the server's own AWS identity must never reach the server itself, whatever name a resolver hands out (p73a, R159-01).
+	// AllowLoopback (tests) still opens loopback.
+	NoLocal bool
+	// Resolve, when set, answers host with the address to dial instead of asking DNS (tests only; never set from configuration). The dial-time check
+	// still runs on the address it returns, so a test can stand for a name that resolves to loopback.
+	Resolve func(host string) (addr string, ok bool)
 }
 
 // ParseRanges parses CIDRs (or bare IPs) from config.
@@ -41,6 +49,11 @@ func ParseRanges(in []string) ([]netip.Prefix, error) {
 
 // Check reports whether connecting to ip is allowed.
 func (p NetPolicy) Check(ip netip.Addr) error {
+	if p.NoLocal && !p.AllowLoopback {
+		if netguard.IsLocal(ip) {
+			return Errf(KindBlocked, "destination address is blocked: the server's own AWS identity is never sent to a local address")
+		}
+	}
 	if err := netguard.Check(ip, netguard.Platform(), p.Narrow, p.AllowLoopback); err != nil {
 		return Errf(KindBlocked, "%v", err)
 	}
@@ -90,9 +103,20 @@ func NewClient(p NetPolicy, t TLSOptions) (*http.Client, error) {
 		}
 		return p.Check(ip)
 	}}
+	dial := d.DialContext
+	if p.Resolve != nil {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if h, _, err := net.SplitHostPort(addr); err == nil {
+				if to, ok := p.Resolve(h); ok {
+					addr = to
+				}
+			}
+			return d.DialContext(ctx, network, addr)
+		}
+	}
 	tr := &http.Transport{
 		Proxy:                 nil,
-		DialContext:           d.DialContext,
+		DialContext:           dial,
 		TLSClientConfig:       cfg,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 0, // bounded by the request context
@@ -159,11 +183,14 @@ func mapTransport(ctx context.Context, err error) error {
 	case errors.Is(err, context.Canceled):
 		return err
 	}
+	// one plain sentence for the administrator; the raw error (resolver, address, port) is for the operator's log (R160-02)
+	plain, class := netguard.PlainDialError(err)
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		err = ue.Err // drops the URL (may hold query text)
 	}
-	return Errf(KindUpstream, "cannot reach datasource: %v", err)
+	slog.Warn("datasource transport error", "class", string(class), "detail", err.Error())
+	return Errf(KindUpstream, "%s", plain)
 }
 
 // DecodeJSON decodes a complete JSON document; incomplete input maps to KindTruncated.

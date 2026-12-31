@@ -1,0 +1,8 @@
+apiVersion: v2
+name: nebula
+description: Nebula, one server with its data on one persistent volume. One replica by design (SQLite state in one data directory).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+keywords: [nebula, observability]

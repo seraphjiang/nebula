@@ -68,3 +68,11 @@ Restoring `audit.db` and its checkpoint file without the vault they were sealed 
 ## Settings
 
 `audit.verify_interval`, `audit.verify_startup_rows`, `audit.checkpoint_every`, `audit.anchor_file`, `audit.anchor_command` in docs/CONFIG.md.
+
+Several processes on one data directory (p69a): the command line (`nebula auth unlock`) writes an audit row next to a running server. Rows are written under `BEGIN IMMEDIATE`, so a second process waits (busy timeout) rather than failing. A checkpoint line is appended under an exclusive lock on the checkpoint file after re-reading its last valid line, so the MAC chain cannot fork however many writers there are. Commands that are not the server close the log with `Detach`, which writes no final checkpoint; the server's shutdown still does.
+
+Check now and the notice (p70a): a check that the verify route runs (not a cached answer) keeps its result as the state of the log and goes through the same path as the scheduled and start-up checks: a break logs, turns /healthz to degraded and raises the `audit.chain_broken` notice once per break (same key rules), and a sound result resolves it.
+
+A checkpoint append waits at most 5 seconds for the checkpoint file lock (R159-03). If another process holds it longer (a command stopped in the middle of an append), the audit row is kept, the checkpoint is not written, an error "AUDIT CHECKPOINT NOT WRITTEN" is logged and `anchorFailures` counts it, the next 15 seconds of rows do not wait again, and the newest head is written by the delivery worker (every 30 seconds) as soon as the lock is free.
+
+Late checkpoints (p75a, R160-01): a request never waits for the checkpoint file. The writer tries the lock once without waiting; if another process holds it, the head is kept and the delivery worker (and the audit watch pass) retries, so the next free moment writes the newest head. The old 15 second fail-fast window is gone. The wait is only at clean shutdown (5 seconds at most). When the newest head has gone unwritten longer than `audit.checkpoint_late_after` (default 2m, 0 off), `/healthz` says `degraded` and the administrators get the notice `audit.checkpoint_late` once; it resolves when the file is written. The chain itself is never affected: a late checkpoint only means the tamper evidence trails the log.

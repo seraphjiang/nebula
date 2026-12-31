@@ -1,0 +1,15 @@
+{
+  "_": "Which in-repo extensions ship in the all-in-one distribution and in the Extension Center pack (DIST-1, docs/RELEASING.md). Every directory of extensions/ that has a nebula.json is listed exactly once (tests/unit/dist.test.mjs).",
+  "ship": [
+    "access", "alerting", "center", "dashboards", "datasources", "devtools", "explorer", "feedback", "help", "jobs", "metrics",
+    "migrate", "migrate-adapters", "notify-email", "notify-slack", "notify-webhook", "sample-data", "search", "trace",
+    "viz-basic", "viz-controls", "viz-text", "workflows"
+  ],
+  "skip": {
+    "hello-ext": "the worked example `nebula ext new` copies; empty description, not a product feature",
+    "explore": "manifest says: developer example, not part of the product (Explorer is the shipped log search)",
+    "agent-sample": "shows every agent extension point; a developer sample",
+    "points-owner": "sample of a custom extension point, used by the dependency tests",
+    "points-contributor": "sample contributor to points-owner, used by the dependency tests"
+  }
+}

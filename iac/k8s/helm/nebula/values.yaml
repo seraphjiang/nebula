@@ -1,0 +1,89 @@
+# Nebula chart values. Nothing secret belongs in this file: the OIDC client secret is a reference to a Kubernetes Secret you create.
+#
+# ONE replica, always. Nebula keeps its state in SQLite files in one data directory; two servers on one volume corrupt it. The chart
+# runs a StatefulSet with replicas 1, so an update stops the old pod before it starts the new one (a few seconds to a few minutes of
+# downtime, never two pods on the volume). Migrations are append-only and forward only: rolling back to the previous image works only
+# when the new version applied no schema change. Otherwise restore the pre-upgrade snapshot (iac/README.md, "Roll back").
+
+image:
+  # Where your release image lives (the Dockerfile builds it; push it to a registry you control). Placeholder, not a real registry.
+  repository: registry.example.com/nebula
+  # Empty means the chart's appVersion. Change it (or the chart) to update.
+  tag: ""
+  # Optional sha256:<digest>; when set the image is pinned by digest and the tag is only a label.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Sign-in. `--auth` is always on. The first administrator is created with the one-time setup token the server prints at its first start:
+#   kubectl logs <release>-0 | grep -A3 setup
+auth:
+  # The address people use, for example https://nebula.example.com (no trailing slash). Cookies and the origin check use it.
+  publicUrl: ""
+  # Optional single sign-on. Leave issuer empty for local accounts only.
+  oidc:
+    issuer: ""
+    clientId: ""
+    # Reference to a Secret you created (kubectl create secret generic ... --from-file=client-secret=...). Never a literal here.
+    clientSecretRef:
+      name: ""
+      key: client-secret
+
+persistence:
+  # Empty uses the cluster's default StorageClass. Pick an encrypted class if your cluster offers one.
+  storageClassName: ""
+  size: 20Gi
+  accessModes: [ReadWriteOnce]
+  # Delete the PVC when the release is uninstalled? No: the data stays (Retain) until you delete the claim yourself.
+  retainOnUninstall: true
+
+# Image used only by the init step, which makes the data volume writable for uid 65532 (and copies the OIDC secret into a 0600 file,
+# because Nebula refuses secret files that group or others can read). It runs as root with only CHOWN and FOWNER, then exits.
+initImage:
+  repository: busybox
+  tag: "1.37"
+
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits: { memory: 2Gi }
+
+service:
+  type: ClusterIP
+  port: 8210
+
+# TLS ends here. Needs an ingress controller and, for https, a certificate Secret (for example from cert-manager).
+ingress:
+  enabled: false
+  className: ""
+  host: nebula.example.com
+  tlsSecretName: ""
+  annotations: {}
+
+# Default deny. Ingress only on the Nebula port from the peers below, egress only to cluster DNS plus what you list.
+networkPolicy:
+  enabled: true
+  # Who may reach Nebula: the namespace of your ingress controller by default.
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+  dnsNamespace: kube-system
+  # Extra egress rules in NetworkPolicy syntax, for example HTTPS to your identity provider and data sources:
+  #   - to: [{ ipBlock: { cidr: 198.51.100.0/24 } }]
+  #     ports: [{ protocol: TCP, port: 443 }]
+  egressExtra: []
+
+# A snapshot of the data volume before every upgrade (a pre-upgrade hook Job). Needs the CSI snapshot CRDs, a VolumeSnapshotClass and a
+# driver that supports snapshots. iac/Makefile turns it on when the cluster has a VolumeSnapshotClass.
+backup:
+  volumeSnapshot:
+    enabled: false
+    className: ""
+    # An image that ships kubectl and nothing else needs, for example registry.k8s.io/kubectl:<your cluster minor>. Required when enabled.
+    kubectlImage: ""
+    timeout: 10m
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

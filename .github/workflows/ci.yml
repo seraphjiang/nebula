@@ -306,60 +306,113 @@ jobs:
           go-version-file: go.mod
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
+  # DIST-1 (docs/RELEASING.md): the three distributions on every run, one artifact each: dist-core (nebula-core-OS-ARCH), dist-allinone
+  # (nebula-allinone-OS-ARCH) and dist-center (nebula-extensions-V.tgz and its key); each carries its SBOM and the one SHA256SUMS. Every run signs
+  # the extension tree with a throwaway key made for the run (label ci-ephemeral); the release key exists only in the release job.
   build:
     needs: [test, vanilla]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { goos: linux, goarch: amd64 }
-          - { goos: linux, goarch: arm64 }
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - name: Build (reproducible flags, same as make dist)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the shell and the extension bundles (the binaries embed them)
+        run: |
+          npm run build:shell
+          npm run build:ext
+      - name: Build the three distributions (reproducible flags, same as make dist)
         env:
           VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
-          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
-        run: make dist PLATFORMS="$TARGET" VERSION="$VERSION"
-      - name: Smoke test the native binary
-        if: matrix.goarch == 'amd64'
-        run: NEBULA_BIN="$PWD/dist/nebula-linux-amd64" go test -count=1 -run TestBinarySmoke ./cmd/nebula
+        run: make dist VERSION="$VERSION"
+      - name: Smoke test the native binaries (start, /healthz, SIGTERM; core lists no extension, all-in-one lists them all; the pack verifies and a tampered one is refused)
+        run: make smoke-dist
+      - name: Native core binary, the same smoke test as always
+        run: NEBULA_BIN="$PWD/dist/nebula-core-linux-amd64" go test -count=1 -run TestBinarySmoke ./cmd/nebula
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: nebula-${{ matrix.goos }}-${{ matrix.goarch }}
+          name: dist-core
           path: |
-            dist/nebula-${{ matrix.goos }}-${{ matrix.goarch }}
+            dist/nebula-core-*
+            dist/nebula-core.spdx.json
+            dist/SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist-allinone
+          path: |
+            dist/nebula-allinone-*
+            dist/nebula-allinone.spdx.json
+            dist/SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist-center
+          path: |
+            dist/nebula-extensions-*.tgz
+            dist/nebula-extensions.pub
+            dist/nebula-extensions.spdx.json
             dist/SHA256SUMS
           if-no-files-found: error
 
+  # The images are built, not pushed (publishing needs registry credentials, docs/RELEASING.md). Two targets: core and allinone.
   docker:
     needs: [test, vanilla]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the shell and the extension bundles, then the signed tree the all-in-one image embeds
+        run: |
+          npm run build:shell
+          npm run build:ext
+          make dist-tree
+          dist/.host/nebula ext tree stage dist/tree cmd/nebula/allinone/tree
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Build both architectures (not pushed)
+      - name: Build the core image, both architectures (not pushed)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
+          target: core
           platforms: linux/amd64,linux/arm64
           push: false
           build-args: |
             VERSION=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=core
+          cache-to: type=gha,mode=max,scope=core
+      - name: Build the all-in-one image, both architectures (not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          target: allinone
+          platforms: linux/amd64,linux/arm64
+          push: false
+          build-args: |
+            VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=allinone
+          cache-to: type=gha,mode=max,scope=allinone
 
+  # The release rebuilds all three distributions in one place with the release key (the repository secret NEBULA_RELEASE_SIGNING_KEY, which only
+  # this job can read) and attaches every file. It refuses to publish when the secret is missing: a release is never signed with a throwaway key.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, docker]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write # create the GitHub release
     steps:
@@ -370,21 +423,32 @@ jobs:
         run: |
           test "$TAG" = "v$(cat VERSION)" || { echo "tag $TAG does not match VERSION $(cat VERSION)" >&2; exit 1; }
           node scripts/version.mjs check
+      - name: The release signing key must exist
+        env:
+          NEBULA_RELEASE_SIGNING_KEY: ${{ secrets.NEBULA_RELEASE_SIGNING_KEY }}
+        run: test -n "$NEBULA_RELEASE_SIGNING_KEY" || { echo "the repository secret NEBULA_RELEASE_SIGNING_KEY is not set: a release is never signed with a throwaway key (docs/RELEASING.md)" >&2; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      # Rebuild every platform in one place so SHA256SUMS covers all files and matches `make dist` exactly.
-      - env:
-          VERSION: ${{ github.ref_name }} # via env, never interpolated into the script (tag names are attacker-influenced)
-        run: make dist VERSION="$VERSION"
-      - name: SBOM (SPDX JSON, from go.mod and the built binaries)
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          path: .
-          format: spdx-json
-          output-file: dist/nebula.spdx.json
-          upload-artifact: false
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm run build:shell
+          npm run build:ext
+      # Rebuild everything in one place so SHA256SUMS covers all files and matches `make dist` exactly. RELEASE=1 refuses a throwaway key.
+      - name: Build the three distributions with the release key
+        env:
+          VERSION: ${{ github.ref_name }} # via env, never interpolated into the script (tag names are attacker-influenced)
+          NEBULA_RELEASE_SIGNING_KEY: ${{ secrets.NEBULA_RELEASE_SIGNING_KEY }}
+        run: make dist RELEASE=1 VERSION="$VERSION"
+      - name: The pack verifies as a release (pinned to its own public key, a release label required) and the binaries smoke
+        run: |
+          dist/.host/nebula ext tree verify dist/tree --index-key dist/nebula-extensions.pub --require-release
+          make smoke-dist
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/nebula-* dist/SHA256SUMS dist/nebula.spdx.json --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/nebula-core-* dist/nebula-allinone-* dist/nebula-extensions-*.tgz dist/nebula-extensions.pub dist/nebula-core.spdx.json dist/nebula-allinone.spdx.json dist/nebula-extensions.spdx.json dist/SHA256SUMS --title "$GITHUB_REF_NAME" --generate-notes

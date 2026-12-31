@@ -497,7 +497,17 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 				return nil, err
 			}
 			items, err := s.ListUsers(ctx, p.TenantID)
-			return map[string]any{"items": items}, err
+			if err != nil {
+				return nil, err
+			}
+			ptrs := make([]*User, len(items))
+			for i := range items {
+				ptrs[i] = &items[i]
+			}
+			if err := s.MarkLocks(ctx, p, ptrs); err != nil {
+				return nil, err
+			}
+			return map[string]any{"items": items}, nil
 		},
 		"createUser": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)
@@ -540,6 +550,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if err := s.requireSession(ctx, p, "access.user.update"); err != nil {
 				return nil, err
 			}
+			if b.Unlock { // a lock is cleared only with the administrator's own password (step-up) and the audit row of the unlock route (R158-03)
+				return nil, apierr.Validation("unlock is not done here: use POST /v1/auth/users/{id}/unlock with your own password", "Send POST /v1/auth/users/{id}/unlock with `password`.")
+			}
 			if b.Roles != nil {
 				if err := s.CheckHold(ctx, p, *b.Roles); err != nil {
 					return nil, err
@@ -548,7 +561,14 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if r.DryRun {
 				return nil, nil
 			}
-			return s.UpdateUserBy(ctx, p, r.Path["id"], UserPatch{Roles: b.Roles, Disabled: b.Disabled, Password: b.Password, Unlock: b.Unlock})
+			u, err := s.UpdateUserBy(ctx, p, r.Path["id"], UserPatch{Roles: b.Roles, Disabled: b.Disabled, Password: b.Password, Unlock: b.Unlock})
+			if err != nil || u == nil {
+				return u, err
+			}
+			if err := s.MarkLocks(ctx, p, []*User{u}); err != nil {
+				return nil, err
+			}
+			return u, nil
 		},
 		"unlockUser": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)

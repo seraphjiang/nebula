@@ -1,0 +1,10 @@
+region                 = "us-east-1"
+nebula_version         = "0.1.0"
+image_repository       = "registry.example.com/nebula"
+vpc_id                 = "vpc-0123456789abcdef0"
+public_subnet_ids      = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
+instance_subnet_id     = "subnet-0aaaaaaaaaaaaaaa1"
+availability_zone      = "us-east-1a"
+allowed_cidr           = "203.0.113.0/24"
+certificate_arn        = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+public_url             = "https://nebula.example.com"

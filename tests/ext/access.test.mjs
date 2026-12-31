@@ -536,3 +536,27 @@ test("X25.p63: a wrong confirmation password says how many tries are left; a loc
     api: { fetch: async () => new Response(JSON.stringify({ code: "step_up_required", message: "x", triesLeft: 3 }), { status: 403, headers: { "Content-Type": "application/json" } }) } };
   await assert.rejects(() => S.createStore(ctx).removePerson("u_x", "pw", "u_ann", true), (e) => /3 tries left/.test(e.text));
 });
+
+test("X25.p23-3: unlocking a person posts the administrator's own password and says whether a lock was holding; a wrong password has tries left", async () => {
+  const seen = [];
+  const mk = (status, body) => ({ user: { id: "u_ann", roles: ["admin"], scopes: ["admin"] }, log: { warn() {} }, api: { fetch: async (url, init) => { seen.push({ url, method: init?.method, body: init?.body }); return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }); } } });
+  const ok = await S.createStore(mk(200, { dryRun: false, signInLocked: true, stepUpLocked: false })).unlockPerson("u_x", "pw");
+  assert.deepEqual(ok, { signInLocked: true, stepUpLocked: false });
+  assert.equal(seen[0].method, "POST"); assert.equal(seen[0].url, "/v1/auth/users/u_x/unlock"); assert.deepEqual(JSON.parse(seen[0].body), { password: "pw" });
+  assert.deepEqual(await S.createStore(mk(200, { dryRun: false, signInLocked: false, stepUpLocked: false })).unlockPerson("u_x", "pw"), { signInLocked: false, stepUpLocked: false });
+  await assert.rejects(() => S.createStore(mk(403, { code: "step_up_required", message: "x", triesLeft: 4 })).unlockPerson("u_x", "bad"), (e) => /4 tries left/.test(e.text));
+  await assert.rejects(() => S.createStore(mk(403, { code: "escalation_refused", message: "x" })).unlockPerson("u_x", "pw"), (e) => /cannot give access you do not have/.test(e.text) || e.code === "escalation_refused");
+});
+
+test("X25.p23-3: a lock that still holds reads as a clock time with the time left; none reads as nothing", () => {
+  const now = Date.parse("2026-12-31T10:00:00Z");
+  assert.match(M.lockedLine("2026-12-31T10:12:00Z", now), /^Sign-in is locked until \d{1,2}:\d{2}.* \(in 12 minutes\)\.$/);
+  assert.match(M.lockedLine("2026-12-31T10:00:20Z", now), /\(in a minute\)\.$/);
+  assert.match(M.lockedLine("2026-12-31T13:00:00Z", now), /\(in 3 hours\)\.$/);
+  assert.equal(M.lockedLine("2026-12-31T09:59:00Z", now), "", "an expired lock says nothing");
+  assert.equal(M.lockedLine(undefined, now), "");
+  assert.equal(M.lockedLine("not a time", now), "");
+  const dir = { people: [{ id: "u1", username: "una", roles: [], signInLockedUntil: "2026-12-31T10:12:00Z" }, { id: "u2", username: "bo", roles: [] }], groups: [] };
+  assert.equal(M.subjects(dir).find((s) => s.id === "u1").lockedUntil, "2026-12-31T10:12:00Z");
+  assert.equal(M.subjects(dir).find((s) => s.id === "u2").lockedUntil, undefined);
+});

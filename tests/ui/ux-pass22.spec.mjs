@@ -111,7 +111,7 @@ test("X25.p22-1/2: a locked sign-in says when to try again, and the Remove perso
   await pg.getByLabel("Username").fill("root");
   await pg.getByLabel("Password", { exact: true }).fill("wrong");
   await pg.getByRole("button", { name: "Sign in" }).click();
-  await expect(pg.getByRole("alert").filter({ hasText: "Too many wrong passwords" })).toContainText("Too many wrong passwords in a row. Try again in 16 minutes. The lock lasts 15 minutes.");
+  await expect(pg.getByRole("alert").filter({ hasText: "Too many wrong passwords" })).toContainText("Too many wrong passwords in a row. Try again in 16 minutes. If you cannot wait, ask an administrator to unlock the account.");
   await expect(pg.getByRole("alert").filter({ hasText: "Too many wrong passwords" })).toContainText("nebula auth unlock");
   await shot(pg, testInfo, "p22-1-signin-locked.png");
   await pg.unroute("**/auth/login");
