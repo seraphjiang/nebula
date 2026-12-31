@@ -299,6 +299,10 @@ test("G3.1 slice 2: a command that never answers is cut off after its deadline i
     await page.keyboard.press("Enter"); // the palette lists it (as every extension command) and running it says why it cannot run
     const gone = page.locator(".nb-toast").filter({ hasText: /Open its page first/ });
     await expect(gone).toBeVisible({ timeout: 10000 });
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
 // X25.p30-2: the third-party marker is never the part that is cut: at 390 the bar title is shortened, the marker beside it is whole; the sidebar chip is text.
 test("X25.p30-2: the third-party marker stays whole in the top bar at 390 and as text in the sidebar", async ({ browser }) => {
   const b = await boot({ fixtures: [FIX("page-sbx-hostile")] });
