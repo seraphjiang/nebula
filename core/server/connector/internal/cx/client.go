@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -182,11 +183,14 @@ func mapTransport(ctx context.Context, err error) error {
 	case errors.Is(err, context.Canceled):
 		return err
 	}
+	// one plain sentence for the administrator; the raw error (resolver, address, port) is for the operator's log (R160-02)
+	plain, class := netguard.PlainDialError(err)
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		err = ue.Err // drops the URL (may hold query text)
 	}
-	return Errf(KindUpstream, "cannot reach datasource: %v", err)
+	slog.Warn("datasource transport error", "class", string(class), "detail", err.Error())
+	return Errf(KindUpstream, "%s", plain)
 }
 
 // DecodeJSON decodes a complete JSON document; incomplete input maps to KindTruncated.

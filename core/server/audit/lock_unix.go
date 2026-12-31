@@ -11,11 +11,8 @@ import (
 
 var errLockTimeout = errors.New("lock wait timed out")
 
-// lockWait is how long a checkpoint append waits for the file lock (R159-03). A variable so a test can shorten it.
-var lockWait = 5 * time.Second
-
 // lockExclusive takes an advisory lock on the checkpoint file for one append: two processes never read the last line and append at once. It waits
-// at most wait: the caller holds the audit mutex, so a stopped process that holds the lock must not block every audit write for ever.
+// at most wait, and with wait 0 it tries once: a request that records an audit row must never wait for another process (R160-01).
 func lockExclusive(f *os.File, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
 	for {
@@ -26,7 +23,7 @@ func lockExclusive(f *os.File, wait time.Duration) error {
 		if err != syscall.EWOULDBLOCK && err != syscall.EINTR {
 			return err
 		}
-		if !time.Now().Before(deadline) {
+		if wait <= 0 || !time.Now().Before(deadline) {
 			return errLockTimeout
 		}
 		time.Sleep(5 * time.Millisecond)

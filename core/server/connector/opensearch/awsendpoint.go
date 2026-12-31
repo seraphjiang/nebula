@@ -183,6 +183,20 @@ func (c *Connector) CheckConfig(ctx context.Context, raw json.RawMessage) error 
 	return nil
 }
 
+// CheckSecrets refuses, at save time, the mix that fails on every call: the server's own identity together with keys stored in the datasource.
+func (c *Connector) CheckSecrets(_ context.Context, raw json.RawMessage, secrets map[string]string) error {
+	var cfg config
+	if err := c.cfgS.Strict("config", raw, &cfg); err != nil || cfg.AuthType != "sigv4" || cfg.AWSCredentials != "environment" {
+		return nil
+	}
+	for _, k := range []string{"awsAccessKeyId", "awsSecretAccessKey", "awsSessionToken"} {
+		if secrets[k] != "" {
+			return errors.New("awsCredentials environment uses the server's own AWS identity: remove the stored AWS keys from this datasource (or set awsCredentials to stored)")
+		}
+	}
+	return nil
+}
+
 // LentIdentity is the operator's name of the role a datasource uses, "" when it uses none: audit rows carry it.
 func (c *Connector) LentIdentity(raw json.RawMessage) string {
 	var cfg config

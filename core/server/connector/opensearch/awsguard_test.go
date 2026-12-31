@@ -333,3 +333,25 @@ func envConfigOf(t *testing.T, in connector.Instance) map[string]any {
 	}
 	return m
 }
+
+// p75a: the mix of the server's identity and stored keys fails on every call, so the save refuses it, in plain words, before anything is stored.
+func TestSavingEnvironmentCredentialsWithStoredKeysIsRefused(t *testing.T) {
+	_, srv, _ := envServer(t)
+	cfg := envConfig(srv)
+	raw, _ := json.Marshal(cfg)
+	c := New(Options{})
+	for _, key := range []string{"awsAccessKeyId", "awsSecretAccessKey", "awsSessionToken"} {
+		err := c.CheckSecrets(envCtx(), raw, map[string]string{key: "x"})
+		if err == nil || !strings.Contains(err.Error(), "remove the stored AWS keys") {
+			t.Fatalf("%s: %v", key, err)
+		}
+	}
+	if err := c.CheckSecrets(envCtx(), raw, map[string]string{}); err != nil {
+		t.Fatalf("no keys must pass: %v", err)
+	}
+	stored := aossCfg()
+	rawS, _ := json.Marshal(stored)
+	if err := c.CheckSecrets(envCtx(), rawS, aossKeys); err != nil {
+		t.Fatalf("stored credentials with keys must pass: %v", err)
+	}
+}
