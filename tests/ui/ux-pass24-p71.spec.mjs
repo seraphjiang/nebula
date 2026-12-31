@@ -21,7 +21,7 @@ const api = async (method, path, body) => {
 };
 test.beforeAll(async () => {
   process.env.NEBULA_UI_USER_ADMIN = "root"; process.env.NEBULA_UI_PASSWORD_ADMIN = PW;
-  srv = await startServer({ testMode: false, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", "acme"], extensions: ["alerting"] });
+  srv = await startServer({ testMode: false, args: ["--auth", "--auth-insecure-cookies", "--auth-tenant", "acme"], extensions: ["alerting"], env: { NEBULA_SERVICEIDENTITY_LEVEL: "open" } });
   const setup = /"token":"([^"]+)"/.exec(srv.stdout())?.[1];
   const res = await fetch(srv.url + "/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: setup, username: "root", password: PW }) });
   if (res.status !== 201) throw new Error("setup failed " + res.status);
