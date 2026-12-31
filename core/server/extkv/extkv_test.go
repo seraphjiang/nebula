@@ -139,6 +139,51 @@ func TestAnExtensionHasAWorkspaceTotal(t *testing.T) {
 	}
 }
 
+// R168-02: the total counts bytes, not characters: 4 byte characters (three times for CJK) must hit 64 MiB of bytes.
+func TestTheWorkspaceTotalCountsBytesNotCharacters(t *testing.T) {
+	s, _ := Open("", func() (int, int) { return 300000, 100000 })
+	defer s.Close()
+	ctx := context.Background()
+	v4 := json.RawMessage(`"` + strings.Repeat("\U0001F600", 65000) + `"`) // 260,002 bytes, 65,001 characters
+	if len(v4) != 260002 {
+		t.Fatalf("fixture: %d", len(v4))
+	}
+	stored := 0
+	for u := 0; u < 400; u++ {
+		_, err := s.Put(ctx, pr("A", "u"+strconv.Itoa(u), false), "x.y", "user", "k", v4)
+		if err == nil {
+			stored++
+		} else if !errors.Is(err, errTotal) {
+			t.Fatal(err)
+		}
+	}
+	if want := ExtTotalBytes / len(v4); stored != want {
+		t.Fatalf("stored %d values of 260,002 bytes, want %d (64 MiB)", stored, want)
+	}
+	// an overwrite at the cap counts the bytes it replaces, not the characters: the same size again must work
+	if _, err := s.Put(ctx, pr("A", "u0", false), "x.y", "user", "k", v4); err != nil {
+		t.Fatalf("overwriting a 4 byte character value with one of the same size at the cap: %v", err)
+	}
+	var tb int
+	_ = s.db.QueryRow(`SELECT SUM(LENGTH(CAST(value AS BLOB))) FROM ext_kv`).Scan(&tb)
+	if tb > ExtTotalBytes {
+		t.Fatalf("%d bytes stored, over %d", tb, ExtTotalBytes)
+	}
+	// a NUL in the text does not end the count early (LENGTH of a TEXT value stops there)
+	s2, _ := Open("", func() (int, int) { return 300000, 100000 })
+	defer s2.Close()
+	nul := json.RawMessage(`"` + strings.Repeat("\\u0000a", 40000) + `"`)
+	n := 0
+	for u := 0; u < 400; u++ {
+		if _, err := s2.Put(ctx, pr("A", "u"+strconv.Itoa(u), false), "x.y", "user", "k", nul); err == nil {
+			n++
+		}
+	}
+	if n > ExtTotalBytes/len(nul) {
+		t.Fatalf("stored %d values with NULs, at most %d fit", n, ExtTotalBytes/len(nul))
+	}
+}
+
 func TestHTTP(t *testing.T) {
 	cat, _ := manifest.Scan(t.TempDir())
 	sp, err := spec.Parse(api.Spec)

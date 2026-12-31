@@ -255,6 +255,9 @@ func (m *Manifest) validateGraphFields() error {
 	if err := m.validateFramePage(); err != nil {
 		return err
 	}
+	if err := m.validateReservedPagesRoutes(); err != nil {
+		return err
+	}
 	return m.validateVisualizations()
 }
 
@@ -769,9 +772,18 @@ var (
 		"log in": true, "log out": true, "login": true, "logout": true, "store": true, "integrations": true, "webhooks": true, "tokens": true, "agent": true, "workspace": true}
 )
 
-// ReservedNavTitle reports whether title copies a first-party navigation name.
+var reservedSkeletons = func() map[string]bool {
+	m := map[string]bool{}
+	for t := range reservedNavTitles {
+		m[titleSkeleton(t)] = true
+	}
+	return m
+}()
+
+// ReservedNavTitle reports whether title reads as a first-party navigation name: its confusable skeleton (no case, spacing, punctuation, accents or
+// look-alike letters, R168-04) is one of the names'.
 func ReservedNavTitle(title string) bool {
-	return reservedNavTitles[strings.ToLower(strings.Join(strings.Fields(title), " "))]
+	return reservedSkeletons[titleSkeleton(title)]
 }
 
 func framePageNavProblems(id string, raw []byte) error {
@@ -807,8 +819,11 @@ func framePageNavProblems(id string, raw []byte) error {
 			return fmt.Errorf("contributes.nav[%d].id %q: use a unique lowercase id of up to 64 characters", i, truncate(n.ID, 60))
 		}
 		ids[n.ID] = true
-		if t := strings.TrimSpace(n.Title); t == "" || len([]rune(n.Title)) > MaxFramePageTitle || ReservedNavTitle(n.Title) {
-			return fmt.Errorf("contributes.nav[%d].title: 1 to %d characters that are not the name of a first-party page", i, MaxFramePageTitle)
+		if err := ValidFrameTitle(n.Title); err != nil {
+			return fmt.Errorf("contributes.nav[%d].title: %v", i, err)
+		}
+		if ReservedNavTitle(n.Title) || titleSkeleton(n.Title) == "" {
+			return fmt.Errorf("contributes.nav[%d].title: it must not read as the name of a first-party page, or be blank", i)
 		}
 		if sec := strings.ToLower(strings.TrimSpace(n.Section)); sec != "" && sec != "apps" {
 			return fmt.Errorf("contributes.nav[%d].section: a framed page is listed under Apps", i)
@@ -849,6 +864,32 @@ func (m *Manifest) validateWhen() error {
 			if err := when.Check(src); err != nil {
 				return fmt.Errorf("contributes.%s[%d].when: %w", kind, i, err)
 			}
+		}
+	}
+	return nil
+}
+
+// validateReservedPagesRoutes reserves the /pages/ route space for framed pages (R168-05): a framed page owns /pages/<its id> (FrameRouteOK), so an
+// extension that is not a framed page may not declare a navigation route there, whatever the case. That would make the two extensions fight over one
+// route, and the loser would be the page that did nothing wrong.
+func (m *Manifest) validateReservedPagesRoutes() error {
+	raw := m.Raw
+	if len(raw) == 0 || PageFrameJSON(raw) {
+		return nil
+	}
+	var v struct {
+		Contributes struct {
+			Nav []struct {
+				Route string `json:"route"`
+			} `json:"nav"`
+		} `json:"contributes"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
+	}
+	for i, n := range v.Contributes.Nav {
+		if r := strings.ToLower(n.Route); r == "/pages" || strings.HasPrefix(r, "/pages/") || strings.HasPrefix(r, "/pages?") || strings.HasPrefix(r, "/pages#") {
+			return fmt.Errorf("contributes.nav[%d].route %q: /pages is reserved for pages that run in a sandboxed frame (web.isolation \"iframe\")", i, truncate(n.Route, 60))
 		}
 	}
 	return nil

@@ -59,7 +59,7 @@ func TestIframeIsolationOfANonPageIsRefusedAtInstall(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "iframe") {
 		t.Fatalf("a command next to iframe isolation must be refused: %v", err)
 	}
-	if _, err := Parse(mkPage(`{"entry":"web/index.js","isolation":"shadow"}`, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, "")); err != nil && strings.Contains(err.Error(), "iframe") {
+	if _, err := Parse(mkPage(`{"entry":"web/index.js","isolation":"shadow"}`, `{"nav":[{"id":"p","title":"P","route":"/mine"}],"commands":[{"id":"c","title":"C","run":"x"}]}`, "")); err != nil && strings.Contains(err.Error(), "iframe") {
 		t.Fatalf("shadow isolation is unchanged: %v", err)
 	}
 }
@@ -144,4 +144,28 @@ func repeatItems(n int) []string {
 		out[i] = `{"id":"p` + strconv.Itoa(i) + `","title":"T","route":"/pages/acme.page/r` + strconv.Itoa(i) + `"}`
 	}
 	return out
+}
+
+// R168-05: /pages is the framed pages' route space; an extension that is not a framed page cannot declare a nav route in it.
+func TestPagesRoutesAreReservedForFramedPages(t *testing.T) {
+	realm := func(route string) []byte {
+		return []byte(`{"id":"acme.page","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"nav":[{"id":"p","title":"Mine","route":` + jsonStr(route) + `}]}}`)
+	}
+	for _, r := range []string{"/pages/acme.victim", "/pages/acme.victim/a", "/pages", "/Pages/acme.victim", "/PAGES/x", "/pages?x=1"} {
+		if _, err := Parse(realm(r)); err == nil {
+			t.Errorf("a realm extension must not declare %q", r)
+		}
+	}
+	for _, r := range []string{"/mine", "/pagesx", "/my/pages/x", "/page"} {
+		if _, err := Parse(realm(r)); err != nil {
+			t.Errorf("%q is an ordinary route: %v", r, err)
+		}
+	}
+	// a framed page in the same space is fine, and a shadow isolation extension (not a frame) is refused like a realm one
+	if _, err := Parse(mkPage(webFrame, navOnly, "")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse([]byte(`{"id":"acme.page","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js","isolation":"shadow"},"contributes":{"nav":[{"id":"p","title":"Mine","route":"/pages/acme.page"}]}}`)); err == nil {
+		t.Error("a shadow isolation extension must not take /pages/<id>")
+	}
 }
