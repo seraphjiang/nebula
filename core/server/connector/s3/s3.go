@@ -487,8 +487,8 @@ func badResponse(err error) error {
 func mapTransportError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, netguard.ErrBlocked):
-		return apierr.Forbidden("datasource_address_blocked", "the datasource address is not allowed",
-			"Link-local and metadata addresses are always blocked; an operator can allow a range with connectors.allowed_address_ranges.")
+		slog.Warn("datasource transport error", "class", string(netguard.DialBlocked), "detail", err.Error())
+		return apierr.Forbidden("datasource_address_blocked", netguard.BlockedSentence, "")
 	case errors.Is(err, context.DeadlineExceeded), ctx.Err() == context.DeadlineExceeded:
 		return apierr.New(http.StatusGatewayTimeout, "datasource_timeout", "S3 did not answer in time", "Use a smaller object or raise timeoutSeconds.")
 	case errors.Is(err, context.Canceled):

@@ -1,7 +1,7 @@
 package netguard
 
 import (
-	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -38,7 +38,8 @@ func NewMetadataClient(s MetadataService) *http.Client {
 		}
 		ip, err := netip.ParseAddr(host)
 		if err != nil || ip != want {
-			return errors.Join(ErrBlocked, errors.New("only the "+string(s)+" credential endpoint may be called here"))
+			slog.Warn("destination address blocked", "reason", "only the "+string(s)+" credential endpoint may be called here")
+			return BlockedError{}
 		}
 		return nil
 	}}

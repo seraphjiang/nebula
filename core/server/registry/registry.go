@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"nebula.dev/nebula/core/server/connector/netguard"
 	"net/http"
 	"net/url"
 	"os"
@@ -380,7 +381,7 @@ func (c *Client) get(ctx context.Context, u *url.URL, limit int64, etag string) 
 	}
 	resp, err := c.opt.HTTP.Do(req)
 	if err != nil {
-		return fetched{}, err
+		return fetched{}, netguard.PlainErr(err) // a blocked dial's text carries the address it tried
 	}
 	defer resp.Body.Close()
 	switch {

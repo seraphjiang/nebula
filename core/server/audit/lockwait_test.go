@@ -178,3 +178,31 @@ func TestShutdownWaitsABoundedTimeForTheLock(t *testing.T) {
 		t.Fatalf("Close took %v", d)
 	}
 }
+
+// The default threshold (audit.checkpoint_late_after, 2m) by the injected clock, with no real wait: a head that has waited 1m59s is not late, 2m01s is.
+func TestTheDefaultLateThresholdByTheInjectedClock(t *testing.T) {
+	if DefaultLateAfter != 2*time.Minute {
+		t.Fatalf("the default is %v; docs and CONFIG.md say 2m", DefaultLateAfter)
+	}
+	e := newChain(t, 1)
+	clk := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	e.l.anchor.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clk }
+	adv := func(d time.Duration) { mu.Lock(); clk = clk.Add(d); mu.Unlock() }
+	e.l.SetLateAfter(func() time.Duration { return DefaultLateAfter })
+	e.fill(1)
+	release := holdLock(t, e.file)
+	defer release()
+	e.fill(1)
+	if e.l.CheckpointIsLate() {
+		t.Fatal("late at once")
+	}
+	adv(DefaultLateAfter - time.Second)
+	if e.l.CheckpointIsLate() {
+		t.Fatal("late at 1m59s")
+	}
+	adv(2 * time.Second)
+	if !e.l.CheckpointIsLate() {
+		t.Fatal("not late at 2m01s")
+	}
+}

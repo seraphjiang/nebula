@@ -259,7 +259,11 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	bootstrapTree(cfg, extDir, log)
+	bootstrapDataDir := home // the floor file sits beside the database when there is one, else in the home directory
+	if dbPath != "" {
+		bootstrapDataDir = filepath.Dir(dbPath)
+	}
+	bootstrapTree(cfg, extDir, bootstrapDataDir, log)
 	cat, errs := manifest.Scan(extDir)
 	for _, e := range errs {
 		log.Warn("extension skipped", "err", e.Error())
@@ -316,7 +320,12 @@ func serve(args []string) error {
 		return errors.New("no authentication configured: use --dev, --tokens-file, --proxy-secret-file or --auth")
 	}
 	auth = hooks.wrapAuth(auth)
-	srv, err := httpapi.New(httpapi.Config{Version: version, HealthVersion: cfg.Bool("server.health_version"), Degraded: func() bool {
+	srv, err := httpapi.New(httpapi.Config{Version: version, HealthNotes: func() map[string]string {
+		if bootstrapSkipped.Load() {
+			return map[string]string{"bootstrap": "skipped"}
+		}
+		return nil
+	}, HealthVersion: cfg.Bool("server.health_version"), Degraded: func() bool {
 		return cfg.Degraded() || schedulerLagDegraded() || auditChainBroken() // only instance wide conditions (R89-03); the audit chain state word, no detail (R153-01)
 	}, BasePath: basePath, OnlyHandled: profile == profileCenter, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
 	if err != nil {

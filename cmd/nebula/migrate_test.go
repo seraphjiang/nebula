@@ -49,7 +49,7 @@ func TestMigratePlanHonoursOperatorNetworkPolicy(t *testing.T) {
 	job := writeJob(t, srv.URL)
 	t.Setenv("NEBULA_CONNECTORS_ALLOWED_RANGES", "")
 	var out, errb bytes.Buffer
-	if code := runMigrate([]string{"plan", "-f", job}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "blocked") {
+	if code := runMigrate([]string{"plan", "-f", job}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "not allowed") {
 		t.Fatalf("loopback reached without operator allowance: %d %s %s", code, out.String(), errb.String())
 	}
 	t.Setenv("NEBULA_CONNECTORS_ALLOWED_RANGES", "127.0.0.1/32")
@@ -63,7 +63,7 @@ func TestMigratePlanHonoursOperatorNetworkPolicy(t *testing.T) {
 	_ = os.WriteFile(p, []byte(strings.Replace(mustRead(t, job), "source: {type: opensearch,", "source: {type: opensearch, allowedAddressRanges: [\"10.0.0.0/8\"],", 1)), 0o600)
 	out.Reset()
 	errb.Reset()
-	if code := runMigrate([]string{"plan", "-f", p}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "allowedAddressRanges") {
+	if code := runMigrate([]string{"plan", "-f", p}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "not allowed") {
 		t.Fatalf("narrowing ignored: %d %s", code, errb.String())
 	}
 }

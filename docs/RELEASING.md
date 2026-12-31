@@ -45,6 +45,8 @@ extensions.bootstrap_key_file = /etc/nebula/nebula-extensions.pub       # the ke
 - A directory you made yourself (not put there by a tree) is never touched.
 - A managed directory that was edited is restored from the verified package on the next start.
 - Nothing is installed for a workspace and no permission is granted (that is `extensions.bootstrap` of X17.2, not built).
+- A key file, tree directory or parent directory (up to the data directory when the tree is inside it, otherwise up to the root; sticky directories such as /tmp are fine) that its group or everyone can write, or a symlinked tree that points into such a place, is refused: ERROR in the log with the path and the reason, nothing installed, the server still starts, and `/healthz` shows `"bootstrap": "skipped"` (R161-02).
+- The highest serial seen is also kept in `.nebula-tree-floor` beside the database (in the home directory when there is none), so deleting `<extensions dir>/.nebula-tree.json` does not make an older tree acceptable. What is left: someone who can write the data directory can delete that file too, but that person can already replace the database and the vault.
 
 ## Build locally
 ```

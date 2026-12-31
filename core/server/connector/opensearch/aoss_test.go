@@ -436,7 +436,7 @@ func TestMetadataClientsDialOnlyTheirOwnAddress(t *testing.T) {
 			resp.Body.Close()
 			t.Fatalf("%s client reached %s", addr, srv.URL)
 		}
-		if !strings.Contains(err.Error(), "blocked") {
+		if !errors.Is(err, netguard.ErrBlocked) {
 			t.Errorf("%v", err)
 		}
 	}

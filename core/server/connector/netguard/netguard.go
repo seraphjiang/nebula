@@ -17,6 +17,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -27,6 +28,32 @@ import (
 
 // ErrBlocked is wrapped by every dial refusal.
 var ErrBlocked = errors.New("destination address is blocked")
+
+// BlockedSentence is the one answer for every blocked destination, on every connector path (R161-01). Which address, which range and which operator
+// setting are the operator's business: they go to the log at WARN and never to the person who configured the data source.
+const BlockedSentence = "The address of this data source is not allowed. Ask the person who runs this server."
+
+// BlockedError is the plain refusal: its text is BlockedSentence and nothing else, and errors.Is(err, ErrBlocked) holds.
+type BlockedError struct{}
+
+func (BlockedError) Error() string        { return BlockedSentence }
+func (BlockedError) Is(target error) bool { return target == ErrBlocked }
+
+// blocked logs the detail and returns the plain refusal.
+func blocked(ip netip.Addr, why string) error {
+	slog.Warn("destination address blocked", "address", ip.String(), "reason", why)
+	return BlockedError{}
+}
+
+// PlainErr replaces any error that wraps ErrBlocked, whose text may carry the address a dial tried (`dial tcp 172.31.5.217:443: ...`), by the plain
+// refusal. Other errors pass through. Use it where a transport error becomes an answer, an audit detail or a log line shown to a person.
+func PlainErr(err error) error {
+	if err != nil && errors.Is(err, ErrBlocked) {
+		slog.Warn("destination address blocked", "detail", err.Error())
+		return BlockedError{}
+	}
+	return err
+}
 
 // Policy is the platform level outbound policy. It comes from operator configuration only.
 type Policy struct {
@@ -148,7 +175,7 @@ func contains(ps []netip.Prefix, ip netip.Addr) bool {
 func Check(ip netip.Addr, p Policy, narrow []netip.Prefix, testLoopback bool) error {
 	ip = ip.Unmap()
 	if ip.Is6() && contains(reserved, ip) && !contains(p.Allowed, ip) { // Teredo: the tunnel address itself is not a destination (its embedded addresses are checked below only when allowed)
-		return fmt.Errorf("%w: reserved address %s", ErrBlocked, ip)
+		return blocked(ip, "reserved address")
 	}
 	if e, ok := embedded(ip); ok {
 		if err := Check(e, p, narrow, testLoopback); err != nil {
@@ -163,10 +190,10 @@ func Check(ip netip.Addr, p Policy, narrow []netip.Prefix, testLoopback bool) er
 		return nil
 	}
 	if contains(metadata, ip) || contains(p.ExtraBlocked, ip) {
-		return fmt.Errorf("%w: %s is a cloud metadata or link-local address and is never allowed", ErrBlocked, ip)
+		return blocked(ip, "cloud metadata or link-local address, never allowed")
 	}
 	if len(narrow) > 0 && !contains(narrow, ip) {
-		return fmt.Errorf("%w: %s is outside this datasource's allowedAddressRanges", ErrBlocked, ip)
+		return blocked(ip, "outside the datasource's allowedAddressRanges")
 	}
 	if testLoopback && ip.IsLoopback() {
 		return nil
@@ -176,13 +203,13 @@ func Check(ip netip.Addr, p Policy, narrow []netip.Prefix, testLoopback bool) er
 	}
 	switch {
 	case ip.IsLoopback():
-		return fmt.Errorf("%w: loopback %s; an operator must allow it in connectors.allowed_address_ranges", ErrBlocked, ip)
+		return blocked(ip, "loopback; an operator must allow it in connectors.allowed_address_ranges")
 	case ip.IsUnspecified(), ip.IsMulticast(), ip.IsLinkLocalMulticast(), ip.IsInterfaceLocalMulticast(), ip.Is4() && ip.As4()[0] == 0:
-		return fmt.Errorf("%w: unspecified or multicast address %s", ErrBlocked, ip)
+		return blocked(ip, "unspecified or multicast address")
 	case contains(reserved, ip):
-		return fmt.Errorf("%w: reserved address %s; an operator must allow its range in connectors.allowed_address_ranges", ErrBlocked, ip)
+		return blocked(ip, "reserved address; an operator must allow its range in connectors.allowed_address_ranges")
 	case p.BlockPrivate && (ip.IsPrivate() || contains(private, ip)):
-		return fmt.Errorf("%w: private address %s; an operator must allow its range in connectors.allowed_address_ranges", ErrBlocked, ip)
+		return blocked(ip, "private address; an operator must allow its range in connectors.allowed_address_ranges")
 	}
 	return nil
 }
@@ -207,7 +234,8 @@ func NewClient(o Options) *http.Client {
 		Control: func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
 			if err != nil {
-				return fmt.Errorf("%w: unparsable address", ErrBlocked)
+				slog.Warn("destination address blocked", "reason", "unparsable address")
+				return BlockedError{}
 			}
 			return Check(ap.Addr(), Platform(), o.Narrow, o.AllowLoopback)
 		},

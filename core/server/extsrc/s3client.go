@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"nebula.dev/nebula/core/server/connector/netguard"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -206,7 +207,7 @@ func (c *S3Client) do(ctx context.Context, method string, u *url.URL, body []byt
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("object store request failed: %w", err)
+		return nil, fmt.Errorf("object store request failed: %w", netguard.PlainErr(err))
 	}
 	return resp, nil
 }
