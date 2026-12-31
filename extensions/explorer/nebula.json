@@ -42,7 +42,8 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
-              "pattern": "^/[^/ ]"
+              "pattern": "^/[^/ ]",
+            "not": { "pattern": "(^|/)(\\.|%2[eE]){1,2}([/?#]|$)|\\\\|%5[cC]" }
             }
           }
         }

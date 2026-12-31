@@ -416,9 +416,11 @@ export function clock(v: unknown): string {
 
 /** G4.1: one contribution to the point `explorer.row-actions` (version 1). */
 export interface RowAction { id: string; label: string; route: string }
-/** The route of a row action for one row: each `{field}` becomes the URL-encoded value of that field of the row. Null when a field is missing or not a plain value, or the result is not an own path (a row must not turn a template into an outside address). */
+/** True when a path has a segment that is `.` or `..` once decoded (also `%2e`), a backslash, or an undecodable escape: the browser would collapse it and the path could leave the page's base or turn into `//host` (R165-01). The query and fragment are split off first; each segment between `/`, `?`, `&`, `=` and `#` is checked. */
+export const hasDotSegment = (path: string): boolean => path.split(/[/?#&=]/).some((seg) => { try { const d = decodeURIComponent(seg); return d.includes("\\") || d.split("/").some((x) => x === "." || x === ".."); } catch { return true; } });
+/** The route of a row action for one row: each `{field}` becomes the URL-encoded value of that field of the row (an own field only: `constructor` or `__proto__` of a row is nothing). Null when a field is missing or not a plain value, or the result is not an own path: a row must not turn a template into an outside address, a `//host` or a dot segment. */
 export function fillRoute(template: string, row: Record<string, unknown>): string | null {
   let bad = false;
-  const out = template.replace(/\{([\w.-]{1,64})\}/g, (_, n: string) => { const v = row[n]; if (v === null || v === undefined || v === "" || typeof v === "object") { bad = true; return ""; } return encodeURIComponent(String(v)); });
-  return bad || !/^\/(?!\/)[\w\-./?=&%#:,+@~]*$/.test(out) ? null : out;
+  const out = template.replace(/\{([\w.-]{1,64})\}/g, (_, n: string) => { const v = Object.prototype.hasOwnProperty.call(row, n) ? row[n] : undefined; if (v === null || v === undefined || v === "" || typeof v === "object") { bad = true; return ""; } return encodeURIComponent(String(v)); });
+  return bad || hasDotSegment(out) || !/^\/(?!\/)[\w\-./?=&%#:,+@~]*$/.test(out) ? null : out;
 }

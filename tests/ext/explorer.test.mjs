@@ -599,3 +599,30 @@ test("G4.1: the Explorer manifest declares explorer.row-actions v1 with id, labe
   assert.equal(c.web, undefined, "manifest only");
   assert.deepEqual(c.dependencies[0].points, { "explorer.row-actions": "^1.0.0" });
 });
+
+test("R165-01: a row action route never has a dot segment, decoded or not, a backslash, or an inherited field", () => {
+  const row = { dots: "..", dot: ".", enc: "%2e%2e", slash: "a/b", back: "a\\b", ok: "x y", own: "v" };
+  for (const t of ["/..//evil.example", "/a/%2e%2e//e.com", "/a/%2E%2e/b", "/a/./b", "/a/..", "/..", "/.", "/a/.%2e/b", "/a/..?x=1", "/a/b?x=../c", "/a#/..", "/a\\b", "/a/%5Cb", "/a/%zz", "/x/{dots}", "/x/{dot}/y", "/x?p={dots}"]) {
+    assert.equal(L.fillRoute(t, row), null, t);
+  }
+  assert.equal(L.fillRoute("/x/{enc}", row), "/x/%252e%252e", "a value that is the text %2e%2e is encoded again, so it is only text");
+  // inherited and special names are not fields of the row
+  for (const n of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) assert.equal(L.fillRoute(`/x/{${n}}`, {}), null, n);
+  assert.equal(L.fillRoute("/x/{inh}", Object.create({ inh: "v" })), null, "a field that only the prototype has is not a field of the row");
+  assert.equal(L.fillRoute("/x/{constructor}", { constructor: "own" }), "/x/own", "an own field with that name is a normal value");
+  // values with a slash or backslash are encoded, so they stay one segment
+  assert.equal(L.fillRoute("/x/{slash}", row), "/x/a%2Fb");
+  assert.equal(L.fillRoute("/x/{back}", row), null, "a backslash in a value is refused, even encoded");
+  assert.equal(L.fillRoute("/x/{ok}/..y/.z/...", row), "/x/x%20y/..y/.z/...", "names that only start with dots are fine");
+  assert.equal(L.fillRoute("/traces?service={own}", row), "/traces?service=v");
+});
+test("R165-01: the manifest route schema refuses dot segments, encoded dots and backslashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const Ajv = (await import("ajv/dist/2020.js")).default;
+  const m = JSON.parse(readFileSync(new URL("../../extensions/explorer/nebula.json", import.meta.url), "utf8"));
+  const schema = m.provides.points.find((p) => p.id === "explorer.row-actions").schema;
+  const v = new Ajv({ strict: false }).compile(schema);
+  const c = (route) => ({ id: "a", label: "A", route });
+  for (const r of ["/traces?service={service}", "/a/..y", "/a/.b/c", "/a/{x}/...", "/x?next=a..b"]) assert.equal(v(c(r)), true, r);
+  for (const r of ["/..//evil.example", "/a/%2e%2e//e", "/a/%2E/b", "/a/./b", "/a/..", "/..", "/a/..?x", "/a/../b", "/a\\b", "/a/%5cb", "//evil", "/ x"]) assert.equal(v(c(r)), false, r);
+});

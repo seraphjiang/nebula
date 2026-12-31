@@ -355,7 +355,7 @@ const currentPath = () => {
   return p === "" ? "/" : p;
 };
 const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => {
-  if (!path.startsWith("/") || path.startsWith("//")) throw new Error("navigate: path must be absolute within the app");
+  if (!path.startsWith("/") || path.startsWith("//") || /(^|\/)(\.|%2e){1,2}([/?#]|$)|\\/i.test(path)) throw new Error("navigate: path must be an own path"); // no `//host`, no dot segment (also %2e), no backslash: the browser would collapse them past the base
   (opts?.replace ? history.replaceState : history.pushState).call(history, null, "", base + path);
   return route(); // resolves once the page is mounted, so automation (nav.go) sees the new page when it returns
 };
@@ -711,10 +711,7 @@ async function loadExtensionPoints() {
     const { attachPoints } = await import("../packages/sdk/src/points");
     const points = attachPoints(registry);
     if (!boot.extensions.some((e) => (e.manifest?.provides?.points ?? []).length > 0)) return; // contributors only: nothing to resolve
-    const read = () => fetch(base + "/v1/extension-points", { headers: G.headers(), credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j: { items: import("../packages/sdk/src/points").ResolvedPointDTO[] } | null) => j && points.setResolved(j.items));
-    await read();
-    // G4.1: after an install, approval, policy change or removal the contributions are read again, so a page shows or drops them without a reload
-    addEventListener("nebula:extensions-changed", () => void read().catch(() => 0));
+    await (await import("./points-read")).watchPoints(base + "/v1/extension-points", G.headers, points);
   } catch (err) { console.error("[nebula] extension points failed to load", err); }
 }
 // Visualization types (ADR 0002, shell/viz/loader.ts). Only a deployment with an enabled extension that declares a visualization pays for the loader or

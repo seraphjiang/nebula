@@ -33,6 +33,7 @@ const CL = await load("shell/agent/client.ts");
 const ST = await load("shell/agent/state.ts");
 const SC = await load("shell/agent/schema.ts");
 const AC = await load("shell/agent/actions.ts");
+const PTH = await load("shell/automation/paths.ts");
 const CX = await load("shell/agent/context.ts");
 const DF = await load("shell/agent/diff.ts");
 const CT = await load("shell/agent/controller.ts");
@@ -202,8 +203,10 @@ test("schema validator is fail closed: inherited names, own __proto__, overflow 
   assert.ok(SC.validate(items, [...Array(200).fill(1), "not a number"]).some((e) => /more than 200 items/.test(e)));
 });
 test("isSafePath rejects anything but app-internal absolute paths", () => {
-  for (const ok of ["/", "/hello", "/a/b?x=1"]) assert.ok(AC.isSafePath(ok), ok);
-  for (const bad of ["//evil.com", "http://x", "javascript:alert(1)", "hello", "/a/../b", "/..", "/a\\b", "/a\nb", "", 5, "/" + "x".repeat(600)]) assert.ok(!AC.isSafePath(bad), String(bad));
+  for (const ok of ["/", "/hello", "/a/b?x=1", "/a/..y", "/a/.b/c", "/x?next=a..b"]) assert.ok(AC.isSafePath(ok), ok);
+  for (const p of ["/..//evil.example", "/a/%2e%2e", "/a/%2E%2e/b", "/a/./b", "/a/.", "/a\\b", "/a/..?x", "/a/..#f"]) assert.equal(PTH.dotFree(p), false, p);
+  for (const p of ["/a/..y", "/a/.b", "/a/...", "/x?next=a..b", "/a/%2eb"]) assert.equal(PTH.dotFree(p), true, p);
+  for (const bad of ["//evil.com", "http://x", "javascript:alert(1)", "hello", "/a/../b", "/..", "/a/%2e%2e//e", "/a/%2E/b", "/a/.%2e", "/a\\b", "/a\nb", "", 5, "/" + "x".repeat(600)]) assert.ok(!AC.isSafePath(bad), String(bad));
 });
 const mkActions = (extra = {}) => {
   const reg = HOST.newRegistry();
@@ -504,4 +507,17 @@ test("frontend_action block: unknown action blocked, unsafe waits for a click, s
   const dismiss = [...el.querySelectorAll("button")].find((b) => b.textContent === "Dismiss");
   await act(() => { dismiss.click(); });
   assert.deepEqual(nav, ["/x"], "dismissed action does not run");
+});
+
+test("R165-01: the shell's navigate refuses `//host`, dot segments (also %2e) and backslashes, and keeps ordinary paths", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../shell/app.ts", import.meta.url), "utf8");
+  const line = src.split("\n").find((l) => l.includes("navigate: path must be"));
+  assert.ok(line, "the guard line is in shell/app.ts");
+  assert.ok(line.includes('!path.startsWith("/") || path.startsWith("//")'), "absolute and not scheme-relative");
+  const re = /\|\| (\/.+\/i)\.test\(path\)\) throw/.exec(line);
+  assert.ok(re, "the dot segment test is in the guard");
+  const dots = new Function("return " + re[1])();
+  for (const p of ["/..//evil.example", "/a/%2e%2e//e.com", "/a/%2E%2e/b", "/a/./b", "/a/..", "/a/.?x", "/a\\b", "/a/..#f"]) assert.ok(dots.test(p), p);
+  for (const p of ["/", "/explorer?q=a..b", "/a/..y", "/a/.b", "/a/...", "/a/%2eb"]) assert.ok(!dots.test(p), p);
 });
