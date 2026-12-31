@@ -4,44 +4,71 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/core/server/audit"
 )
 
-// R156-01: servers share the data directory lock; an offline writing command needs it exclusively and is refused while any server holds it; a
-// server is not started while such a command runs.
-func TestDataDirLockServersShareAndTheOfflineCommandIsExclusive(t *testing.T) {
+// X49.1: a server holds the data directory exclusively; a second one waits a bounded time and then refuses; the offline writing command needs the
+// same lock and is refused while a server runs; the kernel drops the lock with the process, so nothing is ever stale.
+func TestDataDirLockIsExclusiveForServersAndTheOfflineCommand(t *testing.T) {
 	dir := t.TempDir()
-	a, err := lockDataDir(dir, false)
+	a, err := lockServerDir(dir, 0, time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := lockDataDir(dir, false)
-	if err != nil {
-		t.Fatalf("a second server is refused: %v", err)
+	if b, err := os.ReadFile(filepath.Join(dir, dataLockName)); err != nil || strings.TrimSpace(string(b)) != strconv.Itoa(os.Getpid()) {
+		t.Fatalf("the lock file does not carry the process id: %q %v", b, err)
+	}
+	_, err = lockServerDir(dir, 0, time.Millisecond)
+	var busy *dataDirBusy
+	if !errors.Is(err, errServerRunning) || !errors.As(err, &busy) || busy.pid != os.Getpid() || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "another server is already running") {
+		t.Fatalf("a second server on the directory: %v", err)
 	}
 	if _, err := lockDataDir(dir, true); !errors.Is(err, errServerRunning) {
-		t.Fatalf("exclusive while servers run: %v", err)
+		t.Fatalf("the offline command while a server runs: %v", err)
 	}
 	a.Close()
-	if _, err := lockDataDir(dir, true); !errors.Is(err, errServerRunning) {
-		t.Fatalf("exclusive while one server still runs: %v", err)
-	}
-	b.Close()
 	x, err := lockDataDir(dir, true)
 	if err != nil {
-		t.Fatalf("exclusive on a free directory: %v", err)
+		t.Fatalf("the offline command on a free directory: %v", err)
 	}
-	if _, err := lockDataDir(dir, false); err == nil {
+	if _, err := lockServerDir(dir, 0, time.Millisecond); err == nil {
 		t.Fatal("a server started while the offline command runs")
 	}
 	x.Close()
-	if c, err := lockDataDir(dir, true); err != nil { // released: nothing stale
-		t.Fatal(err)
-	} else {
-		c.Close()
+	// a leftover file with a dead process id never blocks
+	_ = os.WriteFile(filepath.Join(dir, dataLockName), []byte("999999\n"), 0o600)
+	c, err := lockServerDir(dir, 0, time.Millisecond)
+	if err != nil {
+		t.Fatalf("a stale lock file blocked: %v", err)
 	}
+	c.Close()
+}
+
+// the wait is bounded and ends as soon as the holder lets go
+func TestDataDirLockWaitIsBoundedAndEndsWhenTheHolderLetsGo(t *testing.T) {
+	dir := t.TempDir()
+	a, err := lockServerDir(dir, 0, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := lockServerDir(dir, 300*time.Millisecond, 10*time.Millisecond); !errors.Is(err, errServerRunning) || time.Since(start) < 300*time.Millisecond {
+		t.Fatalf("the bounded wait: %v after %v", err, time.Since(start))
+	}
+	go func() { time.Sleep(150 * time.Millisecond); a.Close() }()
+	start = time.Now()
+	b, err := lockServerDir(dir, 5*time.Second, 10*time.Millisecond)
+	if err != nil || time.Since(start) > 3*time.Second {
+		t.Fatalf("the wait did not end at the release: %v after %v", err, time.Since(start))
+	}
+	b.Close()
 }
 
 func TestAKeyThatCannotBeReadDegradesHealthWithoutAnyBreak(t *testing.T) {
