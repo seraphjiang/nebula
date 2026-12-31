@@ -26,6 +26,7 @@ type authzServer struct {
 	hc     *http.Client
 	stdout *lockedBuf
 	Home   string // the server's data directory (its SQLite files)
+	Bin    string // the binary this server runs (tests start child processes from it)
 	stderr *lockedBuf
 	stop   func() // kills the process and waits for it (once)
 	term   func() // SIGTERM and waits for the clean exit (killed after 30 seconds)
@@ -124,7 +125,7 @@ func startAuthzServerIn(t *testing.T, real bool, home string, extra ...string) *
 			t.Logf("server log tail:\n%s", tail(stderr.String(), 3000))
 		}
 	})
-	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, Home: home, stop: stop, term: term, stderr: &stderr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	s := &authzServer{t: t, Bin: bin, Base: "http://" + addr, stdout: &stdout, Home: home, stop: stop, term: term, stderr: &stderr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if r, err := http.Get(s.Base + "/healthz"); err == nil {
 			r.Body.Close()

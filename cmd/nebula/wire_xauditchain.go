@@ -28,6 +28,8 @@ func init() {
 	config.Default.Register(
 		config.Key{Name: "audit.verify_interval", Type: config.Duration, Default: 24 * time.Hour, Min: ptr(int64(0)), Hot: true,
 			Description: "How often the server verifies the whole audit chain in the background (0 turns it off). The result is written as an audit event `audit.verify`; a break is logged as an error, raises a notice to the administrators and turns /healthz to degraded (no detail there). `nebula audit verify` and GET /v1/audit/verify check on demand (docs/AUDIT.md)."},
+		config.Key{Name: "audit.watch_first_look", Type: config.Duration, Default: 2 * time.Second, Min: ptr(int64(0)), Env: "NEBULA_AUDIT_WATCH_FIRST_LOOK",
+			Description: "How long after start the audit watch first looks at the state of the chain to raise or close the notices (the notification service is not ready earlier than the first moments). Later looks are every 30 seconds. The watch logs `audit watch pass` at debug level after each look, with ready=true once the notices could be written."},
 		config.Key{Name: "audit.verify_startup_rows", Type: config.Int, Default: 5000, Env: "NEBULA_AUDIT_VERIFY_STARTUP_ROWS", Min: ptr(int64(0)),
 			Description: "How many of the last audit rows the server recomputes at start, and compares with the checkpoints (0: no check at start; the state stays unverified until the first scheduled check)."},
 		config.Key{Name: "audit.checkpoint_every", Type: config.Int, Default: 1000, Env: "NEBULA_AUDIT_CHECKPOINT_EVERY", Min: ptr(int64(0)),
@@ -211,6 +213,7 @@ type auditWatch struct {
 	mu        sync.Mutex
 	lastFull  time.Time
 	pending   bool // a break that no notice has been sent for yet
+	passes    int  // looks done by the loop (only the loop touches it)
 	keyNotice bool // the row key could not be read at start and no notice has been sent for it yet
 }
 
@@ -297,7 +300,7 @@ func (w *auditWatch) notify() {
 }
 
 func (w *auditWatch) loop(ctx context.Context) {
-	t := time.NewTimer(2 * time.Second) // the first look is early: a break found at start and a notice of an earlier process are handled at once
+	t := time.NewTimer(w.cfg.Duration("audit.watch_first_look")) // the first look is early: a break found at start and a notice of an earlier process are handled at once
 	defer t.Stop()
 	for {
 		select {
@@ -306,8 +309,11 @@ func (w *auditWatch) loop(ctx context.Context) {
 		case <-t.C:
 			t.Reset(30 * time.Second)
 		}
+		ready := currentNotify != nil
 		w.resolveOpen(ctx)
 		w.notify() // a break found at start waits here for the notification service
+		w.passes++
+		w.log.Debug("audit watch pass", "n", w.passes, "ready", ready) // the barrier tests wait on: the notices are settled once ready is true
 		iv := w.cfg.Duration("audit.verify_interval")
 		w.mu.Lock()
 		due := iv > 0 && time.Since(w.lastFull) >= iv
