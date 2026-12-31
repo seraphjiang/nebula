@@ -557,7 +557,7 @@ func TestS3RegistryIsSubjectToTheOperatorNetworkPolicy(t *testing.T) {
 	add := map[string]any{"name": "ssrf", "type": "s3", "settings": map[string]any{"bucket": "exts", "endpoint": srv.URL, "credentialsRef": "vault:extsrc/ssrf"}}
 	vault["extsrc/ssrf"] = map[string]string{"accessKeyId": srv.Access, "secretAccessKey": srv.Secret}
 	r := h.do("POST", "/v1/store/registries", "adm-a", add)
-	if r.Status != 201 || sub(r.Body, "check")["ok"] != false || !strings.Contains(r.Raw, "blocked") {
+	if r.Status != 201 || sub(r.Body, "check")["ok"] != false || !strings.Contains(r.Raw, "not allowed") {
 		t.Fatalf("loopback must be refused by default: %s", r.Raw)
 	}
 	if srv.Count("GET", "/exts/index.json") != 0 {

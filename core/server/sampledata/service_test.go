@@ -339,7 +339,7 @@ func TestLoopbackIsBlockedByTheDefaultGuard(t *testing.T) {
 	e := setup(t)
 	netguard.SetPlatform(netguard.DefaultPolicy())
 	_, err := e.svc.Plan(as("t1", "admin"), req())
-	if err == nil || !strings.Contains(err.Error(), "blocked") {
+	if err == nil || !strings.Contains(err.Error(), "not allowed") {
 		t.Fatalf("SSRF guard must refuse loopback by default: %v", err)
 	}
 	if len(e.os.authSeen) != 0 {
