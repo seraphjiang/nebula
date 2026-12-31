@@ -1873,3 +1873,5 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] X25.p33-5 (nit, UX, lane p110c) at 390 "Reset to default" sits on its own indented row under the chips; keep it on the chip row or right aligned
 - [ ] X25.p33-6 (nit, UX, lane p111c) `nebula provision` names an invalid dashboard by position ("dashboards[0]"), not by id, and "is outside the allowed range" gives no range; name the id and the range
 - [ ] X25.p33-7 (minor, UX, lane p110c) provisioned dashboards carry no mark and offer Edit; with p111a the server now refuses with 409, so the UI must show the read-only badge, hide Edit/Delete and say where to change it (the UI half of G7.2); evidence video/p33-dashboards-provisioned.webm
+
+- [ ] flake-ui-e2e-3: group `ui-e2e-3` failed in batch 174 (203 s, load high, p110a and p111a merged) and passed alone (145 s); the failing test was not captured because the next run overwrote the artifacts. Next time it is red, copy `reports/test-runner/ui-e2e-3` before rerunning and file the test name here.
