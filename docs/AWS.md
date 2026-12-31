@@ -79,6 +79,22 @@ Nebula connectors and extensions fetch URLs the tenant configures. That is an SS
 - Nothing secret in the image, the task definition's `Environment`, the repo or logs. Nebula already refuses secret files that are group/world readable.
 - Tenant-supplied credentials (data source passwords) belong in the vault (M4.1) with envelope encryption under the tenant KMS key, not in Secrets Manager entries per credential (cost and quota).
 
+## Amazon OpenSearch: a domain and a Serverless collection (X46.1)
+
+The `opensearch` data source type signs requests with SigV4 for both AWS products. Set `authType` to `sigv4`, `region`, and `service`:
+
+| | Domain (`service: es`) | Serverless collection (`service: aoss`) |
+|---|---|---|
+| Endpoint | `https://search-name-id.region.es.amazonaws.com` (or the VPC endpoint) | `https://id.region.aoss.amazonaws.com` |
+| API | the full OpenSearch API | a subset: no root info call, no cluster APIs; some `_cat` calls or options may be missing |
+| Access | IAM policy on the domain, optionally fine grained access control | a **data access policy** that lists the signing identity for the collection and its indices, and a **network policy** that lets this server in |
+| Connection test | `GET /` (version check) | the index list (`_cat/indices`), then `_mapping` when that is not offered; any 2xx passes, an empty collection answers with an empty list |
+| Index list | `_cat/indices` with sizes and counts | the collection's own `_cat/indices` columns; when it is not offered the names come from `_mapping` and the frame carries a warning |
+
+A refusal from a collection names the data access policy and the network policy as the first things to check, and an API a collection does not offer is reported as "a subset of the OpenSearch API", with the upstream's own words kept. These responses are modelled on the documented behavior in `core/server/connector/opensearch/aoss_test.go`; this repository could not reach a live collection, so the first run against a real one may still find another difference.
+
+**Keys.** By default the datasource stores `awsAccessKeyId`, `awsSecretAccessKey` and optionally `awsSessionToken` as secrets. **Role credentials.** With `awsCredentials: "environment"` the datasource signs with the server's own AWS identity instead, resolved like the AWS SDKs do: the `AWS_*` environment variables, then a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, as on EKS service accounts; STS `AssumeRoleWithWebIdentity` on the regional endpoint), then the container credentials endpoint (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, ECS and Fargate), then the EC2 instance role (IMDSv2 only, never v1). It is **off by default** and needs the operator switch `connectors.allow_aws_environment_credentials`, because it lends the server's IAM permissions to whoever can edit a datasource: grant the server's role only what those datasources may read, and list that role in the collection's data access policy. The datasource cannot enable it for itself, and stored keys together with `environment` are refused. The calls go to fixed addresses only (the two link-local metadata addresses and `sts.<region>.amazonaws.com`, the region checked against the AWS region pattern); the connector's own client keeps blocking those addresses for any datasource URL. Credentials are cached until five minutes before they expire, a failed lookup is held for 15 seconds, and no key, token or role name is logged or returned. Not supported: `AWS_CONTAINER_CREDENTIALS_FULL_URI`, shared credentials files and profiles.
+
 ## Backup and recovery
 
 - RDS: automated backups with PITR (35 days), deletion protection, final snapshot, copy snapshots to a second region via AWS Backup if the tenant needs DR. Test restores quarterly.

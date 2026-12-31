@@ -212,3 +212,41 @@ func TestUnlockOfflineWritesTheRowFirstAndClearsBoth(t *testing.T) {
 	}
 	_ = admin
 }
+
+// R158-03 follow-up (p68a): the PATCH route no longer clears a lock. A stolen administrator session would otherwise clear another person's lock
+// without the password and keep guessing; the only way is POST .../unlock (step-up, hold rule, audit row first). The rest of PATCH is unchanged.
+func TestPatchUserRefusesUnlockAndNothingIsCleared(t *testing.T) {
+	e := newEnv(t, opts{mutate: func(c *Config, _ string) { c.IPLimit = 1000 }})
+	admin := e.adminSession()
+	e.mkUser(admin, "vic", "viewer")
+	vic := e.userID("vic")
+	lockOut(e, "vic")
+	aud := e.s.cfg.Audit.(*recAudit)
+	before := len(aud.es)
+	for _, body := range []map[string]any{{"unlock": true}, {"unlock": true, "roles": []string{"viewer"}}} {
+		if r := e.do("PATCH", "/v1/auth/users/"+vic, body, admin.opts()...); r.Status != 422 || !strings.Contains(string(r.Raw), "/unlock") {
+			t.Fatalf("PATCH %v: %d %s", body, r.Status, r.Raw)
+		}
+	}
+	if _, r := e.login("vic", "a-long-password-vic"); r.Status != 429 {
+		t.Fatalf("PATCH cleared the lock: %d", r.Status)
+	}
+	aud.mu.Lock()
+	for _, en := range aud.es[before:] {
+		if en.Outcome == "ok" {
+			t.Errorf("an ok audit row for a refused change: %+v", en)
+		}
+	}
+	aud.mu.Unlock()
+	// the other fields of PATCH still work
+	if r := e.do("PATCH", "/v1/auth/users/"+vic, map[string]any{"roles": []string{"editor"}}, admin.opts()...); r.Status != 200 {
+		t.Fatalf("roles: %d %s", r.Status, r.Raw)
+	}
+	// and the route that does clear it needs the password
+	if r := e.do("POST", "/v1/auth/users/"+vic+"/unlock", map[string]any{"password": adminPW}, admin.opts()...); r.Status != 200 {
+		t.Fatalf("unlock route: %d %s", r.Status, r.Raw)
+	}
+	if _, r := e.login("vic", "a-long-password-vic"); r.Status != 200 {
+		t.Fatalf("after the unlock route: %d", r.Status)
+	}
+}

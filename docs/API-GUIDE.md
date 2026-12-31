@@ -171,7 +171,7 @@ Generated from `api/openapi.yaml` for the operations under the `auth`, `datasour
 | DELETE | `/v1/auth/group-mappings` | admin | admin | Remove a group to role mapping (admin) |
 | GET | `/v1/auth/users` | admin | admin | List users of the tenant (admin) |
 | POST | `/v1/auth/users` | admin | admin | Create a local user (admin) |
-| PATCH | `/v1/auth/users/{id}` | admin | admin | Change roles, disable, reset the password or unlock a user (admin) |
+| PATCH | `/v1/auth/users/{id}` | admin | admin | Change roles, disable or reset the password of a user (admin; clearing a lock is POST .../unlock) |
 | DELETE | `/v1/auth/users/{id}` | admin | admin | Remove a person and erase what Nebula stores about them (admin, confirm with your own password) |
 | POST | `/v1/auth/users/{id}/unlock` | admin | admin | Clear another person's sign-in lock and confirmation counter (admin, confirm with your own password) |
 <!-- api-table:end -->

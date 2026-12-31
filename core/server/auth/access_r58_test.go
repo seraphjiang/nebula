@@ -76,11 +76,14 @@ func TestR5802TakeoverNeedsTheTargetsAccess(t *testing.T) {
 	e.mkUser(admin, "vi", "viewer")
 	rn, vi := e.userID("rn"), e.userID("vi")
 	for name, patch := range map[string]map[string]any{
-		"password": {"password": "another-long-password"}, "unlock": {"unlock": true}, "disable": {"disabled": true}, "roles": {"roles": []string{"viewer"}},
+		"password": {"password": "another-long-password"}, "disable": {"disabled": true}, "roles": {"roles": []string{"viewer"}},
 	} {
 		if r := e.do("PATCH", "/v1/auth/users/"+rn, patch, admin.opts()...); r.Status != 403 || r.code() != "escalation_refused" {
 			t.Errorf("%s of a run holder: %d %s", name, r.Status, r.Raw)
 		}
+	}
+	if r := e.do("POST", "/v1/auth/users/"+rn+"/unlock", map[string]any{"password": adminPW}, admin.opts()...); r.Status != 403 || r.code() != "escalation_refused" { // the unlock route meets the same rule
+		t.Errorf("unlock of a run holder: %d %s", r.Status, r.Raw)
 	}
 	if _, r := e.login("rn", "a-long-password-rn"); r.Status != 200 {
 		t.Error("the run holder's password changed")

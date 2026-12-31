@@ -1408,7 +1408,7 @@ paths:
       x-nebula-scope: admin
       x-nebula-session-only: true
       tags: [auth]
-      summary: Change roles, disable, reset the password or unlock a user (admin)
+      summary: Change roles, disable or reset the password of a user (admin; clearing a lock is POST .../unlock)
       parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
@@ -5249,7 +5249,7 @@ components:
         roles: { type: array, items: { type: string } }
         disabled: { type: boolean }
         password: { type: string, writeOnly: true }
-        unlock: { type: boolean }
+        unlock: { type: boolean, deprecated: true, description: "Refused with 400 `validation_failed`: clearing a lock needs the administrator's own password and an audit row, so it is `POST /v1/auth/users/{id}/unlock` (R158-03)." }
     UserDelete:
       type: object
       required: [password]

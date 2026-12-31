@@ -462,7 +462,7 @@ func TestLockout(t *testing.T) {
 	if _, r := e.login("vic", "a-long-password-vic"); r.Status != 429 {
 		t.Fatalf("expected lock: %d", r.Status)
 	}
-	e.do("PATCH", "/v1/auth/users/"+vic, map[string]any{"unlock": true}, s.opts()...)
+	e.do("POST", "/v1/auth/users/"+vic+"/unlock", map[string]any{"password": adminPW}, s.opts()...)
 	if _, r := e.login("vic", "a-long-password-vic"); r.Status != 200 {
 		t.Fatalf("unlock: %d", r.Status)
 	}
