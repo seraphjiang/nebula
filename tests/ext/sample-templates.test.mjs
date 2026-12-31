@@ -18,6 +18,7 @@ const load = async (rel) => {
   return import(pathToFileURL(out).href);
 };
 const T = await load("extensions/sample-data/web/src/templates.ts");
+const SD = await load("extensions/sample-data/web/src/store.ts");
 const P = await load("extensions/_shared/src/panel-model.ts");
 const json = (rel) => JSON.parse(readFileSync(join(root, rel), "utf8"));
 const manifest = json("extensions/sample-data/nebula.json");
@@ -137,3 +138,12 @@ for (const [id, mentions] of Object.entries(X40)) {
     assert.deepEqual(declaredEntry.datasetKinds, ["otel-metrics"]);
   });
 }
+
+test("X25.p25-4: an OpenSearch source (aoss, es) starts with logs and traces, not metrics; the other types keep what they can store", () => {
+  const all = ["logs", "traces", "metrics"];
+  assert.deepEqual(SD.pick("opensearch", all, all), ["logs", "traces"]);
+  assert.deepEqual(SD.pick("opensearch", all, ["metrics"]), ["logs", "traces"]);
+  assert.deepEqual(SD.pick("opensearch", all, ["logs"]), ["logs"]);
+  assert.deepEqual(SD.pick("prometheus", ["metrics"], all), ["metrics"]);
+  assert.deepEqual(SD.pick("clickhouse", all, all), all);
+});

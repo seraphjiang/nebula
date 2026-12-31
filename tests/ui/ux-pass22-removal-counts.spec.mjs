@@ -62,6 +62,7 @@ for (const [i, vp] of VIEWS.entries()) {
     await page.getByTestId("remove-check").click();
     await expect(page.getByTestId("remove-checked")).toContainText("Nothing has been erased yet");
     await expect(page.getByTestId("remove-counts")).toContainText("This will erase or hand over: 1 sign-in");
+    await expect(page.getByTestId("remove-routes")).toContainText("Alert routes:"); // X25.p25-3: a route's Mail to is plain text and stays
     expect((await api("GET", "/v1/auth/users")).json.items.map((u) => u.id)).toContain(id); // nothing erased by the check
     await page.waitForTimeout(400);
     await shot(page, testInfo, `r150-counts-${vp[0]}-${vp[1]}.png`);

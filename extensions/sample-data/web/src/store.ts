@@ -24,6 +24,11 @@ export interface State {
   plan: Plan | null; busy: "" | "plan" | "install" | "remove"; error: string; hint: string; notice: string; removing: string;
 }
 
+/** X25.p25-4: the datasets preselected for a source. The Metrics page and the metric templates read Prometheus, never OpenSearch (Amazon OpenSearch Serverless and Elasticsearch included), so an OpenSearch source starts with logs and traces; the metrics box can still be ticked. */
+export const pick = (type: string, can: string[], have: string[]): string[] => {
+  const c = type === "opensearch" ? can.filter((x) => x !== "metrics") : can, k = have.filter((x) => c.includes(x));
+  return k.length ? k : c;
+};
 export const SUPPORTED = ["opensearch", "clickhouse", "prometheus"];
 type Json = Record<string, unknown>;
 const initial: State = {
@@ -95,7 +100,7 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
       const d = s.datasources.find((x) => x.id === id || x.name === id);
       if (!d) throw new Error(`unknown datasource ${id}`);
       const can = s.catalog?.sinks.find((k) => k.type === d.type)?.datasets ?? [];
-      set({ dsId: d.id, writeDsId: "", plan: null, error: "", hint: "", notice: "", options: defaultsFor(d.type), datasets: s.datasets.filter((x) => can.includes(x)).length ? s.datasets.filter((x) => can.includes(x)) : can.slice() });
+      set({ dsId: d.id, writeDsId: "", plan: null, error: "", hint: "", notice: "", options: defaultsFor(d.type), datasets: pick(d.type, can, s.datasets) });
     },
     setDatasets(v: string[]) { set({ datasets: v, plan: null, error: "" }); },
     toggleDataset(id: string) { api.setDatasets(s.datasets.includes(id) ? s.datasets.filter((x) => x !== id) : [...s.datasets, id]); },
