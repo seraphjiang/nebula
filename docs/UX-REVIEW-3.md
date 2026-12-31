@@ -1814,3 +1814,59 @@ None against pass 22.
 3. An administrator can unlock a person from Access (X25.p23-3).
 4. Alerting and the identity wizard start with "connect a data source" when there is none (X25.p23-4); /center is quiet in the console (X25.p23-5).
 5. Zero serious axe, clean console, ratchet holds, first-run at least 12% at 1440.
+
+## Pass 24 (2026-12-31)
+
+### Method and limits
+
+Build: current main (898b0f3e) merged into this worktree and built here, run as my own real server (test mode off, auth on, fake data, Alerting installed and default-on, the email and webhook channel extensions installed, `audit.checkpoint_late_after=10s`). I did not touch the live address. Walked at 1440 light, 1440 dark and 390; the sweep covers 21 routes in both schemes at both widths.
+
+Notices I raised: `audit.chain_broken` (by editing a row of my own throwaway audit.db, then pressing Check now; then putting the row back and pressing Check now again to resolve it). Notices I could not raise, and why: `audit.checkpoint_late` (I held an exclusive flock on audit.checkpoints for 260 s with rows being written every 15 s and the late limit at 10 s; /healthz stayed ok and no notice came, so either the lock I took is not the one the server waits on or the watch pass is slower than that; I could not tell which); `store.source_unreachable` (adding a center needs a reachable center first, then three failed refreshes); `notify.channel_no_recipients` (adding an email channel is refused with "This host is not on the operator's internal list and third party channels are off. Ask an operator to turn on notify.third_party ..." and the plain sentence for it is fine, but it stops this walk).
+
+### Metrics against pass 23
+
+| Measure | Pass 23 | Pass 24 |
+|---|---|---|
+| Median content ratio (74 screens) | 38% | 38%, no screen moved 3 points |
+| Task steps, median (75 runs) | 2 | 2, none changed |
+| Task time, median | 318 ms | 314 ms |
+| Smallest target at 390 / 1440 | 40 px / 18 px | 40 px / 18 px |
+| Density ratchet | pass | pass (exit 0) |
+| Sweep, 84 loads | 0 axe, no sideways scroll, one console 404 | 0 axe, no sideways scroll; console 502 on Explorer, Metrics, Traces only because I stopped my fake OpenSearch and its sources; the /center 404 of pass 23 is gone |
+| Task failures | 1 (markdown panel) | 0 |
+
+### Findings (ranked)
+
+| Id | Severity | Rank | Where | What a user experiences | Evidence |
+|---|---|---|---|---|---|
+| X25.p24-1 | minor | 1 | First paint of a deep link (any page, cold load) | For one or two frames the shell is drawn in full and the page area says "Page not found. There is nothing at /access. It may have moved, or the extension that provides it is turned off." with Go to Home and Go back, and then the real page replaces it. Seen on /access, /alerting and / in both schemes, with 60 ms screenshots after the first byte. The shell is styled correctly (no unstyled flash and no change in look against pass 23), but a false 404 flickers on every cold open and is read out by a screen reader. | shots/p24-06-paint-dark-access-1.jpg (frame sheets for the other routes are in /tmp only) |
+| X25.p24-2 | minor | 2 | Explorer, data source stops answering | The headline is plain ("logs did not answer", Try again, Open data sources, "Your search is kept"), but the sentence under it is the generic "Something went wrong. Try again, or open the details for more." The new plain connection sentence is only inside Details, still prefixed "upstream: The connection was refused. Check the address and the port." and followed by a raw API route, "Check the datasource settings with POST /v1/datasources/{id}/test." | shots/p24-04-explorer-down.jpg, video/p24-explorer-source-down.webm |
+| X25.p24-3 | minor | 3 | Data sources, new source that cannot be reached (toast and row) | The result says "flaky1 added. The connection test failed. upstream: The connection was refused. Check the address and the port." and the row repeats it; the "upstream:" and "blocked:" prefixes are code words. A blocked range reads "blocked: destination address is blocked: private address 10.1.2.3; an operator must allow its range in connectors.allowed_address_ranges", with a raw config key, to an administrator who may not be the operator. The metadata address 169.254.169.254 was saved as "Not checked yet" with no test result at all. Good: a refused port, an unknown name and a private address each get a different, specific sentence. | shots/p24-03-ds-1.jpg |
+| X25.p24-4 | minor | 4 | Notices, "See details" on the audit notice | It opens Home, not the Settings > Workspace > Security row where the state and Check now are. The Home banner then has the right link ("Open Settings, Workspace"), so the person is one click short. | video/p24-notices-read-resolve.webm, shots/p24-02-notice-details.jpg |
+| X25.p24-5 | minor | 5 | Settings > API tokens, loading | While the tokens are loading (I held the request for 2.5 s twice) the panel is an empty bordered box: no "Loading", no spinner, no row text. It is fine when the answer is quick; on a slow server it looks broken. | shots/p24-05-tokens-loading.jpg, video/p24-tokens-loading.webm |
+| X25.p24-6 | nit | 6 | Notices, resolved row | A resolved audit notice keeps its alarm wording ("treat this as a security incident") and only the label changes to "Resolved", with no time and no reason. | shots/p24-10-notices-resolved.jpg |
+| X25.p24-7 | nit | 7 | Add channel (email) | A wrong login format (no colon) left the dialog open with no message at all the first time; the next error read "host: the name could not be resolved Check the spelling, or try again." (no stop between the sentences). | seen in the walk only, no screenshot |
+
+### What changed and held up
+
+- **Notices, raised for real.** With the chain broken: Settings > Workspace > Security says "Broken. row 4 was changed after it was written. Treat the log as altered and tell the person who runs this server.", the Home banner says the same and links to Settings, the bell reads "Notices, 1 unread", Home lists "Notices for you" with "The audit log failed its integrity check", New, just now, See details and Mark as read, and the Notices page says "1 unread". After Mark as read the bell loses its count and the page says "Everything is read."; after the fix and Check now the row is "Resolved". This closes X25.p23-1 and p23-2. Evidence: shots/p24-01-notices-unread.jpg, shots/p24-09-security-broken.jpg, shots/p24-08-home.jpg, video/p24-notices-read-resolve.webm.
+- **Sign-in lock and Unlock.** After six wrong sign-ins the person's panel in Access shows "Sign-in lock: Sign-in is locked until 05:02 AM (in 15 minutes)." with "Unlock sign-in"; the dialog asks for the administrator's own password; afterwards the line reads "Sign-in is not locked. Five wrong passwords lock a sign-in name for 15 minutes, whoever typed them." This closes X25.p23-3. Evidence: shots/p24-07-person-locked.jpg, video/p24-person-unlock.webm.
+- **Alerting, first-time on-call.** Empty states, the "Review and approve in Access" banner, the approval dialog ("Approval is for exactly what you see here ... Queries that will run on their own") and the first quiet state ("Nothing is firing", "Every rule that is checked is quiet or back to normal") all read in order; the first approval took four screens.
+- The Settings Security row says "Checked just now" and "1 minute ago", and its Check now works.
+
+### Not rechecked this pass
+
+X25.p23-4 (Alerting and the identity wizard with no data source) and p23-6 (the sign-in locked sentence repeating "15 minutes").
+
+### Regressions
+
+None against pass 23.
+
+### Raised bar for pass 25
+
+1. No "Page not found" frame on a cold deep link (X25.p24-1).
+2. Every place that shows a failed connection uses the plain sentence as the main line, with no "upstream:" or "blocked:" prefix, no raw API route and no config key (X25.p24-2, p24-3).
+3. A notice's See details goes to the screen that holds the answer (X25.p24-4); a resolved notice says what resolved it (X25.p24-6).
+4. A loading panel says it is loading (X25.p24-5).
+5. Raise `audit.checkpoint_late`, `store.source_unreachable` and `notify.channel_no_recipients` on a server that allows it, and walk them the way chain_broken was walked this pass.
+6. Zero serious axe, ratchet holds.
