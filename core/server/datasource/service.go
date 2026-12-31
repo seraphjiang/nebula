@@ -227,6 +227,9 @@ type Datasource struct {
 	// CredentialsDropped is set on the answer to an update that changed the connection target: the stored credentials were not carried
 	// over to it (they are bound to the target they were given for), so the caller must send fresh ones.
 	CredentialsDropped bool `json:"credentialsDropped,omitempty"`
+	// Provisioned marks a datasource that `nebula provision` created or took over (G7.2). It cannot be changed or deleted by an ordinary request
+	// (409 datasource_provisioned); only a provisioning request (an administrator sending X-Nebula-Source: provision) may. It is not part of any request body.
+	Provisioned bool `json:"provisioned"`
 }
 
 type CreateRequest struct {
@@ -277,6 +280,8 @@ var migrations = []string{
 	`ALTER TABLE datasources ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0`,
 	`UPDATE datasources SET is_default = 1 WHERE seq IN (SELECT MIN(seq) FROM datasources GROUP BY tenant, type)`,
 	`CREATE UNIQUE INDEX datasources_default ON datasources (tenant, type) WHERE is_default = 1`,
+	// G7.2: set by a provisioning request only (tenant.Provisioning); an ordinary request cannot change or delete the row while it is 1.
+	`ALTER TABLE datasources ADD COLUMN provisioned INTEGER NOT NULL DEFAULT 0`,
 }
 
 // Open opens the datasource database in dir ("" means in memory).
@@ -613,7 +618,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 	if len(det) > 0 {
 		return nil, apierr.Validation("the datasource is invalid", "Fix the listed fields. GET /v1/datasource-types/"+req.Type+" has the schemas.", det...)
 	}
-	ds := &Datasource{ID: newID(), Name: name, Type: req.Type, Config: json.RawMessage(cfg), CreatedAt: time.Now().UTC().Truncate(time.Second)}
+	ds := &Datasource{ID: newID(), Name: name, Type: req.Type, Config: json.RawMessage(cfg), CreatedAt: time.Now().UTC().Truncate(time.Second), Provisioned: tenant.Provisioning(ctx)}
 	s.decorate(ds)
 	if dryRun {
 		ds.ID = "dry-run"
@@ -643,8 +648,8 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 			return nil, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO datasources (tenant, id, name, type, config, created_at, is_default) VALUES (?,?,?,?,?,?,?)`,
-		p.TenantID, ds.ID, ds.Name, ds.Type, string(cfg), ds.CreatedAt.Format(time.RFC3339), b2i(ds.Default))
+	_, err = tx.ExecContext(ctx, `INSERT INTO datasources (tenant, id, name, type, config, created_at, is_default, provisioned) VALUES (?,?,?,?,?,?,?,?)`,
+		p.TenantID, ds.ID, ds.Name, ds.Type, string(cfg), ds.CreatedAt.Format(time.RFC3339), b2i(ds.Default), b2i(ds.Provisioned))
 	if err == nil {
 		if aerr := s.auditStrict(ctx, AuditEvent{Action: "create", DatasourceID: ds.ID, Type: ds.Type, Outcome: "ok", Identity: lent(c, cfg)}); aerr != nil {
 			_ = s.cfg.Secrets.Delete(ctx, secretName(ds.ID))
@@ -661,6 +666,12 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 	}
 	s.log.Info("datasource created", "tenant", p.TenantID, "id", ds.ID, "type", ds.Type)
 	return ds, nil
+}
+
+// errProvisioned is the answer to an ordinary change of a provisioned datasource (G7.2). The name is the operator's own, never a secret.
+func errProvisioned(name string) error {
+	return apierr.Conflict("datasource_provisioned", "the datasource "+strconv.Quote(name)+" is managed by provisioning and cannot be changed or deleted here",
+		"Change it in the provisioning file and run `nebula provision`; a change made here would be undone by the next run.")
 }
 
 func b2i(b bool) int {
@@ -681,12 +692,23 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 	if err != nil {
 		return nil, err
 	}
+	prov := tenant.Provisioning(ctx)
+	if cur.Provisioned && !prov { // also on a dry run: it answers as the real request would
+		return nil, errProvisioned(cur.Name)
+	}
+	if !prov && req.Default != nil && *req.Default && !cur.Default { // making this the default takes the flag from the current default
+		var held string
+		if err := s.db.QueryRowContext(ctx, `SELECT name FROM datasources WHERE tenant = ? AND type = ? AND is_default = 1 AND provisioned = 1`, p.TenantID, cur.Type).Scan(&held); err == nil {
+			return nil, errProvisioned(held)
+		}
+	}
 	c, err := s.connectorFor(ctx, cur.Type)
 	if err != nil {
 		return nil, err
 	}
 	var det []apierr.Detail
 	next := *cur
+	next.Provisioned = cur.Provisioned || prov // a provisioning request that changes a datasource takes it over
 	if req.Name != nil {
 		next.Name = strings.TrimSpace(*req.Name)
 		if d := validName(next.Name); d != nil {
@@ -754,8 +776,8 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 			return nil, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE datasources SET name = ?, config = ?, is_default = ? WHERE tenant = ? AND id = ?`,
-		next.Name, string(next.Config), b2i(next.Default), p.TenantID, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE datasources SET name = ?, config = ?, is_default = ?, provisioned = ? WHERE tenant = ? AND id = ?`,
+		next.Name, string(next.Config), b2i(next.Default), b2i(next.Provisioned), p.TenantID, id); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return nil, apierr.Conflict("datasource_exists", "a datasource named "+strconv.Quote(next.Name)+" already exists", "Pick another name.")
 		}
@@ -840,19 +862,20 @@ func (s *Service) decorate(d *Datasource) {
 func (s *Service) scan(r interface{ Scan(...any) error }, extra ...any) (*Datasource, error) {
 	var d Datasource
 	var cfg, created string
-	var def int
-	dest := append([]any{&d.ID, &d.Name, &d.Type, &cfg, &created, &def}, extra...)
+	var def, prov int
+	dest := append([]any{&d.ID, &d.Name, &d.Type, &cfg, &created, &def, &prov}, extra...)
 	if err := r.Scan(dest...); err != nil {
 		return nil, err
 	}
 	d.Config = json.RawMessage(cfg)
 	d.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	d.Default = def == 1
+	d.Provisioned = prov == 1
 	s.decorate(&d)
 	return &d, nil
 }
 
-const cols = `id, name, type, config, created_at, is_default`
+const cols = `id, name, type, config, created_at, is_default, provisioned`
 
 func (s *Service) Get(ctx context.Context, id string) (*Datasource, error) {
 	tn, err := tenant.ID(ctx)
@@ -942,13 +965,16 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var typ string
-	var def int
-	if err := tx.QueryRowContext(ctx, `SELECT type, is_default FROM datasources WHERE tenant = ? AND id = ?`, tn, id).Scan(&typ, &def); err != nil {
+	var typ, name string
+	var def, prov int
+	if err := tx.QueryRowContext(ctx, `SELECT type, is_default, provisioned, name FROM datasources WHERE tenant = ? AND id = ?`, tn, id).Scan(&typ, &def, &prov, &name); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound(id)
 		}
 		return err
+	}
+	if prov == 1 && !tenant.Provisioning(ctx) {
+		return errProvisioned(name)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM datasources WHERE tenant = ? AND id = ?`, tn, id); err != nil {
 		return err

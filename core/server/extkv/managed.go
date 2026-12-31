@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,8 +139,8 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		it.Key = asked
 	}
 	var v string
-	var sh int
-	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh)
+	var sh, pv int
+	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared, provisioned FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh, &pv)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -147,6 +148,7 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		return nil, err
 	}
 	it.Shared = mShared(sh)
+	it.Provisioned = pv == 1
 	it.Value = json.RawMessage(v)
 	if owner != "" && owner != p.UserID { // R52-01: a document someone shared names itself by the key it has for me
 		it.Value = rewriteValueID(it.Value, "", strings.TrimPrefix(key, m.Prefix))
@@ -232,8 +234,8 @@ func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, s
 func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey, key string, sharedOnly bool) (*Item, error) {
 	it := Item{Key: key}
 	var v string
-	var sh int
-	err := s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh)
+	var sh, pv int
+	err := s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared, provisioned FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh, &pv)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -241,6 +243,7 @@ func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey,
 		return nil, err
 	}
 	it.Shared = mShared(sh)
+	it.Provisioned = pv == 1
 	it.Value = json.RawMessage(v)
 	return &it, nil
 }
@@ -290,6 +293,9 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 				s.auditDenied(ctx, p, m, asked)
 			}
 			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason})
+		}
+		if s.provisionedRow(ctx, p.TenantID, m.Ext, key) && !tenant.Provisioning(ctx) { // after the access decision: someone who may not write it learns nothing; a dry run answers the same
+			return nil, errProvisioned(strings.TrimPrefix(key, m.Prefix))
 		}
 		if owner != "" && owner != p.UserID {
 			// R53-01: a sharee reads the document under the stored key, so their copy carries that key as its id. Writing it back must
@@ -353,9 +359,12 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			sh = 1
 		}
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES(?,?,?,?,?,?,?)
-		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, shared=CASE WHEN ?=1 THEN ext_kv.shared ELSE excluded.shared END`,
-		p.TenantID, m.Ext, managedOwner, key, string(value), now, sh, keep)
+	// G7.2: only a provisioning request writing a workspace document marks it (a provisioning request for a personal document does not); an
+	// ordinary write never gets here for a marked one, so the update takes the new value of the mark as it is.
+	pv := b2i(scope == "tenant" && tenant.Provisioning(ctx))
+	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared,provisioned) VALUES(?,?,?,?,?,?,?,?)
+		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, shared=CASE WHEN ?=1 THEN ext_kv.shared ELSE excluded.shared END, provisioned=excluded.provisioned`,
+		p.TenantID, m.Ext, managedOwner, key, string(value), now, sh, pv, keep)
 	if err != nil {
 		if created {
 			ref.ID = key
@@ -372,7 +381,27 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		}
 		s.auditCreate(ctx, p, m, aliasOf, key)
 	}
-	return &Item{Key: asked, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, asked, sh)}, nil
+	return &Item{Key: asked, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, asked, sh), Provisioned: pv == 1}, nil
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// provisionedRow reports whether the managed document is marked by provisioning.
+func (s *Service) provisionedRow(ctx context.Context, tenantID, ext, key string) bool {
+	var pv int
+	_ = s.db.QueryRowContext(ctx, `SELECT provisioned FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, tenantID, ext, managedOwner, key).Scan(&pv)
+	return pv == 1
+}
+
+// errProvisioned answers an ordinary change or delete of a managed document that provisioning wrote (G7.2).
+func errProvisioned(id string) error {
+	return apierr.Conflict("dashboard_provisioned", "the document "+strconv.Quote(id)+" is managed by provisioning and cannot be changed or deleted here",
+		"Change it in the provisioning file and run `nebula provision`; a change made here would be undone by the next run.")
 }
 
 // auditCreate records every new personal document with the id the person asked for and the key it is stored under
@@ -484,6 +513,9 @@ func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey,
 			return nil
 		}
 		return authz.APIError(&authz.DenialError{Reason: d.Reason})
+	}
+	if s.provisionedRow(ctx, p.TenantID, m.Ext, key) && !tenant.Provisioning(ctx) {
+		return errProvisioned(strings.TrimPrefix(key, m.Prefix))
 	}
 	if dry {
 		return nil

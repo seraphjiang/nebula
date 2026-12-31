@@ -69,6 +69,8 @@ var migrations = []string{
 	// R51-03: a managed id that was already used by someone else is stored under another key; the person who asked keeps using the id they chose
 	// (owner, key) -> the stored key (managed.go aliasFor).
 	`CREATE TABLE ext_kv_alias (tenant TEXT NOT NULL, ext TEXT NOT NULL, owner TEXT NOT NULL, key TEXT NOT NULL, internal TEXT NOT NULL, PRIMARY KEY (tenant, ext, owner, key))`,
+	// G7.2: a managed document written by a provisioning request (tenant.Provisioning) is marked; an ordinary request cannot change or delete it.
+	`ALTER TABLE ext_kv ADD COLUMN provisioned INTEGER NOT NULL DEFAULT 0`,
 }
 
 // Guard tells the storage API which extensions the calling tenant runs and what they were granted. It is how a
@@ -179,6 +181,9 @@ type Item struct {
 	Value     json.RawMessage `json:"value"`
 	UpdatedAt string          `json:"updatedAt"`
 	Shared    bool            `json:"shared,omitempty"` // readable by extensions holding kv:read:<this extension>
+	// Provisioned marks a managed document that `nebula provision` wrote (G7.2): an ordinary write or delete is refused with 409 dashboard_provisioned
+	// (the error of a managed document names the file to change). A property of the stored record, not a field of the document.
+	Provisioned bool `json:"provisioned,omitempty"`
 }
 
 var (
@@ -710,6 +715,11 @@ func (s *Service) Module() httpapi.Module {
 				return nil, err
 			}
 			if r.DryRun {
+				if m, ok := managedFor(r.Path["extId"], r.Path["key"]); ok { // G7.2: a dry run answers as the delete would (a provisioned document is refused)
+					if err := s.mDelete(ctx, p, m, r.Path["scope"], r.Path["key"], true); err != nil {
+						return nil, mapErr(err)
+					}
+				}
 				return nil, nil
 			}
 			if err := s.Delete(ctx, p, r.Path["extId"], r.Path["scope"], r.Path["key"]); err != nil {

@@ -128,6 +128,18 @@ func WithSource(ctx context.Context, s string) context.Context {
 // SourceFrom returns the label set by WithSource, or "" for an ordinary request.
 func SourceFrom(ctx context.Context) string { s, _ := ctx.Value(sourceKey{}).(string); return s }
 
+type provisioningKey struct{}
+
+// WithProvisioning marks a request as made by `nebula provision` (G7.2). The HTTP layer sets it only for a request that sends
+// X-Nebula-Source: provision AND is made by an administrator with a credential that is not bound to an extension; for anyone
+// else the header is ignored, so the mark of a provisioned object cannot be set or lifted by a normal write.
+func WithProvisioning(ctx context.Context) context.Context {
+	return context.WithValue(context.WithValue(ctx, provisioningKey{}, true), sourceKey{}, "provision")
+}
+
+// Provisioning reports whether the request was accepted as a provisioning request.
+func Provisioning(ctx context.Context) bool { b, _ := ctx.Value(provisioningKey{}).(bool); return b }
+
 type extCallerKey struct{}
 
 // WithExtCaller records which extension says it is making the request (the X-Nebula-Ext header the SDK sets). Until
