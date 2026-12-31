@@ -41,6 +41,14 @@ type Policy struct {
 	// AllowAWSEnvironmentCredentials lets a datasource sign AWS requests with the server's own AWS identity (environment variables, web identity,
 	// container or instance role) instead of keys stored in the datasource. Off by default: it lends the server's IAM permissions to whoever can edit a datasource.
 	AllowAWSEnvironmentCredentials bool
+	// AWSEnvironmentTenants are the workspaces that may use it (connectors.aws_environment_tenants). Empty: none, so the switch alone lends nothing.
+	AWSEnvironmentTenants []string
+	// AWSEnvironmentHosts are host patterns (exact, or "*.suffix") that may receive the server's AWS identity besides the AWS OpenSearch endpoints of the
+	// datasource's region and service (connectors.aws_environment_hosts), for example a private DNS name in front of a VPC endpoint.
+	AWSEnvironmentHosts []string
+	// AWSEnvironmentIdentity is the operator's name for the lent role (connectors.aws_environment_identity). A datasource must carry the same
+	// awsIdentityLabel, and audit rows of that datasource name it.
+	AWSEnvironmentIdentity string
 	// ExtraBlocked extends the built-in metadata list (operator config connectors.extra_blocked_ranges). Like the
 	// built-in entries it can never be overridden by Allowed or by a datasource.
 	ExtraBlocked []netip.Prefix
@@ -216,4 +224,11 @@ func NewClient(o Options) *http.Client {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// IsLocal reports an address that is the machine itself or only meaningful on its link (loopback, unspecified, multicast, link-local). A request that
+// carries the server's own AWS identity is never sent to one, whatever the operator allowed (p73a).
+func IsLocal(ip netip.Addr) bool {
+	v := ip.Unmap()
+	return v.IsLoopback() || v.IsUnspecified() || v.IsMulticast() || v.IsLinkLocalUnicast() || v.IsLinkLocalMulticast() || v.IsInterfaceLocalMulticast()
 }

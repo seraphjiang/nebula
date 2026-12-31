@@ -87,6 +87,19 @@ type Connector interface {
 	Query(ctx context.Context, in Instance, req Request) ([]Frame, error)
 }
 
+// ConfigGuard is implemented by a connector with a rule on its configuration that a JSON schema cannot hold because it depends on the operator's
+// platform settings or on the workspace. The datasource service calls it when a datasource is created or changed and refuses the write with the
+// error's text; the connector applies the same rule again on every call.
+type ConfigGuard interface {
+	CheckConfig(ctx context.Context, cfg json.RawMessage) error
+}
+
+// IdentityLender is implemented by a connector that can use an identity the server owns (not one the workspace stored). LentIdentity is the
+// operator's name for it, "" when the config uses none; audit rows of the datasource carry it so they say which role was lent.
+type IdentityLender interface {
+	LentIdentity(cfg json.RawMessage) string
+}
+
 // Registry holds the known connector types.
 type Registry struct {
 	mu sync.RWMutex
