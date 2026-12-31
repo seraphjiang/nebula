@@ -76,6 +76,13 @@ type Language interface {
 	Explain(text string) Explanation
 }
 
+// TimeFilterer is implemented by a language that can apply a request's timeField and time range to its text (PPL inserts a where
+// command after the source). The router asks the registered language, so it names no grammar. Bounds use the language's own timestamp
+// literal format (pplTime).
+type TimeFilterer interface {
+	FilterTime(text, field, from, to string) (string, error)
+}
+
 // Registry holds languages by id.
 type Registry struct {
 	mu  sync.RWMutex
@@ -85,7 +92,8 @@ type Registry struct {
 
 func NewRegistry() *Registry { return &Registry{m: map[string]Language{}, src: map[string]string{}} }
 
-// Default holds the languages registered by this package's init functions: ppl, promql, sql.
+// Default holds the languages the process registers into it: the built in grammars (ppl, promql, sql) come from core/server/query/builtin,
+// which cmd/nebula registers at start, so this package imports no grammar (G2.1).
 var Default = NewRegistry()
 
 // Clone returns an independent copy (built-ins and extension languages), for a server instance or a test that must
@@ -145,11 +153,11 @@ func posAt(text string, off int) Position {
 	return Position{Offset: off, Line: line, Column: col}
 }
 
-func errAt(text string, off, n int, format string, a ...any) Diagnostic {
+func ErrAt(text string, off, n int, format string, a ...any) Diagnostic {
 	return Diagnostic{Severity: "error", Message: fmt.Sprintf(format, a...), Pos: posAt(text, off), Length: n}
 }
 
-func warnAt(text string, off, n int, format string, a ...any) Diagnostic {
+func WarnAt(text string, off, n int, format string, a ...any) Diagnostic {
 	return Diagnostic{Severity: "warning", Message: fmt.Sprintf(format, a...), Pos: posAt(text, off), Length: n}
 }
 
@@ -163,14 +171,14 @@ func HasErrors(ds []Diagnostic) bool {
 	return false
 }
 
-func checkSize(text string) []Diagnostic {
+func CheckSize(text string) []Diagnostic {
 	if len(text) > MaxTextBytes {
-		return []Diagnostic{errAt(text, MaxTextBytes, 0, "query text is longer than %d bytes", MaxTextBytes)}
+		return []Diagnostic{ErrAt(text, MaxTextBytes, 0, "query text is longer than %d bytes", MaxTextBytes)}
 	}
 	return nil
 }
 
-func uniqSorted(in []string) []string {
+func UniqSorted(in []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, s := range in {
@@ -183,7 +191,7 @@ func uniqSorted(in []string) []string {
 	return out
 }
 
-func filterPrefix(items []Completion, prefix string) []Completion {
+func FilterPrefix(items []Completion, prefix string) []Completion {
 	if prefix == "" {
 		return items
 	}
@@ -215,8 +223,8 @@ func equalFold(a, b string) bool {
 	return true
 }
 
-// wordBefore returns the identifier characters ending at pos (the partial word being typed) and its start.
-func wordBefore(text string, pos int, isWord func(byte) bool) (string, int) {
+// WordBefore returns the identifier characters ending at pos (the partial word being typed) and its start.
+func WordBefore(text string, pos int, isWord func(byte) bool) (string, int) {
 	pos = max(0, min(pos, len(text)))
 	i := pos
 	for i > 0 && isWord(text[i-1]) {

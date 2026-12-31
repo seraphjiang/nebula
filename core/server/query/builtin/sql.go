@@ -1,14 +1,13 @@
-package query
+package builtin
 
 import (
+	"nebula.dev/nebula/core/server/query"
 	"strings"
 )
 
 // SQL covers the read-only SQL dialects of the datasource types that accept it (ClickHouse, OpenSearch SQL).
 // It rejects anything but a single reading statement; connectors enforce the same again on their side.
 type sqlLang struct{}
-
-func init() { Default.Register(sqlLang{}) }
 
 func (sqlLang) ID() string    { return "sql" }
 func (sqlLang) Label() string { return "SQL" }
@@ -23,66 +22,62 @@ var sqlKeywords = []string{"select", "from", "where", "group by", "order by", "l
 	"inner join", "on", "as", "and", "or", "not", "in", "like", "between", "is null", "is not null", "distinct", "union all",
 	"with", "case when", "asc", "desc", "count(", "sum(", "avg(", "min(", "max("}
 
-func sqlLex(text string) []token {
-	return lex(text, lexOpts{backtick: true, dquoteIdent: true, lineComment: []string{"--"}, blockComm: true, word: func(b byte) bool {
-		return isIdentByte(b) || b == '.' || b == '$'
-	}})
-}
+func sqlLex(text string) []query.Token { return query.Tokens("sql", text) }
 
-func (sqlLang) Validate(text string) []Diagnostic {
-	if d := checkSize(text); d != nil {
+func (sqlLang) Validate(text string) []query.Diagnostic {
+	if d := query.CheckSize(text); d != nil {
 		return d
 	}
 	if strings.TrimSpace(text) == "" {
-		return []Diagnostic{errAt(text, 0, 0, "the statement is empty")}
+		return []query.Diagnostic{query.ErrAt(text, 0, 0, "the statement is empty")}
 	}
 	toks := sqlLex(text)
-	ds := append(badTokens(text, toks), balanced(text, toks)...)
+	ds := append(query.BadTokens(text, toks), query.Balanced(text, toks)...)
 	if len(toks) == 0 {
-		return append(ds, errAt(text, 0, 0, "the statement is empty"))
+		return append(ds, query.ErrAt(text, 0, 0, "the statement is empty"))
 	}
-	if first := strings.ToLower(toks[0].text); toks[0].kind != tWord || !sqlReadFirst[first] {
-		ds = append(ds, errAt(text, toks[0].off, len(toks[0].text), "only reading statements are allowed (select, with, show, describe, explain), not %q", toks[0].text))
+	if first := strings.ToLower(toks[0].Text); toks[0].Kind != query.TWord || !sqlReadFirst[first] {
+		ds = append(ds, query.ErrAt(text, toks[0].Off, len(toks[0].Text), "only reading statements are allowed (select, with, show, describe, explain), not %q", toks[0].Text))
 	}
 	for i, t := range toks {
-		if t.kind == tPunct && t.text == ";" && i != len(toks)-1 {
-			ds = append(ds, errAt(text, t.off, 1, "only one statement is allowed"))
+		if t.Kind == query.TPunct && t.Text == ";" && i != len(toks)-1 {
+			ds = append(ds, query.ErrAt(text, t.Off, 1, "only one statement is allowed"))
 		}
-		if t.kind == tWord && i > 0 && sqlWriteWords[strings.ToLower(t.text)] {
-			if strings.EqualFold(t.text, "replace") && i+1 < len(toks) && toks[i+1].text == "(" {
+		if t.Kind == query.TWord && i > 0 && sqlWriteWords[strings.ToLower(t.Text)] {
+			if strings.EqualFold(t.Text, "replace") && i+1 < len(toks) && toks[i+1].Text == "(" {
 				continue // the replace() string function
 			}
-			ds = append(ds, errAt(text, t.off, len(t.text), "%q is not allowed in a read-only query", t.text))
+			ds = append(ds, query.ErrAt(text, t.Off, len(t.Text), "%q is not allowed in a read-only query", t.Text))
 		}
 	}
 	return ds
 }
 
 func (s sqlLang) Normalize(text string) (string, error) {
-	if ds := s.Validate(text); HasErrors(ds) {
-		return "", &ValidationError{Diagnostics: ds}
+	if ds := s.Validate(text); query.HasErrors(ds) {
+		return "", &query.ValidationError{Diagnostics: ds}
 	}
 	toks := sqlLex(text)
-	for len(toks) > 0 && toks[len(toks)-1].text == ";" {
+	for len(toks) > 0 && toks[len(toks)-1].Text == ";" {
 		toks = toks[:len(toks)-1]
 	}
-	return joinTokens(text, toks), nil
+	return query.JoinTokens(text, toks), nil
 }
 
-func (sqlLang) Explain(text string) Explanation {
+func (sqlLang) Explain(text string) query.Explanation {
 	toks := sqlLex(text)
-	ex := Explanation{}
+	ex := query.Explanation{}
 	var tables, fns []string
 	hasLimit, hasWhere, hasGroup := false, false, false
 	for i, t := range toks {
-		if t.kind != tWord {
+		if t.Kind != query.TWord {
 			continue
 		}
-		low := strings.ToLower(t.text)
+		low := strings.ToLower(t.Text)
 		switch low {
 		case "from", "join":
-			if i+1 < len(toks) && (toks[i+1].kind == tWord || toks[i+1].kind == tQuoted) {
-				tables = append(tables, strings.Trim(toks[i+1].text, "`\""))
+			if i+1 < len(toks) && (toks[i+1].Kind == query.TWord || toks[i+1].Kind == query.TQuoted) {
+				tables = append(tables, strings.Trim(toks[i+1].Text, "`\""))
 			}
 		case "limit":
 			hasLimit = true
@@ -91,11 +86,11 @@ func (sqlLang) Explain(text string) Explanation {
 		case "group":
 			hasGroup = true
 		}
-		if i+1 < len(toks) && toks[i+1].text == "(" && !sqlReadFirst[low] && low != "in" && low != "and" && low != "or" && low != "from" && low != "join" {
+		if i+1 < len(toks) && toks[i+1].Text == "(" && !sqlReadFirst[low] && low != "in" && low != "and" && low != "or" && low != "from" && low != "join" {
 			fns = append(fns, low)
 		}
 	}
-	ex.Sources, ex.Functions = uniqSorted(tables), uniqSorted(fns)
+	ex.Sources, ex.Functions = query.UniqSorted(tables), query.UniqSorted(fns)
 	if len(ex.Sources) > 0 {
 		ex.Steps = append(ex.Steps, "read "+strings.Join(ex.Sources, ", "))
 	}
@@ -115,27 +110,27 @@ func (sqlLang) Explain(text string) Explanation {
 	return ex
 }
 
-func (sqlLang) Complete(text string, pos int, cx CompleteContext) []Completion {
+func (sqlLang) Complete(text string, pos int, cx query.CompleteContext) []query.Completion {
 	pos = max(0, min(pos, len(text)))
-	word, start := wordBefore(text, pos, func(b byte) bool { return isIdentByte(b) || b == '.' })
+	word, start := query.WordBefore(text, pos, func(b byte) bool { return query.IsIdentByte(b) || b == '.' })
 	before := strings.ToLower(strings.TrimRight(text[:start], " \t\n"))
-	var out []Completion
+	var out []query.Completion
 	switch {
 	case strings.HasSuffix(before, " from") || strings.HasSuffix(before, " join") || before == "from":
-		for _, t := range uniqSorted(cx.Tables) {
-			out = append(out, Completion{Label: t, Kind: "table"})
+		for _, t := range query.UniqSorted(cx.Tables) {
+			out = append(out, query.Completion{Label: t, Kind: "table"})
 		}
 	case before == "":
 		for _, k := range []string{"select", "with", "show", "describe", "explain"} {
-			out = append(out, Completion{Label: k, Kind: "keyword"})
+			out = append(out, query.Completion{Label: k, Kind: "keyword"})
 		}
 	default:
-		for _, f := range uniqSorted(cx.Fields) {
-			out = append(out, Completion{Label: f, Kind: "field"})
+		for _, f := range query.UniqSorted(cx.Fields) {
+			out = append(out, query.Completion{Label: f, Kind: "field"})
 		}
 		for _, k := range sqlKeywords {
-			out = append(out, Completion{Label: k, Kind: "keyword"})
+			out = append(out, query.Completion{Label: k, Kind: "keyword"})
 		}
 	}
-	return filterPrefix(out, word)
+	return query.FilterPrefix(out, word)
 }
