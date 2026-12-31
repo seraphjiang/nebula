@@ -1674,3 +1674,7 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] flake-26 (nit): `tests/ui/workflows.spec.mjs:450` keyboard focus check failed once at 17 s under load ~20 (batch 128), passes alone in 139 s; make the focus wait poll on the real condition instead of a fixed window.
 
 - [x] R159-01..04 (p73a): AWS environment credentials bounded (tenants, hosts, identity label, endpoint rule, no local addresses); checkpoint lock wait bounded; unlock replay covered. Residual: a listed workspace can still point at another workspace's domain in the same account and region that the role can read.
+- [ ] R160-01 (minor) lane p75a: a held audit checkpoint lock stalls write requests 5 s about every 20 s and nothing says checkpoints are late; no wait in the request path, a `checkpoint late` state (healthz degraded) and an `audit.checkpoint_late` notice.
+- [ ] R160-02 (nit) lane p75a: the test connection answer shows the server's DNS resolver address; one shared plain sentence for resolver errors on every connector.
+- [ ] R160-03 (nit) lane p75a: `awsCredentials: environment` with stored keys saves but fails on every call; refuse the mix at save.
+- [x] R159-04 rejected by the reviewer (pass 160 correction: its probe never sent the key; replay writes one audit row, a different body gives 422).
