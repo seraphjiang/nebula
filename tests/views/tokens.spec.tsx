@@ -94,3 +94,31 @@ test("R87-01: a token the administrator cannot revoke has its button off and say
   assert.equal(m.q('[data-testid="revoke-tk_wide"]').getAttribute("aria-describedby"), "why-tk_wide");
   m.unmount();
 });
+
+// flake-27: a server without token support answers 501 and the area becomes a notice. Until that answer is in, no control may be on screen: a checkbox drawn first and then removed
+// is detached from under the pointer (the settings hub spec failed on it under load).
+test("tokens: no controls are drawn before the first answer, so a 501 never pulls a checkbox away", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const api = fakeApi({ "GET /v1/tokens": async () => { await gate; throw new ApiError(501, "not_implemented", "not implemented"); } });
+  const m = await mountShadow(<Tokens api={api} scopes={["read"]} isAdmin />);
+  assert.equal(m.qa('[data-testid="token-all"]').length, 0, "no checkbox while the list loads");
+  assert.equal(m.qa('[data-testid="token-new"]').length, 0, "no New token button while the list loads");
+  assert.equal(m.q('[data-testid="settings-tokens"]').getAttribute("aria-busy"), "true");
+  release(); await settle();
+  assert.equal(m.q('[data-testid="settings-tokens"]').getAttribute("data-unavailable"), "true");
+  assert.equal(m.qa('[data-testid="token-all"]').length, 0);
+  m.unmount();
+  // with token support the controls come with the first answer and stay while a reload runs
+  let n = 0; let release2: () => void = () => {};
+  const gate2 = new Promise<void>((r) => { release2 = r; });
+  const ok = fakeApi({ "GET /v1/tokens": async () => { if (n++ === 0) await gate2; return { items: [tk("tk_a")] }; } });
+  const w = await mountShadow(<Tokens api={ok} scopes={["read"]} isAdmin />);
+  assert.equal(w.qa('[data-testid="token-all"]').length, 0);
+  release2(); await settle();
+  const box = w.q('[data-testid="token-all"]');
+  assert.ok(box);
+  await click(box);
+  assert.equal(w.q('[data-testid="token-all"]'), box, "the same element after a reload: it is not replaced");
+  w.unmount();
+});

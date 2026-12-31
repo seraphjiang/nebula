@@ -209,6 +209,7 @@ test("settings hub: grouped sections, opens on Account, appearance works, tokens
     await expect(page.getByTestId("settings-tokens")).toBeVisible();
     await expect(page.getByTestId("settings-tokens")).not.toContainText("defined in the API but not implemented");
     // P11-04: the box reacts to a real mouse click (and to its label), not only to the keyboard
+    await expect(page.getByTestId("settings-tokens")).not.toHaveAttribute("aria-busy", "true"); // flake-27: the first answer is in, so what is drawn now stays
     const all = page.getByTestId("token-all");
     if (await all.count()) {
       await all.click(); await expect(all).toBeChecked();
