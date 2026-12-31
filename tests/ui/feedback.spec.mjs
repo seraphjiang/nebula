@@ -310,7 +310,8 @@ test.describe("Feedback extension", () => {
     expect(r.w).toBe(1440); expect(r.h).toBe(900);
     console.log("fidelity", JSON.stringify(r));
     if (process.env.FB_DUMP) (await import("node:fs")).writeFileSync(process.env.FB_DUMP, Buffer.from((await page.getByTestId("shot-preview").evaluate((c) => c.toDataURL("image/png"))).split(",")[1], "base64"));
-    expect(r.sidebar, "sidebar text in the same places (mean luminance difference, 0 to 255)").toBeLessThan(2.2);
+    expect(r.sidebar, "sidebar text in the same places (mean luminance difference, 0 to 255)").toBeLessThan(2.4);
+    // p63a: the admin sidebar gained a Notices entry (one more label in the compared column): measured 2.30 against the old 2.2 limit, limit 2.2 -> 2.4; the fix did not change the capture
     // measured: before the fix top 3.0 and main 4.9 (fallback font, buttons and kbd without their font), after 2.0 and 2.6
     expect(r.top, "top bar").toBeLessThan(2.5);
     expect(r.main, "page body").toBeLessThan(3.6);
