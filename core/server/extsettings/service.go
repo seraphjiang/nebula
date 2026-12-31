@@ -378,14 +378,30 @@ ON CONFLICT(tenant,ext_id,scope,owner,key) DO UPDATE SET value=excluded.value, u
 			}
 		}
 		// two budgets (R175-05): what administrators write (tenant and datasource scope) shares one cap; what a person writes is capped per person
+		// R176-05: only the budget of a scope this request adds to is checked (a reset only frees room), so a person over their own cap after a limit
+		// change can still change a tenant value, and an administrator whose shared values are over the cap can still change their own.
+		var writesShared, writesOwn bool
+		for _, c := range changes {
+			if c.raw != nil {
+				if c.pr.Scope == "user" {
+					writesOwn = true
+				} else {
+					writesShared = true
+				}
+			}
+		}
 		var shared, own int
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant=? AND ext_id=? AND scope != 'user'`, p.TenantID, extID).Scan(&shared); err != nil {
-			return nil, err
+		if writesShared {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant=? AND ext_id=? AND scope != 'user'`, p.TenantID, extID).Scan(&shared); err != nil {
+				return nil, err
+			}
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant=? AND ext_id=? AND scope = 'user' AND owner=?`, p.TenantID, extID, p.UserID).Scan(&own); err != nil {
-			return nil, err
+		if writesOwn {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant=? AND ext_id=? AND scope = 'user' AND owner=?`, p.TenantID, extID, p.UserID).Scan(&own); err != nil {
+				return nil, err
+			}
 		}
-		if shared > s.o.MaxBytes || own > s.o.MaxOwnerBytes {
+		if (writesShared && shared > s.o.MaxBytes) || (writesOwn && own > s.o.MaxOwnerBytes) {
 			s.audit(ctx, p, extID, "denied", map[string]any{"why": "too_large"})
 			return nil, apierr.Conflict("ext_settings_too_large", "this extension's settings would be larger than the workspace allows", "Reset settings you no longer need.")
 		}

@@ -26,6 +26,7 @@ const (
 	MaxSettingArray     = 50
 	MaxSettingPattern   = 120
 	MaxSettingRepeat    = 100 // largest counted repeat ({n,m}) inside a pattern
+	MaxSettingUnbounded = 2   // most * and + repeats in one pattern (R176-02): a sequence of them backtracks polynomially in the browser's engine
 	MaxSettingValueSize = 8 << 10
 	// settingsMaxDepth bounds the JSON nesting of the declaration (object > properties > key > items > keyword).
 	settingsMaxDepth = 6
@@ -360,8 +361,12 @@ func CompileSettingPattern(pat string) (*regexp.Regexp, error) {
 	if err != nil {
 		return nil, fmt.Errorf("not a valid pattern: %v", err)
 	}
-	if err := walkRepeat(re, false); err != nil {
+	unbounded := 0
+	if err := walkRepeat(re, false, &unbounded); err != nil {
 		return nil, err
+	}
+	if unbounded > MaxSettingUnbounded {
+		return nil, fmt.Errorf("at most %d unbounded repeats (* or +) are allowed in a pattern, it has %d; use a counted repeat such as {1,64}", MaxSettingUnbounded, unbounded)
 	}
 	c, err := regexp.Compile(pat)
 	if err != nil {
@@ -370,11 +375,16 @@ func CompileSettingPattern(pat string) (*regexp.Regexp, error) {
 	return c, nil
 }
 
-func walkRepeat(re *syntax.Regexp, inRepeat bool) error {
+func walkRepeat(re *syntax.Regexp, inRepeat bool, unbounded *int) error {
 	rep := false
 	switch re.Op {
 	case syntax.OpStar, syntax.OpPlus:
 		rep = true
+		*unbounded++
+	case syntax.OpQuest:
+		if inRepeat { // (?:a?){100}a{100} is as costly as a nested repeat
+			return fmt.Errorf("an optional part inside a repeat is not allowed")
+		}
 	case syntax.OpRepeat:
 		if re.Max < 0 || re.Max > MaxSettingRepeat || re.Min > MaxSettingRepeat {
 			return fmt.Errorf("a counted repeat may not exceed %d", MaxSettingRepeat)
@@ -388,7 +398,7 @@ func walkRepeat(re *syntax.Regexp, inRepeat bool) error {
 		return fmt.Errorf("an alternation inside a repeat is not allowed")
 	}
 	for _, sub := range re.Sub {
-		if err := walkRepeat(sub, inRepeat || rep); err != nil {
+		if err := walkRepeat(sub, inRepeat || rep, unbounded); err != nil {
 			return err
 		}
 	}

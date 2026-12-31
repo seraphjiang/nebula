@@ -55,7 +55,7 @@ func TestExpandRefusesCredentialsAndAddressesInEveryName(t *testing.T) {
 		}
 	}
 	in.Source.Field = "f"
-	honest := []string{"normal text", "checkout-api", "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", "123e4567-e89b-12d3-a456-4266141740ab", "GET /api/orders", "5xx", "10.0.0.12", "error: connection refused"}
+	honest := []string{"normal text", "checkout-api", "123e4567-e89b-12d3-a456-4266141740ab", "GET /api/orders", "5xx", "10.0.0.12", "error: connection refused"}
 	for _, s := range honest {
 		v := Values{Datasource: "ds", Field: "f", Value: s, Row: map[string]string{"x": s}, From: "now-6h", To: "now"}
 		if _, err := in.Expand(v); err != nil {
@@ -239,5 +239,47 @@ func TestARefusedNameIsNotCopiedIntoTheAuditLog(t *testing.T) {
 	}
 	if rows[0].Detail["nameLength"] != len(hostile) {
 		t.Errorf("the length is recorded: %v", rows[0].Detail)
+	}
+}
+
+// R176-01: 32 and 16 hex digits are the shape of a trace and a span id but also of many real keys (an API key, a session id), so the shape is allowed
+// only for a field that holds an id; a UUID keeps passing everywhere.
+func TestHexIdShapeOnlyForIdFields(t *testing.T) {
+	const h32, h16 = "0123456789abcdef0123456789abcdef", "0123456789abcdef"
+	in := good()
+	in.Target.Params = map[string]string{"q": "{{row.k}}"}
+	try := func(field, val string) error {
+		v := Values{Datasource: "tempo", Field: "trace_id", Value: "abc", Row: map[string]string{field: val}, From: "now-1h", To: "now"}
+		in.Target.Params = map[string]string{"q": "{{row." + field + "}}"}
+		_, err := in.Expand(v)
+		return err
+	}
+	for _, f := range []string{"key", "api_key", "session", "sid", "k", "traceparent", "trace", "id"} {
+		if err := try(f, h32); err == nil {
+			t.Errorf("32 hex digits in the field %s were put into a link", f)
+		}
+	}
+	// 16 hex digits are not taken for a key by the credential check, so an ordinary field keeps carrying them; the id fields carry them too
+	if err := try("k", h16); err != nil {
+		t.Errorf("16 hex digits in an ordinary field: %v", err)
+	}
+	for _, f := range []string{"trace_id", "traceId", "TraceID", "span_id", "spanId", "span.id", "trace-id", "parent_span_id"} {
+		for _, val := range []string{h32, h16} {
+			if err := try(f, val); err != nil {
+				t.Errorf("%s in the id field %s refused: %v", val, f, err)
+			}
+		}
+	}
+	if err := try("key", "123e4567-e89b-12d3-a456-4266141740ab"); err != nil {
+		t.Errorf("a UUID must keep passing in any field: %v", err)
+	}
+	// {{value}} takes its name from the source field of the row
+	in.Target.Params = map[string]string{"q": "{{value}}"}
+	for field, want := range map[string]bool{"trace_id": true, "api_key": false} {
+		in.Source.Field = field
+		_, err := in.Expand(Values{Datasource: "tempo", Field: field, Value: h32, From: "now-1h", To: "now"})
+		if (err == nil) != want {
+			t.Errorf("{{value}} of field %s: err %v, want ok %v", field, err, want)
+		}
 	}
 }

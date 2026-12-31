@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 
 	"nebula.dev/nebula/schema"
 )
@@ -307,5 +308,116 @@ func TestTheAnswerOfTheRulesAfterTheSchemaIsBounded(t *testing.T) {
 	d["panels"] = panels
 	if n := len(Validate(marshal(t, d))); n == 0 || n > MaxProblems {
 		t.Errorf("%d problems returned", n)
+	}
+}
+
+type sharedCase struct {
+	Name       string `json:"name"`
+	Valid      bool   `json:"valid"`
+	StrictOnly bool   `json:"strictOnly"`
+	Set        []struct {
+		Path  []any `json:"path"`
+		Value any   `json:"value"`
+	} `json:"set"`
+	Fill []struct {
+		Path  []any  `json:"path"`
+		Unit  string `json:"unit"`
+		Count int    `json:"count"`
+	} `json:"fill"`
+}
+
+// setAt writes value at path of a decoded JSON document (a string step is a key, a number step an index).
+func setAt(t *testing.T, doc any, path []any, value any) any {
+	t.Helper()
+	if len(path) == 0 {
+		return value
+	}
+	switch k := path[0].(type) {
+	case string:
+		m := doc.(map[string]any)
+		m[k] = setAt(t, m[k], path[1:], value)
+		return m
+	case float64:
+		a := doc.([]any)
+		i := int(k)
+		if i == len(a) {
+			a = append(a, nil)
+		}
+		a[i] = setAt(t, a[i], path[1:], value)
+		return a
+	}
+	t.Fatalf("bad path step %v", path[0])
+	return nil
+}
+
+// TestSharedCaseTable runs tests/unit/fixtures/dashboard-cases.json, the table the TypeScript reader reads too (R176-03).
+func TestSharedCaseTable(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tests", "unit", "fixtures", "dashboard-cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Base  json.RawMessage `json:"base"`
+		Cases []sharedCase    `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	if len(table.Cases) < 20 {
+		t.Fatalf("only %d cases", len(table.Cases))
+	}
+	for _, c := range table.Cases {
+		var doc any
+		if err := json.Unmarshal(table.Base, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range c.Set {
+			doc = setAt(t, doc, s.Path, s.Value)
+		}
+		for _, f := range c.Fill {
+			doc = setAt(t, doc, f.Path, strings.Repeat(f.Unit, f.Count))
+		}
+		b, _ := json.Marshal(doc)
+		ps := Validate(b)
+		if (len(ps) == 0) != c.Valid {
+			t.Errorf("%s: valid %v, want %v; %v", c.Name, len(ps) == 0, c.Valid, ps)
+		}
+	}
+}
+
+// R176-04: nothing a terminal acts on comes back in a problem, whichever character class it is from.
+func TestProblemsNeverEchoTerminalActiveCharacters(t *testing.T) {
+	active := func(s string) bool {
+		for _, r := range s {
+			if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+				return true
+			}
+		}
+		return false
+	}
+	keys := []string{"\u009b31m\u202eevil\u200b", "a\u0085b", "x\u2028y", "x\u2029y", "\ufeffk", "a\u200db", "a\u2066b", "a\x1b[31mb", "\u061cz"}
+	for _, k := range keys {
+		kb, _ := json.Marshal(k)
+		for name, doc := range map[string]string{
+			"dashboard key": `{"id":"a","name":"A","timeRange":{"from":"now-1h","to":"now"},"panels":[],"schemaVersion":2,` + string(kb) + `:1}`,
+			"duplicate key": `{"id":"a","name":"A","timeRange":{"from":"now-1h","to":"now"},"panels":[],"schemaVersion":2,` + string(kb) + `:1,` + string(kb) + `:2}`,
+			"options key":   `{"id":"a","name":"A","timeRange":{"from":"now-1h","to":"now"},"panels":[{"id":"p","title":"T","viz":{"type":"nebula.viz.markdown","options":{` + string(kb) + `:{"constructor":1}}},"queries":[],"x":0,"y":0,"w":6,"h":4}],"schemaVersion":2}`,
+		} {
+			ps := Validate([]byte(doc))
+			if len(ps) == 0 {
+				t.Errorf("%s %q: accepted", name, k)
+			}
+			for _, p := range ps {
+				if active(p.Path) || active(p.Issue) {
+					t.Errorf("%s %q: terminal active character in %q", name, k, p.String())
+				}
+			}
+		}
+	}
+	if got := Shown("a\u009b\u202e\u200b\u2028b", 40); got != "a????b" {
+		t.Errorf("Shown: %q", got)
+	}
+	if got := Shown(strings.Repeat("x", 100), 10); len([]rune(got)) != 11 {
+		t.Errorf("Shown does not cap: %q", got)
 	}
 }

@@ -120,13 +120,15 @@ func TestSettingsSchemaBombsAreRefused(t *testing.T) {
 }
 
 func TestSettingPatterns(t *testing.T) {
-	ok := []string{`^[a-z0-9-]+$`, `^\d{1,3}$`, `^(?:ab|cd)x$`, `^[A-Z]{2}-\d{4}$`, `^https://[a-z.]+/$`}
+	ok := []string{`^[a-z0-9-]+$`, `^\d{1,3}$`, `^(?:ab|cd)x$`, `^[A-Z]{2}-\d{4}$`, `^https://[a-z.]+/$`, `^[a-z]+-[a-z]+$`, `^(?:[a-z]+-)?[a-z0-9]{1,30}$`, `^.*x.*$`}
 	for _, p := range ok {
 		if _, err := CompileSettingPattern(p); err != nil {
 			t.Errorf("%s refused: %v", p, err)
 		}
 	}
-	bad := []string{``, `(a+)+$`, `(a*)*`, `(a|aa)+$`, `(x+x+)+y`, `a{1,100000}`, `a{0,101}`, `(?i)abc`, `(?P<n>a)`, `(?=a)b`, `(a)\1`, `\p{L}+`, `[[:alpha:]]+`, `(`, strings.Repeat("a", MaxSettingPattern+1), `\Qx\E`, `\z`}
+	bad := []string{``, `(a+)+$`, `(a*)*`, `(a|aa)+$`, `(x+x+)+y`, `a{1,100000}`, `a{0,101}`, `(?i)abc`, `(?P<n>a)`, `(?=a)b`, `(a)\1`, `\p{L}+`, `[[:alpha:]]+`, `(`, strings.Repeat("a", MaxSettingPattern+1), `\Qx\E`, `\z`,
+		// R176-02: a sequence of unbounded repeats and an optional part inside a repeat backtrack badly in a browser
+		`^.*.*.*.*.*.*.*.*.*.*X$`, `^(a+)(a+)(a+)(a+)$`, `^\w+\s*\w+\s*\w+$`, `^a+b+c+$`, `^(?:a?){100}a{100}$`, `^[a-z]+(?:x[a-z]+)+$`}
 	for _, p := range bad {
 		if _, err := CompileSettingPattern(p); err == nil {
 			t.Errorf("%q accepted", p)
@@ -207,6 +209,16 @@ func TestNoDupKeysIsDeepAndExact(t *testing.T) {
 	for _, bad := range []string{`{"a":1,"a":2}`, `{"x":{"a":1,"a":2}}`, `{"x":[{"a":1,"a":2}]}`, `{"a":{"b":1},"a":3}`, `{"a":"s","a":"t"}`} {
 		if err := NoDupKeys([]byte(bad)); err == nil {
 			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestSettingPatternUnboundedLimit(t *testing.T) {
+	for n := 0; n <= 4; n++ {
+		p := "^" + strings.Repeat("a+b", n) + "$"
+		_, err := CompileSettingPattern(p)
+		if (err == nil) != (n <= MaxSettingUnbounded) {
+			t.Errorf("%d unbounded repeats: err %v", n, err)
 		}
 	}
 }
