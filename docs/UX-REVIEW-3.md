@@ -2164,3 +2164,51 @@ X25.p30-2 (marker at 390) is the one that did not hold: see X25.p31-1 and p31-2.
 3. The script-run dialog says "no input" for `{}` (X25.p31-4).
 4. Walk the three notice kinds still unseen, with an operator-configured center.
 5. Zero serious axe, ratchet holds.
+
+## Pass 32 (2026-12-31)
+
+Merged main (6d4b3cf5: p103c and p106b, with the pass 31 fixes and the consent changes), rebuilt shell and extension bundles (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port with scan mode warn and `NEBULA_UI_AUTOMATION=1`. Fixtures: `page-sbx-benign`, `page-sbx-hostile`, `page-sbx-commands`, `when-demo`, and my long-named page. Never the live address. I also ran the built binary for `nebula dashboard validate`.
+
+### Method and limits
+
+- Phone walk (390) of the framed commands page in light and dark: the top bar crumb, the nav drawer, the first-run consent dialog, the Running and Done toasts, the script dialog. 1440 not repeated this pass (unchanged code path).
+- The settings area was covered only by the sweep (no new settings screen walked by hand).
+
+### Metrics against pass 31
+
+Median content 0.25 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18: unchanged. Task run: 75 runs, 0 failed. Sweep: 108 loads (light and dark, 1440 and 390, framed and `when` pages), 0 serious, 0 sideways scroll; the only bad responses are the hostile fixture's own forbidden storage calls.
+
+### Closed since pass 31 (verified)
+
+- X25.p31-1 crumb: at 390 the top bar shows two lines, the page name above ("Frame..." cut, because the buttons beside it take the room) and the whole marker "(third-party)" below it, in light and dark. `shots/p32-01-crumb-light-390.jpg`, `p32-02-crumb-dark-390.jpg`.
+- X25.p31-2 drawer: the marker is a whole "third-party" chip on its own on each framed row; the long title is the part that is cut. `shots/p32-03-drawer-light-390.jpg`.
+- X25.p31-3 toasts: a command that works shows "Done / <command>"; a slow one shows "Running <command>..." after about a second and a half, then the failure toast "<name> did not answer in time." `shots/p32-06-done-light-390.jpg`.
+- X25.p31-4 dialog: the dialog shows the command's title ("Framed ok") and "No input", not the id and `{}`. `shots/p32-04-first-run-light-390.jpg`.
+- X25.p31-5 palette titles: the `when-demo` commands read as their titles in the palette.
+- New first-run consent dialog (a person runs a framed command): "Run a command of a third-party page? "Framed ok" belongs to <name> (<id>), a third-party page. Running it runs that page's own code with what it may do: kv. The name of a command says nothing about what it does. Run it? You are asked once for each command." The command and "No input" are shown, focus lands on Cancel, Allow is the red button. The second run of the same command (same session) goes without a dialog. `video/p32-first-run-consent-390.webm`.
+- Script dialog: "A script wants to run a destructive action. Framed ok (third-party): runs the code of <name> (<id>), a third-party page, which may use: kv", with the title and "No input"; Cancel resolves the run as declined. `shots/p32-05-script-dialog-dark-390.jpg`, `video/p32-script-dialog-dark-390.webm`.
+
+### `nebula dashboard validate`
+
+Output: "FILE: ok" and exit 0 for a valid file; one line per problem "FILE: /path: what is wrong" and exit 1; `--json` gives one object per file; no argument gives the usage and exit 2; "-" reads stdin. Wording is plain and never prints the value.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p32-1 | nit | The dialogs say "with what it may do: kv" and "which may use: kv": `kv` is the raw permission id and means nothing to a person (the storage the page may use). | `shots/p32-04-first-run-light-390.jpg`, `p32-05-script-dialog-dark-390.jpg` |
+| X25.p32-2 | nit | After the "Running <command>..." toast goes away (about 3 s) there is no sign for the several seconds left until the "did not answer in time" toast at about 11 s: the page looks idle again. | `video/p32-script-dialog-dark-390.webm` (toast samples in the section's log) |
+| X25.p32-3 | nit | In the script dialog the command title is shown twice ("Framed ok (third-party)" in the sentence and again in the code box under it). | `shots/p32-05-script-dialog-dark-390.jpg` |
+| X25.p32-4 | nit | `dashboard validate`: a problem with no place prints "c.json: : the document is not valid JSON" (empty path leaves ": :"); the help line says "FILE - reads the standard input" where "-" is the argument; "/schemaVersion: is not one of the allowed values" does not say which values; with the schema broken, a duplicate id or a 13 wide panel is not reported until the missing fields are fixed (one round per kind of problem). | command output (not a screen) |
+| X25.p32-5 | nit | The crumb name at 390 is cut to five letters ("Frame..."). The marker is whole, but a name of 15 characters shows 5. | `shots/p32-01-crumb-light-390.jpg` |
+
+### Regressions
+
+None. X25.p30-2 / p31-1 / p31-2 (marker at 390) now hold.
+
+### Raised bar for pass 33
+
+1. Permission ids in dialogs are said in words (X25.p32-1).
+2. A slow command keeps a visible state until it ends (X25.p32-2).
+3. Walk the three still unseen notice kinds with an operator-configured center.
+4. Zero serious axe, ratchet holds.
