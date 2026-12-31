@@ -100,6 +100,7 @@ func (s *Service) List(ctx context.Context) ([]Record, error) {
 	}
 	defer rows.Close()
 	out := []Record{}
+	admin := p.HasScope("admin") // R175-05: who last changed a record is for the people who manage them, not for every reader
 	for rows.Next() {
 		var r Record
 		var def string
@@ -109,6 +110,9 @@ func (s *Service) List(ctx context.Context) ([]Record, error) {
 		if err := json.Unmarshal([]byte(def), &r.Input); err != nil {
 			s.o.Log.Warn("correlation: unreadable stored record skipped", "name", r.Name)
 			continue
+		}
+		if !admin {
+			r.UpdatedBy = ""
 		}
 		out = append(out, r)
 	}
@@ -130,7 +134,11 @@ func (s *Service) Put(ctx context.Context, name string, body []byte, dryRun bool
 		return nil, err
 	}
 	deny := func(why string, d ...apierr.Detail) error {
-		s.audit(ctx, p, "correlation.put", name, "denied", map[string]any{"issues": len(d), "why": why})
+		target, detail := name, map[string]any{"issues": len(d), "why": why}
+		if !ValidName(name) { // R175-05: a refused name is text nobody checked; the row holds a fixed word and the length, never the text
+			target, detail["nameLength"] = "(invalid name)", len(name)
+		}
+		s.audit(ctx, p, "correlation.put", target, "denied", detail)
 		return apierr.Validation("the correlation is invalid", "Fix the listed problems.", d...)
 	}
 	if !ValidName(name) {

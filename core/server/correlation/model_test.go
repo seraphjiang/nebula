@@ -27,7 +27,7 @@ func TestAGoodRecordIsAccepted(t *testing.T) {
 	}
 	in := good()
 	in.Source = Source{Field: "service.name", Match: Match{Type: "prefix", Value: "checkout-"}}
-	in.Target = Target{Page: "/trace/open"}
+	in.Target = Target{Page: "/traces"}
 	if p := problems(in); p != "" {
 		t.Fatalf("a record with no parameters, any datasource and a prefix match: %s", p)
 	}
@@ -139,7 +139,7 @@ func TestHonestRecordsAreAccepted(t *testing.T) {
 		"row field":         func(i *Input) { i.Target.Params = map[string]string{"q": "{{row.http.status}}"} },
 		"datasource name":   func(i *Input) { i.Target.Params = map[string]string{"q": "{{datasource}}/{{field}}"} },
 		"short colon text":  func(i *Input) { i.Target.Params = map[string]string{"q": "level:error"} },
-		"deep page":         func(i *Input) { i.Target.Page = "/trace/open/now" },
+		"deep page":         func(i *Input) { i.Target.Page = "/traces/open/now" },
 		"explorer page":     func(i *Input) { i.Target.Page = "/explorer" },
 		"equals value":      func(i *Input) { i.Source.Match = Match{Type: "equals", Value: "checkout"} },
 		"eight params": func(i *Input) {
@@ -239,7 +239,7 @@ func TestSubstitutedValuesAreNeverReadAgain(t *testing.T) {
 		}
 	}
 	v = row()
-	v.Row = map[string]string{"service": strings.Repeat("a", MaxValue)}
+	v.Row = map[string]string{"service": strings.Repeat("ab cd ", MaxValue/6)}
 	if _, err := in.Expand(v); err != nil {
 		t.Errorf("a value of exactly the limit refused: %v", err)
 	}

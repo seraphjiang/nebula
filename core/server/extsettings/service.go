@@ -28,8 +28,12 @@ import (
 const (
 	// MaxBody is the largest PUT body.
 	MaxBody = 64 << 10
-	// MaxBytesPerExtension caps the stored value bytes of one extension in one tenant, across all scopes and owners.
+	// MaxBytesPerExtension caps the stored value bytes of the tenant and datasource scope settings of one extension in one tenant: what an administrator
+	// writes. User scope values do not count against it (R175-05), so many people's values can never make an administrator's change fail.
 	MaxBytesPerExtension = 2 << 20
+	// MaxBytesPerOwner caps the user scope bytes of one person for one extension (32 settings of at most 8 KiB each is the declared maximum, which this
+	// allows only in part); the number of people is the number of members of the tenant.
+	MaxBytesPerOwner = 64 << 10
 	// PermSettings is the extension permission that opens the two operations to extension-bound tokens.
 	PermSettings = "settings"
 )
@@ -68,8 +72,8 @@ type Options struct {
 	Audit Auditor
 	Log   *slog.Logger
 	Now   func() time.Time
-	// MaxBytes overrides MaxBytesPerExtension (tests use a small one).
-	MaxBytes int
+	// MaxBytes overrides MaxBytesPerExtension and MaxOwnerBytes MaxBytesPerOwner (tests use small ones).
+	MaxBytes, MaxOwnerBytes int
 }
 
 // Service is the settings store.
@@ -88,6 +92,9 @@ func Open(dir string, o Options) (*Service, error) {
 	}
 	if o.MaxBytes <= 0 {
 		o.MaxBytes = MaxBytesPerExtension
+	}
+	if o.MaxOwnerBytes <= 0 {
+		o.MaxOwnerBytes = MaxBytesPerOwner
 	}
 	db, err := store.OpenModuleDB(dir, "extsettings", migrations)
 	if err != nil {
@@ -370,11 +377,15 @@ ON CONFLICT(tenant,ext_id,scope,owner,key) DO UPDATE SET value=excluded.value, u
 				return nil, err
 			}
 		}
-		var total int
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant=? AND ext_id=?`, p.TenantID, extID).Scan(&total); err != nil {
+		// two budgets (R175-05): what administrators write (tenant and datasource scope) shares one cap; what a person writes is capped per person
+		var shared, own int
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant=? AND ext_id=? AND scope != 'user'`, p.TenantID, extID).Scan(&shared); err != nil {
 			return nil, err
 		}
-		if total > s.o.MaxBytes {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(value)+LENGTH(key)+LENGTH(owner)),0) FROM ext_setting WHERE tenant=? AND ext_id=? AND scope = 'user' AND owner=?`, p.TenantID, extID, p.UserID).Scan(&own); err != nil {
+			return nil, err
+		}
+		if shared > s.o.MaxBytes || own > s.o.MaxOwnerBytes {
 			s.audit(ctx, p, extID, "denied", map[string]any{"why": "too_large"})
 			return nil, apierr.Conflict("ext_settings_too_large", "this extension's settings would be larger than the workspace allows", "Reset settings you no longer need.")
 		}

@@ -28,6 +28,7 @@ const (
 	MaxSubstitutions = 12 // per template
 	MaxMatchValue    = 200
 	MaxValue         = 1024 // one substituted value (a row value handed to Expand)
+	MaxLink          = 2048 // the whole link (page and encoded query) Expand may produce
 	MaxRowFields     = 64
 )
 
@@ -38,9 +39,19 @@ var (
 	rowFieldRe = regexp.MustCompile(`^[A-Za-z_@][A-Za-z0-9_.@-]{0,63}$`)
 	paramRe    = regexp.MustCompile(`^[a-z][a-zA-Z0-9_]{0,31}$`)
 	pageRe     = regexp.MustCompile(`^/[a-z0-9][a-z0-9/_-]{0,79}$`)
-	// the first segment of a page is a page of the shell, never an API, an extension file, a sign-in route or an internal one
-	reservedPages = map[string]bool{"v1": true, "auth": true, "ext": true, "login": true, "logout": true, "api": true, "oauth": true, "integrations": true, "healthz": true, "_sbx": true, "static": true}
-	fixedNames    = map[string]bool{"value": true, "field": true, "datasource": true, "from": true, "to": true}
+	// R175-02: a positive list. The first segment of a page is a page of the shell (a route the shell or a first party extension registers: a test reads
+	// shell/views and extensions and keeps this list equal to them), so no server route at the root (/authorize, /token, /jwks, /mcp, /metrics,
+	// /readyz, /session, an API, an extension file, a sign-in route) is ever a link target, whatever the next one is called.
+	knownPages = map[string]bool{"access": true, "admin": true, "alerting": true, "center": true, "dashboards": true, "devtools": true, "examples": true, "explore": true, "explorer": true,
+		"feedback": true, "help": true, "jobs": true, "me": true, "metrics": true, "migrate": true, "notices": true, "reports": true, "sample-data": true, "search": true,
+		"settings": true, "traces": true, "workflows": true}
+	// idShape are the ids a row legitimately holds that redact.LooksSecret mistakes for keys: a trace id (32 hex), a span id (16 hex) and a UUID.
+	idShape = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{16}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
+	// timeShape is what from and to hold: a relative time (now, now-6h, now/d), an RFC 3339 time or an epoch in seconds or milliseconds.
+	timeShape = regexp.MustCompile(`^(?:now(?:[+-][0-9]{1,6}[smhdwMy])?(?:/[smhdwMy])?|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{5,16}(?:Z|[+-][0-9]{2}:[0-9]{2})|[0-9]{10,13})$`)
+	// schemeStart is a literal that begins a URL (a scheme, //, or a backslash form browsers treat as //).
+	schemeStart = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//|(?i:javascript|data|vbscript|file|blob|about):|\\\\|\\/|/\\)`)
+	fixedNames  = map[string]bool{"value": true, "field": true, "datasource": true, "from": true, "to": true}
 )
 
 // Match says which values of the source field the record applies to.
@@ -161,8 +172,8 @@ func (in *Input) Validate() []Problem {
 	default:
 		add("source.match.type", "is any, equals or prefix")
 	}
-	if !pageRe.MatchString(in.Target.Page) || strings.Contains(in.Target.Page, "//") || strings.HasSuffix(in.Target.Page, "/") || reservedPages[strings.SplitN(in.Target.Page[1:], "/", 2)[0]] {
-		add("target.page", "is a page of the shell: a lower case path such as /explorer or /trace/open, not an API, extension, sign-in or internal route")
+	if !pageRe.MatchString(in.Target.Page) || strings.Contains(in.Target.Page, "//") || strings.HasSuffix(in.Target.Page, "/") || !knownPages[strings.SplitN(in.Target.Page[1:], "/", 2)[0]] {
+		add("target.page", "is a page of the shell: a lower case path of a page the shell has, such as /explorer or /traces, not an API, extension file, sign-in or server route")
 	}
 	if len(in.Target.Params) > MaxParams {
 		add("target.params", fmt.Sprintf("has at most %d parameters", MaxParams))
@@ -176,6 +187,10 @@ func (in *Input) Validate() []Problem {
 		at := "target.params." + n
 		if !paramRe.MatchString(n) || redact.BannedName(n) {
 			add(at, "is a parameter name: a lower case letter then letters, digits or _ (at most 32), and not a credential name")
+			continue
+		}
+		if destinationName(n) {
+			add(at, "is a parameter name that means a destination (url, next, redirect, return, callback, href, target, client id); a row value must not choose where a page goes")
 			continue
 		}
 		for _, p := range checkTemplate(in.Target.Params[n]) {
@@ -298,6 +313,9 @@ func checkTemplate(t string) []string {
 	if pw := credLiteral(pieces); pw != "" {
 		return []string{pw}
 	}
+	if len(pieces) > 0 && pieces[0].name == "" && schemeStart.MatchString(strings.TrimSpace(pieces[0].lit)) {
+		return []string{"starts with a scheme or //; a parameter holds data, never an address to go to"}
+	}
 	return nil
 }
 
@@ -385,6 +403,22 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 		if plainText(s) != nil {
 			return "", fmt.Errorf("the value of %s holds a control or invisible character", name)
 		}
+		// R175-01: a row holds whatever a log line or a document holds. The link goes to browser history, the address bar, the Referer and access logs,
+		// so a value that has the shape of a credential, a key or an address is refused (not dropped: the caller must say so), for every name.
+		switch name {
+		case "from", "to": // set by the shell, and checked by their shape instead
+			if s != "" && !timeShape.MatchString(s) {
+				return "", fmt.Errorf("the value of %s is not a time", name)
+			}
+		case "datasource":
+			if s != "" && !dsRe.MatchString(s) {
+				return "", fmt.Errorf("the value of %s is not a datasource id", name)
+			}
+		default:
+			if !idShape.MatchString(s) && (redact.LooksSecret(s) || redact.Credentials(s) != s) {
+				return "", fmt.Errorf("the value of %s looks like a credential, a key or an address and is not put into a link", shown(name))
+			}
+		}
 		return s, nil
 	}
 	out := make(map[string]string, len(r.Target.Params))
@@ -407,7 +441,46 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 		}
 		out[n] = b.String()
 	}
+	if l := len(r.Link(out)); l > MaxLink {
+		return nil, fmt.Errorf("the link would be %d bytes, over the %d byte limit", l, MaxLink)
+	}
 	return out, nil
+}
+
+// destinationName reports whether a parameter name means a destination: a page that honours it can be sent anywhere by whoever wrote the row value.
+func destinationName(n string) bool {
+	var words []string
+	cur := []rune{}
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	for _, r := range n {
+		switch {
+		case r == '_':
+			flush()
+		case unicode.IsUpper(r):
+			flush()
+			cur = append(cur, r)
+		default:
+			cur = append(cur, r)
+		}
+	}
+	flush()
+	for i, w := range words {
+		switch w {
+		case "url", "urls", "uri", "uris", "next", "callback", "href", "target", "dest", "destination", "goto", "continue", "forward", "link", "rurl", "redirect", "return", "returns", "redirects":
+			return true
+		case "client":
+			if i+1 < len(words) && words[i+1] == "id" {
+				return true
+			}
+		}
+	}
+	j := strings.ToLower(strings.ReplaceAll(n, "_", ""))
+	return strings.HasPrefix(j, "redirect") || strings.HasPrefix(j, "return") || strings.HasPrefix(j, "clientid") || j == "goto" || j == "returnto"
 }
 
 // Link is the path and query the shell opens: the page and the parameters, encoded, so a value holding & = # or % stays one value.
