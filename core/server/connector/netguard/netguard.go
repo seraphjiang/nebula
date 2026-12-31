@@ -220,7 +220,10 @@ type Options struct {
 	Narrow []netip.Prefix
 	// AllowLoopback is for unit tests with httptest servers. Never set it from configuration.
 	AllowLoopback bool
-	Timeout       time.Duration
+	// NoLocal refuses loopback, unspecified, multicast and link-local addresses whatever the operator allowed: for a request that carries the
+	// server's own AWS identity. AllowLoopback (tests) still opens loopback.
+	NoLocal bool
+	Timeout time.Duration
 }
 
 // NewClient returns a client that never uses proxies from the environment, never follows redirects,
@@ -235,6 +238,10 @@ func NewClient(o Options) *http.Client {
 			ap, err := netip.ParseAddrPort(address)
 			if err != nil {
 				slog.Warn("destination address blocked", "reason", "unparsable address")
+				return BlockedError{}
+			}
+			if o.NoLocal && !o.AllowLoopback && IsLocal(ap.Addr()) {
+				slog.Warn("destination address blocked", "address", ap.Addr().String(), "reason", "the server's own AWS identity is never sent to a local address")
 				return BlockedError{}
 			}
 			return Check(ap.Addr(), Platform(), o.Narrow, o.AllowLoopback)

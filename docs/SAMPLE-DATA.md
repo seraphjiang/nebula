@@ -71,8 +71,17 @@ Request body (plan and install): `datasourceId`, `datasets` (`logs`, `traces`, `
 - **Credentials stay in the vault.** The request carries no secret. The sink connection is built server side from the datasource's
   config and vault secrets. Writing may need a credential the read datasource does not have: pass `writeDatasourceId`, another
   datasource of the same type and the **same URL** whose vault credential may write (`write_datasource_mismatch` otherwise: it may
-  change who writes, never where). Errors, status and audit never contain secret values. `tlsInsecureSkipVerify` datasources and
-  SigV4 OpenSearch are not supported for writing.
+  change who writes, never where). Errors, status and audit never contain secret values. `tlsInsecureSkipVerify` datasources are not
+  supported for writing.
+- **SigV4 (X50.1).** An OpenSearch domain (`service: es`) or Serverless collection (`service: aoss`) datasource with `authType: sigv4`
+  receives sample data directly: plan, install, refresh, remove (which signs too) and the status all work, with the stored keys or, where the
+  operator allows it, the server's own AWS identity (`awsCredentials: environment`, `docs/AWS.md`). The signing, the credential cache and every
+  operator gate are the opensearch connector's own code (`opensearch.WriteAuth`), so a datasource that passes Test connection passes the
+  plan; a refusal by the gates comes before any request and says what to ask the operator. `writeDatasourceId` follows the same
+  same-endpoint rule (the write datasource may sign with a different identity, never at a different URL). On a collection the writer sends
+  bulk and index calls only (no `GET /`), leaves out the `refresh` parameter, the index settings and document ids (a collection refuses
+  them or assigns ids itself, so a repeated install resets the index first), and a 403 names the data access policy and the network policy.
+  The sample documents become searchable within seconds on a collection rather than at once.
 - **SSRF.** All requests go through the connector network guard (`netguard`): loopback and private ranges need the operator's
   `connectors.allowed_address_ranges`, redirects are never followed, a datasource's `allowedAddressRanges` can only narrow.
 - **Admin, explicit, audited, per tenant.** Plan, install, status and remove need the admin scope (spec and handler). Install and

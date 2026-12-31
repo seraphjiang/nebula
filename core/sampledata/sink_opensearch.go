@@ -100,7 +100,9 @@ func (s *osSink) Prepare(ctx context.Context, t Target) error {
 	}
 	var body map[string]any
 	json.Unmarshal([]byte(mapping), &body)
-	body["settings"] = map[string]any{"index": map[string]any{"number_of_shards": 1}}
+	if !s.c.Aoss { // a Serverless collection manages shards itself and refuses index settings
+		body["settings"] = map[string]any{"index": map[string]any{"number_of_shards": 1}}
+	}
 	b, _ := json.Marshal(body)
 	r, err := s.c.Do(ctx, "PUT", "/"+t.Name, nil, b, map[string]string{"Content-Type": "application/json"})
 	if err != nil {
@@ -118,7 +120,11 @@ func (s *osSink) Write(ctx context.Context, t Target, b Batch) error {
 		if n == 0 {
 			return nil
 		}
-		r, err := s.c.Do(ctx, "POST", "/_bulk", url.Values{"refresh": {"true"}}, buf.Bytes(), map[string]string{"Content-Type": "application/x-ndjson"})
+		var q url.Values
+		if !s.c.Aoss { // a collection does not accept the refresh parameter; its documents become searchable within seconds
+			q = url.Values{"refresh": {"true"}}
+		}
+		r, err := s.c.Do(ctx, "POST", "/_bulk", q, buf.Bytes(), map[string]string{"Content-Type": "application/x-ndjson"})
 		if err != nil {
 			return err
 		}
@@ -133,7 +139,11 @@ func (s *osSink) Write(ctx context.Context, t Target, b Batch) error {
 		return nil
 	}
 	add := func(id string, doc any) error {
-		fmt.Fprintf(&buf, `{"index":{"_index":%q,"_id":%q}}`+"\n", t.Name, id)
+		if s.c.Aoss { // time series collections assign document ids themselves; the index is reset before every install, so no id is needed
+			fmt.Fprintf(&buf, `{"index":{"_index":%q}}`+"\n", t.Name)
+		} else {
+			fmt.Fprintf(&buf, `{"index":{"_index":%q,"_id":%q}}`+"\n", t.Name, id)
+		}
 		j, _ := json.Marshal(doc)
 		buf.Write(j)
 		buf.WriteByte('\n')
