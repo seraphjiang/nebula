@@ -173,6 +173,7 @@ Generated from `api/openapi.yaml` for the operations under the `auth`, `datasour
 | POST | `/v1/auth/users` | admin | admin | Create a local user (admin) |
 | PATCH | `/v1/auth/users/{id}` | admin | admin | Change roles, disable, reset the password or unlock a user (admin) |
 | DELETE | `/v1/auth/users/{id}` | admin | admin | Remove a person and erase what Nebula stores about them (admin, confirm with your own password) |
+| POST | `/v1/auth/users/{id}/unlock` | admin | admin | Clear another person's sign-in lock and confirmation counter (admin, confirm with your own password) |
 <!-- api-table:end -->
 
 Everything else (extensions, store, alerting, scheduler, reports, workflows, migration, feedback, agent, MCP) is in the spec; browse it with any OpenAPI viewer, or `curl -s http://localhost:8210/openapi.json`.

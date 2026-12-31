@@ -182,6 +182,10 @@ func init() {
 				if currentNotify != nil {
 					currentNotify.Notice(ctx, tn, key, tpl, vars, "", true)
 				}
+			}, ResolveNotice: func(ctx context.Context, tn, key string, prefix bool) {
+				if currentNotify != nil {
+					currentNotify.ResolveNoticeKey(ctx, tn, key, prefix)
+				}
 			}, Scanner: scanSvc, DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
 				AdvisoryKeys: advisory, RegistryRevokeNamespaces: env.Config.List("registry.revoke_namespaces"), Dev: env.Dev,
 				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,

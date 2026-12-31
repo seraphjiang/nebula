@@ -87,6 +87,8 @@ type hit struct {
 }
 
 type env struct {
+	dir    string
+	opts   Options
 	t      *testing.T
 	svc    *Service
 	w      *T.World
@@ -150,7 +152,7 @@ func newEnv(t *testing.T, level string) *env {
 	e.typ = ChannelType{ID: "test.hook", Title: "Hook", Protocol: "http-post", Method: "POST", ContentType: "application/json", Inject: "url", CredSlot: "target", Format: "text",
 		BodyMap: map[string]string{"text": "{{summary}}", "title": "{{title}}", "link": "{{link}}", "state": "{{state}}"}, MaxBody: 4096, TimeoutMs: 3000, Recipients: "none"}
 	d := NewDialer(DialerOptions{Resolve: fixed("127.0.0.1"), AllowLoopback: true, Ports: []int{port}, TLS: cfg})
-	svc, err := Open(t.TempDir(), Options{Authz: e.w.Eng, Audit: e.aud, Secrets: e.vault, Dialer: d, Now: e.clock, DialPort: port, Redact: redact.NewEngine(redact.Options{}),
+	e.opts = Options{Authz: e.w.Eng, Audit: e.aud, Secrets: e.vault, Dialer: d, Now: e.clock, DialPort: port, Redact: redact.NewEngine(redact.Options{}),
 		Types: func(_ context.Context, id string) (ChannelType, bool) {
 			if id == e.typ.ID {
 				return e.typ, true
@@ -165,13 +167,26 @@ func newEnv(t *testing.T, level string) *env {
 			defer e.mu.Unlock()
 			return e.allow
 		},
-	})
+	}
+	e.dir = t.TempDir()
+	svc, err := Open(e.dir, e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { svc.Close() })
+	t.Cleanup(func() { e.svc.Close() })
 	e.svc = svc
 	return e
+}
+
+// restart closes the service and opens a new one on the same data directory: a second process, with the notice rows of the first.
+func (e *env) restart() {
+	e.t.Helper()
+	_ = e.svc.Close()
+	svc, err := Open(e.dir, e.opts)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.svc = svc
 }
 
 // secretURL is a URL on the test host with the port of the test server; the port is part of the secret check, so tests that deliver use an

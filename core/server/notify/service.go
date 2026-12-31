@@ -618,6 +618,9 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	if len(c.Recipients.Users)+len(c.Recipients.Domains)+len(c.Recipients.External) > 0 { // the channel has a recipient again: its notice is over (R158-01)
+		s.resolveNoticePrefix(ctx, p.TenantID, "no-recipients:"+p.TenantID+":"+c.ID+":")
+	}
 	return c, nil
 }
 
@@ -789,6 +792,9 @@ func (s *Service) Delete(ctx context.Context, id string, dry bool) error {
 		}
 		return s.o.Authz.Remove(ctx, s.ref(p.TenantID, id))
 	})
+	if err == nil {
+		s.resolveNoticePrefix(ctx, p.TenantID, "no-recipients:"+p.TenantID+":"+id+":") // no channel, no incident
+	}
 	return mapErr(err)
 }
 

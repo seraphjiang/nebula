@@ -106,12 +106,13 @@ test("X25.p22-1/2: a locked sign-in says when to try again, and the Remove perso
   // the sign-in page
   const ctx = await browser.newContext();
   const pg = await ctx.newPage();
-  await pg.route("**/auth/login", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "960", "Content-Type": "application/json" }, body: JSON.stringify({ code: "locked", message: "too many failed logins; try again later", hint: "Wait or ask an admin to unlock the account." }) }));
+  await pg.route("**/auth/login", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "960", "Content-Type": "application/json" }, body: JSON.stringify({ code: "locked", message: "too many failed logins; try again later", hint: "The lock lasts 15 minutes. If you cannot wait, ask an administrator to unlock the account; the only administrator runs \"nebula auth unlock <username>\" on the server." }) }));
   await pg.goto(srv.url + "/");
   await pg.getByLabel("Username").fill("root");
   await pg.getByLabel("Password", { exact: true }).fill("wrong");
   await pg.getByRole("button", { name: "Sign in" }).click();
-  await expect(pg.getByRole("alert").filter({ hasText: "Too many wrong passwords" })).toContainText("Too many wrong passwords in a row. Try again in 16 minutes.");
+  await expect(pg.getByRole("alert").filter({ hasText: "Too many wrong passwords" })).toContainText("Too many wrong passwords in a row. Try again in 16 minutes. The lock lasts 15 minutes.");
+  await expect(pg.getByRole("alert").filter({ hasText: "Too many wrong passwords" })).toContainText("nebula auth unlock");
   await shot(pg, testInfo, "p22-1-signin-locked.png");
   await pg.unroute("**/auth/login");
   await pg.route("**/auth/login", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "60", "Content-Type": "application/json" }, body: JSON.stringify({ code: "rate_limited", message: "too many login attempts", hint: "Wait a minute." }) }));

@@ -98,6 +98,8 @@ type Config struct {
 	// Notice tells the administrators of a tenant about an event of the store (a version blocked by the tenant's own source). Nil sends
 	// nothing; the audit row and the revocations list carry the facts either way. It must never block and never carries a reason.
 	Notice func(ctx context.Context, tenant, key, template string, vars map[string]any)
+	// ResolveNotice closes the notice of one incident (its key; every key that starts with it when prefix) when the incident ends: a source that answers again, a block that is lifted. Nil does nothing.
+	ResolveNotice func(ctx context.Context, tenant, key string, prefix bool)
 	// SourceTimeout bounds one read of a tenant source (default 10 s); TenantTimeout all reads of one tenant per refresh (default 20 s).
 	// One tenant's slow source can then never keep another tenant's revocations unread (R148-01).
 	SourceTimeout, TenantTimeout time.Duration
