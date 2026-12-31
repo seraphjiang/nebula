@@ -88,6 +88,7 @@ var userDataClaims = map[string]string{
 	"feedback.db/feedback.user_name":             hook + "feedback",
 	"feedback.db/feedback_comments.author_id":    hook + "feedback",
 	"feedback.db/feedback_comments.author_name":  hook + "feedback",
+	"correlation.db/correlation.updated_by":      kept + "attribution: who changed the correlation",
 	"flags.db/flag.updated_by":                   kept + "attribution: who changed the flag",
 	"integrations.db/integrations.allowed_users": hook + "integrations",
 	"integrations.db/integrations.updated_by":    kept + "attribution: who changed the integration",
