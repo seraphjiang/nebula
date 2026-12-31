@@ -49,7 +49,7 @@ const shot = async (page, testInfo, name) => { const body = await page.screensho
 test("X25.p25-1b: Check now answered from the cache says when a new check runs", async ({ browser }, testInfo) => {
   const { page, context } = await view(browser, "/", VIEWS[0]);
   const next = new Date(Date.now() + 25_000);
-  const body = JSON.stringify({ state: "ok", checkedAt: new Date().toISOString(), cached: true, full: true, anchor: "none", anchorConfigured: false, rowsKeyed: true, headSealed: true, checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [], nextCheckAt: next.toISOString() });
+  const body = JSON.stringify({ state: "ok", checkedAt: new Date(Date.now() - 600_000).toISOString(), cached: true, full: true, anchor: "none", anchorConfigured: false, rowsKeyed: true, headSealed: true, checkpointKeyed: true, anchorGaps: 0, anchorBehind: 0, anchorFailures: 0, notes: [], nextCheckAt: next.toISOString() });
   await page.route("**/v1/audit/verify*", (r) => r.request().url().includes("fresh=1") ? r.fulfill({ status: 200, contentType: "application/json", body }) : r.continue());
   await page.goto(srv.url + "/settings?tab=workspace"); await page.waitForSelector("html[data-ready]");
   await expect(page.getByTestId("settings-audit-state")).toBeVisible();

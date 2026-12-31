@@ -67,6 +67,7 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     return "";
   };
 
+  const removals = new Map<string, number>(); // install id -> how many objects its removal deletes, until the install is gone
   const poll = () => {
     clearTimeout(timer);
     if (gone || !s.installs.some((i) => i.state === "installing" || i.state === "removing")) return;
@@ -94,7 +95,14 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
       } catch (e) { const f = failureText(e); set({ loading: false, setupError: f.text, setupWait: f.retryAfter }); }
     },
     async refreshStatus() {
-      try { const r = await call<{ items: Install[] }>("GET", "/v1/sampledata/status"); set({ installs: r.items }); } catch (e) { fail(e); }
+      try {
+        const r = await call<{ items: Install[] }>("GET", "/v1/sampledata/status");
+        // X25.p27-3: a removal this page started is finished when its install is gone from the status: say so (the line otherwise stays on "Removal started."); the page selection is not touched
+        const done = [...removals].filter(([id]) => !r.items.some((i) => i.id === id));
+        done.forEach(([id]) => removals.delete(id));
+        const n = done.reduce((a, [, c]) => a + c, 0);
+        set({ installs: r.items, ...(done.length ? { notice: `Removed ${n} ${n === 1 ? "object" : "objects"}.` } : {}) });
+      } catch (e) { fail(e); }
     },
     select(id: string) {
       const d = s.datasources.find((x) => x.id === id || x.name === id);
@@ -145,7 +153,9 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     async remove(datasourceId: string, forget = false) {
       set({ busy: "remove", error: "", hint: "", notice: "" });
       try {
+        const had = s.installs.find((i) => i.datasourceId === datasourceId);
         const r = await call<Install>("POST", "/v1/sampledata/remove", { datasourceId, confirm: true, ...(forget ? { forget: true } : {}) });
+        if (had && !forget) removals.set(had.id, had.targets.length);
         set({ busy: "", removing: "", notice: forget ? "Stopped tracking the sample data." : "Removal started." });
         await api.refreshStatus(); poll();
         return r;

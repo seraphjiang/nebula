@@ -59,18 +59,30 @@ test("settings shows the release version as a muted line, and nothing when the s
 
 test("X25.p25-1b: the Security row says when a new check runs, only while that time is ahead", async () => {
   const at = (ms: number) => new Date(Date.now() + ms).toISOString();
-  const verify = (next?: string) => ({ state: "ok", checkedAt: new Date().toISOString(), cached: true, anchor: "none", anchorConfigured: false, ...(next ? { nextCheckAt: next } : {}) });
+  const verify = (next?: string, checked = new Date(Date.now() - 600_000).toISOString()) => ({ state: "ok", checkedAt: checked, cached: true, anchor: "none", anchorConfigured: false, ...(next ? { nextCheckAt: next } : {}) });
   const open = async (v: unknown) => { const m = await mountShadow(<Settings api={fakeApi({ ...routes([]), "GET /v1/audit/verify": v })} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[]} />); await click(byText(m, '[role="tab"]', "Workspace")!); await settle(); return m; };
   const soon = at(20_000), a = await open(verify(soon));
   const hhmm = new Date(soon).toLocaleTimeString([], { timeStyle: "short" });
   assert.equal(a.q('[data-testid="settings-audit-next"]').textContent!.trim(), `a new check can run from ${hhmm}.`);
   assert.match(a.q('[data-testid="settings-audit-when"]').textContent!, /^Showing the check from .+;$/, "the cached answer says it is the earlier check");
   a.unmount();
-  const b = await open(verify());
+  const b = await open(verify(undefined, new Date().toISOString()));
   assert.equal(b.qa('[data-testid="settings-audit-next"]').length, 0, "no nextCheckAt, no sentence");
   assert.match(b.q('[data-testid="settings-audit-when"]').textContent!, /^Checked just now\.$/);
   b.unmount();
   const c = await open(verify(at(-60_000)));
   assert.equal(c.qa('[data-testid="settings-audit-next"]').length, 0, "a time already passed is not announced");
   c.unmount();
+});
+
+test("X25.p27-4: when the earlier check and the next one fall in the same minute the time is not said twice", async () => {
+  const checked = "2031-05-05T10:10:05.000Z", sameMinute = "2031-05-05T10:10:35.000Z", later = "2031-05-05T10:12:35.000Z"; // both in the future, so the sentence shows
+  const open = async (next: string) => { const m = await mountShadow(<Settings api={fakeApi({ ...routes([]), "GET /v1/audit/verify": { state: "ok", checkedAt: checked, cached: true, anchor: "none", anchorConfigured: false, nextCheckAt: next } })} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[]} />); await click(byText(m, '[role="tab"]', "Workspace")!); await settle(); return m; };
+  const a = await open(sameMinute);
+  assert.equal(a.q('[data-testid="settings-audit-next"]').textContent!.trim(), "a new check can run in a few seconds.");
+  assert.equal((a.q('[data-testid="settings-audit-state"]').textContent!.match(/\d:\d\d/g) ?? []).length, 1, "the clock time is said once");
+  a.unmount();
+  const b = await open(later);
+  assert.match(b.q('[data-testid="settings-audit-next"]').textContent!.trim(), /^a new check can run from .*\d.*\.$/);
+  b.unmount();
 });

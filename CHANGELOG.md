@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Notices: the links of the Store notices (and the channel notices) go to pages that exist; Explorer rows on a phone keep the Trace and Metrics links clear of the service name; Sample data says "Removed N objects." when a removal is done; Check now no longer says the same minute twice (X25.p27-1..4).
+
 - Extension points: a read that hangs is aborted after 8 s and treated as failed (contributions cleared, retried with backoff) (R166-01).
 
 - Pages in a sandboxed frame (p92a, G3.1, X32.2b first slice, X32.2c): a page-only extension with `web.isolation: "iframe"` runs in the core owned sandbox frame (the server says so with `Extension.pageFrame`; install refuses `iframe` for anything that is more than a page). Its `ctx.api.call(operationId, {params, query, body})` is a shell-side proxy: only operations the extension token's permissions open (allow-list from the mint answer), the shell sets `extId`, no token or cookie reaches the frame, body 256 KB, response 1 MB, 6 in flight, five refusals stop the frame. The spec flag `x-nebula-ext-token` is replaced by `x-nebula-ext-permission: <perm>` (four storage operations map to `kv`); tokens carry their permissions (`nbx1` tokens without them stop verifying, so a frame fetches a new one), the mint takes `permissions` or `allGranted` and answers with the operations, and audit rows of calls made with an extension token carry `via` (extension and token). Tests: `tests/unit/page-frame.test.mjs`, `tests/ui/page-frame.spec.mjs` with the hostile fixture `tests/e2e/fixtures/page-sbx-hostile`.

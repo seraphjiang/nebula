@@ -127,7 +127,7 @@ func (s *Service) recipientLimited(ctx context.Context, tn string, c *Channel, r
 			if fresh, _ := s.db.flagWithin(ctx, tn, "ratenotice", k, now, rateNoticeEvery); !fresh {
 				_ = s.db.setFlag(ctx, tn, "ratenotice", k, now)
 				s.auditSystem(tn, "notify.rate_limited", "channel/"+c.ID, "denied", map[string]any{"recipient": k[:12], "perHour": per})
-				_, _ = s.SendCore(ctx, tn, "_system", SendRequest{Template: "system.rate_limited", Vars: map[string]any{"limit": per, "link": "/settings/notifications"},
+				_, _ = s.SendCore(ctx, tn, "_system", SendRequest{Template: "system.rate_limited", Vars: map[string]any{"limit": per, "link": "/access/notifications"},
 					Target: Target{Channel: c.ID, Recipients: []string{r}}, IdempotencyKey: "ratelimited:" + k + ":" + fmt.Sprint(now.Unix()/3600), Purpose: "system.rate_limited"})
 			}
 		}
@@ -164,7 +164,7 @@ func (s *Service) stormMerge(ctx context.Context, tn string, c *Channel, req Sen
 			return err == nil // someone else started it: merge
 		}
 		s.auditSystem(tn, "notify.storm", "channel/"+c.ID, "ok", map[string]any{"phase": "start", "group": grp, "threshold": lim.StormThreshold})
-		s.Signal(ctx, tn, "storm:"+c.ID, "system.storm", map[string]any{"channel": c.Name, "count": n, "link": "/settings/notifications"}, "")
+		s.Signal(ctx, tn, "storm:"+c.ID, "system.storm", map[string]any{"channel": c.Name, "count": n, "link": "/access/notifications"}, "")
 	}
 	_ = s.db.stormMerge(ctx, tn, c.ID, grp, now)
 	return true

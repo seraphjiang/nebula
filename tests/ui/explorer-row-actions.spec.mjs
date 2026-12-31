@@ -53,6 +53,27 @@ test.describe("Explorer row actions (explorer.row-actions)", () => {
     await context.close();
   });
 
+  test("X25.p27-2: at 390 the Trace, Metrics and More links sit clear of the time, level and service name on every row", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/explorer");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId("explorer").waitFor();
+    await expect(page.getByTestId("row-actions-0")).toBeVisible();
+    const overlaps = await page.getByTestId("event-row").evaluateAll((rows) => { // the page is in a shadow root: query from the rows
+      const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const out = []; let withTrace = 0;
+      for (const row of rows) {
+        const rel = row.querySelector(".ex-rel")?.getBoundingClientRect(); if (!rel) continue;
+        if (row.querySelector('[data-testid^="row-related-trace-"]')) withTrace++;
+        for (const sel of [".ex-evt", ".ex-evs", ".ex-evsvc"]) { const el = row.querySelector(sel); if (el && hit(rel, el.getBoundingClientRect())) out.push(row.dataset.row + " " + sel + " " + (el.textContent || "")); }
+      }
+      return { out, withTrace, wide: document.documentElement.scrollWidth > innerWidth, n: rows.length };
+    });
+    expect(overlaps.withTrace).toBeGreaterThan(3);
+    expect(overlaps.out).toEqual([]);
+    expect(overlaps.wide).toBe(false);
+    await context.close();
+  });
+
   test("R165-01: the shell refuses a path with a dot segment (also encoded), a backslash or a leading //, and the address does not change", async ({ browser }) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/explorer");
     await page.getByTestId("explorer").waitFor();
