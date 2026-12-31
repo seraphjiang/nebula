@@ -19,7 +19,8 @@ export { NOTICES_CHANGED };
 export const ownPath = (l: string): string => (/^\/(?!\/)[\w\-./?=&%#]*$/.test(l) ? l : "/");
 
 /** Where "See details" goes. The audit notices come with the home page as their link, but the answer (the state and Check now) is the Security row in Settings. */
-const target = (n: { kind: string; link: string }): string => { const l = ownPath(n.link); return l === "/" && n.kind.startsWith("audit.") ? "/settings?tab=workspace" : l; };
+const MOVED: Record<string, string> = { "/store": "/admin/extensions", "/notifications": "/access/notifications", "/settings/notifications": "/access/notifications" }; // links that notices stored before X25.p27-1 carry; those pages are not there
+const target = (n: { kind: string; link: string }): string => { const l = MOVED[ownPath(n.link)] ?? ownPath(n.link); return l === "/" && n.kind.startsWith("audit.") ? "/settings?tab=workspace" : l; };
 function useNotices(api: Api, limit: number) {
   const [page, setPage] = useState<Page | null>(null);
   const [err, setErr] = useState<{ text: string; wait: number } | null>(null);

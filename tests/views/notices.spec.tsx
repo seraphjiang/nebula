@@ -41,7 +41,7 @@ test("the notices page lists notices, shows a resolved one quietly and marks one
   assert.equal(api.calls.some((c) => c.method === "POST" && c.path === "/v1/notices/ni_a/read"), true);
   assert.match(m.q('[data-testid="notices-count"]').textContent!, /1 unread/);
   await click(m.qa('[data-testid="notice-open"]')[1]!);
-  assert.deepEqual(go, ["/store"]);
+  assert.deepEqual(go, ["/admin/extensions"], "a link stored before the fix still lands on the Store page");
   m.unmount();
 });
 test("an empty inbox says so in plain words; a failure is a sentence with Try again", async () => {
@@ -80,7 +80,7 @@ test("X25.p24-4: See details on an audit notice goes to the Security row in Sett
   assert.equal(links[0]!.getAttribute("href"), "/settings?tab=workspace");
   await click(links[0]!);
   await click(links[1]!);
-  assert.deepEqual(go, ["/settings?tab=workspace", "/store"]);
+  assert.deepEqual(go, ["/settings?tab=workspace", "/admin/extensions"]);
   m.unmount();
 });
 test("X25.p24-6: a resolved notice drops the alarm wording and says when it was raised", async () => {

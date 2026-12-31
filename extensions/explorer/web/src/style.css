@@ -190,7 +190,10 @@
   .ex-link { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 40px; padding: 0 8px; }
   .ex-rel { top: 0; right: 4px; gap: 0; padding-left: 0; align-items: stretch; opacity: 1; background: transparent; }
   .ex-ev:hover .ex-rel, .ex-ev[data-open="true"] .ex-rel { background: transparent; }
-  .ex-evmsg { padding-right: 7.5em; }
+  /* X25.p27-2: the links (Trace, Metrics and, with a contributor, the More button) are 152 px wide and 40 px high at the top right. The whole row keeps clear of them
+     (padding on the row button), so the service name wraps below the time and the message never runs under a link. */
+  .ex-ev:has(.ex-rel) .ex-evbtn { padding-right: 11em; }
+  .ex-evmsg { padding-right: 0; }
   .ex-evsvc { max-width: 6.5em; }
 }
 

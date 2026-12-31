@@ -424,7 +424,7 @@ func (s *Service) finishAttempt(ctx context.Context, x *Delivery, c *Channel, re
 	if fails >= 5 {
 		if ok, err := s.db.setState(ctx, x.Tenant, c.ID, ChannelActive, ChannelFailing); err == nil && ok {
 			s.auditSystem(x.Tenant, "notify.channel.health", "channel/"+c.ID, "failed", map[string]any{"state": "failing", "failures": fails})
-			s.Signal(ctx, x.Tenant, "channel_failing:"+c.ID, "system.channel_failing", map[string]any{"channel": c.Name, "failures": fails, "link": "/settings/notifications"}, c.ID)
+			s.Signal(ctx, x.Tenant, "channel_failing:"+c.ID, "system.channel_failing", map[string]any{"channel": c.Name, "failures": fails, "link": "/access/notifications"}, c.ID)
 		}
 	}
 	permanent := resp.Result == ResultBlocked || resp.Result == ResultLimit || resp.Result == ResultRedir || (resp.Result == Result4xx && resp.Status != 408 && resp.Status != 429)
@@ -453,7 +453,7 @@ func (s *Service) lost(ctx context.Context, x *Delivery, c *Channel, fails int) 
 	case string(ClassSystem):
 		s.setDegraded(ctx, x.Tenant, true)
 	case string(ClassAlert):
-		s.Signal(ctx, x.Tenant, "channel_failing:"+c.ID, "system.channel_failing", map[string]any{"channel": c.Name, "failures": max(fails, 1), "link": "/settings/notifications"}, c.ID)
+		s.Signal(ctx, x.Tenant, "channel_failing:"+c.ID, "system.channel_failing", map[string]any{"channel": c.Name, "failures": max(fails, 1), "link": "/access/notifications"}, c.ID)
 	}
 }
 

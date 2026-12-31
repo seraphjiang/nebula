@@ -243,7 +243,7 @@ func (s *Service) noteSourceFailure(ctx context.Context, tn, name string, cause 
 	_ = s.audit.Record(ctx, audit.Entry{Tenant: tn, Actor: "system", Action: "store.source.unreachable", Target: name, Outcome: "failed",
 		Detail: map[string]any{"registry": name, "error": cause.Error(), "failures": sourceFailLimit}})
 	if s.cfg.Notice != nil {
-		s.cfg.Notice(ctx, tn, "store-source-unreachable:"+tn+":"+name, "store.source_unreachable", map[string]any{"source": name, "link": "/store"})
+		s.cfg.Notice(ctx, tn, "store-source-unreachable:"+tn+":"+name, "store.source_unreachable", map[string]any{"source": name, "link": "/admin/extensions"})
 	}
 }
 
@@ -337,7 +337,7 @@ func (s *Service) applyTenantRevocations(ctx context.Context, tn string, src ext
 				return err
 			}
 			if s.cfg.Notice != nil && h.status == "active" {
-				s.cfg.Notice(ctx, tn, "store-revoked:"+tn+":"+revKey(a.id, h.ver), "store.version_blocked", map[string]any{"extension": a.id, "version": h.ver, "link": "/store"})
+				s.cfg.Notice(ctx, tn, "store-revoked:"+tn+":"+revKey(a.id, h.ver), "store.version_blocked", map[string]any{"extension": a.id, "version": h.ver, "link": "/admin/extensions"})
 			}
 		}
 	}

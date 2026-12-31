@@ -1,6 +1,7 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 279680,
+  "gzipBytes": 279760,
+  "_raised98": "279760: p94a (X25.p27-1 the notice link remap for stored rows, X25.p27-4 the same-minute wording; 45 B measured over 279680)",
   "_raised97": "279680: p93a (R166-01 the abort timeout on the extension points read, 64 B measured: a hung read fails closed instead of leaving the old list)",
   "_raised96": "279600: p90a (R165-01 the dot segment guard in the shell navigate; R165-02 the extension points reader with its newest-read-wins guard, fail-closed apply and retry, as its own lazy chunk shell/points-read.ts that only a deployment with an extension point owner loads) measured about 279,590 B gzip, about 400 B over 279,190; the initial app grew by 6 B; under the 307200 budget.",
   "_raised95": "279190: p89a (X25.p26-1, the Security row says whether Check now ran a new check or served the earlier one: \"Showing the check from HH:MM; a new check can run from HH:MM\" against \"Checked just now\") measured 279,188 B gzip, 43 B over 279,145; under the 307200 budget.",

@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Notices: the links of the Store notices (and the channel notices) go to pages that exist; Explorer rows on a phone keep the Trace and Metrics links clear of the service name; Sample data says "Removed N objects." when a removal is done; Check now no longer says the same minute twice (X25.p27-1..4).
+
 - Extension points: a read that hangs is aborted after 8 s and treated as failed (contributions cleared, retried with backoff) (R166-01).
 
 - frameops hardening (p91a, R165-03, R165-04, R165-05): a table is capped at 1,000 columns (`Limits.MaxCols`; a wider frame or result is `limit_exceeded`) and name lookups use a map, so 20,000 columns no longer cost seconds in union, project and join; a long filter, calc, union, join or aggregate polls the run's context and stops when it is cancelled; duplicate output column names are refused (project, aggregate, rename) or suffixed (join: `v_right`, `v_right2`); a frame over the cell cap is refused before its row view is built, and the error says how many rows fit at that width.

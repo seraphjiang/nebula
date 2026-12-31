@@ -63,7 +63,7 @@ func (s *Service) EraseUser(ctx context.Context, tenantID, userID string, addrs 
 	s.db.eraseAddresses(ctx, tenantID, gone)
 	for _, c := range emptied {
 		s.auditSystem(tenantID, "notify.channel.no_recipients", "channel/"+c.ID, "warned", map[string]any{"version": c.Version})
-		s.Notice(ctx, tenantID, "no-recipients:"+tenantID+":"+c.ID+":"+strconv.Itoa(c.Version), "notify.channel_no_recipients", map[string]any{"channel": c.Name, "link": "/notifications"}, "", true)
+		s.Notice(ctx, tenantID, "no-recipients:"+tenantID+":"+c.ID+":"+strconv.Itoa(c.Version), "notify.channel_no_recipients", map[string]any{"channel": c.Name, "link": "/access/notifications"}, "", true)
 	}
 	return nil
 }

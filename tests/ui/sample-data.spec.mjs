@@ -162,6 +162,7 @@ test.describe("Sample data extension", () => {
     await expect(page.getByTestId("install")).toContainText("Refresh sample data");
     await expect(page.getByTestId("install")).toBeEnabled();
     await checkA11y(page, test.info());
+    const selected = await page.getByTestId("ds-select").inputValue();
     // remove needs the typed datasource name
     await card.getByRole("button", { name: "Remove" }).click();
     await expect(page.getByRole("dialog")).toContainText("otel-logs-page-sample");
@@ -174,6 +175,9 @@ test.describe("Sample data extension", () => {
     await page.getByTestId("remove-confirm").click();
     await expect(page.getByTestId("status")).toHaveCount(0, { timeout: 15000 });
     expect([...fake.indices.keys()]).toEqual(["otel-traces-nebula-sample"]); // only the foreign index is left
+    // X25.p27-3: the status line says it is finished, and the data source picker keeps what was chosen
+    await expect(page.getByTestId("notice")).toHaveText(/Removed \d+ objects?\./);
+    await expect(page.getByTestId("ds-select")).toHaveValue(selected);
     // dark theme
     await page.evaluate(() => window.nebula.commands.run("theme.mode", { mode: "dark" }));
     await page.getByTestId("preview").click();
