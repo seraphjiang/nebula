@@ -105,8 +105,9 @@ type Log struct {
 	rowKeys   *RowKeys
 	sealGet   func(ctx context.Context) (*Head, error) // the head sealed in the vault (nil when there is no vault)
 	stMu      sync.Mutex
-	last      Result // the last check, for the state word and the notices
-	rowKeyErr error  // why the row key could not be read at start (guarded by stMu)
+	last      Result                                                 // the last check, for the state word and the notices
+	onCheck   func(ctx context.Context, r Result, becameBroken bool) // guarded by stMu
+	rowKeyErr error                                                  // why the row key could not be read at start (guarded by stMu)
 }
 
 func Open(dir string) (*Log, error) {

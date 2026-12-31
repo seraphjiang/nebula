@@ -163,6 +163,19 @@ func TestHTTPFlowFromInviteToPublishedTree(t *testing.T) {
 	if c, m := call(t, ts, "alice", "GET", "/v1/center/publishers/me", nil); c != 200 || m["contact"] != "a@example.org" {
 		t.Fatalf("me: %d %v", c, m)
 	}
+	// p70a (p23-5): "not a publisher" asked with ?optional=true is a fact (200, registered false), not a 404 the console logs; without it the 404 stays
+	if c, m := call(t, ts, "bob", "GET", "/v1/center/publishers/me?optional=true", nil); c != 200 || m["registered"] != false || len(m) != 1 {
+		t.Fatalf("optional me for a person who is no publisher: %d %v", c, m)
+	}
+	if c, _ := call(t, ts, "bob", "GET", "/v1/center/publishers/me", nil); c != 404 {
+		t.Fatalf("plain me for a person who is no publisher: %d", c)
+	}
+	if c, m := call(t, ts, "alice", "GET", "/v1/center/publishers/me?optional=true", nil); c != 200 || m["contact"] != "a@example.org" {
+		t.Fatalf("optional me for a publisher: %d %v", c, m)
+	}
+	if c, _ := call(t, ts, "bob", "GET", "/v1/center/publishers/me?optional=maybe", nil); c != 422 && c != 400 {
+		t.Fatalf("a bad optional value: %d", c)
+	}
 	if c, _ := call(t, ts, "alice", "GET", "/v1/center", nil); c != 403 {
 		t.Fatalf("a publisher read the center info: %d", c)
 	}

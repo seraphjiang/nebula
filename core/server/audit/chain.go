@@ -698,6 +698,26 @@ func (l *Log) CheckAndRecord(ctx context.Context, o CheckOptions) (Result, bool,
 	return r, broke, nil
 }
 
+// SetCheckHook sets what Observe calls after it keeps a result: the server's alarm path (log line, notice, resolve), the same for every check.
+func (l *Log) SetCheckHook(f func(ctx context.Context, r Result, becameBroken bool)) {
+	l.stMu.Lock()
+	l.onCheck = f
+	l.stMu.Unlock()
+}
+
+// Observe keeps a result that Check returned as the state of the chain and runs the check hook, so a check from the route (Check now) does what
+// the scheduled and start-up checks do: the state word, the notice to the administrators, the resolve of an old notice (p70a).
+func (l *Log) Observe(ctx context.Context, r Result) bool {
+	broke := l.SetResult(r)
+	l.stMu.Lock()
+	f := l.onCheck
+	l.stMu.Unlock()
+	if f != nil {
+		f(ctx, r, broke)
+	}
+	return broke
+}
+
 // Options is the check the server runs with its own checkpoint files (tail 0 is the whole chain).
 func (l *Log) Options(tail int64) CheckOptions {
 	o := CheckOptions{Tail: tail}

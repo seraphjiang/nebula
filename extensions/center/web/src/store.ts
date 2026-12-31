@@ -30,7 +30,10 @@ export function createApi(ctx: ExtensionContext) {
   return {
     info: () => call<Info>("GET", P),
     /** The caller's own account; a 404 without the code center_disabled means "none yet". */
-    me: () => call<Publisher>("GET", `${P}/publishers/me`),
+    me: async (): Promise<Publisher | null> => { // optional=true: no publisher account is a 200 { registered: false } (p23-5), not a 404 the console logs
+      const r = await call<Publisher | { registered: false }>("GET", `${P}/publishers/me?optional=true`);
+      return "registered" in r && r.registered === false ? null : (r as Publisher);
+    },
     publishers: () => items<Publisher>(`${P}/publishers`),
     invite: (b: { boundUser?: string; note?: string; validitySeconds?: number }) => call<{ code: string; expiresAt: string; boundUser?: string }>("POST", `${P}/invites`, b),
     signup: (b: { invite: string; id: string; displayName: string; contact: string; publicKey: string }) => call<Publisher>("POST", `${P}/publishers`, b),

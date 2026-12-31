@@ -62,6 +62,7 @@ func init() {
 				w.keyNotice = true
 			}
 			w.al.SetRowKeys(ring)
+			w.al.SetCheckHook(func(ctx context.Context, r audit.Result, broke bool) { w.after(ctx, r, broke, "route") })
 			if ring == nil && env.Services.Secrets == nil {
 				w.log.Warn("the audit rows have no vault key to be keyed with: they guard against accident, not against someone who edits the file")
 			}
@@ -226,6 +227,13 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 	}
 	_ = w.al.Record(ctx, audit.Entry{Action: "audit.verify", Target: "audit", Outcome: out, Tenant: audit.SystemTenant, Actor: "system",
 		Detail: map[string]any{"trigger": trigger, "state": r.State, "rows": r.Rows, "full": r.Full, "headSeq": r.HeadSeq, "firstBadSeq": r.BadSeq, "kind": r.Kind, "checkpoints": r.Marks, "anchor": r.Anchor}})
+	w.after(ctx, r, broke, trigger)
+	return r
+}
+
+// after is what every check that ran leads to, whoever started it (schedule, start, the verify route): resolve what no longer holds, and on a
+// break log it and raise the notice once (p70a, p23-1).
+func (w *auditWatch) after(ctx context.Context, r audit.Result, broke bool, trigger string) {
 	w.resolveOpen(ctx)
 	if r.State == audit.StateBroken {
 		w.log.Error("AUDIT LOG INTEGRITY CHECK FAILED: the audit log was changed outside the server or its end was removed. Run `nebula audit verify` on the server and treat this as a security incident.",
@@ -237,7 +245,6 @@ func (w *auditWatch) verify(ctx context.Context, tail int64, trigger string) aud
 		}
 		w.notify()
 	}
-	return r
 }
 
 // resolveOpen marks the notices in the inbox resolved whose condition no longer holds (R157-03): the chain notice when the last check came back
