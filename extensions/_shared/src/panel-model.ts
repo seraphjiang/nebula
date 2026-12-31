@@ -128,10 +128,16 @@ export function importDashboardV2(text: string, opts: { freshId?: boolean; now?:
 
 const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,30}$/;
 
+// the same set the Go validator calls blank: white space, control, format, separators and the letters that draw nothing (hangul fillers, mongolian vowel separator, braille blank)
+const BLANK = /^[\p{White_Space}\p{Cc}\p{Cf}\p{Z}\u115F\u1160\u180E\u2800\u3164\uFFA0]*$/u;
+/** True when an object, at any depth, has an own key that would reach the prototype chain. */
+const hasProtoKey = (v: unknown, depth = 0): boolean => depth < 12 && v !== null && typeof v === "object" && (Object.prototype.hasOwnProperty.call(v, "__proto__") || Object.values(v as object).some((x) => hasProtoKey(x, depth + 1)));
 /** Validates a v2 dashboard object (file or template). Collects every problem, never throws. */
 export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}): { ok: true; dashboard: DashboardV2 } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  if (typeof d.name !== "string" || !d.name.trim()) errors.push("dashboard.name must be a non-empty string.");
+  // R176-03: a name made only of white space or invisible format characters (NBSP, tab, U+200B) is as empty as "" and is refused, as the Go validator does.
+  if (typeof d.name !== "string" || BLANK.test(d.name)) errors.push("dashboard.name must be a non-empty string.");
+  else if ([...d.name.trim()].length > 200) errors.push("dashboard.name is longer than 200 characters.");
   const tr = d.timeRange;
   if (tr !== undefined && !(isObj(tr) && typeof tr.from === "string" && typeof tr.to === "string")) errors.push("dashboard.timeRange must be {from, to} strings.");
   if (d.panels !== undefined && !Array.isArray(d.panels)) errors.push("dashboard.panels must be an array.");
@@ -142,6 +148,7 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     if (!isV2Panel(p)) { errors.push(`panels[${i}].viz must be {type, options}.`); return; }
     if (!/^[a-z][a-z0-9.:-]{2,80}$/.test(p.viz.type)) errors.push(`panels[${i}].viz.type is not a valid type id.`);
     if (p.viz.options !== undefined && !isObj(p.viz.options)) errors.push(`panels[${i}].viz.options must be an object.`);
+    else if (hasProtoKey(p.viz.options)) errors.push(`panels[${i}].viz.options has a key that is not allowed.`);
     const qs = p.queries as unknown;
     if (qs !== undefined && !Array.isArray(qs)) errors.push(`panels[${i}].queries must be an array.`);
     (Array.isArray(qs) ? qs : []).forEach((q: unknown, j: number) => { if (!isObj(q) || typeof q.datasourceId !== "string") errors.push(`panels[${i}].queries[${j}].datasourceId must be a string.`); });
@@ -157,7 +164,7 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     // G11.2: a kind this build does not know is refused, not read as "custom": a document of a newer format would lose its meaning without a word (ADR 0012)
     if (v.kind !== undefined && v.kind !== "custom" && v.kind !== "text" && v.kind !== "query") { errors.push(`variables[${i}].kind is not one of custom, text, query.`); return; }
     const kind = v.kind === "text" ? "text" : v.kind === "query" ? "query" : "custom";
-    const src = isObj(v.source) && typeof v.source.datasourceId === "string" && typeof v.source.text === "string" && typeof v.source.language === "string" && /^[a-z][a-z0-9_-]{0,20}$/.test(v.source.language) && v.source.text.length <= 4096
+    const src = isObj(v.source) && typeof v.source.datasourceId === "string" && typeof v.source.text === "string" && typeof v.source.language === "string" && /^[a-z][a-z0-9_-]{0,20}$/.test(v.source.language) && [...v.source.text].length <= 4096 /* R176-03: code points, the unit the Go validator and the schema count */
       ? { datasourceId: v.source.datasourceId, language: v.source.language, text: v.source.text } : undefined;
     if (kind === "query" && !src) { errors.push(`variables[${i}] is a query variable and needs source {datasourceId, language, text}.`); return; }
     const options = Array.isArray(v.options) ? v.options.filter((o): o is string => typeof o === "string").slice(0, 200) : undefined;

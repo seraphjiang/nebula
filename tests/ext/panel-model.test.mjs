@@ -299,3 +299,34 @@ test("the schema is closed and refuses what the format does not have", () => {
   assert.ok(bad((d) => { d.dashboard.panels = new Array(201).fill(d.dashboard.panels[0]); }));
   assert.ok(!JSON.stringify(dashSchema).includes('"$ref"'), "no references in the schema");
 });
+
+// R176-03: the cases both validators must agree on (Go core/server/dashformat reads the same file). `set` edits a path, `fill` repeats a unit `count` times at a path.
+const TABLE = JSON.parse(readFileSync(join(root, "tests/unit/fixtures/dashboard-cases.json"), "utf8"));
+const setAt = (doc, path, value) => { let o = doc; for (const k of path.slice(0, -1)) o = o[k]; o[path[path.length - 1]] = value; return doc; };
+for (const c of TABLE.cases) {
+  if (c.strictOnly) continue; // the lenient reader of stored data may accept these; the strict write path (Go) decides them
+  test(`R176-03 shared case: ${c.name}: parseV2 says ${c.valid ? "valid" : "refused"}`, () => {
+    let doc = structuredClone(TABLE.base);
+    for (const e of c.set ?? []) doc = setAt(doc, e.path, e.value);
+    for (const e of c.fill ?? []) doc = setAt(doc, e.path, e.unit.repeat(e.count));
+    assert.equal(P.importDashboardV2(JSON.stringify(doc)).ok, c.valid);
+  });
+}
+test("R176-03: a refused blank name says why; a padded name is stored trimmed", () => {
+  const r = P.parseV2({ name: "\u00a0\u200b ", panels: [] });
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /dashboard\.name must be a non-empty string/);
+  assert.equal(P.parseV2({ name: "  Ops  ", panels: [] }).dashboard.name, "Ops");
+});
+
+// R176-02: the options form checker (extensions/_shared/src/schema.ts) has the same pattern guard as the SDK schema checker.
+const S = await load("extensions/_shared/src/schema.ts");
+test("R176-02: the shared form validator refuses a backtracking pattern at once and still checks an ordinary one", () => {
+  const t = performance.now();
+  const bad = S.validate({ type: "string", pattern: "^.*.*.*.*.*.*.*.*.*.*X$" }, "a".repeat(40));
+  assert.ok(performance.now() - t < 50);
+  assert.match(bad.join(" "), /too complex/);
+  assert.match(S.validate({ type: "string", pattern: "^a+$" }, "a".repeat(300)).join(" "), /too long to check/);
+  assert.deepEqual(S.validate({ type: "string", pattern: "^[a-z]{1,40}$" }, "abc"), []);
+  assert.match(S.validate({ type: "string", pattern: "^[a-z]{1,40}$" }, "ABC").join(" "), /must match/);
+});

@@ -1,6 +1,7 @@
 // A small JSON Schema subset validator and form model, enough for connector QuerySchemas
 // (type, enum, const, required, properties, additionalProperties, bounds, pattern, items, anyOf/oneOf).
 // Unknown keywords are ignored, so a richer schema never blocks a query the server would accept.
+import { patternIsSafe, PATTERN_MAX_INPUT } from "../../../packages/sdk/src/jsonschema";
 export type Schema = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const typeOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
@@ -27,7 +28,12 @@ export function validate(schema: Schema | undefined, value: unknown, path = "$")
   if (typeof value === "string") {
     if (typeof schema.minLength === "number" && value.length < schema.minLength) errs.push(`${path}: must have at least ${schema.minLength} characters`);
     if (typeof schema.maxLength === "number" && value.length > schema.maxLength) errs.push(`${path}: must have at most ${schema.maxLength} characters`);
-    if (typeof schema.pattern === "string") { try { if (!new RegExp(schema.pattern).test(value)) errs.push(`${path}: must match ${schema.pattern}`); } catch { /* bad pattern: ignore */ } }
+    if (typeof schema.pattern === "string") {
+      // R176-02: the same guard as packages/sdk/src/jsonschema.ts: no backtracking-prone pattern and no long value reaches the RegExp; the value is refused instead.
+      if (value.length > PATTERN_MAX_INPUT) errs.push(`${path}: too long to check against its pattern (more than ${PATTERN_MAX_INPUT} characters)`);
+      else if (!patternIsSafe(schema.pattern)) errs.push(`${path}: its pattern is too complex to check in the browser, so the value is not accepted here`);
+      else { try { if (!new RegExp(schema.pattern).test(value)) errs.push(`${path}: must match ${schema.pattern}`); } catch { /* bad pattern: ignore */ } }
+    }
   }
   if (Array.isArray(value)) {
     if (typeof schema.minItems === "number" && value.length < schema.minItems) errs.push(`${path}: needs at least ${schema.minItems} items`);
