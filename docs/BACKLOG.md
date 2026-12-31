@@ -1664,3 +1664,5 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] X25.p23-2/3/4/6 (minor, nit) lane p71a: join-sentence stop in the Security row and Home banner; Access person panel shows the sign-in lock and an Unlock action (step-up); Alerting starts with the data source step when none exists; locked sign-in message says 15 minutes once.
 - [ ] X25.p23-7 (nit, tooling): `ux-metrics.mjs` add-panel:markdown at 1440 fails on the Apply step in the full run (second pass running), passes alone.
 - [ ] X25.p23-8: pass 23 could not build the `store.source_unreachable`, `store.version_blocked` and `notify.channel_no_recipients` notices on its server (no channel extension, no registry to break); the next pass needs a drill setup that raises each, to see a bell with an unread count and a list with rows.
+
+- [x] R159-01..04 (p73a): AWS environment credentials bounded (tenants, hosts, identity label, endpoint rule, no local addresses); checkpoint lock wait bounded; unlock replay covered. Residual: a listed workspace can still point at another workspace's domain in the same account and region that the role can read.
