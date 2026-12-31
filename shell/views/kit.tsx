@@ -298,4 +298,9 @@ export const VIEWS_CSS = `
 .nbv-auth-foot{text-align:center;color:var(--nb-muted-fg);font-size:var(--nb-text-xs);margin:0}
 /* X25.54: touch targets, every control at least 40 px on a phone (the runner's minTarget budget) */
 @media (max-width:640px){.nb-section-head a.nb-link-quiet{display:inline-flex;align-items:center;min-height:40px;padding-block:8px;box-sizing:border-box}.nbv-hubtab{min-height:40px}.nbv-auth-foot a{display:inline-flex;align-items:center;min-height:40px}}
+/* G9.2: the generated settings form */
+.nbx{display:grid;gap:12px;max-width:44rem}.nbx-prop{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--nb-border)}.nbx-prop:first-of-type{border-top:0}
+.nbx-hint{margin:0;font-size:var(--nb-text-sm);overflow-wrap:anywhere}.nbx-meta{margin:2px 0 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.nbx-area{min-height:6rem;font-family:var(--nb-mono);resize:vertical}.nbx-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.nbx-ok{margin:8px 0;color:var(--nb-success,var(--nb-fg));font-weight:600}
+@media (max-width:640px){.nbx-actions .nb-btn,.nbx-meta .nb-btn{min-height:40px}}
 `;

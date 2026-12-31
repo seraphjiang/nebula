@@ -1,0 +1,182 @@
+// Extension settings (Settings tab, lazy chunk, G9.2): a form generated from the schema an extension declares in `contributes.settings` (G9.1,
+// GET/PUT /v1/ext-settings/{extId}). The schema is DATA from a third party: every title and description is drawn as text (never as HTML), no
+// value is evaluated, and the server decides what is valid and who may write (the form only reads `writable`). A value that looks like a
+// credential is never shown. Plain words for every refusal; keyboard and screen reader friendly (labels, descriptions, one alert).
+import { useMemo, useState } from "preact/hooks";
+import { Badge, Button, FormField, Input, Select, Switch } from "@nebula/ui";
+import { ApiError, type Api } from "./api";
+import { Alert, Loading, useAsync } from "./kit";
+import { LoadError } from "./loaderror";
+import { ops } from "./ops";
+
+export type Scope = "tenant" | "user" | "datasource";
+export interface SettingProp {
+  key: string; type: "string" | "integer" | "number" | "boolean" | "array"; scope: Scope; writable: boolean;
+  title?: string; description?: string; default?: unknown; enum?: unknown[]; minimum?: number; maximum?: number; minLength?: number; maxLength?: number; maxItems?: number; uniqueItems?: boolean;
+  itemType?: string; // the scalar type of an array's items, as the server serialises it
+  items?: { type?: string };
+}
+export interface Settings { extId: string; datasource?: string; schema: SettingProp[]; values: Record<string, unknown>; set: string[]; stale: string[] }
+interface Ds { id: string; name?: string; type?: string }
+
+const enc = encodeURIComponent;
+const SAFE_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+
+/** What the person is told about who changes a setting (the server's `writable` decides whether it is true for them now). */
+export function whoText(scope: Scope, writable: boolean, needsDatasource = false): string {
+  const base = scope === "tenant" ? "Everyone in this workspace shares this value. Administrators change it."
+    : scope === "user" ? "Each person has their own value. You change yours."
+    : "Set separately for each data source. Administrators change it.";
+  if (writable) return base;
+  return base + (scope === "datasource" && needsDatasource ? " Choose a data source first." : " You can read it here but not change it.");
+}
+
+/** A value that has the shape of a credential is never drawn (the server refuses to store one; an old row or a default could still hold it). */
+const CREDENTIAL = /AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN|[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@|\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S{4,}|\bBearer\s+\S{12,}/i;
+export const looksSecret = (v: unknown): boolean => (typeof v === "string" ? CREDENTIAL.test(v) : Array.isArray(v) ? v.some(looksSecret) : false);
+
+type Draft = string | boolean;
+const toDraft = (p: SettingProp, v: unknown): Draft => (p.type === "boolean" ? v === true : p.type === "array" ? (Array.isArray(v) ? v.map(String).join("\n") : "") : v === undefined || v === null ? "" : String(v));
+function scalar(type: string | undefined, t: string): { ok: true; v: unknown } | { ok: false; msg: string } {
+  if (type === "integer") return /^-?\d{1,16}$/.test(t) ? { ok: true, v: Number(t) } : { ok: false, msg: "Enter a whole number." };
+  if (type === "number") return t !== "" && Number.isFinite(Number(t)) ? { ok: true, v: Number(t) } : { ok: false, msg: "Enter a number." };
+  if (type === "boolean") return t === "true" || t === "false" ? { ok: true, v: t === "true" } : { ok: false, msg: "Write true or false." };
+  return { ok: true, v: t };
+}
+/** The value the draft stands for, or a plain sentence about what to fix before it can be sent. */
+export function fromDraft(p: SettingProp, d: Draft): { ok: true; v: unknown } | { ok: false; msg: string } {
+  if (p.type === "boolean") return { ok: true, v: d === true };
+  const t = String(d);
+  if (p.type === "array") {
+    const out: unknown[] = [];
+    for (const line of t.split("\n").map((x) => x.trim()).filter(Boolean)) { const r = scalar(p.itemType ?? p.items?.type, line); if (!r.ok) return { ok: false, msg: `Each line is one item. ${r.msg}` }; out.push(r.v); }
+    return { ok: true, v: out };
+  }
+  if (p.type === "string") return { ok: true, v: t };
+  return scalar(p.type, t);
+}
+
+const fieldOf = (path?: string): string | undefined => (path && path.startsWith("values.") ? path.slice(7) : undefined);
+
+function Prop(p: { prop: SettingProp; value: unknown; stored: boolean; stale: boolean; draft: Draft; error?: string; busy: boolean; needsDatasource: boolean; onDraft(v: Draft): void; onReset(): void }) {
+  const pr = p.prop, id = "xs-" + pr.key, label = (pr.title ?? pr.key).slice(0, 80);
+  const secret = looksSecret(p.value) || (typeof p.draft === "string" && looksSecret(p.draft));
+  const can = pr.writable && !p.busy;
+  const dflt = pr.default === undefined ? undefined : looksSecret(pr.default) ? "hidden" : Array.isArray(pr.default) ? pr.default.join(", ") : String(pr.default);
+  const hint = [pr.description ? String(pr.description).slice(0, 300) : "", whoText(pr.scope, pr.writable, p.needsDatasource), dflt !== undefined ? `Default: ${dflt === "" ? "empty" : dflt}.` : ""].filter(Boolean).join(" ");
+  let control: preact.JSX.Element;
+  if (secret) control = <FormField label={label} hint="This value looks like a credential, so it is not shown. Reset it to the default, or replace it." htmlFor={id}><input id={id} class="nb-input" value="" placeholder="hidden" readOnly /></FormField>;
+  else if (pr.type === "boolean") control = <div class="nb-field"><Switch id={id} label={label} checked={p.draft === true} disabled={!can} onChange={(e) => p.onDraft((e.target as HTMLInputElement).checked)} aria-describedby={id + "-d"} /></div>;
+  else if (pr.type === "string" && pr.enum?.length) control = <Select id={id} label={label} value={String(p.draft)} disabled={!can} aria-describedby={id + "-d"} onChange={(e) => p.onDraft((e.target as HTMLSelectElement).value)}
+    options={[...(String(p.draft) === "" ? [{ value: "", label: "Choose..." }] : []), ...pr.enum.slice(0, 50).map((x) => ({ value: String(x), label: String(x) }))]} />;
+  else if (pr.type === "array") control = <FormField label={label + " (one per line)"} htmlFor={id}><textarea id={id} class="nb-input nbx-area" rows={4} value={String(p.draft)} disabled={!can} aria-describedby={id + "-d"} aria-invalid={p.error ? "true" : undefined}
+    onInput={(e) => p.onDraft((e.target as HTMLTextAreaElement).value)} /></FormField>;
+  else control = <Input id={id} label={label} type={pr.type === "string" ? "text" : "number"} inputMode={pr.type === "integer" ? "numeric" : pr.type === "number" ? "decimal" : undefined} step={pr.type === "integer" ? 1 : pr.type === "number" ? "any" : undefined}
+    min={pr.minimum} max={pr.maximum} maxLength={pr.maxLength} value={String(p.draft)} disabled={!can} aria-describedby={id + "-d"} onInput={(e) => p.onDraft((e.target as HTMLInputElement).value)} />;
+  return (
+    <div class="nbx-prop" data-testid={"xs-prop-" + pr.key} data-scope={pr.scope} data-writable={pr.writable ? "1" : "0"}>
+      {control}
+      <p class="nbv-muted nbx-hint" id={id + "-d"}>{hint}</p>
+      {p.error && <p class="nb-error" role="alert" data-testid={"xs-error-" + pr.key}>{/^[a-z]/.test(p.error) ? `${label} ${p.error}.` : p.error}</p>}
+      <p class="nbx-meta">
+        <Badge tone="neutral">{pr.scope === "tenant" ? "Workspace" : pr.scope === "user" ? "You" : "Data source"}</Badge>{" "}
+        {!pr.writable && <Badge tone="warning">read only</Badge>}{" "}
+        {p.stale && <span data-testid={"xs-stale-" + pr.key}><Badge tone="warning">saved value no longer valid</Badge></span>}{" "}
+        {p.stored && !p.stale && <Badge tone="info">changed from the default</Badge>}{" "}
+        {pr.writable && (p.stored || p.stale) && <Button variant="ghost" size="sm" data-testid={"xs-reset-" + pr.key} disabled={p.busy} aria-label={`Reset to default: ${label}`} onClick={p.onReset}>Reset to default</Button>}
+      </p>
+      {p.stale && <p class="nbv-muted nbx-hint">The saved value does not fit what the extension asks for now, so the default is in use. Save a new value or reset it.</p>}
+    </div>
+  );
+}
+
+let REV = 0;
+function Form(p: { api: Api; extId: string; name: string; isAdmin: boolean; emit?(topic: string, v: unknown): void }) {
+  const [ds, setDs] = useState("");
+  const dss = useAsync(() => p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 200 }).then((r) => r.items).catch(() => [] as Ds[]), []);
+  const cur = useAsync(() => p.api.get<Settings>(`/v1/ext-settings/${enc(p.extId)}`, ds ? { datasource: ds } : undefined), [p.extId, ds]);
+  const rev = useMemo(() => ++REV, [cur.data]); // a fresh load (after a save or a reset) starts the form from what the server now holds
+  if (cur.error) return <LoadError a={cur} />;
+  if (!cur.data) return <Loading rows={3} />;
+  return <FormBody key={p.extId + "|" + (cur.data.datasource ?? "") + "|" + rev} {...p} s={cur.data} ds={ds} setDs={setDs} datasources={dss.data ?? []} reload={cur.reload} />;
+}
+
+function FormBody(p: { api: Api; extId: string; name: string; s: Settings; ds: string; setDs(v: string): void; datasources: Ds[]; reload(): void; emit?(topic: string, v: unknown): void }) {
+  const s = p.s, props = useMemo(() => s.schema.filter((x) => SAFE_KEY.test(x.key)), [s]);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(props.map((x) => [x.key, toDraft(x, s.values[x.key])])));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [top, setTop] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const hasDs = props.some((x) => x.scope === "datasource");
+  const dirty = props.filter((x) => x.writable && drafts[x.key] !== toDraft(x, s.values[x.key]));
+  const say = (e: unknown) => {
+    const err = e as ApiError, per: Record<string, string> = {};
+    for (const d of err.details ?? []) { const k = fieldOf(d.path); if (k) per[k] = d.issue; }
+    setErrors(per);
+    setTop(err.status === 403 ? "You may not change these settings. An administrator can." : err.status === 0 ? "Cannot reach the server. Nothing was saved." : [err.message, Object.keys(per).length ? "" : err.hint].filter(Boolean).join(" "));
+  };
+  const send = async (values: Record<string, unknown>, dry: boolean) => {
+    const needDs = Object.keys(values).some((k) => props.find((x) => x.key === k)?.scope === "datasource");
+    return p.api.request<Settings>("PUT", `/v1/ext-settings/${enc(p.extId)}`, { body: needDs ? { values, datasource: p.ds } : { values }, query: dry ? { dryRun: "true" } : undefined });
+  };
+  const save = async (values: Record<string, unknown>) => {
+    setBusy(true); setTop(undefined); setErrors({}); setSaved(false);
+    try {
+      await send(values, true); // the server checks it all first (nothing is stored); then the same request is sent for real
+      const out = await send(values, false);
+      setSaved(true);
+      p.emit?.(p.extId + ".settings.changed", Object.freeze({ ...out.values })); // ctx.settings.onChange of the extension hears this window's change
+      p.reload();
+    } catch (e) { say(e); } finally { setBusy(false); }
+  };
+  const submit = async (ev: Event) => {
+    ev.preventDefault();
+    const values: Record<string, unknown> = {}, bad: Record<string, string> = {};
+    for (const x of dirty) { const r = fromDraft(x, drafts[x.key]!); if (r.ok) values[x.key] = r.v; else bad[x.key] = r.msg; }
+    if (Object.keys(bad).length) { setErrors(bad); setTop("Fix the marked settings. Nothing was saved."); return; }
+    if (!Object.keys(values).length) return;
+    await save(values);
+  };
+  return (
+    <form onSubmit={submit} noValidate data-testid="xs-form" aria-label={`Settings of ${p.name}`}>
+      {hasDs && (
+        <Select label="Data source" value={p.ds} data-testid="xs-datasource" onChange={(e) => p.setDs((e.target as HTMLSelectElement).value)}
+          hint="Some settings are kept separately for each data source."
+          options={[{ value: "", label: "Choose a data source..." }, ...p.datasources.map((d) => ({ value: d.id, label: (d.name ?? d.id) + (d.type ? ` (${d.type})` : "") }))]} />
+      )}
+      {top && <div role="alert" data-testid="xs-top-error"><Alert>{top}</Alert></div>}
+      {saved && <p role="status" class="nbx-ok" data-testid="xs-saved">Saved.</p>}
+      {props.map((x) => (
+        <Prop key={x.key} prop={x} value={s.values[x.key]} stored={s.set.includes(x.key)} stale={s.stale.includes(x.key)} draft={drafts[x.key] ?? ""} error={errors[x.key]} busy={busy}
+          needsDatasource={x.scope === "datasource" && !p.ds} onDraft={(v) => { setSaved(false); setDrafts((d) => ({ ...d, [x.key]: v })); }}
+          onReset={() => { void (async () => { await save({ [x.key]: null }); })(); }} />
+      ))}
+      <div class="nbx-actions">
+        <Button type="submit" data-testid="xs-save" loading={busy} disabled={busy || dirty.length === 0}>Save changes</Button>
+        <Button variant="outline" data-testid="xs-revert" disabled={busy || dirty.length === 0} onClick={() => { setDrafts(Object.fromEntries(props.map((x) => [x.key, toDraft(x, s.values[x.key])]))); setErrors({}); setTop(undefined); }}>Discard changes</Button>
+        {dirty.length > 0 && <span class="nbv-muted" aria-live="polite">{dirty.length} unsaved</span>}
+      </div>
+      {props.length === 0 && <p class="nbv-muted">This extension declares no settings you can change here.</p>}
+    </form>
+  );
+}
+
+/** The tab: pick an extension that declares settings, then its form. */
+export function ExtSettings(p: { api: Api; isAdmin?: boolean; emit?(topic: string, v: unknown): void }) {
+  const list = useAsync(async () => {
+    const all = await ops(p.api).extensions();
+    return all.filter((e) => (e.manifest?.contributes as { settings?: unknown } | undefined)?.settings && (e.state === "enabled" || e.state === "approved")).map((e) => ({ id: e.id, name: e.name ?? e.id }));
+  }, []);
+  const [pick, setPick] = useState("");
+  if (list.error) return <LoadError a={list} />;
+  if (!list.data) return <Loading rows={2} />;
+  if (list.data.length === 0) return <p class="nbv-muted" data-testid="xs-none">No installed extension declares settings. An extension adds them with contributes.settings in its manifest.</p>;
+  const id = list.data.some((e) => e.id === pick) ? pick : list.data[0]!.id, ext = list.data.find((e) => e.id === id)!;
+  return (
+    <div data-testid="ext-settings" class="nbx">
+      <Select label="Extension" value={id} data-testid="xs-extension" onChange={(e) => setPick((e.target as HTMLSelectElement).value)} options={list.data.map((e) => ({ value: e.id, label: `${e.name} (${e.id})` }))} />
+      <Form key={id} api={p.api} extId={id} name={ext.name} isAdmin={p.isAdmin === true} emit={p.emit} />
+    </div>
+  );
+}

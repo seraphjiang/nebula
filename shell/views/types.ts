@@ -6,7 +6,7 @@ export interface SecurityScan { status: "pass" | "warn" | "fail" | "skipped"; co
 export interface Ext {
   vizOnly?: boolean; id: string; name?: string; version: string; state: "installed" | "approved" | "enabled" | "disabled" | "revoked"; policy: Policy;
   publisher?: string; verified?: boolean; grantedPermissions?: string[]; requestedPermissions?: string[]; pendingPermissions?: string[];
-  manifest?: { description?: string; contributes?: { nav?: unknown[]; agent?: { safeActions?: unknown } } }; security?: SecurityScan;
+  manifest?: { description?: string; contributes?: { nav?: unknown[]; settings?: unknown; agent?: { safeActions?: unknown } } }; security?: SecurityScan;
 }
 export interface StoreEntry {
   id: string; name?: string; description?: string; latestVersion: string; publisher: string; verified?: boolean;

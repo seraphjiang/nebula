@@ -1,0 +1,21 @@
+{
+  "id": "acme.settings-demo",
+  "name": "Settings demo",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. Declares one setting of each kind (G9.1) so the generated settings form (G9.2) can be tested; used by tests/ui/ext-settings.spec.mjs.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "shadow" },
+  "permissions": ["settings"],
+  "contributes": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "refreshSeconds": { "type": "integer", "scope": "user", "title": "Refresh every (seconds)", "description": "How often the panels reload.", "minimum": 5, "maximum": 3600, "default": 30 },
+        "mode": { "type": "string", "scope": "tenant", "title": "Mode", "enum": ["fast", "exact"], "default": "fast" },
+        "compact": { "type": "boolean", "scope": "user", "title": "Compact tables", "default": false },
+        "labels": { "type": "array", "scope": "tenant", "title": "Labels", "description": "One label per line.", "items": { "type": "string" }, "maxItems": 5 },
+        "region": { "type": "string", "scope": "datasource", "title": "Region", "maxLength": 20 }
+      }
+    }
+  }
+}
