@@ -2305,3 +2305,47 @@ None.
 2. "Your settings" is reachable from the top of My extensions (X25.p34-3).
 3. Walk the three still unseen notice kinds with an operator-configured center.
 4. Zero serious axe, ratchet holds.
+
+## Pass 35 (2027-01-01)
+
+### Method and limits
+
+Own server built from main (HEAD b4ebd355, shell and extension bundles rebuilt first), real-auth mode, never port 8210. Re-ran `scripts/ux-metrics.mjs --out`; swept 27 routes x light/dark x 1440/390 (108 views); walked as a first-time person (Home, Explorer find, row to Trace, row to Metrics, Dashboards list, New dashboard, Add panel, Publish extensions) and as `viewer-one` on My extensions and a provisioned dashboard. Limits: the fake OpenSearch source "logs" has no span data, so the Trace-from-log error is partly a harness artifact; no fixture declaring `kv:read` was run, so that consent wording is NOT verified; the three notice kinds that need an operator-configured center are still unseen.
+
+### Metrics vs pass 34
+
+74 screens, 75 task runs, 3 skipped, 0 failed (same). Median content 1440: 0.25 (same); 390: 0.55. Task steps median 2 (same). Min target 1440: 18 px, 390: 40 px (same). No clipped titles in the density table. Sweep: 0 serious axe, 0 sideways scroll, 0 console errors; bad responses only the expected hostile-fixture 403/404 storage calls and 502 on `/v1/query` from `/traces` (the fake logs source answers nothing for a span query).
+
+### Closed (verified held)
+
+- X25.p34-1: consent dialog and Done toast cut the page name at a word with an ellipsis.
+- X25.p34-2: the dialog asks one question only.
+- X25.p34-3: "Go to your settings" at the top of My extensions scrolls and focuses "Your settings".
+- X25.p34-5: viewer wording is "managed by provisioning ... Ask an administrator", Share hidden, Export and Save a copy offered.
+
+### Still open
+
+- X25.p34-4: the read only "Your settings" panel still shows disabled Save changes and Discard changes (see p35-1).
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p35-1 | nit | (carry-over of p34-4, claimed fixed, not fixed) `viewer-one`, both settings read only: Save changes and Discard changes still shown, disabled. | `shots/p35-1-readonly-settings-buttons.jpg`, `video/p35-readonly-settings.webm` |
+| X25.p35-2 | minor | At 390 the dashboards list card shows "Payments [Shared] ..." : the "Read only (provisioned)" badge is squeezed to an ellipsis, so a phone user cannot see which dashboards are read only. Let the badges wrap. | `shots/p35-2-provisioned-badge-clipped-390.jpg` |
+| X25.p35-3 | minor | From a log row "Trace" opens a page "This trace could not be shown" with "Try again", though retrying cannot help when the source has no spans; Details is developer text (`cannot read the result as spans ... traceColumns`). Say "This data source has no trace data" and offer Back. Harness artifact in part. | `shots/p35-3-trace-from-log-error.jpg`, `video/p35-log-to-trace.webm` |
+| X25.p35-4 | nit | Publish extensions empty state "No publishers yet" uses the dashboards grid icon. | `shots/p35-4-center-empty-icon.jpg` |
+
+Good: Explorer first open preselects the source; plain "ERROR" gives an empty state that explains field:value; Metrics from a log keeps "Back to logs for auth"; Dashboards offers templates, New dashboard asks only a name, Add panel previews before Apply; 390 dark center page fits.
+
+### Regressions
+
+None found. p34-4 was reported fixed and is not.
+
+### Raised bar for pass 36
+
+1. Read only settings panel hides Save/Discard (p35-1).
+2. Provisioned badge visible at 390 (p35-2).
+3. Trace-from-log on a source without spans says so plainly (p35-3).
+4. Verify `kv:read` consent wording with a fixture; walk the three unseen notice kinds.
+5. Zero serious axe, ratchet holds.
