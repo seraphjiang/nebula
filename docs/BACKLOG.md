@@ -1896,3 +1896,10 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] X25.p34-3 (nit, UX, lane p114a) "Your settings" sits at the very bottom of My extensions (about 2,000 px down at 1440 with 25 cards above); put it first or add a link at the top
 - [ ] X25.p34-4 (nit, UX, lane p114a) the read-only settings panel still shows Save and Discard (disabled); hide them when nothing can be changed
 - [ ] X25.p34-5 (nit, UX, lane p114a) the provisioned notice tells a viewer to "run nebula provision", which a viewer cannot do, and Share is still offered; say who to ask and hide Share when the person cannot share
+
+- [ ] R179-01 (minor, notify, accepted, lane p115b) the `store.extension_id_long` notice can never be written: the template caps its variable at 80 characters and the notice fires only for ids over 80 (81/100/400 chars wrote no inbox row); pass a shortened id
+- [ ] R179-02 (minor, extkv, accepted, lane p115b) the per-person share of a typed kind is a fixed quarter, so four people fill a kind (alice, bob, carol took 5 each of 20; dave got 1, erin 0); make it fairer
+- [ ] R179-03 (minor, shell, accepted, lane p114a) `kv:read:<ext>` ranks lowest in the consent list, reads as a raw id and can hide behind "and 8 more" without "including"; rank it with the risky entries and say it in words
+- [ ] R179-04 (minor, correlation, accepted, lane p115b) the UUID rule is a denylist: a UUID passes for sid, jti, csrf, xsrf, nonce, code, oauthcode, otp, pin, pat, xauth; allow a UUID only for field names that read as identifiers
+- [ ] R179-05 (nit, agent/mcp, accepted, lane p115b) `putExtSettings` is listed to read-only tokens and viewer agents that cannot serve it (approval-gated and refused safely); do not list it or document why
+- [ ] flake-ui-e2e-5: `tests/ui/scan-mode.spec.mjs:48` failed once in batch 179 with "testlogin login as admin failed: HTTP 404 no such route: POST /_test/login" (413 s, high load); the group passes alone (239 s). The harness server was probably not yet in test mode when the login ran; if it repeats, make the harness wait for /_test/login before the first spec
