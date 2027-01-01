@@ -75,19 +75,27 @@ function PanelsMenu(p: { panels: { key: string; title: string }[]; current: stri
     return () => { rootNode?.removeEventListener("pointerdown", inDock); document.removeEventListener("pointerdown", outside); };
   }, [open]);
   const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>(".nb-agent-panels-item") ?? [])];
-  const focusItem = (i: number) => requestAnimationFrame(() => { const l = items(); l[Math.max(0, Math.min(l.length - 1, i))]?.focus(); });
+  // X25.p45-1: the entry index lives in a ref and focus moves synchronously, so keys pressed faster than a frame each act on the entry the last key chose
+  // (reading the focused element, or moving focus in a frame callback, dropped fast keys). Opening by key waits for the list to render, then focuses `want`.
+  const at = useRef(-1), pend = useRef<string[] | null>(null);
+  const go = (i: number) => { const l = items(); if (!l.length) return; at.current = Math.max(0, Math.min(l.length - 1, i)); l[at.current]?.focus(); };
+  const nav = (key: string) => {
+    const n = items().length, cur = at.current;
+    if (key === "Home") go(0);
+    else if (key === "End") go(n - 1);
+    else if (cur < 0) go(key === "ArrowDown" ? 0 : n - 1);
+    else go(key === "ArrowDown" ? (cur + 1) % n : (cur - 1 + n) % n);
+  };
+  // keys that arrive after the opening key but before the list is rendered are replayed once it is, in order
+  useEffect(() => { if (open && pend.current) { const k = pend.current; pend.current = null; k.forEach(nav); } else if (!open) at.current = -1; }, [open]);
   // aria-expanded menu: Arrow Down on the button opens the list and lands on the first entry; Arrow Up/Down, Home and End move between entries; Escape closes and returns to the button
   const onKey = (e: KeyboardEvent) => {
     const btn = wrap.current?.querySelector("button") as HTMLElement | null;
     if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); btn?.focus(); return; }
-    const l = items(), at = l.indexOf(e.target as HTMLElement), onBtn = e.target === btn || (e.target as HTMLElement)?.closest?.("button") === btn;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    if (!open) { if (onBtn && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setOpen(true); focusItem(e.key === "ArrowDown" ? 0 : 1e6); } return; }
-    e.preventDefault();
-    if (e.key === "Home") focusItem(0);
-    else if (e.key === "End") focusItem(l.length - 1);
-    else if (onBtn && at < 0) focusItem(e.key === "ArrowDown" ? 0 : l.length - 1);
-    else focusItem(e.key === "ArrowDown" ? (at + 1) % l.length : (at - 1 + l.length) % l.length);
+    if (pend.current) { e.preventDefault(); pend.current.push(e.key); return; }
+    if (!open) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pend.current = [e.key]; setOpen(true); } return; }
+    e.preventDefault(); nav(e.key);
   };
   if (!p.panels.length) return null;
   return (
@@ -95,7 +103,7 @@ function PanelsMenu(p: { panels: { key: string; title: string }[]; current: stri
       <IconButton icon="panel" label="Panels" pressed={open} aria-haspopup="true" aria-expanded={open} aria-controls="nb-agent-panels-list" data-testid="agent-panels" onClick={() => setOpen(!open)} style="width:28px;height:28px" />
       {open && (
         <ul id="nb-agent-panels-list" class="nb-agent-panels-list" data-testid="agent-panels-list" aria-label="Extension panels">
-          {p.panels.map((v) => <li key={v.key}><button type="button" class="nb-agent-panels-item" data-testid="agent-panel-item" data-panel={v.key} aria-current={p.current === v.key ? "true" : undefined} onClick={() => { setOpen(false); p.onOpen(v.key); }}>{v.title}</button></li>)}
+          {p.panels.map((v) => <li key={v.key}><button type="button" class="nb-agent-panels-item" data-testid="agent-panel-item" onFocus={(e) => { at.current = items().indexOf(e.currentTarget as HTMLElement); }} data-panel={v.key} aria-current={p.current === v.key ? "true" : undefined} onClick={() => { setOpen(false); p.onOpen(v.key); }}>{v.title}</button></li>)}
         </ul>
       )}
     </div>

@@ -9,6 +9,7 @@ import type { ConfirmRequest } from "./commands";
 import { maskSecrets } from "./mask";
 import { native } from "../native";
 import { pinTokens } from "../tokens";
+import { rememberFocus } from "../focus-return";
 import { SCRIM_CSS, hitsHost, watchSurface, type Surface } from "../toplayer";
 
 const CSS = `:host{all:initial}${SCRIM_CSS}
@@ -19,6 +20,7 @@ h2{margin:0;font-size:var(--nb-text-lg,16px)}p{margin:0}code,pre{font-family:var
 export function createConfirm(deps: { base: string; attachShadow: (this: Element, init: ShadowRootInit) => ShadowRoot; timeoutMs?: number; /** True when an extension root holds an open popover or modal dialog (shell/app.ts). */ above?: () => boolean }) {
   let queue: Promise<unknown> = Promise.resolve();
   const ask = (req: ConfirmRequest) => new Promise<boolean>((resolve) => {
+    const giveBack = rememberFocus(); // X25.p45-2: whatever had focus when the dialog opened gets it back when it closes
     const host = document.createElement("div");
     host.dataset.nebulaConfirm = "";
     const root = deps.attachShadow.call(host, { mode: "closed" });
@@ -56,7 +58,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     const timer = setTimeout(() => done(false), deps.timeoutMs ?? 60_000);
     const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && native.trusted(ev)) { ev.preventDefault(); done(false); } }; // preventDefault: the dock (another document listener) sees defaultPrevented and keeps itself open
     let surface: Surface;
-    const done = (ok: boolean) => { clearTimeout(timer); surface?.stop(); document.removeEventListener("keydown", onKey, true); host.remove(); resolve(ok); };
+    const done = (ok: boolean) => { clearTimeout(timer); surface?.stop(); document.removeEventListener("keydown", onKey, true); host.remove(); giveBack(); resolve(ok); };
     document.addEventListener("keydown", onKey, true);
     scrim.addEventListener("cancel", (ev) => { ev.preventDefault(); done(false); });
     document.body.append(host);

@@ -1,4 +1,5 @@
 import "../kit/private"; // first: seals the shell's private Preact (R31-01)
+import { focusBack } from "../focus-return";
 // Agent experience for the shell: docked chat panel, command palette (Ctrl/Cmd+K), view context, frontend actions.
 // Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
 // shadow root appended to <body>, so it cannot be styled or scripted by extension DOM.
@@ -48,6 +49,10 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const host = document.createElement("div");
   host.id = "nb-agent";
   const shadow = host.attachShadow({ mode: "closed" }); // closed (R190-01): hides the dock's DOM from querySelector and keeps a script from driving the Approve button (approvals also need event.isTrusted). It does NOT hide the conversation from a realm extension: composed keydown/input events from a closed root still reach a document listener (typed composer text is readable) and streamed answers are readable because the Response/ReadableStream prototypes are not frozen (S-006 / X32.7; docs/ISOLATION.md limitation 9). Tests read it through window.__root(host)
+  // X25.p45-2: remember the element with focus inside the dock, so a shell dialog that closes can give it back (the closed root reads as the host to the page)
+  let lastFocus: HTMLElement | null = null;
+  shadow.addEventListener("focusin", (e) => { lastFocus = e.target as HTMLElement; });
+  focusBack.set(host, () => { if (lastFocus?.isConnected) lastFocus.focus(); });
   const releaseUi = adoptStyles(shadow);
   const own = document.createElement("style");
   own.textContent = css;

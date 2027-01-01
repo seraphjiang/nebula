@@ -8,6 +8,7 @@
 .nb-agent-chat{flex:1;min-height:0}
 .nb-agent-note{display:flex;gap:6px;align-items:center;padding:8px 14px;font-size:var(--nb-text-xs);color:var(--nb-muted-fg);border-bottom:1px solid var(--nb-border);background:var(--nb-muted)}
 .nb-agent-note.nb-bad{color:var(--nb-danger);background:var(--nb-danger-bg);border-color:var(--nb-danger-border)}
+.nb-agent-ext>div:last-child{padding:8px 14px 12px}
 .nb-agent-ext{border-top:1px solid var(--nb-border);max-height:40%;overflow:auto}
 .nb-link{background:none;border:0;padding:0;font:inherit;color:var(--nb-link);cursor:pointer;text-decoration:underline}
 .nb-diff div{white-space:pre-wrap;padding:0 4px;border-radius:2px}

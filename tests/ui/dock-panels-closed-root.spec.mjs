@@ -34,7 +34,12 @@ const state = (page) => page.evaluate(() => {
   const sec = r?.querySelector(".nb-agent-ext"); const inner = sec && [...sec.querySelectorAll("div")].map((d) => window.__root(d)).find(Boolean);
   return { list: !!r?.querySelector('[data-testid="agent-panels-list"]'), items: r?.querySelectorAll('[data-testid="agent-panel-item"]').length ?? 0, panel: sec?.getAttribute("aria-label") ?? null, body: inner?.querySelector('[data-testid="cr-body"]')?.textContent ?? null, dock: !!r?.querySelector("#nb-agent-dock") };
 });
-async function press(page, testid, n = 0) { const c = await centre(page, testid, n); expect(c, testid + " is on screen").not.toBeNull(); await page.mouse.move(c.x, c.y); await page.mouse.down(); await page.mouse.up(); }
+// entries are in extension activation order, which is not fixed: find an entry by the extension id in its key
+const order = (page) => page.evaluate(() => [...window.__root(document.getElementById("nb-agent")).querySelectorAll('[data-testid="agent-panel-item"]')].map((e) => e.getAttribute("data-panel")));
+const indexOf = async (page, ext) => (await order(page)).findIndex((k) => k.startsWith(ext + "."));
+// the dock slides in and lists re-flow: press only once the target has held the same place for two reads
+async function still(page, testid, n) { let a = await centre(page, testid, n); for (let i = 0; i < 40; i++) { await page.waitForTimeout(120); const b = await centre(page, testid, n); if (a && b && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1) return b; a = b; } return a; }
+async function press(page, testid, n = 0) { const c = await still(page, testid, n); expect(c, testid + " is on screen").not.toBeNull(); await page.mouse.move(c.x, c.y); await page.mouse.down(); await page.mouse.up(); }
 
 async function boot(browser, srv, errors) {
   const { token, storageState } = await httpLogin(srv.url, "admin", "acme");
@@ -58,20 +63,22 @@ test("closed roots: a real mouse press on a Panels entry opens that extension's 
     const errors = [];
     const { page, context } = await boot(browser, srv, errors);
     expect(await page.evaluate(() => document.getElementById("nb-agent").shadowRoot)).toBeNull(); // really closed
-    for (const [i, name] of [[1, "Notes B"], [0, "Notes A"]]) {
+    for (const [ext, name] of [["acme.cr-b", "Notes B"], ["acme.cr-a", "Notes A"]]) {
       await press(page, "agent-panels");
       await expect.poll(() => state(page).then((s) => s.list && s.items)).toBe(2);
-      await press(page, "agent-panel-item", i);
+      await press(page, "agent-panel-item", await indexOf(page, ext));
       await expect.poll(() => state(page)).toMatchObject({ list: false, panel: name, body: "body of " + name });
     }
     // a press in the dock outside the menu, and a press on the page outside the dock, both close it
     await press(page, "agent-panels");
     await expect.poll(() => state(page).then((s) => s.list)).toBe(true);
+    await page.waitForTimeout(250); // the outside-press listeners attach in an effect after the list paints
     await page.mouse.click(10, 400);
     await expect.poll(() => state(page).then((s) => s.list)).toBe(false);
     await press(page, "agent-panels");
     await expect.poll(() => state(page).then((s) => s.list)).toBe(true);
     const h = await page.evaluate(() => { const r = window.__root(document.getElementById("nb-agent")).querySelector(".nb-panel-title, h3").getBoundingClientRect(); return { x: r.x + 4, y: r.y + r.height / 2 }; });
+    await page.waitForTimeout(250);
     await page.mouse.click(h.x, h.y);
     await expect.poll(() => state(page).then((s) => s.list)).toBe(false);
     expect(errors).toEqual([]);
@@ -86,7 +93,7 @@ test("closed roots: an extension that registers its open panel's id again does n
     const { page, context } = await boot(browser, srv, errors);
     await press(page, "agent-panels");
     await expect.poll(() => state(page).then((s) => s.items)).toBe(2);
-    await press(page, "agent-panel-item", 0);
+    await press(page, "agent-panel-item", await indexOf(page, "acme.cr-a"));
     await expect.poll(() => state(page).then((s) => s.body)).toBe("body of Notes A");
     await page.evaluate(() => window.__re_acme_cr_a());
     await expect.poll(() => state(page).then((s) => s.body)).toBe("second body of Notes A");
@@ -129,6 +136,110 @@ test("closed roots: opening the dock puts focus in the message box, Escape close
     await expect.poll(() => state(page).then((s) => s.dock)).toBe(false);
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? document.activeElement?.getAttribute("data-nebula-command"))).toMatch(/agent/);
     expect(errors).toEqual([]);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// R193-01 without any test hook: no captureRoots, no window.__root, no forceOpen. Chrome DevTools' DOM domain pierces closed roots, so it finds the Panels button and its
+// entries (pierced querySelector + box model) and a real mouse presses them; the result is read the same way. This is what a person with a mouse does on the live build.
+async function cdp(page) {
+  const c = await page.context().newCDPSession(page);
+  const find = async (css, n = 0) => {
+    const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true });
+    // walk the pierced tree for the data-testid attribute (querySelectorAll does not enter shadow roots)
+    const hits = [];
+    const walk = (n0) => { const a = n0.attributes ?? []; if (css.startsWith("[data-testid=") && a.includes(css.slice(14, -2)) && a[a.indexOf(css.slice(14, -2)) - 1] === "data-testid") hits.push(n0); for (const k of [...(n0.children ?? []), ...(n0.shadowRoots ?? [])]) walk(k); };
+    walk(root);
+    return hits[n] ? hits[n] : null;
+  };
+  const centre = async (testid, n = 0) => { const node = await find(`[data-testid="${testid}"]`, n); if (!node) return null; const { model } = await c.send("DOM.getBoxModel", { backendNodeId: node.backendNodeId }); const q = model.border; return { x: (q[0] + q[4]) / 2, y: (q[1] + q[5]) / 2 }; };
+  const count = async (testid) => { let k = 0; while (await find(`[data-testid="${testid}"]`, k)) k++; return k; };
+  const label = async () => { const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true }); let out = null; const walk = (n0) => { const a = n0.attributes ?? []; const i = a.indexOf("nb-agent-ext"); if (n0.nodeName === "SECTION" && a[a.indexOf("class") + 1] === "nb-agent-ext") out = a[a.indexOf("aria-label") + 1]; for (const k of [...(n0.children ?? []), ...(n0.shadowRoots ?? [])]) walk(k); void i; }; walk(root); return out; };
+  return { centre, count, label };
+}
+test("closed roots, no test hook: a real mouse click on a Panels entry opens the panel", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: fixtures() });
+  try {
+    const { token, storageState } = await httpLogin(srv.url, "admin", "acme");
+    await installCoreExtensions(srv.url, token);
+    for (const id of ["acme.cr-a", "acme.cr-b"]) await installExtension(srv.url, token, id, ["agent:contribute"]);
+    const context = await browser.newContext({ baseURL: srv.url, storageState, viewport: { width: 1280, height: 800 } });
+    await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
+    const page = await context.newPage();
+    await page.goto(srv.url + "/me/extensions");
+    await page.waitForSelector("html[data-ready]");
+    await page.locator('[data-testid="agent-toggle"]').click();
+    const d = await cdp(page);
+    expect(await page.evaluate(() => typeof window.__root)).toBe("undefined"); // no hook
+    await expect.poll(() => d.centre("agent-panels")).not.toBeNull();
+    const b = await d.centre("agent-panels");
+    await page.mouse.click(b.x, b.y);
+    await expect.poll(() => d.count("agent-panel-item")).toBe(2);
+    const e = await d.centre("agent-panel-item", 1);
+    await page.mouse.click(e.x, e.y);
+    await expect.poll(() => d.label()).toMatch(/^Notes [AB]$/);
+    const first = await d.label();
+    await page.mouse.click(b.x, b.y); // the other entry: a different panel opens (entry order is the extensions' activation order, so no fixed name here)
+    await expect.poll(() => d.count("agent-panel-item")).toBe(2);
+    const e0 = await d.centre("agent-panel-item", 0);
+    await page.mouse.click(e0.x, e0.y);
+    await expect.poll(async () => { const l = await d.label(); return l !== first && /^Notes [AB]$/.test(l ?? ""); }).toBe(true);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// X25.p45-1: keys pressed with no pause between them each act on the entry the previous key chose
+test("closed roots: Arrow keys pressed back to back all count; Home and End too", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: fixtures() });
+  try {
+    const errors = [];
+    const { page, context } = await boot(browser, srv, errors);
+    const focused = () => page.evaluate(() => window.__root(document.getElementById("nb-agent")).activeElement?.getAttribute("data-panel") ?? "");
+    await press(page, "agent-panels"); // open it once to learn the entry order, then close it with Escape (focus returns to the button)
+    await expect.poll(() => order(page).then((o) => o.length)).toBe(2);
+    const [first, last] = await order(page);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => state(page).then((s) => s.list)).toBe(false);
+    await Promise.all(Array.from({ length: 5 }, () => page.keyboard.press("ArrowDown"))); // opens on the first entry, then second, first, second, first (no wait between keys)
+    await expect.poll(focused).toBe(first);
+    await Promise.all([page.keyboard.press("End"), page.keyboard.press("Home"), page.keyboard.press("End")]);
+    await expect.poll(focused).toBe(last);
+    expect(errors).toEqual([]);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// X25.p45-2: after Escape declines a confirm, focus is back where it was in the dock (the message box), not on the body
+test("closed roots: focus returns to the dock's message box after a declined confirm", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: fixtures() });
+  try {
+    const errors = [];
+    const { page, context } = await boot(browser, srv, errors);
+    const active = () => page.evaluate(() => { const r = window.__root(document.getElementById("nb-agent")); return document.activeElement === document.body ? "body" : (r?.activeElement?.tagName ?? "?"); });
+    await expect.poll(active).toBe("TEXTAREA");
+    const pending = page.evaluate(() => window.nebula.commands.run("ext.nebula.datasources.create", { name: "esc-b", type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } }).then(() => "ran", () => "refused"));
+    await expect.poll(() => page.evaluate(() => !!document.querySelector("[data-nebula-confirm]"))).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await pending).toBe("refused");
+    await expect.poll(active).toBe("TEXTAREA");
+    expect(errors).toEqual([]);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// X25.p45-3: a panel's own content is inset like the line above it
+test("closed roots: the panel body has the same side inset as the dock header line", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: fixtures() });
+  try {
+    const errors = [];
+    const { page, context } = await boot(browser, srv, errors);
+    await press(page, "agent-panels");
+    await expect.poll(() => state(page).then((s) => s.items)).toBe(2);
+    await press(page, "agent-panel-item", 0);
+    await expect.poll(() => state(page).then((s) => s.body)).not.toBeNull();
+    const inset = await page.evaluate(() => { const sec = window.__root(document.getElementById("nb-agent")).querySelector(".nb-agent-ext"); return { head: parseFloat(getComputedStyle(sec.querySelector(".nb-panel-head")).paddingLeft), body: parseFloat(getComputedStyle(sec.lastElementChild).paddingLeft) }; });
+    expect(inset.body).toBeGreaterThanOrEqual(12);
+    expect(inset.body).toBeGreaterThanOrEqual(inset.head);
     await context.close();
   } finally { await srv.stop(); }
 });
