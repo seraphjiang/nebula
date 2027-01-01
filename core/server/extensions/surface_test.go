@@ -231,26 +231,38 @@ func navAs(id, route string) string { return `{"id":"` + id + `","title":"N","ro
 // ids, and the first-party catalog's navigation ids, installed or not).
 func TestSurfaceNavIDsAreHeld(t *testing.T) {
 	s := surfaceCat(t, map[string]string{
-		"b":   surfMan("acme.reports", cmd("acme.reports.go"), navAs("acme.reports.home", "/reports/:id")+","+navAs("rep", "/reports2"), ""),
-		"pa":  surfMan("acme.pa", "", navAs("acme.reports.home", "/pa"), ""), // another extension's namespace
-		"pb":  surfMan("acme.pb", "", navAs("nebula.dashboards", "/pb"), ""), // a first-party extension's id
-		"pc":  surfMan("acme.pc", "", navAs("rep", "/pc"), ""),               // the short id another installed extension already uses
-		"pd":  surfMan("acme.pd", "", navAs("acme.reports.go", "/pd"), ""),   // another extension's command id
-		"pe":  surfMan("acme.pe", "", navAs("mine-only", "/pe"), ""),         // a unique short name
-		"pf":  surfMan("acme.pf", "", navAs("search", "/pf"), ""),            // a first-party nav id (the catalog has it, installed or not)
-		"fp":  surfMan("nebula.search", "", navAs("search", "/search"), ""),
-		"fpd": surfMan("nebula.dashboards", "", navAs("dashboards", "/dashboards"), ""),
+		"b":      surfMan("acme.reports", cmd("acme.reports.go"), navAs("acme.reports.home", "/reports/:id")+","+navAs("rep", "/reports2"), ""),
+		"pa":     surfMan("acme.pa", "", navAs("acme.reports.home", "/pa"), ""), // another extension's namespace
+		"pb":     surfMan("acme.pb", "", navAs("nebula.dashboards", "/pb"), ""), // a first-party extension's id
+		"pc":     surfMan("acme.pc", "", navAs("rep", "/pc"), ""),               // the short id another installed extension already uses
+		"pd":     surfMan("acme.pd", "", navAs("acme.reports.go", "/pd"), ""),   // another extension's command id
+		"future": surfMan("acme.future", "", navAs("nebula.future.nav", "/future"), ""),
+		"coreid": surfMan("acme.coreid", "", navAs("core.x", "/coreid"), ""),
+		"plain":  surfMan("acme.plain", "", navAs("nebulax.a", "/plain"), ""),
+		"pe":     surfMan("acme.pe", "", navAs("mine-only", "/pe"), ""), // a unique short name
+		"pf":     surfMan("acme.pf", "", navAs("search", "/pf"), ""),    // a first-party nav id (the catalog has it, installed or not)
+		"fp":     surfMan("nebula.search", "", navAs("search", "/search"), ""),
+		"fpd":    surfMan("nebula.dashboards", "", navAs("dashboards", "/dashboards"), ""),
 	})
 	if _, err := s.Install(admin(), InstallRequest{ID: "acme.reports"}, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"acme.pa", "acme.pb", "acme.pc", "acme.pd", "acme.pf"} {
+	for _, id := range []string{"acme.pa", "acme.pc", "acme.pd", "acme.pf"} {
 		if _, err := s.Install(admin(), InstallRequest{ID: id}, false); code(err) != "surface_clash" {
 			t.Errorf("%s: %v", id, err)
 		}
 	}
 	if _, err := s.Install(admin(), InstallRequest{ID: "acme.pe"}, false); err != nil {
 		t.Errorf("a unique short navigation id: %v", err)
+	}
+	// R188-01: a name the platform keeps is refused whether or not an extension uses it yet
+	for _, id := range []string{"acme.pb", "acme.future", "acme.coreid"} {
+		if _, err := s.Install(admin(), InstallRequest{ID: id}, false); code(err) != "validation_failed" {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.plain"}, false); err != nil {
+		t.Errorf("nebulax.a is not a reserved namespace: %v", err)
 	}
 }
 

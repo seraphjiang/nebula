@@ -15,6 +15,7 @@ type surfaceTable struct {
 	Overlap   [][3]any    `json:"overlap"`
 	Owner     [][3]any    `json:"owner"`
 	Slug      [][2]string `json:"slug"`
+	Reserved  [][2]any    `json:"reserved"`
 }
 
 func loadSurfaceTable(t *testing.T) surfaceTable {
@@ -57,6 +58,11 @@ func TestSurfaceTable(t *testing.T) {
 
 func TestSurfaceTableOverlapAndOwner(t *testing.T) {
 	tb := loadSurfaceTable(t)
+	for _, c := range tb.Reserved {
+		if got := ReservedNamespace(c[0].(string)); got != c[1].(bool) {
+			t.Errorf("ReservedNamespace(%q) = %v", c[0], got)
+		}
+	}
 	for _, c := range tb.Slug {
 		if got := Slug(c[0]); got != c[1] {
 			t.Errorf("Slug(%q) = %q, want %q", c[0], got, c[1])
@@ -98,6 +104,8 @@ func TestSurfacesAreCanonical(t *testing.T) {
 	}
 }
 
+func navWith(id, r string) string { return `{"id":"` + id + `","title":"N","route":"` + r + `"}` }
+
 func TestCheckSurfaceRules(t *testing.T) {
 	nav := func(r string) string { return `{"id":"n","title":"N","route":"` + r + `"}` }
 	cases := []struct {
@@ -115,6 +123,11 @@ func TestCheckSurfaceRules(t *testing.T) {
 		{"onRoute on own page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `]},"activationEvents":["onRoute:/rep/x"]`, true},
 		{"onRoute on someone else's page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `]},"activationEvents":["onRoute:/dashboards"]`, false},
 		{"onRoute above own page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep/x") + `]},"activationEvents":["onRoute:/rep"]`, false},
+		{"reserved nav id", "acme.rep", `,"contributes":{"nav":[` + navWith("nebula.future.nav", "/rep") + `]}`, false},
+		{"reserved nav id core", "acme.rep", `,"contributes":{"nav":[` + navWith("core.x", "/rep") + `]}`, false},
+		{"not a reserved namespace", "acme.rep", `,"contributes":{"nav":[` + navWith("nebulax.a", "/rep") + `]}`, true},
+		{"routes list", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `],"routes":["/rep/x/:id"]}`, true},
+		{"routes list not plain", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `],"routes":["/rep/../x"]}`, false},
 		{"root page", "acme.rep", `,"contributes":{"nav":[` + nav("/") + `]}`, false},
 		{"pattern characters", "acme.rep", `,"contributes":{"nav":[` + nav("/rep/{id}") + `]}`, false},
 		{"root page first party", "nebula.rep", `,"contributes":{"nav":[` + nav("/") + `]}`, true},
@@ -187,5 +200,16 @@ func TestFramedVerdictAndSurfacesAgree(t *testing.T) {
 		if (len(cmds) == 0) != c.Framed {
 			t.Errorf("case %d: Surfaces lists %v commands for a manifest with framed=%v", i, cmds, c.Framed)
 		}
+	}
+}
+
+// R188-02: contributes.routes are pages like nav routes: they are surfaces (held against other extensions' pages) and the onRoute tie accepts them.
+func TestContributesRoutesAreSurfaces(t *testing.T) {
+	m := surfaceManifest(t, "acme.rep", `,"contributes":{"nav":[{"id":"n","title":"N","route":"/rep"}],"routes":["//Rep/Detail/:Id/"]},"activationEvents":["onRoute:/rep/detail/:x"]`)
+	if _, r := m.Surfaces(); len(r) != 2 || r[1] != "/rep/detail/:" {
+		t.Fatalf("%v", r)
+	}
+	if err := m.CheckSurfaceRules(); err != nil {
+		t.Fatal(err)
 	}
 }

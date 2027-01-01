@@ -1310,6 +1310,7 @@ func (m *Manifest) rawSurfaces() (commands, routes []string) {
 			Nav []struct {
 				Route string `json:"route"`
 			} `json:"nav"`
+			Routes []string `json:"routes"`
 		} `json:"contributes"`
 	}
 	if json.Unmarshal(m.Raw, &c) != nil {
@@ -1323,6 +1324,11 @@ func (m *Manifest) rawSurfaces() (commands, routes []string) {
 	for _, x := range c.Contributes.Nav {
 		if x.Route != "" {
 			routes = append(routes, x.Route)
+		}
+	}
+	for _, r := range c.Contributes.Routes { // pages that are not navigation entries (R188-02)
+		if r != "" {
+			routes = append(routes, r)
 		}
 	}
 	return commands, routes

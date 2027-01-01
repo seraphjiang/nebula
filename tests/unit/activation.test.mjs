@@ -108,3 +108,8 @@ test("R187-01: an id that two manifests both declare is trusted for neither exte
   assert.deepEqual(A.exclusive(["home", "acme.a.x"], [["acme.b.y"], ["home"]]), ["acme.a.x"]);
   assert.deepEqual(A.exclusive(["home"], []), ["home"]);
 });
+
+test("R188-01: the reserved-namespace test gives the answers of the shared table the Go side reads", () => {
+  const T = JSON.parse(readFileSync(join(root, "core/server/manifest/testdata/surface-canon.json"), "utf8"));
+  for (const [id, ok] of T.reserved) assert.equal(A.reservedNamespace(id), ok, JSON.stringify(id));
+});

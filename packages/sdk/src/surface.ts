@@ -44,3 +44,6 @@ export function ownerOf(key: string, ids: readonly string[]): string {
 
 /** R187-01: the ids the manifest declares that no other extension's manifest declares too: an id two extensions both declare trusts neither of them. */
 export const exclusive = (mine: readonly string[], others: readonly (readonly string[])[]): string[] => mine.filter((n) => !others.some((o) => o.includes(n)));
+
+/** Whether an id lies in a namespace the platform keeps (`nebula`, `core`, or under `nebula.` / `core.`); the Go twin is manifest.ReservedNamespace (R188-01). */
+export const reservedNamespace = (id: string): boolean => /^(nebula|core)(\.|$)/.test(id.trim().replace(/\.+$/, "").replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32)));

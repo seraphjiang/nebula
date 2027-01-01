@@ -316,5 +316,55 @@
       "İ.x",
       ".x"
     ]
+  ],
+  "reserved": [
+    [
+      "nebula",
+      true
+    ],
+    [
+      "nebula.x",
+      true
+    ],
+    [
+      "core.x",
+      true
+    ],
+    [
+      "Nebula.A",
+      true
+    ],
+    [
+      "nebula.",
+      true
+    ],
+    [
+      "core",
+      true
+    ],
+    [
+      "nebulax.a",
+      false
+    ],
+    [
+      "corex.a",
+      false
+    ],
+    [
+      "acme.nebula.x",
+      false
+    ],
+    [
+      "acme.core",
+      false
+    ],
+    [
+      "Core.X.",
+      true
+    ],
+    [
+      "",
+      false
+    ]
   ]
 }

@@ -62,6 +62,7 @@ func TestWebmOnlyFromFirstPartyExtensions(t *testing.T) {
 		Extensions []struct {
 			ID         string `json:"id"`
 			FirstParty bool   `json:"firstParty"`
+			Reserved   bool   `json:"reserved"`
 		} `json:"extensions"`
 	}
 	r := e.do("GET", "/v1/boot", "admin-a", nil)
@@ -69,9 +70,13 @@ func TestWebmOnlyFromFirstPartyExtensions(t *testing.T) {
 	if err := json.Unmarshal(r.Raw, &boot); err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]bool{}
+	got, reserved := map[string]bool{}, map[string]bool{}
 	for _, x := range boot.Extensions {
-		got[x.ID] = x.FirstParty
+		got[x.ID], reserved[x.ID] = x.FirstParty, x.Reserved
+	}
+	// R188-02: the server's reserved verdict: a reserved id from the operator's catalog (no coreExtension claim needed), never a plain id
+	if !reserved["nebula.vid"] || !reserved["nebula.fake"] || reserved["t.plain"] {
+		t.Errorf("boot reserved = %v", reserved)
 	}
 	if !got["nebula.vid"] || got["nebula.fake"] || got["t.plain"] {
 		t.Errorf("boot firstParty = %v", got)
