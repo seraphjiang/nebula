@@ -2527,3 +2527,49 @@ X25.p39-1 (Developer tools navigation entry missing since the R186 surface rules
 2. A failed load from a nav click shows the failed-load state with Try again, not Page not found (p39-2).
 3. Refusal texts name the other extension by display name and drop the manifest path (p39-6), read in the install dialog once a registry exists.
 4. Zero serious axe, ratchet holds, the viz-controls flake stays a timing flake.
+
+## Pass 40 (2027-01-01)
+
+### Method and limits
+
+Own server built from main d8c93ffc (bundles rebuilt), real-auth mode, never port 8210. Re-ran `scripts/ux-metrics.mjs --out` and the axe sweep (108 views, light/dark x 1440/390). Reviewer fixtures kept outside the repo: a deferred page whose code throws, three extensions that the surface rules refuse, and a provisioned schemaVersion 3 dashboard. The bundled-extension walk (Alerting, Explorer, Dashboards, Metrics, Traces, Workflows, Developer tools) was done as `first-admin` and `viewer-one` in light at 1440: nav entries, the seven routes, six palette searches. Limits: my real-auth server does not turn Developer tools on (it needs `ui.devtools.enabled`), so its palette entry and nav item were checked through the metrics harness (test mode), not on my server; no dark or 390 walk of the bundled pages beyond the sweep; the install dialog is still unreachable without an operator registry, so refusal texts were read from the API.
+
+### Scorecard vs pass 39
+
+| measure | pass 39 | pass 40 |
+|---|---|---|
+| screens / task runs | 74 / 73 (2 failed) | 74 / 75 (0 failed) |
+| median content 1440 / 390 | 0.25 / 0.55 | 0.25 / 0.55 |
+| task steps median | 2 | 2 |
+| min target 1440 / 390 | 18 / 40 px | 18 / 40 px |
+| clipped titles | 0 | 0 |
+| axe serious, sideways | 0, 0 | 0, 0 |
+| bad responses | hostile fixture 403/404 only | same |
+
+### Closed (verified)
+
+- X25.p39-1: `reach:Developer tools` passes at 1440 (1 step, 52 ms) and at 390; the run count is back to 75 with 0 failed.
+- X25.p39-2: a failed deferred load shows the failed block with Try again in 8 of 8 tries (4 deep links with both load modes, 4 nav clicks); Try again runs the load again and shows the same block when the code still fails. No "Page not found" seen.
+- X25.p39-3: the text now reads "Broken page could not be loaded because it failed to start. Try again; if it keeps failing ..." (no "Check your connection").
+- X25.p39-4: in print media the sidebar and top bar are gone and the content uses the full width.
+- X25.p39-5: the variable picker bar is top aligned: time range and Cluster sit on the first row, Service with its Find box and options below, Refresh at the foot.
+- X25.p39-6: refusals lead with a sentence and name the other extension by display name: "the page /when-always/inner overlaps the page /when-always of When demo (acme.when-demo) ... Remove When demo (acme.when-demo) first, or pick another route." The namespace refusal is now a plain sentence without the manifest path.
+- Bundled extensions: for admin and viewer the nav entries (Explorer, Metrics, Traces, Alerting, Workflows, Dashboards), the seven routes, and the palette entries (Alerting: Go to, New alert rule, Open Alerting; Explorer: open; Dashboards: open; Metrics: open; Traces: search, service latency) all appear; no route answers Page not found. A viewer also sees Publish extensions and Jobs; the center page gives a viewer the publisher view ("Publishers can join, submit and manage their versions here"), which is by design.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p40-1 | nit | Print keeps the page's own buttons: Export, Save a copy and Refresh are printed, and on the dashboard the Save a copy button touches the right edge of the sheet. Hiding buttons (`.nb-no-print`) would make a printed dashboard read as a document. | `shots/p40-1-print-keeps-buttons.jpg` (centre and right panels are print media) |
+| X25.p40-2 | nit | The namespace refusal ends with a doubled full stop: `The command id "when.plain" must be "acme.clash-demo" or start with "acme.clash-demo.".`, and its hint speaks of "pages in plain paths", which does not help a command author. API text. | none (API) |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 41
+
+1. Walk the bundled extensions in dark and at 390 as admin and viewer, and Developer tools on a real-auth server with `ui.devtools.enabled` on.
+2. Print hides the page's buttons (p40-1); refusal text punctuation (p40-2).
+3. Walk the three unseen notice kinds once an operator center exists.
+4. Zero serious axe, ratchet holds, the viz-controls flake stays a timing flake.
