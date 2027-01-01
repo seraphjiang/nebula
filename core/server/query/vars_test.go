@@ -123,6 +123,8 @@ func TestBindVarsRefusals(t *testing.T) {
 	}
 	if _, _, err := BindVars("ppl", "opensearch", `source=a | where x = "$t"`, map[string]VarValue{"t": {Values: []string{"a", "b"}, Multi: true}}); err == nil {
 		t.Error("multi inside a literal")
+	} else if !strings.HasSuffix(err.Error(), "Use it outside quotes.") || strings.Contains(err.Error(), "; use") { // X25.p38-2: a full stop, because a hint follows the message
+		t.Errorf("the text must end with a sentence: %v", err)
 	}
 }
 

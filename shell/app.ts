@@ -15,6 +15,7 @@ import { createThemeManager } from "./theme/manager";
 import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import type { Trigger } from "./ext/activation";
+import { failedBlock, loadingBlock } from "./deferred-view";
 import { autoClashes, autoId, slug } from "./ext/autoid";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
@@ -551,14 +552,21 @@ async function route() {
   if (!hit && extsLoaded && deferred.size) { // G5.1: no route answers this path; every extension that said `onRoute:` for it is loaded now (all of them: which one owns the page is for their own registrations to say), then the path is tried again
     const ids = [...deferred].filter(([, ts]) => ts.some((t) => t.kind === "route" && activation!.routeMatches(t.prefix, path))).map(([id]) => id);
     if (ids.length) {
-      await Promise.all(ids.map(loadDeferred)); // a failure is reported by loadExtension and the path then reads as not found
+      const shown = pathName(path) ?? boot.extensions.find((e) => e.id === ids[0])?.name ?? "this page";
+      main.textContent = ""; main.append(loadingBlock(shown)); renderNav(); // X25.p38-3: the old page does not stay, the normal loading state says what is coming
+      await Promise.all(ids.map(loadDeferred)); // a failure is reported by loadExtension
       if (currentPath() !== path) return route(); // the person went elsewhere while it loaded
       hit = bestRoute(registry.routes.values(), path);
+      if (!hit && ids.some((id) => loadFailed.has(id))) { // the load failed: a plain error with Try again, never "not found"
+        if (mounted) { const m = mounted; mounted = null; m.ac.abort(); try { m.d?.dispose(); } catch (e) { console.error("[nebula] unmount failed", e); } m.host.remove(); }
+        main.textContent = ""; main.append(failedBlock(shown, () => { for (const id of ids) if (loadFailed.delete(id) && deferredPlans.has(id)) deferred.set(id, deferredPlans.get(id)!); void route(); }));
+        return;
+      }
     }
   }
   // X25.p30-1: a route whose every nav entry is hidden by `when` answers like a route that does not exist, in the bar and the body alike (the server still decides who may call what)
   if (hit) { const g = whenGate(path); if (g === "wait") return; if (g === "hide") hit = null; }
-  if (!hit && (!views || !extsLoaded)) return; // not found is drawn only once the extension list is in (a cold deep link would flash it); the final route() call below renders it
+  if (!hit && (!views || !extsLoaded)) { if (!main.firstChild) main.append(loadingBlock(pathName(path) ?? "the page")); return; } // X25.p38-3: a deep link shows the loading state, not a blank page. not found is drawn only once the extension list is in (a cold deep link would flash it); the final route() call below renders it
   const key = hit ? hit.def!.extensionId + "|" + hit.def!.path + "|" + location.pathname + location.search : "404|" + location.pathname;
   // Same page already shown (or still mounting): nothing to do. This must come before bumping the sequence, otherwise a second
   // call made while the first is still loading would mark the first mount stale and leave the page blank.
@@ -853,7 +861,7 @@ async function loadFramePages() {
 }
 /** G5.1: a deferred extension with `onCommand:` events is listed from its manifest (contributes.commands gives the title); choosing it loads the code, which registers the real command over this one. */
 function deferExtension(e: BootExt, triggers: Trigger[]) {
-  deferred.set(e.id, triggers);
+  deferred.set(e.id, triggers); deferredPlans.set(e.id, triggers);
   const declared = ((e.manifest?.contributes as { commands?: { id?: unknown; title?: unknown }[] } | undefined)?.commands ?? []).filter((c) => c && typeof c === "object" && typeof c.id === "string");
   const ids = declared.map((c) => c.id as string);
   for (const t of triggers) {
@@ -872,7 +880,10 @@ function deferExtension(e: BootExt, triggers: Trigger[]) {
   }
 }
 /** G5.1: loads a deferred extension once however many events ask at the same time (activateOnDemand shares the load); it stays listed as deferred until the load is over, so a second route() during it waits for it instead of reading "not found" (R184-03). */
-const loadDeferred = (id: string): Promise<void> => activateOnDemand(id).catch(() => undefined).finally(() => { deferred.delete(id); });
+const deferredPlans = new Map<string, Trigger[]>(), loadFailed = new Set<string>(); // X25.p38-3: what a failed load needs to be tried again
+const loadDeferred = (id: string): Promise<void> => activateOnDemand(id).then(() => { loadFailed.delete(id); }, () => { loadFailed.add(id); }).finally(() => { deferred.delete(id); });
+/** X25.p38-3: the title of the page at a path, from the navigation the shell knows (manifest entries of a deferred extension included). */
+const pathName = (path: string): string | undefined => allNav().filter((n) => isHere(n.route, path)).sort((x, y) => y.route.length - x.route.length)[0]?.title;
 /** G5.1: the first event of a kind that names a deferred extension loads it (once; a failure is reported by loadExtension). */
 function fireActivation(match: (t: Trigger) => boolean) {
   for (const [id, ts] of [...deferred]) if (ts.some(match)) void loadDeferred(id);

@@ -225,7 +225,7 @@ export function SearchPage({ x }: { x: TraceStore }) {
   useEffect(() => { if (st.ready && st.dsId && st.search.phase === "idle") void x.openList(); }, [st.ready, st.dsId, st.search.phase]);
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="tr"><FriendlyError title="Traces could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
-  if (!st.datasources.length) return <div class="tr"><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => x.navigate("/settings/datasources")}>Open Data sources</Button>} /></div>;
+  if (!st.datasources.length) return <div class="tr"><h1 class="nb-page-title" data-testid="empty-page-title" style={{ marginBottom: "12px" }}>Traces</h1><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => x.navigate("/settings/datasources")}>Open Data sources</Button>} /></div>;
   const svc = validService(st.form.service.trim()) ? st.form.service.trim() : "";
   const showTraces = (service: string) => { x.setForm({ service }); setTab("traces"); void x.search(); };
   return (

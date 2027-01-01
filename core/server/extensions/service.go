@@ -768,6 +768,9 @@ func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest) error 
 func (s *Service) prepareInstall(ctx context.Context, req InstallRequest) (*manifest.Entry, store.TenantExt, error) {
 	entry, ok := s.cat.Get(req.ID)
 	if !ok {
+		if msg, hint := s.refusedManifest(req.ID); msg != "" { // X25.p38-6: the catalog refused its manifest: say that problem, as `nebula ext validate` does
+			return nil, store.TenantExt{}, apierr.NotFound(msg, hint)
+		}
 		return nil, store.TenantExt{}, apierr.NotFound("extension "+req.ID+" is not in any registry", "Use searchStore to find installable extensions.")
 	}
 	if req.Version != "" && req.Version != entry.Manifest.Version {
@@ -1199,4 +1202,26 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 		}
 	}
 	return b, nil
+}
+
+// refusedManifest says why the catalog did not keep the extension id: the problem of its manifest, the same words `nebula ext validate` gives (X25.p38-6).
+// Only an id the catalog itself refused (Dropped, not a duplicate of one that loaded) gets it; the text is cleaned of control characters and cut, because it can
+// quote manifest text. Empty when the id was never refused.
+func (s *Service) refusedManifest(id string) (msg, hint string) {
+	for _, d := range s.cat.Dropped() {
+		if d.ID != id || d.Duplicate || d.Loaded || d.Reason == "" {
+			continue
+		}
+		why := strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f {
+				return ' '
+			}
+			return r
+		}, d.Reason)
+		if r := []rune(why); len(r) > 240 {
+			why = string(r[:240]) + "..."
+		}
+		return "extension " + id + " cannot be installed: its manifest has a problem: " + strings.TrimSpace(why), "Fix the manifest and run `nebula ext validate` on its folder to check it."
+	}
+	return "", ""
 }

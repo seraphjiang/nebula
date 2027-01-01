@@ -257,3 +257,4 @@
 }
 .ex-cover { margin: 6px 0 0; }
 .ex-lang:hover{ transition: background var(--nb-dur-1), color var(--nb-dur-1), border-color var(--nb-dur-1); }
+.ex-empty-title { margin-bottom: 12px; }

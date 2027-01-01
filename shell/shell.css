@@ -61,3 +61,6 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 /* X25.p37-1: at phone width the title beside the search button was cut to a few letters and the page heading right below says it in full. The title leaves the
    screen (it stays for a screen reader, the tab title is unchanged); a third-party page keeps its bar title and marker. */
 @media (max-width: 480px) { .nb-crumbs[data-own="heading"] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; } }
+
+.nb-route-failed { display: grid; gap: 12px; max-width: 40rem; justify-items: start; padding-top: 6px; } /* X25.p38-3 */
+.nb-route-failed p { margin: 0; }

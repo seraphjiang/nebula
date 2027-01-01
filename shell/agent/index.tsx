@@ -2,6 +2,7 @@ import "../kit/private"; // first: seals the shell's private Preact (R31-01)
 // Agent experience for the shell: docked chat panel, command palette (Ctrl/Cmd+K), view context, frontend actions.
 // Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
 // shadow root appended to <body>, so it cannot be styled or scripted by extension DOM.
+import { shortTitle } from "../short-title";
 import { render } from "preact";
 import { Root, adoptStyles, clampSize, field, loadLayout, saveLayout } from "@nebula/ui";
 import { fieldsFromSchema, type Command } from "@nebula/ui/palette";
@@ -156,7 +157,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
       if (a.source === "core") continue; // built-ins need an input; the agent proposes those
       const required = Array.isArray(a.schema.required) && a.schema.required.length > 0;
       cmds.push({
-        id: "action:" + a.id, label: a.title, tip: a.source, group: "Actions", icon: "sparkles",
+        id: "action:" + a.id, label: shortTitle(a.title), tip: a.source, // X25.p38-5: a short title; the description is not searched group: "Actions", icon: "sparkles",
         // Actions that need input go through the agent. The rest run on a click, but only after the shell confirm dialog unless the action is declared safe (R27-02).
         run: required ? () => { setUi({ open: true, suggestion: `Run the action ${a.id}` }); } : guard(() => runPaletteAction(a, d.confirm, new AbortController().signal)),
       });

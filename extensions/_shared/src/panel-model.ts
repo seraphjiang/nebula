@@ -341,6 +341,18 @@ export function repeatNoteText(n: RepeatNote): string {
  * left out is said in `notes`. A copy has the id `<panel id>~<value>` and its own value of the variable in `own`, so a query reads `$name` as that single value and a
  * `$name` data source as that source. A title that does not mention the variable gets the value (or its label) added. Pure: the same dashboard and values give the same copies.
  */
+/** X25.p38-2: a panel that repeats is drawn once while editing; it reads its first value of the repeating variable, as each copy reads one, so a quoted use of the variable is not a false error. */
+export function editOwn(panels: readonly PanelV2[], values: VarValues): Record<string, VarValues> {
+  const own: Record<string, VarValues> = {};
+  for (const p of panels) {
+    if (!p.repeat) continue;
+    const v = values[p.repeat.variable];
+    const first = (Array.isArray(v) ? v : v === undefined ? [] : [v]).find((x) => x !== "");
+    if (first !== undefined) own[p.id] = { ...values, [p.repeat.variable]: first };
+  }
+  return own;
+}
+
 export function expandRepeats(panels: readonly PanelV2[], variables: readonly Variable[], values: VarValues, labels: Readonly<Record<string, Readonly<Record<string, string>>>> = {}): Expanded {
   const notes: RepeatNote[] = [];
   const own: Record<string, VarValues> = {};

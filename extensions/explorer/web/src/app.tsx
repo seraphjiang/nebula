@@ -236,7 +236,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
   if (st.loading) return <div class="ex" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="ex"><FriendlyError title="Explorer could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   if (!st.datasources.length) {
-    return <div class="ex" data-testid="explorer"><div data-testid="empty-no-datasource"><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse data source. Install the example data to try it, or add your own." actions={<><Button data-testid="install-sample" onClick={() => jump("/sample-data")}>Install sample data</Button><Button variant="outline" data-testid="no-datasource-link" onClick={() => jump("/settings/datasources")}>Add data source</Button></>} /></div></div>;
+    return <div class="ex" data-testid="explorer"><h1 class="nb-page-title ex-empty-title" data-testid="empty-page-title">Explorer</h1><div data-testid="empty-no-datasource"><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse data source. Install the example data to try it, or add your own." actions={<><Button data-testid="install-sample" onClick={() => jump("/sample-data")}>Install sample data</Button><Button variant="outline" data-testid="no-datasource-link" onClick={() => jump("/settings/datasources")}>Add data source</Button></>} /></div></div>;
   }
   const svc = (first && st.out && shapeOf(first) !== "trace" ? dominantService(frameToObjects(first, 200)) : undefined);
   const rows = st.out ? st.out.frames.reduce((n, f) => n + frameLength(f), 0) : 0;
