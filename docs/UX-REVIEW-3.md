@@ -2573,3 +2573,48 @@ None.
 2. Print hides the page's buttons (p40-1); refusal text punctuation (p40-2).
 3. Walk the three unseen notice kinds once an operator center exists.
 4. Zero serious axe, ratchet holds, the viz-controls flake stays a timing flake.
+
+## Pass 41 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 8693776f (bundles rebuilt), real-auth mode, never port 8210. Re-ran `scripts/ux-metrics.mjs --out` and the axe sweep (108 views). Verified the p134a print and text fixes and the p133a reserved-name refusals with reviewer fixtures kept outside the repo (two extensions that declare nav ids in the `nebula.` and `core.` namespaces, a namespace-breaking command, an overlapping page, a provisioned v3 dashboard). Bundled pages (Alerting, Explorer, Dashboards, Metrics, Traces, Workflows, Developer tools routes; six palette searches) were walked as `first-admin` and `viewer-one` at 390 dark. Limits: Developer tools is off on my real-auth server, so its palette entry was not seen there (the metrics harness, in test mode, passes `reach:Developer tools`); the install dialog still needs an operator registry, so refusal texts were read from the API; the first-party-install-after-squatter 409 (R188-04, documented limitation) was not walked.
+
+### Scorecard vs pass 40
+
+| measure | pass 40 | pass 41 |
+|---|---|---|
+| screens / task runs | 74 / 75 | 74 / 75 |
+| failed runs | 0 | 0 |
+| median content 1440 / 390 | 0.25 / 0.55 | 0.25 / 0.55 |
+| task steps median | 2 | 2 |
+| min target 1440 / 390 | 18 / 40 px | 18 / 40 px |
+| clipped titles | 0 | 0 |
+| axe serious, sideways | 0, 0 | 0, 0 |
+| bad responses | hostile fixture 403/404 only | same |
+
+### Closed (verified)
+
+- X25.p40-1: in print media the Export, Save a copy and Refresh buttons are gone and the page keeps its margins (the right edge no longer touches the sheet).
+- X25.p40-2: the namespace refusal reads `The command id "when.plain" must be "acme.clash-demo", or start with "acme.clash-demo." followed by a name.` with the hint `Name your command ids <extension id>.<name>, for example "acme.reports.export" ...; pages use plain paths such as /reports.` Plain, no doubled stop.
+- R188-01: a third party that declares a nav id `nebula.future.nav` or `core.x` is refused at install: `the id "nebula.future.nav" is in a reserved namespace (nebula. and core. belong to the platform)`.
+- Bundled pages at 390 dark, admin and viewer: all seven routes open, none answers Page not found, Alerting and Explorer palette entries present.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p41-1 | minor | A printed dashboard drops the row with the time range and the variable pickers (period, Cluster, chosen services). The sheet shows panels titled "Rate of svc-1" but nowhere says "last hour" or which cluster it came from, so a printout cannot be read later. Keep the range and the chosen values as text in print. | `shots/p41-1-print-drops-range-and-values.jpg` (left panel) |
+| X25.p41-2 | nit | A printed Settings > Export and import leaves the labels "What to export or import" and "Whose objects" with no value below them (the selects are hidden, their chosen text is not printed), and still prints the tab list on the left. Per-panel "..." menus also print on the dashboard. | same image, right panel |
+| X25.p41-3 | nit | The reserved-name refusal for a navigation id carries the command-id hint ("Name your command ids <extension id>.<name> ..."), which does not fit a nav id. API text. | none (API) |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 42
+
+1. Print carries the range and the chosen variable values as text; hidden controls leave no empty labels (p41-1, p41-2).
+2. Refusal hints fit the id kind (p41-3).
+3. Walk Developer tools on a real-auth server with `ui.devtools.enabled` on, and the three unseen notice kinds once an operator center exists.
+4. Zero serious axe, ratchet holds.
