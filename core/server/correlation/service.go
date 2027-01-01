@@ -221,6 +221,13 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return map[string]any{"items": items}, nil
 		},
+		"expandCorrelations": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			rows, err := s.Expand(ctx, r.Body)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return map[string]any{"rows": rows}, nil
+		},
 		"putCorrelation": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			rec, err := s.Put(ctx, r.Path["name"], r.Body, r.DryRun)
 			if err != nil {

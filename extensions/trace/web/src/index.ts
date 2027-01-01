@@ -31,7 +31,12 @@ export default defineExtension({
     const ensure = (p?: URLSearchParams) => (inited ??= x.init(p));
     const nav = (p: string) => ctx.ui.navigate(p);
 
-    ctx.ui.registerRoute({ path: "/traces", mount: (props) => { void ensure(props.route.query).then(() => x.applyLink(props.route.query)); return mountApp(props, () => h(SearchPage, { x })); } });
+    // G8.2: `/traces?trace=<id>&ds=<datasource>` is what the "Open trace" correlation record makes; it opens that trace. Anything that is not a trace id is ignored.
+    ctx.ui.registerRoute({ path: "/traces", mount: (props) => {
+      const q = props.route.query, tid = q.get("trace")?.trim();
+      if (tid && TRACE_ID_RE.test(tid)) { const ds = q.get("ds"); queueMicrotask(() => ctx.ui.navigate(`/traces/${encodeURIComponent(tid)}${ds && ds.length <= 128 ? "?ds=" + encodeURIComponent(ds) : ""}`, { replace: true })); }
+      void ensure(q).then(() => x.applyLink(q)); return mountApp(props, () => h(SearchPage, { x }));
+    } });
     // /traces/<id>?ds=<datasource>: the deep link the Explorer and the agent use
     ctx.ui.registerRoute({ path: "/traces/:id", mount: (props) => { void ensure(props.route.query); return mountApp(props, () => h(TracePage, { x, id: props.route.params.id ?? "", ds: props.route.query.get("ds") ?? undefined })); } });
     ctx.ui.registerNav({ id: "traces", title: "Traces", route: "/traces", icon: "clock", order: 16 });

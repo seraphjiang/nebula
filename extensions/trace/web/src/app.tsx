@@ -12,6 +12,7 @@ import { ChangesStrip } from "../../../_shared/src/changes-strip";
 import { lookback } from "../../../_shared/src/changes";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { trailAt } from "../../../_shared/src/journey";
+import { refusalsOf, type CorrRow } from "../../../_shared/src/correlate";
 import type { ExtensionContext } from "@nebula/sdk";
 import { fmtMs, pct, type Node, type TraceRow } from "./model";
 import type { Backend } from "./queries";
@@ -251,6 +252,10 @@ export function SearchPage({ x }: { x: TraceStore }) {
 // ---------- one trace ----------
 function Detail({ x, st, n }: { x: TraceStore; st: State; n: Node }) {
   const s = n.span, t0 = st.trace.info?.startMs ?? s.startMs;
+  // G8.2: where this span leads, from the correlation records (its service's logs over its time window by default); the refusals are said, not dropped
+  const [corr, setCorr] = useState<CorrRow>({ links: [] });
+  useEffect(() => { let live = true; setCorr({ links: [] }); void x.correlateSpan(s).then((r) => { if (live) setCorr(r); }); return () => { live = false; }; }, [x, st.trace.id, s.spanId]);
+  const here = corr.links.filter((l) => l.page !== "/traces");
   const attrs = Object.entries(s.attributes);
   return (
     <section class="tr-detail" aria-label="Span detail" data-testid="span-detail">
@@ -264,6 +269,10 @@ function Detail({ x, st, n }: { x: TraceStore; st: State; n: Node }) {
         <dt>Span id</dt><dd class="tr-mono">{s.spanId}</dd>
         <dt>Parent</dt><dd class="tr-mono">{s.parentSpanId || "none (root)"}</dd>
       </dl>
+      {(here.length > 0 || refusalsOf(corr).length > 0) && <div class="tr-related" data-testid="span-links" aria-label="Related to this span">
+        {here.map((l, i) => <a key={l.name + i} class="tr-link" href={l.href} data-testid={`span-link-${i}`} data-record={l.name} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openLink(l.href); }}>{l.title}</a>)}
+        {refusalsOf(corr).map((f) => <p key={f.name + f.field} class="nb-hint" data-testid="span-link-refused">No link for "{f.title}": {f.reason}.</p>)}
+      </div>}
       <h3 class="tr-h3">Attributes</h3>
       {attrs.length ? <dl class="tr-dl" data-testid="d-attrs">{attrs.map(([k, v]) => [<dt key={k + "k"} class="tr-mono">{k}</dt>, <dd key={k + "v"} class="tr-mono">{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>])}</dl> : <p class="nb-hint">None.</p>}
       <h3 class="tr-h3">Events</h3>

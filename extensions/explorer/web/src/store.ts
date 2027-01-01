@@ -4,6 +4,7 @@ import { retryAfterOf, failedRequest } from "../../../_shared/src/plain";
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { takePivot, tracesLink, type MetricNames } from "../../../_shared/src/links";
 import { metricNames } from "../../../_shared/src/metric-names";
+import { corrClient, corrFields, type CorrRow } from "../../../_shared/src/correlate";
 import { pivot, type Hop } from "../../../_shared/src/journey";
 import { RANGE_FIELDS, bucket, registerFields, relRange, track } from "../../../_shared/src/telemetry";
 import { readPref } from "../../../_shared/src/prefs";
@@ -62,6 +63,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
   let offActions: { dispose(): void } | undefined;
   try { offActions = ctx.points.provide<RowAction>("explorer.row-actions", { onContribution(c) { const k = c.extension + "#" + c.key; actions.set(k, c.data); set({}); return { dispose: () => { actions.delete(k); set({}); } }; } }); } catch { /* a host without extension points: no contributed actions */ }
 
+  const corr = corrClient((p, i) => ctx.api.fetch(p, i));
   const call = async <T,>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
     const r = await ctx.api.fetch(path, { method, signal, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
     let j: Json | undefined;
@@ -333,6 +335,13 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     async loadMetricNames() { if (mnames) return; const n = await metricNames(ctx); if (n) { mnames = n; set({}); } },
     /** Where the person is, as a trail entry for the next page's Back chip. */
     hop(service?: string): Hop { return { signal: "logs", label: service ? `logs for ${service}` : "logs", href: api.shareLink() }; },
+    /** G8.2: the links the correlation records make for these rows (the server expands them and refuses a value that looks like a credential). No links when the call fails. */
+    async correlate(rows: Record<string, unknown>[]): Promise<CorrRow[]> {
+      if (!s.dsId || !rows.length) return rows.map(() => ({ links: [] }));
+      try { return await corr({ datasource: s.dsId, from: s.range.from, to: s.range.to, rows: rows.map(corrFields) }); } catch { return rows.map(() => ({ links: [] })); }
+    },
+    /** Open an address a correlation record made (the server built and checked it; it is always a page of the app). */
+    openLink(href: string, service?: string) { if (!href.startsWith("/") || href.startsWith("//")) return; pivot(api.hop(service), href); ctx.ui.navigate(href); },
     /** Open the trace of a log line (the Trace extension, M8.8, owns the page). */
     openTrace(id: string, service?: string) { const link = traceLink(id, s.dsId); pivot(api.hop(service), link); ctx.ui.navigate(link); },
     /** The Metrics page with the request rate of a service over this range. */

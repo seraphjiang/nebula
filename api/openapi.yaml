@@ -1832,6 +1832,20 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CorrelationList" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/correlations/expand:
+    post:
+      operationId: expandCorrelations
+      x-nebula-authz: { check: scope }
+      x-nebula-scope: read
+      tags: [correlations]
+      summary: "The links the correlations make for rows a page shows (any signed in reader). Send {datasource, from, to, rows: [{field: text}]} (at most 100 rows of 64 fields); each row gets the links whose record matches one of its fields and the records that matched but were refused (a value that looks like a credential, a key or an address is refused with the reason, never put into a link). The workspace's records are used, with the default records (trace id opens Trace, service opens its logs) under them; a record with a default's name replaces it. Changes nothing."
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CorrelationExpandRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CorrelationExpanded" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/correlations/{name}:
     parameters:
       - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,63}$" } }
@@ -5738,6 +5752,27 @@ components:
             name: { type: string }
             updatedAt: { type: string, format: date-time }
             updatedBy: { type: string, description: "The user id of who last changed the record; present for administrators only (R175-05)" }
+    CorrelationExpandRequest:
+      type: object
+      required: [rows]
+      additionalProperties: false
+      properties:
+        datasource: { type: string, maxLength: 63 }
+        from: { type: string, maxLength: 64 }
+        to: { type: string, maxLength: 64 }
+        rows: { type: array, maxItems: 100, items: { type: object, maxProperties: 64, additionalProperties: { type: string, maxLength: 1024 } } }
+    CorrelationExpanded:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [links]
+            properties:
+              links: { type: array, items: { type: object, required: [name, title, field, page, href], properties: { name: { type: string }, title: { type: string }, default: { type: boolean }, field: { type: string }, page: { type: string }, params: { type: object, additionalProperties: { type: string } }, href: { type: string } } } }
+              refused: { type: array, items: { type: object, required: [name, title, field, reason], properties: { name: { type: string }, title: { type: string }, field: { type: string }, reason: { type: string } } } }
     CorrelationList:
       type: object
       required: [items]

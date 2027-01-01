@@ -4,6 +4,7 @@ import { retryAfterOf, failedRequest } from "../../../_shared/src/plain";
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { frameLength } from "@nebula/sdk";
 import { RANGE_FIELDS, bucket, registerFields, relRange, track } from "../../../_shared/src/telemetry";
+import { corrClient, type CorrRow } from "../../../_shared/src/correlate";
 import { logsLink, metricsLink, takePivot, tracesLink, validService, type MetricNames } from "../../../_shared/src/links";
 import { metricNames } from "../../../_shared/src/metric-names";
 import { pivot, type Hop } from "../../../_shared/src/journey";
@@ -69,6 +70,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
     queueMicrotask(() => { if (searchPending) void api.search(); });
   };
   const scope = createScope(ctx, { from: "now-1h", to: "now" }, { onTime: scheduleSearch, notify: () => { const c = scope.get(); set({ range: c.range, linked: c.linked, override: c.override, widened: c.widened }); } });
+  const corr = corrClient((p, i) => ctx.api.fetch(p, i));
   const seq = { search: 0, red: 0, deps: 0, trace: 0, logs: 0 };
   const call = async <T,>(path: string, body: unknown): Promise<T> => {
     const r = await ctx.api.fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) });
@@ -279,6 +281,18 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
     /** The Metrics page with the request rate of a service over the search range. */
     metricsHref: (service: string) => metricsLink(service, s.range, mnames),
     openMetrics(service: string) { const link = api.metricsHref(service); pivot(api.hop(), link); ctx.ui.navigate(link); },
+    /** G8.2: the links the correlation records make for one span (its service, trace id and span id) over the span's time window plus a minute on each side. The server expands them. */
+    async correlateSpan(span: { service: string; spanId: string; startMs: number; durationMs: number }): Promise<CorrRow> {
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const row: Record<string, string> = { trace_id: s.trace.id, span_id: span.spanId };
+      if (span.service) row.service = span.service;
+      try {
+        const [r] = await corr({ datasource: s.dsId, from: iso(span.startMs - 60_000), to: iso(span.startMs + Math.max(0, span.durationMs) + 60_000), rows: [row] });
+        return r ?? { links: [] };
+      } catch { return { links: [] }; }
+    },
+    /** Open an address a correlation record made (built and checked by the server; it is always a page of the app). */
+    openLink(link: string) { if (!link.startsWith("/") || link.startsWith("//")) return; pivot(api.hop(), link); ctx.ui.navigate(link); },
     /** The Explorer on the logs of the open trace (its own link), else of a service. */
     logsHref(service?: string): string { return s.trace.logs.link || (service && validService(service) ? logsLink(service, s.range) : ""); },
     openLogs(service?: string) { const link = api.logsHref(service); if (link.startsWith("/explorer?")) { pivot(api.hop(), link); ctx.ui.navigate(link); } },

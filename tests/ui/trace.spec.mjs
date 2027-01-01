@@ -197,6 +197,49 @@ test.describe("Traces (fake OpenSearch)", () => {
     await context.close();
   });
 
+  // G8.2: the links of a span come from the correlation records (the defaults here), expanded by the server.
+  test("G8.2: a span opens the logs of its service over its time window, from the correlation records", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv, `/traces/${T1}?ds=${ds}`);
+    await page.getByTestId(`span-${sid(4)}`).click();
+    const link = page.getByTestId("span-link-0");
+    await expect(link).toHaveText("Logs for this service");
+    await expect(link).toHaveAttribute("data-record", /^default-logs-/);
+    const href = new URL(await link.getAttribute("href"), "http://x.invalid");
+    expect(href.pathname).toBe("/explorer");
+    expect(href.searchParams.get("q")).toBe('service:"payment"');
+    expect(href.searchParams.get("ds")).toBe(ds);
+    const [from, to] = [href.searchParams.get("from"), href.searchParams.get("to")].map((v) => Date.parse(v));
+    expect(from).toBeLessThan(to);
+    expect(to - from).toBeGreaterThan(120_000); // the span's own time plus a minute on each side
+    await link.click();
+    await page.getByTestId("explorer").waitFor();
+    await expect(page.getByTestId("query-text")).toHaveValue('service:"payment"');
+    await context.close();
+  });
+
+  test("G8.2: a record the server refuses is said on the span, not dropped, and a record of the workspace replaces a default", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv, `/traces/${T1}?ds=${ds}`);
+    await page.route(/\/v1\/correlations\/expand$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rows: [{ links: [{ name: "ours", title: "Logs in our tool", field: "service", page: "/explorer", href: "/explorer?q=x", default: false }], refused: [{ name: "default-logs-1", title: "Logs for this service", field: "service", reason: "the value of value looks like a credential, a key or an address and is not put into a link" }] }] }) }));
+    await page.getByTestId(`span-${sid(2)}`).click();
+    await expect(page.getByTestId("span-link-0")).toHaveText("Logs in our tool");
+    await expect(page.getByTestId("span-link-refused")).toContainText("looks like a credential");
+    await context.close();
+  });
+
+  test("G8.2: /traces?trace=<id>&ds=<datasource> (what the Open trace record makes) opens that trace, and anything else does not", async ({ browser }) => {
+    const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", `/traces?trace=${T1}&ds=${ds}`);
+    await page.getByTestId("trace-page").waitFor();
+    await expect(page).toHaveURL(new RegExp(`/traces/${T1}\\?ds=`));
+    await expect(page.getByTestId("trace-title")).toHaveText("frontend GET /checkout");
+    await page.goBack(); // the redirect replaced the address: Back does not bounce
+    await expect(page).not.toHaveURL(/trace=/);
+    const o = await open(browser, env.srv, "/traces?trace=not-a-trace-id");
+    await expect(o.page.getByTestId("traces")).toBeVisible();
+    await expect(o.page).toHaveURL(/trace=not-a-trace-id/);
+    await o.context.close();
+    await context.close();
+  });
+
   test("deep links: a trace by id, a bad id, an unknown trace, an unknown datasource", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv, `/traces/${T3}?ds=${ds}`);
     await expect(page.getByTestId("trace-title")).toHaveText("frontend GET /search");

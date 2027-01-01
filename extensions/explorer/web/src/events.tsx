@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cellText, frameLength, frameToObjects, type Frame } from "@nebula/sdk";
 import { Icon } from "@nebula/ui";
 import { RowMenu, Segmented } from "@nebula/ui/data";
-import { clock, fillRoute, parseSearch, sevClass, serviceOf, traceIdOf, traceLink } from "./logic";
+import { clock, fillRoute, parseSearch, sevClass, serviceOf } from "./logic";
+import { linkTo, refusalsOf, type CorrRow } from "../../../_shared/src/correlate";
 import type { Explorer, State } from "./store";
 
 const PAGE = 100;
@@ -50,10 +51,9 @@ function useMore(total: number, reset: unknown) {
   return { limit, end, more: () => setLimit((l) => Math.min(total, l + PAGE)) };
 }
 
-function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<string, unknown>; i: number; names: string[] }) {
+function RowDetail({ x, st, r, i, names, c }: { x: Explorer; st: State; r: Record<string, unknown>; i: number; names: string[]; c?: CorrRow }) {
   const [tab, setTab] = useState<"fields" | "json">("fields");
-  const trace = traceIdOf(r), svc = serviceOf(r);
-  const can = true;
+  const trace = traceOf(c), svc = serviceOf(r);
   const [copied, setCopied] = useState(false);
   return (
     <div class="ex-detail" data-testid={`row-detail-${i}`}>
@@ -62,10 +62,11 @@ function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<s
           {(["fields", "json"] as const).map((t) => <button key={t} type="button" role="tab" class="ex-lang" aria-selected={tab === t} data-testid={`detail-${t}-${i}`} onClick={() => setTab(t)}>{t === "fields" ? "Fields" : "JSON"}</button>)}
         </div>
         <span class="ex-dgrow" />
-        {trace && <a class="ex-link ex-pivot" href={traceLink(trace, st.dsId)} data-testid={`trace-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(trace, svc); }}>Open trace</a>}
+        {trace && <a class="ex-link ex-pivot" href={trace.href} data-testid={`trace-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openLink(trace.href, svc); }}>{trace.title}</a>}
         {svc && <a class="ex-link ex-pivot" href={x.metricsHref(svc)} data-testid={`metrics-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(svc); }}>Metrics for {svc}</a>}
         <button type="button" class="ex-linkbtn" onClick={async () => { try { await navigator.clipboard.writeText(JSON.stringify(r, null, 2)); setCopied(true); } catch { /* clipboard blocked */ } }}>{copied ? "Copied" : "Copy"}</button>
       </div>
+      {refusalsOf(c).map((f) => <p key={f.name + f.field} class="nb-hint" data-testid={`corr-refused-${i}`}>No link for \"{f.title}\": {f.reason}.</p>)}
       {tab === "json" ? <pre class="ex-json" data-testid={`row-json-${i}`}>{JSON.stringify(r, null, 2)}</pre> : (
         <dl class="ex-kv" data-testid={`row-fields-${i}`}>
           {names.map((n) => {
@@ -74,7 +75,7 @@ function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<s
               <div key={n} class="ex-kvrow">
                 <dt>{n}</dt>
                 <dd title={t}><span class="ex-kvv">{t}</span>
-                  {can && st.mode !== "sql" && v !== null && v !== undefined && typeof v !== "object" && (
+                  {st.mode !== "sql" && v !== null && v !== undefined && typeof v !== "object" && (
                     <span class="ex-kvact">
                       <button type="button" class="ex-mini" aria-label={`Filter for ${n} = ${t}`} title="Filter for this value" data-testid={`row-in-${i}-${tid(n)}`} onClick={() => x.addFilter(n, t)}>+</button>
                       <button type="button" class="ex-mini" aria-label={`Filter out ${n} = ${t}`} title="Filter out this value" onClick={() => x.addFilter(n, t, true)}>-</button>
@@ -90,12 +91,28 @@ function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<s
   );
 }
 
+/** G8.2: the correlation links of the rows on screen, fetched in pages as the list grows (the server expands the records; nothing here builds a trace link). */
+function useCorr(x: Explorer, rows: Record<string, unknown>[], limit: number, frame: unknown): (CorrRow | undefined)[] {
+  const [got, setGot] = useState<{ frame: unknown; rows: (CorrRow | undefined)[] }>({ frame, rows: [] });
+  const want = Math.min(limit, rows.length);
+  useEffect(() => {
+    let live = true;
+    const have = got.frame === frame ? got.rows.length : 0;
+    if (want <= have) return;
+    void x.correlate(rows.slice(have, want)).then((r) => { if (live) setGot((g) => ({ frame, rows: [...(g.frame === frame ? g.rows : []), ...r] })); });
+    return () => { live = false; };
+  }, [x, rows, want, frame, got.frame, got.rows.length]);
+  return got.frame === frame ? got.rows : [];
+}
+const traceOf = (c: CorrRow | undefined) => linkTo(c, "/traces");
+
 export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame }) {
   const names = useMemo(() => frame.fields.map((f) => f.name), [frame]);
   const rows = useMemo(() => frameToObjects(frame, 5000), [frame]);
   const cols = x.eventCols();
   const words = useMemo(() => (st.mode === "search" ? parseSearch(st.text).flatMap((t) => (t.kind === "text" ? [t.value] : [])) : []), [st.mode, st.text]);
   const { limit, end } = useMore(rows.length, frame);
+  const corr = useCorr(x, rows, limit, frame);
   const skip = useMemo(() => new Set([cols.time, cols.severity, cols.service, cols.message].filter(Boolean) as string[]), [cols.time, cols.severity, cols.service, cols.message]);
   const [cur, setCur] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
@@ -113,12 +130,12 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
       else if (inList && e.key === "Home") { e.preventDefault(); move(0); }
       else if (inList && e.key === "End") { e.preventDefault(); move(Math.min(limit, rows.length) - 1); }
       else if (e.key === "o") { e.preventDefault(); x.toggleRow(cur); }
-      else if (e.key === "t") { const id = rows[cur] && traceIdOf(rows[cur]!); if (id) { e.preventDefault(); x.openTrace(id, rows[cur] && serviceOf(rows[cur]!)); } }
+      else if (e.key === "t") { const tl = traceOf(corr[cur]); if (tl) { e.preventDefault(); x.openLink(tl.href, rows[cur] && serviceOf(rows[cur]!)); } }
       else if (e.key === "m") { const s = rows[cur] && serviceOf(rows[cur]!); if (s) { e.preventDefault(); x.openMetrics(s); } }
     };
     document.addEventListener("keydown", h);
     return () => document.removeEventListener("keydown", h);
-  }, [cur, limit, rows, x]);
+  }, [cur, limit, rows, x, corr]);
   return (
     <div class="ex-events" ref={wrap} data-testid="events">
       <div role="list" aria-label="Events">
@@ -133,13 +150,13 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
               <span class="ex-evmsg" title={cols.message ? cellText(r[cols.message]) : ""}>{cols.message ? <Marked text={cellText(r[cols.message])} words={words} /> : names.slice(0, 4).map((n) => cellText(r[n])).join("  ")}</span>
               {cols.message && (() => { const cf = chipFields(r, names, skip); return cf.length ? <span class="ex-chips" data-testid={`row-chips-${i}`}>{cf.map((c) => <span key={c.n} class="ex-chip" title={`${c.n}=${c.v}`}><b>{c.n}</b>{short(c.v)}</span>)}</span> : null; })()}
             </button>
-            {(() => { const t = traceIdOf(r), sv = serviceOf(r); return (t || sv || hasActions(x, r)) ? (
+            {(() => { const t = traceOf(corr[i]), sv = serviceOf(r); return (t || sv || hasActions(x, r)) ? (
               <span class="ex-rel" data-show={i === cur || open} aria-label="Related" data-testid={`row-related-${i}`}>
-                {t && <a class="ex-link" href={traceLink(t, st.dsId)} data-testid={`row-related-trace-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t, sv); }}>Trace</a>}
+                {t && <a class="ex-link" href={t.href} data-testid={`row-related-trace-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openLink(t.href, sv); }}>Trace</a>}
                 {sv && <a class="ex-link" href={x.metricsHref(sv)} data-testid={`row-related-metrics-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(sv); }}>Metrics</a>}
                 <RowActions x={x} r={r} i={i} />
               </span>) : null; })()}
-            {open && <RowDetail x={x} st={st} r={r} i={i} names={names} />}
+            {open && <RowDetail x={x} st={st} r={r} i={i} names={names} c={corr[i]} />}
           </div>
         );
       })}
@@ -155,6 +172,7 @@ export function DocTable({ x, st, frame }: { x: Explorer; st: State; frame: Fram
   const cols = x.tableCols();
   const all = frame.fields.map((f) => f.name);
   const { limit, end } = useMore(rows.length, frame);
+  const corr = useCorr(x, rows, limit, frame);
   const [adding, setAdding] = useState(false);
   const link = (href: string, label: string, testId: string | undefined, go: () => void) => <a class="ex-link" href={href} data-testid={testId} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(); }}>{label}</a>;
   return (
@@ -171,16 +189,16 @@ export function DocTable({ x, st, frame }: { x: Explorer; st: State; frame: Fram
           <thead><tr><th scope="col" class="ex-c0"><span class="nb-sr">Expand</span></th>{cols.map((n) => <th key={n} scope="col">{n}</th>)}<th scope="col">Open</th></tr></thead>
           <tbody>
             {rows.slice(0, limit).map((r, i) => {
-              const open = st.expanded.includes(i), trace = traceIdOf(r), svc = serviceOf(r);
+              const open = st.expanded.includes(i), trace = traceOf(corr[i]), svc = serviceOf(r);
               return [
                 <tr key={i} data-row={i} data-open={open}>
                   <td class="ex-c0"><button type="button" class="ex-mini ex-twisty" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} row ${i + 1}`} data-testid={`row-toggle-${i}`} onClick={() => x.toggleRow(i)}>{open ? "v" : ">"}</button></td>
                   {cols.map((n) => <td key={n} class={typeof r[n] === "number" ? "nb-num" : ""} data-sev={n.toLowerCase().includes("severity") ? cellText(r[n]).toLowerCase() : undefined} title={cellText(r[n])}>{cellText(r[n]).slice(0, 140)}</td>)}
-                  <td class="ex-links">{trace && link(traceLink(trace, st.dsId), "Trace", `trace-link-${i}`, () => x.openTrace(trace, svc))}{svc && link(x.metricsHref(svc), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}<RowActions x={x} r={r} i={i} /></td>
+                  <td class="ex-links">{trace && link(trace.href, "Trace", `trace-link-${i}`, () => x.openLink(trace.href, svc))}{svc && link(x.metricsHref(svc), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}<RowActions x={x} r={r} i={i} /></td>
                 </tr>,
                 open && (
                   <tr key={i + "d"} class="ex-drow"><td colSpan={cols.length + 2}>
-                    <RowDetail x={x} st={st} r={r} i={i} names={all} />
+                    <RowDetail x={x} st={st} r={r} i={i} names={all} c={corr[i]} />
                   </td></tr>
                 ),
               ];

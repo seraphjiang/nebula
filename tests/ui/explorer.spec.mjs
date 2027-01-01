@@ -81,6 +81,38 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await context.close();
   });
 
+  test("G8.2: the Trace link of a row is the correlation record's link; a refusal is said, and a failed lookup leaves the page without links, not broken", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await expect(rowsOf(page).first()).toBeVisible();
+    await page.getByTestId("row-toggle-0").click();
+    const a = page.getByTestId("trace-link-0");
+    await expect(a).toHaveText("Open trace");
+    const href = new URL(await a.getAttribute("href"), "http://x.invalid");
+    expect(href.pathname).toBe("/traces");
+    expect(href.searchParams.get("trace")).toMatch(/^[0-9a-f]{32}$/);
+    await context.close();
+    // the server's answer is what the page shows: a record of the workspace, and a refusal in words
+    const two = await open(browser, env.srv);
+    await two.page.route(/\/v1\/correlations\/expand$/, async (r) => {
+      const body = JSON.parse(r.request().postData() ?? "{}");
+      await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rows: body.rows.map(() => ({ links: [{ name: "ours", title: "Trace in our tool", field: "trace_id", page: "/traces", href: "/traces?trace=" + "a".repeat(32), default: false }], refused: [{ name: "default-logs-1", title: "Logs for this service", field: "service", reason: "the value of value looks like a credential, a key or an address and is not put into a link" }] })) }) });
+    });
+    await two.page.getByTestId("run").click();
+    await two.page.getByTestId("row-toggle-0").click();
+    await expect(two.page.getByTestId("trace-link-0")).toHaveText("Trace in our tool");
+    await expect(two.page.getByTestId("trace-link-0")).toHaveAttribute("href", "/traces?trace=" + "a".repeat(32));
+    await expect(two.page.getByTestId("corr-refused-0")).toContainText("looks like a credential");
+    await two.context.close();
+    const three = await open(browser, env.srv);
+    await three.page.route(/\/v1\/correlations\/expand$/, (r) => r.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await three.page.getByTestId("run").click();
+    await expect(rowsOf(three.page).first()).toBeVisible();
+    await three.page.getByTestId("row-toggle-0").click();
+    await expect(three.page.getByTestId("row-detail-0")).toBeVisible();
+    await expect(three.page.getByTestId("trace-link-0")).toHaveCount(0);
+    await three.context.close();
+  });
+
   test("X24.2 S3: field popover with percentages, + adds a pill and narrows the list, j and Enter open a row with its trace link", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv);
     await expect(rowsOf(page).first()).toBeVisible();
@@ -101,7 +133,7 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("row-detail-1")).toBeVisible();
     await page.getByTestId("row-toggle-0").click();
-    await expect(page.getByTestId("trace-link-0")).toHaveAttribute("href", /\/traces\/[0-9a-f]{32}/);
+    await expect(page.getByTestId("trace-link-0")).toHaveAttribute("href", /\/traces\?.*trace=[0-9a-f]{32}/);
     await page.getByTestId("detail-json-0").click();
     await expect(page.getByTestId("row-json-0")).toContainText('"http_route"');
     // Table view with chosen columns, remembered after a reload
@@ -408,7 +440,7 @@ test.describe("Explorer on the live dev data stack", () => {
     await page.getByTestId("field-trace_id").click();
     await page.getByTestId("row-toggle-0").click();
     await expect(page.getByTestId("row-json-0")).toContainText("trace_id");
-    await expect(page.getByTestId("trace-link-0")).toHaveAttribute("href", /\/traces\/[0-9a-f]{16,32}/);
+    await expect(page.getByTestId("trace-link-0")).toHaveAttribute("href", /\/traces\?.*trace=[0-9a-f]{16,32}/);
     // a different range and a stats query: time series shaped result renders as a chart
     await page.getByTestId("query-text").fill("source=otel-logs-demo | stats count() by span(@timestamp, 1h)");
     await page.getByTestId("run").click();

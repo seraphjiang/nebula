@@ -216,6 +216,7 @@ jobs:
             core/server/sampledata:TestLiveDevStack \
             core/server/datasource:TestDevDataPPLAndTraceShapeAgainstOpenSearch core/server/datasource:TestDevDataPromQLAgainstPrometheus \
             core/server/datasource:TestDevDataSQLAgainstClickHouse core/server/datasource:TestDevDataClickHouseStringParametersRoundTrip \
+            core/server/datasource:TestDevDataCorrelationsTraceIdAndSpanLeadToTraceAndLogsOnOpenSearch \
             core/migrate/translate/all:TestLiveSPLToPPL core/migrate/translate/all:TestLivePromQL core/migrate/builtin:TestLiveClickHouseToOpenSearch || status=1
           exit $status
       - name: Container logs
