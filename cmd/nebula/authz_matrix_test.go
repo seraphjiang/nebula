@@ -381,10 +381,12 @@ func TestPermissionMatrixMCPTools(t *testing.T) {
 		}
 		before := m.s.fingerprint(m.admin.token)
 		for _, op := range tools {
-			if want := c.hasTool(op.Scope); listed[op.ID] != want {
-				t.Errorf("MCP tools/list as %s: tool %s (scope %s) listed=%v, want %v", c.name, op.ID, op.Scope, listed[op.ID], want)
+			// a tool may need more than its operation's scope (x-nebula-mcp minScope, R179-05): it is then listed only to a credential that holds both
+			offered := c.hasTool(op.Scope) && (op.MCP.MinScope == "" || c.hasTool(op.MCP.MinScope))
+			if listed[op.ID] != offered {
+				t.Errorf("MCP tools/list as %s: tool %s (scope %s, min scope %q) listed=%v, want %v", c.name, op.ID, op.Scope, op.MCP.MinScope, listed[op.ID], offered)
 			}
-			if c.hasTool(op.Scope) {
+			if offered {
 				continue
 			}
 			// a tool above the credential is not callable either, even when its name is known

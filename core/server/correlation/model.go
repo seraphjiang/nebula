@@ -424,7 +424,7 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 			if f, ok := strings.CutPrefix(name, "row."); ok {
 				from = f
 			}
-			okShape := (uuidShape.MatchString(s) && !keyLikeField(from)) || (idShape.MatchString(s) && idField(from))
+			okShape := (uuidShape.MatchString(s) && identifierField(from) && !keyLikeField(from)) || (idShape.MatchString(s) && idField(from))
 			if !okShape && (redact.LooksSecret(s) || redact.Credentials(s) != s) {
 				return "", fmt.Errorf("the value of %s looks like a credential, a key or an address and is not put into a link", shown(name))
 			}
@@ -457,10 +457,8 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 	return out, nil
 }
 
-// keyLikeField reports whether a field name says its value is a key, a token, a secret or another credential (api_key, x-api-key, accessToken,
-// session_id, Authorization). A UUID is the shape of many such keys (Heroku, Snyk), so it is not let through in these fields (R177-07). A name that
-// says "key id" is the public identifier of a key, not the key.
-func keyLikeField(n string) bool {
+// nameWords splits a field name into lower case words at _ - . and spaces and at camel case (requestId is request, id).
+func nameWords(n string) []string {
 	var words []string
 	cur := []rune{}
 	flush := func() {
@@ -469,18 +467,60 @@ func keyLikeField(n string) bool {
 			cur = cur[:0]
 		}
 	}
-	for _, r := range n {
+	rs := []rune(n)
+	for i, r := range rs {
 		switch {
 		case r == '_' || r == '-' || r == '.' || r == ' ':
 			flush()
 		case unicode.IsUpper(r):
-			flush()
+			// a new word starts at a capital after a lower case letter or digit (requestId), or at the last capital of a run that a lower case letter follows (APIKey)
+			if i > 0 && (!unicode.IsUpper(rs[i-1]) || (i+1 < len(rs) && unicode.IsLower(rs[i+1]))) {
+				flush()
+			}
 			cur = append(cur, r)
 		default:
 			cur = append(cur, r)
 		}
 	}
 	flush()
+	return words
+}
+
+// idStems are the things an identifier field names (order_id, requestid, userUuid). A UUID goes into a link only for a field that reads as an identifier
+// of one of these, or as a plain id, uuid or guid (R179-04): a denylist of credential names always lags (sid, jti, csrf, nonce, code, otp, pat ...).
+var idStems = map[string]bool{"trace": true, "span": true, "parent": true, "request": true, "req": true, "correlation": true, "corr": true, "instance": true, "transaction": true,
+	"txn": true, "order": true, "user": true, "customer": true, "account": true, "tenant": true, "job": true, "run": true, "task": true, "event": true, "message": true,
+	"msg": true, "entity": true, "object": true, "record": true, "row": true, "doc": true, "document": true, "host": true, "pod": true, "container": true, "service": true,
+	"deployment": true, "workflow": true, "operation": true, "batch": true}
+
+// identifierField reports whether a field name reads as an identifier: id, uuid or guid alone, a name whose last word is id, ids, uuid or guid after at least
+// one word, or a lower case run of an identifier stem and "id" (requestid).
+func identifierField(n string) bool {
+	words := nameWords(n)
+	if len(words) == 0 {
+		return false
+	}
+	last := words[len(words)-1]
+	isID := last == "id" || last == "ids" || last == "uuid" || last == "guid"
+	if len(words) == 1 {
+		if isID || idFields[last] {
+			return true
+		}
+		for _, suf := range []string{"uuid", "guid", "id"} {
+			if st, ok := strings.CutSuffix(last, suf); ok && idStems[st] {
+				return true
+			}
+		}
+		return false
+	}
+	return isID
+}
+
+// keyLikeField reports whether a field name says its value is a key, a token, a secret or another credential (api_key, x-api-key, accessToken,
+// session_id, Authorization). A UUID is the shape of many such keys (Heroku, Snyk), so it is not let through in these fields (R177-07). A name that
+// says "key id" is the public identifier of a key, not the key.
+func keyLikeField(n string) bool {
+	words := nameWords(n)
 	strong, weak, joinedKey := false, false, false
 	for _, w := range words {
 		switch w {

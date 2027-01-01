@@ -35,7 +35,7 @@ var _ ToolHost = (*Server)(nil)
 func (s *Server) ListTools(p tenant.Principal) []ToolInfo {
 	var out []ToolInfo
 	for _, t := range s.tools {
-		if !p.HasScope(t.op.Scope) {
+		if !t.offeredTo(p) {
 			continue
 		}
 		dry := false
@@ -62,8 +62,12 @@ func (s *Server) CallTool(ctx context.Context, name string, args map[string]any,
 		if t.op.ID != name {
 			continue
 		}
-		if !p.HasScope(t.op.Scope) {
-			return nil, apierr.Forbidden("insufficient_scope", "this tool needs the '"+t.op.Scope+"' scope", "Use a token that has the "+t.op.Scope+" scope.")
+		if !t.offeredTo(p) {
+			need := t.op.Scope
+			if p.HasScope(need) {
+				need = t.op.MCP.MinScope // the operation's scope is held; the tool's own minimum is what is missing
+			}
+			return nil, apierr.Forbidden("insufficient_scope", "this tool needs the '"+need+"' scope", "Use a token that has the "+need+" scope.")
 		}
 		return s.runTool(ctx, t, args, dryRun, "agent")
 	}

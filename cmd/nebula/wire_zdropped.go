@@ -173,8 +173,8 @@ func noticeExtID(s string) string {
 		}
 	}
 	out := b.String()
-	if len(out) > 80 {
-		out = out[:80]
+	if len(out) > 60 { // R179-01: a long id is shortened with "..." so the text says it is cut; the notice variable takes 80
+		out = out[:60] + "..."
 	}
 	return out
 }

@@ -154,7 +154,7 @@ func TestNoticeExtIDKeepsToWhatAVariableAccepts(t *testing.T) {
 	if g := noticeExtID(""); g != "an extension directory" {
 		t.Errorf("%q", g)
 	}
-	if g := noticeExtID(string(make([]byte, 200))); len(g) != 80 {
+	if g := noticeExtID(string(make([]byte, 200))); len(g) != 63 {
 		t.Errorf("%d", len(g))
 	}
 }
@@ -255,8 +255,20 @@ func TestALongIDRaisesItsOwnNoticeNotTheNotLoadedOne(t *testing.T) {
 		t.Fatalf("notices %v", got)
 	}
 	for _, v := range got {
-		if v.tmpl != "store.extension_id_long" || len(v.ext) != 80 || !strings.HasPrefix(long, v.ext) {
+		if v.tmpl != "store.extension_id_long" || len(v.ext) != 63 || !strings.HasPrefix(long, strings.TrimSuffix(v.ext, "...")) || !strings.HasSuffix(v.ext, "...") {
 			t.Errorf("%+v", v)
 		}
+	}
+}
+
+// R179-01: an id is shortened to 60 characters and an ellipsis once it is longer than 60; a shorter one is named whole.
+func TestNoticeExtIDShortensFromSixtyOne(t *testing.T) {
+	for n, want := range map[int]int{10: 10, 60: 60, 61: 63, 80: 63, 81: 63, 400: 63} {
+		if got := noticeExtID("a" + strings.Repeat("b", n-1)); len(got) != want {
+			t.Errorf("%d characters gave %d (%q), want %d", n, len(got), got, want)
+		}
+	}
+	if got := noticeExtID(strings.Repeat("a", 90)); !strings.HasSuffix(got, "...") {
+		t.Errorf("%q", got)
 	}
 }

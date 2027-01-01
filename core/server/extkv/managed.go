@@ -462,10 +462,14 @@ var (
 // kindRoom checks the quotas a new object of a declared kind must fit (G10.1): the kind's own count in the workspace (maxObjects of the kind), and the
 // extension's whole share of the workspace (the same keys and bytes limit as its plain storage, R167-03). Objects that are changed need no room. It
 // does nothing for a first party table key.
-// PerPersonObjects is the number of objects of one kind that one person may hold: a quarter of the kind's limit, at least 2 (or the whole limit when
-// that is smaller), so one person cannot fill a workspace's room for the kind (R178-06). ReservedObjects is the room that ordinary people leave for
+// perPersonObjects is the number of objects of one kind that one person may hold: a quarter of the kind's limit, at least 2 (or the whole limit when
+// that is smaller), so one person cannot fill a workspace's room for the kind (R178-06); beyond the first 2 it is also bounded by the use of the room (R179-02). ReservedObjects is the room that ordinary people leave for
 // workspace objects (administrators, provisioning): a fifth of the limit, none for a kind of fewer than 5.
 func perPersonObjects(k *manifest.ObjectKind) int { return min(k.MaxObjects, max(2, k.MaxObjects/4)) }
+
+// perPersonFloor is the number of objects of a kind that a person can always create while the kind has room (R179-02).
+func perPersonFloor(k *manifest.ObjectKind) int { return min(2, perPersonObjects(k)) }
+
 func reservedObjects(k *manifest.ObjectKind) int {
 	return k.MaxObjects / 5
 }
@@ -494,6 +498,11 @@ func (s *Service) kindRoomFor(ctx context.Context, p tenant.Principal, m Managed
 	if personal {
 		if own+n > perPersonObjects(m.Kind) {
 			return fmt.Errorf("%w: one person may hold at most %d of this kind", errKindFull, perPersonObjects(m.Kind))
+		}
+		// R179-02: past the first objects a person may always hold (perPersonFloor), more is allowed only while the objects of the workspace are under
+		// half of the room that ordinary people have. A few people can hold up to their full share, and the other half stays open for everybody else's first ones.
+		if own+n > perPersonFloor(m.Kind) && mine+n > (m.Kind.MaxObjects-reservedObjects(m.Kind))/2 {
+			return fmt.Errorf("%w: the room of this kind is shared; beyond %d objects a person may add more only while the workspace holds few", errKindFull, perPersonFloor(m.Kind))
 		}
 		if mine+n+reservedObjects(m.Kind) > m.Kind.MaxObjects {
 			return fmt.Errorf("%w: the last %d places are kept for workspace objects", errKindFull, reservedObjects(m.Kind))

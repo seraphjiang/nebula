@@ -69,6 +69,7 @@ func newEnvWith(t *testing.T, base string, more func(dir string)) *env {
 		"admin-b": pr("B", "adm", "admin"),
 		"auto-a":  pr("A", "bot", "admin", ApproveAuto),
 		"ro-a":    pr("A", "ro", "read"),
+		"rw-a":    pr("A", "rw", "read", "write"),
 	}
 	srv, err := New(Config{Version: "test", AllowUnhandled: true, BasePath: base, Auth: []Authenticator{auth}, Modules: []Module{stubDatasources()}}, sp, svc, cat)
 	if err != nil {

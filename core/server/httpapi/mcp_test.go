@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // mcp posts a JSON-RPC request and returns the decoded envelope.
@@ -183,5 +186,49 @@ func TestMCPCannotEscapeScopes(t *testing.T) {
 		if len(items) != 0 {
 			t.Error("tenant B saw tenant A through MCP")
 		}
+	}
+}
+
+// R179-05: putExtSettings has the scope read (a signed-in viewer may change their own settings) but a token or grant needs write for it, so the
+// tool is offered, and callable, only to a credential that holds write.
+func TestAToolThatNeedsMoreThanItsScopeIsOfferedOnlyToWhoCanUseIt(t *testing.T) {
+	e := newEnv(t, "")
+	if _, ok := toolNames(t, e.mcp("ro-a", 1, "tools/list", nil))["putExtSettings"]; ok {
+		t.Error("a read only token is offered putExtSettings")
+	}
+	for _, tok := range []string{"rw-a", "admin-a"} {
+		if _, ok := toolNames(t, e.mcp(tok, 1, "tools/list", nil))["putExtSettings"]; !ok {
+			t.Errorf("%s is not offered putExtSettings", tok)
+		}
+	}
+	r := e.mcp("ro-a", 2, "tools/call", map[string]any{"name": "putExtSettings", "arguments": map[string]any{"id": "t.plain", "values": map[string]any{"a": 1}}})
+	if r.JSON["error"] == nil || r.JSON["error"].(map[string]any)["code"].(float64) != -32602 {
+		t.Errorf("a read only token called it: %s", r.Raw)
+	}
+	// the agent tool set (ToolHost) follows the same rule, for a viewer and for a writer
+	has := func(p tenant.Principal) bool {
+		for _, ti := range e.srv.ListTools(p) {
+			if ti.Name == "putExtSettings" {
+				return true
+			}
+		}
+		return false
+	}
+	ro := tenant.Principal{TenantID: "A", UserID: "ro", Scopes: []string{"read"}}
+	rw := tenant.Principal{TenantID: "A", UserID: "rw", Scopes: []string{"read", "write"}}
+	if has(ro) || !has(rw) {
+		t.Errorf("agent tools: read only %v, writer %v", has(ro), has(rw))
+	}
+	_, err := e.srv.CallTool(tenant.WithPrincipal(context.Background(), ro), "putExtSettings", map[string]any{"id": "t.plain", "values": map[string]any{"a": 1}}, true)
+	if err == nil || !strings.Contains(err.Error(), "write") {
+		t.Errorf("a viewer's agent called it: %v", err)
+	}
+	// a tool without minScope is still decided by its scope alone
+	found := false
+	for _, ti := range e.srv.ListTools(ro) {
+		found = found || ti.Name == "listExtensions"
+	}
+	if !found {
+		t.Error("a read tool vanished for a read only credential")
 	}
 }

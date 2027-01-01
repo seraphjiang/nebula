@@ -29,6 +29,13 @@ type tool struct {
 	def map[string]any
 }
 
+// offeredTo reports whether the tool is listed and callable for the principal: the operation's scope, and the tool's own minimum scope when the
+// handler needs more than the scope says (x-nebula-mcp minScope; putExtSettings: a token or grant needs write for the user scope settings it may
+// change), so a read only credential is not offered a tool it can never use (R179-05).
+func (t *tool) offeredTo(p tenant.Principal) bool {
+	return p.HasScope(t.op.Scope) && (t.op.MCP.MinScope == "" || p.HasScope(t.op.MCP.MinScope))
+}
+
 func buildTools(sp *spec.Spec) ([]tool, error) {
 	var out []tool
 	for _, op := range sp.Ops {
@@ -135,7 +142,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, p tenant.Princ
 	case "tools/list":
 		tools := []map[string]any{}
 		for _, t := range s.tools {
-			if p.HasScope(t.op.Scope) {
+			if t.offeredTo(p) {
 				tools = append(tools, t.def)
 			}
 		}
@@ -158,7 +165,7 @@ func (s *Server) callTool(ctx context.Context, w http.ResponseWriter, r *http.Re
 	}
 	var t *tool
 	for i := range s.tools {
-		if s.tools[i].op.ID == params.Name && p.HasScope(s.tools[i].op.Scope) {
+		if s.tools[i].op.ID == params.Name && s.tools[i].offeredTo(p) {
 			t = &s.tools[i]
 		}
 	}

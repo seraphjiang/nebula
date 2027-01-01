@@ -27,6 +27,9 @@ type MCPMeta struct {
 	// JSON result, over which the call fails with 413 tool_result_too_large instead of handing back a cut document. Zero means no tool level cap.
 	MaxRows  int
 	MaxBytes int
+	// MinScope is a scope the tool needs beyond the operation's own scope: the handler refuses a credential without it, so the tool is not listed to
+	// one (R179-05). Empty means the operation's scope alone decides.
+	MinScope string
 }
 
 type Operation struct {
@@ -175,6 +178,7 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 		meta.RequiresApproval, _ = m["requiresApproval"].(bool)
 		meta.Untrusted, _ = m["untrusted"].(bool)
 		meta.MaxRows, meta.MaxBytes = posInt(m["maxRows"]), posInt(m["maxBytes"])
+		meta.MinScope, _ = m["minScope"].(string)
 		op.MCP = meta
 	}
 	for _, pv := range append(append([]any{}, shared...), asSlice(ov["parameters"])...) {

@@ -322,3 +322,55 @@ func TestNoticeLifecycleCrossesARestart(t *testing.T) {
 		t.Fatalf("the second incident is silent: %+v", pg)
 	}
 }
+
+// R179-01: the notice of an extension id over the limit is written with the id shortened, for every length, through the real Notice hook.
+func TestANoticeNamingALongIdIsWrittenWithTheIdShortened(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	for i, n := range []int{70, 80, 81, 100, 400} {
+		id := "acme." + strings.Repeat("a", n-5)
+		for j, kind := range []string{"store.extension_id_long", "store.extension_not_loaded", "store.version_blocked"} {
+			vars := map[string]any{"extension": id, "link": "/admin/extensions"}
+			if kind == "store.version_blocked" {
+				vars["version"] = "1.0.0"
+			}
+			e.svc.Notice(ctx, "A", fmt.Sprintf("long-%d-%d", i, j), kind, vars, "", true)
+		}
+	}
+	pg, err := e.svc.Inbox(as(admin("A", "alice")), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pg.Items) != 15 {
+		t.Fatalf("%d rows for 15 notices", len(pg.Items))
+	}
+	for _, it := range pg.Items {
+		if !strings.HasPrefix(it.Text, "acme.aaaa") || len(it.Text) > 400 {
+			t.Errorf("%q", it.Text)
+		}
+		if strings.Contains(it.Text, strings.Repeat("a", 90)) || (strings.Contains(it.Text, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") && !strings.Contains(it.Text, "...")) {
+			t.Errorf("the whole id is in the text: %q", it.Text)
+		}
+	}
+	// the ids of 81, 100 and 400 characters (three notices each) say they were cut; the ids of 70 and 80 are named whole
+	cut := 0
+	for _, it := range pg.Items {
+		if strings.Contains(it.Text, "aaa... ") {
+			cut++
+		}
+	}
+	if cut != 9 {
+		t.Errorf("%d notices say the id was cut, want 9", cut)
+	}
+	// a name within its limit is never touched, and a value that is not text is still refused
+	e.svc.Notice(ctx, "A", "ok", "store.extension_id_long", map[string]any{"extension": "acme.reports", "link": "/x"}, "", true)
+	e.svc.Notice(ctx, "A", "bad", "store.extension_id_long", map[string]any{"extension": 5, "link": "/x"}, "", true)
+	e.svc.Notice(ctx, "A", "badchar", "store.extension_id_long", map[string]any{"extension": "acme\x00" + strings.Repeat("a", 200), "link": "/x"}, "", true)
+	pg, _ = e.svc.Inbox(as(admin("A", "alice")), 0)
+	if len(pg.Items) != 16 {
+		t.Fatalf("%d rows: a bad value was let in or the good one lost", len(pg.Items))
+	}
+	if got := fitText(Templates["store.extension_id_long"], map[string]any{"extension": "acme.reports"}); got["extension"] != "acme.reports" {
+		t.Errorf("%v", got)
+	}
+}
