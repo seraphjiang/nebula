@@ -98,7 +98,7 @@ export function Heatmap(p: { data: HeatData; label: string; unit?: string; testI
   const cur = sel ? z[sel.r]?.[sel.c] : undefined;
   const MOVES: Record<string, [number, number]> = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] };
   const move = (e: KeyboardEvent) => {
-    const v = MOVES[e.key];
+    const v = Object.hasOwn(MOVES, e.key) ? MOVES[e.key] : undefined; // own keys only: a key named "constructor" is not a move
     if (!v) { if (e.key === "Escape") setSel(null); return; }
     const s = sel ?? { r: 0, c: 0 };
     e.preventDefault(); setSel({ r: Math.max(0, Math.min(ys.length - 1, s.r + v[0])), c: Math.max(0, Math.min(xs.length - 1, s.c + v[1])) });

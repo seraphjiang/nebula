@@ -6,7 +6,7 @@ import { exclusive } from "../packages/sdk/src/surface";
 import { bestRoute, createHostContext, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
 import { newTimeService } from "../packages/sdk/src/time";
 import type { WhenContext } from "../packages/sdk/src/when";
-import { ICONS, iconEl } from "../packages/ui/src/icons";
+import { hasIcon, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
 import { alertLine, alertState, type AlertState } from "./firing";
 import { createLayout } from "./layout";
@@ -406,12 +406,12 @@ function renderTopbarExt() {
   const key = items.map((t) => t.ext + ":" + t.id).join("|");
   if (topbarSlot.dataset.key === key) return;
   topbarSlot.dataset.key = key;
-  topbarSlot.replaceChildren(...items.map((t) => {
-    const b = iconButton(t.icon ?? "message", t.shortcut ? `${t.title} (${t.shortcut})` : t.title, "nb-iconbtn", "topbar-" + t.id);
+  topbarSlot.replaceChildren(...items.flatMap((t) => { try {
+    const b = iconButton(hasIcon(t.icon) ? t.icon : "message", t.shortcut ? `${t.title} (${t.shortcut})` : t.title, "nb-iconbtn", "topbar-" + t.id);
     b.setAttribute("aria-label", t.title); b.title = t.shortcut ? `${t.title} (${t.shortcut})` : t.title;
     b.addEventListener("click", () => { const c = registry.commands.get(t.command); if (c) Promise.resolve(c.run()).catch((e) => notify({ level: "error", title: "Could not do that", body: String(e?.message ?? e) })); });
-    return b;
-  }));
+    return [b];
+  } catch (e) { console.error("[nebula] top bar entry failed", t.id, e); return []; } })); // R195-01: one button that cannot be drawn is left out, the others stay
 }
 
 /** X36.4: a manifest nav entry with adminOnly is listed for administrators only (data from the manifest, the shell names no extension). The page's own routes still check on the server. */
@@ -429,7 +429,7 @@ const WORKSPACE = new Set(["admin", "administration", "settings", "workspace"]);
 const isSample = (extId: string) => samples.has(extId);
 const sectionOf = (n: NavEntry) => (isSample(n.ext) ? "Samples" : n.section && WORKSPACE.has(n.section.toLowerCase()) ? "Workspace" : n.section ?? (n.ext === SHELL_EXT ? (n.route.startsWith("/me") ? "Account" : "Workspace") : "Apps"));
 const SECTION_ORDER = ["Apps", "Workspace", "Samples"];
-const iconOf = (n: NavEntry) => (isSample(n.ext) ? "bolt" : n.icon && n.icon in ICONS ? n.icon : n.route.startsWith("/admin") ? "puzzle" : n.route.startsWith("/me") ? "user" : "layers");
+const iconOf = (n: NavEntry) => (isSample(n.ext) ? "bolt" : hasIcon(n.icon) ? n.icon : n.route.startsWith("/admin") ? "puzzle" : n.route.startsWith("/me") ? "user" : "layers");
 const isHere = (route: string, path: string) => path === route || (route !== "/" && path.startsWith(route + "/"));
 /** The one nav route that owns the current path: the longest matching prefix, so /settings/datasources lights Data sources and not Settings too. */
 const ownerRoute = (path: string): string | undefined => ["/", ...allNav().map((n) => n.route)].filter((r) => isHere(r, path)).sort((a, b) => b.length - a.length)[0];
@@ -479,7 +479,7 @@ function renderNav() {
     const h = el("div", "nb-nav-label", label);
     h.setAttribute("aria-hidden", "true");
     const l = el("div", "nb-nav-list");
-    for (const n of list) l.append(navLink(n.title, n.route, iconOf(n), n.ext, owner));
+    for (const n of list) { try { l.append(navLink(n.title, n.route, iconOf(n), n.ext, owner)); } catch (e) { console.error("[nebula] nav entry failed", n.id, e); } } // R195-01: one entry that cannot be drawn never takes the whole list down
     g.append(h, l);
     navList.append(g);
   }

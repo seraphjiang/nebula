@@ -249,6 +249,11 @@ func parseJSON(raw []byte, checkName bool) (*Manifest, error) {
 	if err := m.validateWhen(); err != nil {
 		return nil, fmt.Errorf("manifest invalid: %w", err)
 	}
+	if checkName { // an install rule: what is already installed under an odd icon name still loads, and the shell shows its default icon (R195-01)
+		if err := m.validateIcons(); err != nil {
+			return nil, fmt.Errorf("manifest invalid: %w", err)
+		}
+	}
 	return &m, nil
 }
 
@@ -1396,4 +1401,43 @@ func (m *Manifest) rawSurfaces() (commands, routes []string) {
 		}
 	}
 	return commands, routes
+}
+
+// iconName is what a kit icon name looks like: lowercase words joined by hyphens, at most 32 characters. Anything else is not an icon the shell has.
+var iconName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// ValidIconName reports whether name can be an icon name. The shell looks a name up in its icon table and shows a default icon for one it does not have, but a
+// name that is also a property of every object ("constructor", and the mixed case or underscore ones the pattern already refuses) must never reach the lookup
+// as if it were an icon (R195-01).
+func ValidIconName(name string) bool { return iconName.MatchString(name) && name != "constructor" }
+
+// CheckInstallRules holds a manifest to the rules a NEW install must meet but an installed extension is not held to at load time (R195-01: icon names). Parse applies
+// them to a manifest read for install; the extension service applies them again to one the local registry scan read leniently, at the install gate.
+func (m *Manifest) CheckInstallRules() error { return m.validateIcons() }
+
+// validateIcons checks the icon names of contributes.nav, contributes.topbar and contributes.visualizations (framed pages included: their nav reaches the shell).
+func (m *Manifest) validateIcons() error {
+	var c struct {
+		Contributes struct {
+			Nav            []map[string]any `json:"nav"`
+			Topbar         []map[string]any `json:"topbar"`
+			Visualizations []map[string]any `json:"visualizations"`
+		} `json:"contributes"`
+	}
+	if err := json.Unmarshal(m.Raw, &c); err != nil {
+		return nil // the shape is the JSON Schema's job
+	}
+	for kind, list := range map[string][]map[string]any{"nav": c.Contributes.Nav, "topbar": c.Contributes.Topbar, "visualizations": c.Contributes.Visualizations} {
+		for i, e := range list {
+			v, has := e["icon"]
+			if !has {
+				continue
+			}
+			name, ok := v.(string)
+			if !ok || !ValidIconName(name) {
+				return fmt.Errorf("contributes.%s[%d].icon %q: use a kit icon name (lowercase words joined by hyphens, up to 32 characters)", kind, i, truncate(fmt.Sprint(v), 40))
+			}
+		}
+	}
+	return nil
 }

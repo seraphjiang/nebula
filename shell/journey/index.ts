@@ -94,7 +94,7 @@ export async function installJourney(d: JourneyDeps): Promise<ShellJourney> {
       });
     },
     command(e) {
-      const h = shell.step({ action: { kind: "command", target: e.id, classHint: e.destructive ? "destructive" : HINTS[e.id] ?? "unknown" }, expect: { kind: "state", value: "ok" } });
+      const h = shell.step({ action: { kind: "command", target: e.id, classHint: e.destructive ? "destructive" : (Object.hasOwn(HINTS, e.id) ? HINTS[e.id] : undefined) ?? "unknown" }, expect: { kind: "state", value: "ok" } });
       h.observe({ kind: "state", value: e.ok ? "ok" : "error" });
       h.end(e.ok ? "ok" : "error", e.ok ? undefined : "command." + (e.error ?? "failed"));
       if (e.id === "session.signOut" && e.ok) svc.end(); // signing out ends the journey

@@ -20,7 +20,7 @@ const NEED: Record<VizEventLike["type"], { interaction?: string; capability?: st
 
 /** True when the manifest of the type declares what the event needs (an interaction, or for brush and click the matching capability). */
 export function declared(e: VizEventLike, interactions: readonly string[] = [], capabilities: readonly string[] = []): boolean {
-  const n = NEED[e.type];
+  const n = Object.hasOwn(NEED, e.type) ? NEED[e.type] : undefined; // e.type is a pack's string: own keys only
   if (!n) return false;
   if (e.type === "brush" && e.axis === "value") return interactions.includes("filter") || capabilities.includes("brush");
   return (!!n.interaction && interactions.includes(n.interaction)) || (!!n.capability && capabilities.includes(n.capability));

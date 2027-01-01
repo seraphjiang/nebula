@@ -1,13 +1,13 @@
 // Additive primitives: icons, feedback, page and app chrome. Everything is plain Preact + the classes in styles.css.
 import type { ComponentChildren, JSX } from "preact";
 import { useId } from "preact/hooks";
-import { ICONS, type IconName } from "./icons.js";
+import { iconPaths, type IconName } from "./icons.js";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 /** Inline SVG icon from the built-in set (see icons.ts). Decorative unless `label` is given. */
 export function Icon(p: { name: IconName | string; size?: number; label?: string; class?: string }) {
-  const paths = (ICONS[p.name as IconName] ?? ICONS.grid).split("|");
+  const paths = iconPaths(p.name);
   const s = p.size ?? 16;
   return (
     <svg class={cx("nb-icon", p.class)} viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"

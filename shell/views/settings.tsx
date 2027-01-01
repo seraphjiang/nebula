@@ -208,7 +208,7 @@ export const SECTIONS: Section[] = [
 const LEGACY: Record<string, string> = { datasources: "workspace" }; // the old Data sources tab is gone (its own page is in the navigation)
 
 export function Settings(p: Props) {
-  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab") ?? ""; const id = LEGACY[t] ?? t; return SECTIONS.some((s) => s.id === id) ? id : SECTIONS[0]!.id; } catch { return SECTIONS[0]!.id; } })();
+  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab") ?? ""; const id = (Object.hasOwn(LEGACY, t) ? LEGACY[t] : undefined) ?? t; return SECTIONS.some((s) => s.id === id) ? id : SECTIONS[0]!.id; } catch { return SECTIONS[0]!.id; } })();
   const [cur, setCur] = useState(initial);
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const sec = SECTIONS.find((s) => s.id === cur)!;

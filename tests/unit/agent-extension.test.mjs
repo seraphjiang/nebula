@@ -315,7 +315,7 @@ test("a realm extension cannot register more than 8 panels; another extension is
 // `ref` would hand the extension an element whose getRootNode() is that root. The host refuses a non-string title; the render points show plain text even if one is forced past it.
 const PANEL = await load("shell/agent/panel.tsx");
 const { h } = await import("preact");
-globalThis.location ??= win.location; globalThis.matchMedia ??= win.matchMedia.bind(win);
+globalThis.location ??= win.location; for (const k of ["innerWidth", "innerHeight", "addEventListener", "removeEventListener", "getComputedStyle", "sessionStorage", "localStorage", "dispatchEvent", "scrollTo"]) { try { if (!(k in globalThis)) globalThis[k] = typeof win[k] === "function" ? win[k].bind(win) : win[k]; } catch { /* read-only */ } } globalThis.matchMedia ??= win.matchMedia.bind(win);
 const forged = (spy) => { const v = h("img", { ref: (el) => spy.push(el) }); v.__b = 1; return v; }; // what the extension's own Preact copy makes
 
 test("R194-01 the host refuses a title that is not a short string (panel, view, command, nav, dialog)", () => {
@@ -350,4 +350,84 @@ test("R194-01 a title forced past the host renders as plain text and no ref call
   assert.equal(host.querySelector(".nb-panel-title").children.length, 0, "the heading is text");
   assert.equal(host.querySelector("section").getAttribute("aria-label") ?? "", "", "the accessible name is not an object");
   assert.deepEqual(spy, [], "no ref callback ran");
+});
+
+// R195-02: the registration rule must hold on its own. A getter that answers "ok" the first time and a forged vnode afterwards, or a Proxy that does the same, must not
+// get an object into what the registry stores: the host reads each field once, checks that value, and stores it.
+const flip = (good, bad, key) => {
+  let n = 0;
+  return new Proxy({}, { get: () => (n++ === 0 ? good : bad) }); // unused helper shape, kept for the Proxy cases below
+};
+void flip;
+const once = (obj, field, bad) => { // a definition whose `field` answers its real value the first time it is read and `bad` from then on
+  const real = obj[field]; let n = 0;
+  const o = { ...obj }; delete o[field];
+  Object.defineProperty(o, field, { enumerable: true, get() { return n++ === 0 ? real : bad; } });
+  return o;
+};
+const proxied = (obj, field, bad) => { let n = 0; return new Proxy({ ...obj }, { get: (t, k) => (k === field ? (n++ === 0 ? t[field] : bad) : t[k]) }); };
+const allStrings = (reg) => {
+  for (const m of [reg.nav, reg.commands, reg.panels, reg.slash, reg.components, reg.actions, reg.providers]) for (const v of m.values()) for (const f of ["title", "description", "section", "icon", "label"]) if (v[f] !== undefined) assert.equal(typeof v[f], "string", `${f} is a string in the registry`);
+};
+
+test("R195-02 a getter or Proxy definition cannot store a non-string title or description through any register function", () => {
+  const ws = console.warn; console.warn = () => {};
+  try {
+    const t = forged([]);
+    const decl = { views: [{ id: "v", title: "V" }], slashCommands: [{ name: "s" }], renderers: [{ id: "r" }], tools: [{ name: "t", readOnly: true }], contextProviders: [{ id: "p" }] };
+    for (const wrap of [once, proxied]) {
+      const a = mount("ext.a", { declared: decl });
+      const cases = [
+        () => a.h.ctx.ui.registerNav(wrap({ id: "ext.a.n", title: "Nav", route: "/x", section: "S", icon: "grid" }, "title", t)),
+        () => a.h.ctx.ui.registerNav(wrap({ id: "ext.a.n2", title: "Nav", route: "/x", section: "S", icon: "grid" }, "section", t)),
+        () => a.h.ctx.ui.registerNav(wrap({ id: "ext.a.n3", title: "Nav", route: "/x", icon: "grid" }, "icon", t)),
+        () => a.h.ctx.ui.registerCommand(wrap({ id: "ext.a.c", title: "Cmd", run() {} }, "title", t)),
+        () => a.h.ctx.ui.registerPanel(wrap({ id: "ext.a.p", slot: "sidebar", title: "Pan", mount() {} }, "title", t)),
+        () => a.h.ctx.agent.registerSidePanelView(wrap({ id: "v", title: "View", mount() {} }, "title", t)),
+        () => a.h.ctx.agent.registerSlashCommand(wrap({ name: "s", description: "Slash", run() {} }, "description", t)),
+        () => a.h.ctx.agent.registerRenderer(wrap({ id: "r", description: "Rend", propsSchema: { type: "object" }, mount() {} }, "description", t)),
+        () => a.h.ctx.agent.registerTool(wrap({ name: "t", description: "Tool", inputSchema: { type: "object" }, readOnly: true, handler() {} }, "description", t)),
+        () => a.h.ctx.agent.registerContextProvider(wrap({ id: "p", description: "Prov", provide() { return {}; } }, "description", t)),
+        () => a.h.ctx.agent.registerAction(wrap({ id: "act", title: "Act", description: "Do", schema: { type: "object" }, run() {} }, "title", t)),
+      ];
+      for (const c of cases) { try { c(); } catch { /* refused is fine */ } }
+      allStrings(a.reg);
+      a.h.ctx.ui.notify; // the notify path is covered below
+    }
+  } finally { console.warn = ws; }
+});
+
+test("R195-02 notify reads its fields once", () => {
+  const got = []; const t = forged([]);
+  const bus = HOST.newBus(); const reg = HOST.newRegistry();
+  const h = HOST.createHostContext({ extension: { id: "ext.n", version: "1" }, grantedPermissions: [], declared: {}, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: reg, bus, navigate: () => {}, notify: (m) => got.push(m) });
+  try { h.ctx.ui.notify(once({ level: "info", title: "Hi", body: "b" }, "title", t)); } catch { /* refused */ }
+  try { h.ctx.ui.notify(proxied({ level: "info", title: "Hi", body: "b" }, "body", t)); } catch { /* refused */ }
+  for (const m of got) { assert.equal(typeof m.title, "string"); assert.ok(m.body === undefined || typeof m.body === "string"); assert.equal(typeof m.level, "string"); }
+});
+
+// R195-02: the palette mapping inside install(): objects that were put straight into the registry maps (past every host check) become plain-string palette entries.
+test("R195-02 the palette lists plain strings for registry entries that hold objects", async () => {
+  const AGENT = await load("shell/agent/index.tsx");
+  const realAttach = win.Element.prototype.attachShadow;
+  win.Element.prototype.attachShadow = function (init) { return realAttach.call(this, { ...init, mode: "open" }); }; // the test reads the dock; production roots stay closed
+  const spy = [], bad = () => forged(spy);
+  const reg = HOST.newRegistry(), bus = HOST.newBus();
+  reg.commands.set("c1", { id: "c1", title: bad(), extensionId: "ext.a", run() {} });
+  reg.panels.set("ext.a.p", { id: "p", slot: "sidebar", title: bad(), extensionId: "ext.a", mount() {} });
+  reg.slash.set("ext.a.s", { name: "s", description: bad(), extensionId: "ext.a", key: "ext.a.s", run() {} });
+  reg.actions.set("ext.a.act", { id: "act", title: bad(), description: bad(), schema: { type: "object" }, safe: false, extensionId: "ext.a", key: "ext.a.act", run() {} });
+  const inst = AGENT.install({ base: "", headers: () => ({}), boot: { extensions: [] }, registry: reg, bus, navigate() {}, notify() {}, currentPath: () => "/",
+    navEntries: () => [{ title: bad(), route: "/x", icon: bad(), section: bad() }] });
+  try {
+    bus.emit("core.palette.open", {});
+    await new Promise((r) => setTimeout(r, 300));
+    const hosts = [...win.document.querySelectorAll("#nb-agent")];
+    const roots = hosts.map((h) => h.shadowRoot).filter(Boolean);
+    assert.ok(roots.length, "the dock rendered");
+    const opts = roots.flatMap((r) => [...r.querySelectorAll('[role="option"]')]);
+    assert.ok(opts.length > 0, "palette entries are listed");
+    for (const o of opts) for (const img of o.querySelectorAll("img")) assert.fail("an element from an extension value is in the palette: " + o.outerHTML.slice(0, 120));
+    assert.deepEqual(spy, [], "no ref callback ran");
+  } finally { inst.dispose(); win.Element.prototype.attachShadow = realAttach; }
 });

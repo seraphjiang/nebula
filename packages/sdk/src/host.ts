@@ -162,6 +162,8 @@ const MAX_PANELS_PER_EXT = 8;
 /** R194-01: the text an extension hands to the shell (titles, sections, descriptions, keywords) must be a string of bounded length. An object there (a hand-made Preact vnode) would be drawn by the shell
  * as a child of its closed roots, and its ref callback would hand the extension an element inside one. Refused at registration; the shell also draws such values as plain text. */
 const TEXT_MAX = 120;
+/** R195-02: a definition an extension passes in may be a getter or a Proxy that answers differently the second time it is read. Each field is read ONCE into a local, the local is
+ * checked, and the stored object is built from the locals, so what was checked is what is stored. */
 function needText(what: string, field: string, v: unknown, max = TEXT_MAX, optional = false): void {
   if (v === undefined && optional) return;
   if (typeof v !== "string" || v.length > max) throw new Error(`${what}: ${field} must be a string of at most ${max} characters`);
@@ -393,26 +395,45 @@ export function createHostContext(d: HostDeps): HostContext {
   const tooManyPanels = (key: string): Disposable | undefined => { if (d.firstParty === true || reg.panels.has(key)) return undefined; let n = 0; for (const v of reg.panels.values()) if (v.extensionId === id) n++; return n >= MAX_PANELS_PER_EXT ? (console.warn(`[nebula] ${id} did not register the panel "${key}": at most ${MAX_PANELS_PER_EXT} panels per extension.`), track({ dispose() { /* nothing registered */ } })) : undefined; };
   const ui: UiApi = {
     registerRoute: (def) => {
-      const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"), c = canonRoute(path), own = (d.ownRoutes ?? []).map(canonRoute); // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
+      const rawPath = def.path;
+      const path = String(rawPath).replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"), c = canonRoute(path), own = (d.ownRoutes ?? []).map(canonRoute); // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
       // R187-02: a third party's code registers a page at or under one of its own declared pages (the install rule held those against every other extension), and
       // below one of its own pages only where no other extension's page can answer the same address.
       const bad = d.firstParty !== true && (!own.some((r) => routeUnder(c, r)) || (!own.includes(c) && (d.takenRoutes ?? []).some((r) => routesOverlap(canonRoute(r), c))));
-      return refuse("page", path, bad) ?? put(reg.routes, path, { ...def, path, extensionId: id });
+      const mount = def.mount;
+      return refuse("page", path, bad) ?? put(reg.routes, path, { path, mount, extensionId: id });
     },
-    registerNav: (item) => { needText("ctx.ui.registerNav", "title", item?.title); needText("ctx.ui.registerNav", "section", item.section, 60, true); needText("ctx.ui.registerNav", "icon", item.icon, 60, true); return refuse("navigation entry", item.id, !mine(item.id)) ?? put(reg.nav, item.id, { ...item, extensionId: id }); },
-    registerCommand: (cmd) => { needText("ctx.ui.registerCommand", "title", cmd?.title); needKeywords("ctx.ui.registerCommand", cmd.keywords); return refuse("command", cmd.id, !mine(cmd.id) || framedKey(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }); },
-    registerPanel: (def) => { needText("ctx.ui.registerPanel", "title", def?.title); return refuse("panel", def.id, !mine(def.id) || framedKey(def.id)) ?? tooManyPanels(def.id) ?? put(reg.panels, def.id, { ...def, extensionId: id }); },
+    registerNav: (item) => {
+      const nid = item.id, title = item.title, route = item.route, icon = item.icon, section = item.section, order = item.order;
+      needText("ctx.ui.registerNav", "title", title); needText("ctx.ui.registerNav", "section", section, 60, true); needText("ctx.ui.registerNav", "icon", icon, 60, true);
+      return refuse("navigation entry", nid, !mine(nid)) ?? put(reg.nav, nid, { id: nid, title, route, icon, section, order, extensionId: id });
+    },
+    registerCommand: (cmd) => {
+      const cid = cmd.id, title = cmd.title, kw = cmd.keywords, run = cmd.run;
+      needText("ctx.ui.registerCommand", "title", title); needKeywords("ctx.ui.registerCommand", kw);
+      return refuse("command", cid, !mine(cid) || framedKey(cid)) ?? put(reg.commands, cid, { id: cid, title, keywords: Array.isArray(kw) ? [...kw] : undefined, run, extensionId: id });
+    },
+    registerPanel: (def) => {
+      const pid = def.id, slot = def.slot, title = def.title, mountFn = def.mount;
+      needText("ctx.ui.registerPanel", "title", title);
+      return refuse("panel", pid, !mine(pid) || framedKey(pid)) ?? tooManyPanels(pid) ?? put(reg.panels, pid, { id: pid, slot, title, mount: mountFn, extensionId: id });
+    },
     openDialog(def) {
-      if (typeof def?.title !== "string" || !def.title || typeof def.mount !== "function") throw new Error("ctx.ui.openDialog: title and mount are required");
-      needText("ctx.ui.openDialog", "title", def.title);
+      const title = def?.title, mountFn = def?.mount, size = def?.size, onClose = def?.onClose;
+      if (typeof title !== "string" || !title || typeof mountFn !== "function") throw new Error("ctx.ui.openDialog: title and mount are required");
+      needText("ctx.ui.openDialog", "title", title);
       if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");
-      const h = d.openDialog(id, def);
+      const h = d.openDialog(id, { title, mount: mountFn, ...(size !== undefined ? { size } : {}), ...(onClose !== undefined ? { onClose } : {}) });
       const handle: DialogHandle = { close: () => h.close(), dispose: () => h.close() };
       track(handle);
       return handle;
     },
     navigate: (p, o) => d.navigate(p, o),
-    notify: (m) => { needText("ctx.ui.notify", "title", m?.title, 200); needText("ctx.ui.notify", "body", m.body, 1000, true); return d.notify(m); },
+    notify: (m) => {
+      const level = m.level, title = m.title, body = m.body;
+      needText("ctx.ui.notify", "title", title, 200); needText("ctx.ui.notify", "body", body, 1000, true);
+      return d.notify({ level, title, ...(body !== undefined ? { body } : {}) });
+    },
   };
 
   const f = d.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -648,9 +669,8 @@ export function createHostContext(d: HostDeps): HostContext {
     setContext,
     registerAction(def: FrontendActionDef | AgentActionDef) {
       // The older AgentActionDef shape maps onto the new one; it is never "safe" (always confirmed).
-      const fa: FrontendActionDef = "id" in def ? def : {
-        id: def.name, title: def.name, description: def.description, schema: def.inputSchema, run: (i, s) => def.handler(i, s),
-      };
+      const modern = "id" in def; // read once, like every field below (R195-02)
+      const fa: FrontendActionDef = modern ? { id: def.id, title: def.title, description: def.description, schema: def.schema, safe: def.safe, run: def.run } : (() => { const nm = def.name, desc = def.description, sch = def.inputSchema, handler = def.handler; return { id: nm, title: nm, description: desc, schema: sch, run: (i: unknown, s: AbortSignal) => handler(i, s) } as FrontendActionDef; })();
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(fa.id)) throw new Error(`agent.registerAction: invalid id ${JSON.stringify(fa.id)}`);
       needText("ctx.agent.registerAction", "title", fa.title, 1000, true); needText("ctx.agent.registerAction", "description", fa.description, 1000, true);
       const key = id + "." + fa.id;
@@ -658,13 +678,13 @@ export function createHostContext(d: HostDeps): HostContext {
       // and the agent:contribute permission, never by what the code claims at runtime (the rule registerTool has). A claim that the review does
       // not back is refused and recorded; an action that does not claim it is always confirmed.
       let safe = false;
-      if ("id" in def && def.safe === true) {
+      if (modern && fa.safe === true) {
         const deny = (why: string): never => { record("action", fa.id, "denied", why); throw new Error(`ctx.agent: ${id} action "${fa.id}" claims safe but ${why}`); };
         if (!d.grantedPermissions.includes("agent:contribute")) deny('the extension does not hold the "agent:contribute" permission');
         if (!d.declared?.safeActions?.includes(fa.id)) deny("contributes.agent.safeActions does not list it; add the id there (read only actions only)");
         safe = true;
       }
-      const dd = put(reg.actions, key, { ...fa, safe, extensionId: id, key });
+      const dd = put(reg.actions, key, { id: fa.id, title: fa.title, description: fa.description, schema: fa.schema, run: fa.run, safe, extensionId: id, key });
       record("action", fa.id, "registered", safe ? "safe" : "confirmed");
       return dd;
     },
@@ -698,51 +718,57 @@ export function createHostContext(d: HostDeps): HostContext {
     catch (e) { record(kind, name, "failed", String((e as Error)?.message ?? e)); throw e; }
   });
   agent.registerTool = <I, O>(def: AgentToolDef<I, O>) => {
-    const decl = gate("tool", def.name);
-    needText("ctx.agent.registerTool", "description", def.description, 1000);
+    const name = def.name, description = def.description, inputSchema = def.inputSchema, readOnly = def.readOnly, handler = def.handler; // read once (R195-02)
+    const decl = gate("tool", name);
+    needText("ctx.agent.registerTool", "description", description, 1000);
     // Whether a tool may run without the person's click comes from the manifest entry the admin reviewed, never from what the code claims at runtime.
     const safe = decl.readOnly === true;
-    if (def.readOnly === true && !safe) {
-      record("tool", def.name, "denied", "claims readOnly at runtime, the manifest says it is not");
-      throw new Error(`ctx.agent: ${id} tool "${def.name}" claims readOnly but its manifest entry does not; set readOnly in contributes.agent.tools`);
+    if (readOnly === true && !safe) {
+      record("tool", name, "denied", "claims readOnly at runtime, the manifest says it is not");
+      throw new Error(`ctx.agent: ${id} tool "${name}" claims readOnly but its manifest entry does not; set readOnly in contributes.agent.tools`);
     }
-    const key = id + "." + def.name;
-    const dd = put(reg.actions, key, { id: def.name, title: def.name, description: def.description, schema: def.inputSchema, safe,
-      run: tracked("tool", def.name, (i: I, s: AbortSignal) => def.handler(i, s)) as never, extensionId: id, key });
-    record("tool", def.name, "registered");
+    const key = id + "." + name;
+    const dd = put(reg.actions, key, { id: name, title: name, description, schema: inputSchema, safe,
+      run: tracked("tool", name, (i: I, s: AbortSignal) => handler(i, s)) as never, extensionId: id, key });
+    record("tool", name, "registered");
     return dd;
   };
   agent.registerContextProvider = (def) => {
-    gate("contextProvider", def.id);
-    const key = id + "." + def.id;
-    const reviewedSafe = d.declared?.contextProviders?.some((c) => c.id === def.id && c.sensitive === false) === true; // same rule as publishContext
-    const dd = put(reg.providers, key, { ...def, sensitive: !(def.sensitive === false && reviewedSafe), extensionId: id, key });
-    record("contextProvider", def.id, "registered");
+    const pid = def.id, description = def.description, provide = def.provide, sens = def.sensitive; // each field read once (R195-02)
+    gate("contextProvider", pid);
+    needText("ctx.agent.registerContextProvider", "description", description, 1000);
+    const key = id + "." + pid;
+    const reviewedSafe = d.declared?.contextProviders?.some((c) => c.id === pid && c.sensitive === false) === true; // same rule as publishContext
+    const dd = put(reg.providers, key, { id: pid, description, provide, sensitive: !(sens === false && reviewedSafe), extensionId: id, key });
+    record("contextProvider", pid, "registered");
     return dd;
   };
   agent.registerRenderer = <P,>(def: RendererDef<P>) => {
-    gate("renderer", def.id);
-    needText("ctx.agent.registerRenderer", "description", def.description, 1000);
-    const key = id + "." + def.id;
-    const dd = put(reg.components, key, { name: def.id, description: def.description, propsSchema: def.propsSchema, mount: def.mount as never, extensionId: id, key });
-    record("renderer", def.id, "registered");
+    const rid = def.id, description = def.description, propsSchema = def.propsSchema, mountFn = def.mount;
+    gate("renderer", rid);
+    needText("ctx.agent.registerRenderer", "description", description, 1000);
+    const key = id + "." + rid;
+    const dd = put(reg.components, key, { name: rid, description, propsSchema, mount: mountFn as never, extensionId: id, key });
+    record("renderer", rid, "registered");
     return dd;
   };
   agent.registerSlashCommand = (def) => {
-    gate("slashCommand", def.name);
-    needText("ctx.agent.registerSlashCommand", "description", def.description, 300);
-    const key = id + "." + def.name;
-    const dd = put(reg.slash, key, { ...def, run: tracked("slashCommand", def.name, def.run as never) as never, extensionId: id, key });
-    record("slashCommand", def.name, "registered");
+    const name = def.name, description = def.description, run = def.run;
+    gate("slashCommand", name);
+    needText("ctx.agent.registerSlashCommand", "description", description, 300);
+    const key = id + "." + name;
+    const dd = put(reg.slash, key, { name, description, run: tracked("slashCommand", name, run as never) as never, extensionId: id, key });
+    record("slashCommand", name, "registered");
     return dd;
   };
   agent.registerSidePanelView = (def) => {
-    gate("view", def.id);
-    needText("ctx.agent.registerSidePanelView", "title", def.title);
-    const vk = id + "." + def.id, over = tooManyPanels(vk);
+    const vid = def.id, title = def.title, mountFn = def.mount;
+    gate("view", vid);
+    needText("ctx.agent.registerSidePanelView", "title", title);
+    const vk = id + "." + vid, over = tooManyPanels(vk);
     if (over) return over;
-    const dd = put(reg.panels, vk, { id: def.id, slot: "sidebar", title: def.title, mount: def.mount, extensionId: id });
-    record("view", def.id, "registered");
+    const dd = put(reg.panels, vk, { id: vid, slot: "sidebar", title, mount: mountFn, extensionId: id });
+    record("view", vid, "registered");
     return dd;
   };
 

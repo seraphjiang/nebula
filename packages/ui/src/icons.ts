@@ -58,6 +58,11 @@ export const ICONS = {
 } as const;
 Object.freeze(ICONS); // shared by every extension (X23): not writable
 export type IconName = keyof typeof ICONS;
+/** R195-01: an icon name is data an extension supplies. `name in ICONS` and `ICONS[name]` also see the properties every object has ("constructor", "__proto__", ...), so the
+ * lookup is by own property only, and a name that is not an icon draws the default one. */
+export const hasIcon = (name: unknown): name is IconName => typeof name === "string" && Object.hasOwn(ICONS, name);
+/** The path data of an icon: the named one, or the grid for any name that is not one of the kit's. */
+export const iconPaths = (name: unknown): string[] => (hasIcon(name) ? ICONS[name] : ICONS.grid).split("|");
 
 const NS = "http://www.w3.org/2000/svg";
 /** Build an <svg> element for vanilla DOM code (the shell chrome). Decorative: aria-hidden. */
@@ -69,7 +74,7 @@ export function iconEl(name: IconName | string, size = 16): SVGSVGElement {
   svg.setAttribute("stroke-width", "1.75"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
   svg.setAttribute("class", "nb-icon");
-  for (const d of (ICONS[name as IconName] ?? ICONS.grid).split("|")) {
+  for (const d of iconPaths(name)) {
     const p = document.createElementNS(NS, "path");
     p.setAttribute("d", d);
     svg.append(p);
