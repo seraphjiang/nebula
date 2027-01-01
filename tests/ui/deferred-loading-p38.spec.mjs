@@ -10,7 +10,7 @@ import { openOn } from "../harness/agent.mjs";
 import { captureRoots } from "../e2e/lib.mjs";
 
 const base = (id, route, title) => ({ id, name: title, version: "0.0.1", description: "TEST FIXTURE ONLY. X25.p38-3.", engines: { nebula: "^0.1.0", sdk: "^0.1.0" }, web: { entry: "web/index.js" },
-  contributes: { nav: [{ id: "p", title, route }] }, activationEvents: ["onRoute:" + route] });
+  contributes: { nav: [{ id, title, route }] }, activationEvents: ["onRoute:" + route] });
 const page = (route, text, guard = "") => `export default { activate(ctx) { ${guard} ctx.ui.registerRoute({ path: "${route}", mount({ root }) { const h = document.createElement("h1"); h.textContent = "${text}"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return () => {}; } }); } };\n`;
 const fixtures = [
   ["acme.slowpage", base("acme.slowpage", "/slowpage", "Slow page"), `await new Promise((r) => setTimeout(r, 2500));\n` + page("/slowpage", "Slow page ready")],
