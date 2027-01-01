@@ -2349,3 +2349,33 @@ None found. p34-4 was reported fixed and is not.
 3. Trace-from-log on a source without spans says so plainly (p35-3).
 4. Verify `kv:read` consent wording with a fixture; walk the three unseen notice kinds.
 5. Zero serious axe, ratchet holds.
+
+## Pass 36 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 65baa474 (bundles rebuilt), real-auth mode, never port 8210; fixtures `settings-demo` and `objects-demo` granted. Walked Settings > Workspace > Export and import (empty export, file with one bad object, valid file, import, export again) at 1440 light and 390 dark; the extension settings form (edit, Save, notice) at 1440 light and 390 dark; the three framed pages (benign, commands, hostile) in dark with Compact density at 1440 and 390, and Comfortable light. Limits: a full metrics and axe sweep was not re-run this pass (the focus was the three new areas); the fixture pages draw their own content, so only the shell bar and theme tokens could be judged; typed objects have no UI (skipped).
+
+### Checked and fine
+
+- Export and import: choose kind and scope, empty export says "There was nothing to export, so the file is empty.", a bad object is named with a plain reason and Import stays disabled until the file is fine, a valid file reports "Imported: 2 objects added...", and export names the file (`saved-notes-mine.json`).
+- Framed pages in dark and compact: the "Third-party page" bar and the bar text follow the theme, no light flash, 390 wraps cleanly.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p36-1 | nit | The Export and import tab says the same thing twice in a row: "Save the objects of an extension to a file, or bring a file back in, in pages." then "Save the objects of an extension to a file, or bring a file back in. Nothing is changed until you choose Import." Keep the second sentence only. | `shots/p36-1-export-intro-repeated-390.jpg` |
+| X25.p36-2 | minor | Extension settings: the "Saved." notice is drawn above the fields, but Save changes is at the foot of a long form. After pressing Save the notice is scrolled out of view (about 170 px above the top of the screen); the only sign is the button turning disabled and the "1 unsaved" line going. Put the notice beside the button, or scroll it into view. | `shots/p36-2-saved-notice-offscreen.jpg`, `video/p36-extsettings-save.webm` |
+| X25.p36-3 | nit | "File to import" is the browser's own grey "Choose File / No file chosen" control, unlike every other control on the page. | `shots/p36-3-native-file-input.jpg` |
+| X25.p36-4 | nit | After a successful import the line "Check the file first. Checking changes nothing." stays beside the result "Imported: 2 objects added...", and the file stays loaded, so it reads as if nothing was done yet. Clear the hint and the file on success. | `shots/p36-4-stale-check-hint.jpg`, `video/p36-import-flow.webm` |
+
+### Regressions
+
+None found. Carried open from pass 35: p35-1 (read only panel Save/Discard), p35-2 (provisioned badge at 390), p35-3 (trace error wording) were not re-walked.
+
+### Raised bar for pass 37
+
+1. Saved notice visible next to the Save button (p36-2).
+2. Export and import intro said once (p36-1).
+3. Re-check p35-1, p35-2, p35-3; verify `kv:read` consent wording; full metrics and sweep.
