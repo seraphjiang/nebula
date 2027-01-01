@@ -54,7 +54,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     scrim.append(box);
     root.append(link, style, scrim);
     const timer = setTimeout(() => done(false), deps.timeoutMs ?? 60_000);
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && native.trusted(ev)) done(false); };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && native.trusted(ev)) { ev.preventDefault(); done(false); } }; // preventDefault: the dock (another document listener) sees defaultPrevented and keeps itself open
     let surface: Surface;
     const done = (ok: boolean) => { clearTimeout(timer); surface?.stop(); document.removeEventListener("keydown", onKey, true); host.remove(); resolve(ok); };
     document.addEventListener("keydown", onKey, true);

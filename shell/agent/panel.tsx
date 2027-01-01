@@ -59,12 +59,13 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
 }
 
 /** X25.p42-3: the visible way to the extension panels: a button in the dock header that lists them (a framed one already carries "(third-party)" in its title) and opens the same view the palette command opens. */
-function PanelsMenu(p: { panels: { id: string; title: string }[]; current: string | null; onOpen(id: string): void }) {
+function PanelsMenu(p: { panels: { key: string; title: string }[]; current: string | null; onOpen(id: string): void }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const off = (e: Event) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    // the dock is a closed root: e.target is its host, so test the composed path
+    const off = (e: Event) => { if (!(wrap.current && e.composedPath().includes(wrap.current))) setOpen(false); };
     document.addEventListener("pointerdown", off);
     return () => document.removeEventListener("pointerdown", off);
   }, [open]);
@@ -74,7 +75,7 @@ function PanelsMenu(p: { panels: { id: string; title: string }[]; current: strin
       <IconButton icon="panel" label="Panels" pressed={open} aria-haspopup="true" aria-expanded={open} aria-controls="nb-agent-panels-list" data-testid="agent-panels" onClick={() => setOpen(!open)} style="width:28px;height:28px" />
       {open && (
         <ul id="nb-agent-panels-list" class="nb-agent-panels-list" data-testid="agent-panels-list" aria-label="Extension panels">
-          {p.panels.map((v) => <li key={v.id}><button type="button" class="nb-agent-panels-item" data-testid="agent-panel-item" data-panel={v.id} aria-current={p.current === v.id ? "true" : undefined} onClick={() => { setOpen(false); p.onOpen(v.id); }}>{v.title}</button></li>)}
+          {p.panels.map((v) => <li key={v.key}><button type="button" class="nb-agent-panels-item" data-testid="agent-panel-item" data-panel={v.key} aria-current={p.current === v.key ? "true" : undefined} onClick={() => { setOpen(false); p.onOpen(v.key); }}>{v.title}</button></li>)}
         </ul>
       )}
     </div>
@@ -170,7 +171,7 @@ export function Dock(p: {
             <h2 class="nb-panel-title">Agent</h2>
             {streaming && <Button size="sm" variant="danger" data-testid="stop" onClick={() => void c.cancel()}><Icon name="stop" size={12} />Stop</Button>}
             <Button size="sm" variant="ghost" disabled={streaming} onClick={() => c.reset()}><Icon name="plus" size={13} />New chat</Button>
-            <PanelsMenu panels={[...p.registry.panels.values()].filter((v) => v.slot === "sidebar").map((v) => ({ id: v.id, title: v.title }))} current={ui.extPanel} onOpen={(id) => p.setUi({ open: true, extPanel: id })} />
+            <PanelsMenu panels={[...p.registry.panels.entries()].filter(([, v]) => v.slot === "sidebar").map(([key, v]) => ({ key, title: v.title }))} current={ui.extPanel} onOpen={(id) => p.setUi({ open: true, extPanel: id })} />
             <IconButton icon={ui.maximized ? "minimize" : "maximize"} label={ui.maximized ? "Restore agent size" : "Maximize agent"} pressed={ui.maximized} data-testid="agent-maximize" data-nebula-command={ui.maximized ? "agent.panel.restore" : "agent.panel.maximize"}
               onClick={() => p.setUi({ maximized: !ui.maximized })} style="width:28px;height:28px" />
             <IconButton icon="x" label="Close agent" onClick={() => p.setUi({ open: false })} style="width:28px;height:28px" />
@@ -184,7 +185,7 @@ export function Dock(p: {
               renderApproval={(it) => <ApprovalCard approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
                 decision={s.decisions[it.approvalId]} busy={!!s.answering[it.approvalId]} onDecide={(id, d, sc) => void c.decide(id, d, sc)} />} />
           </div>
-          {extDef && <ExtPanelHost def={extDef} onClose={() => p.setUi({ extPanel: null })} />}
+          {extDef && <ExtPanelHost key={ui.extPanel} def={extDef} onClose={() => p.setUi({ extPanel: null })} />}
         </aside>
       )}
       <CommandPalette open={ui.palette} onClose={() => p.setUi({ palette: false })} commands={p.commands()} recent={p.recent()} onRan={p.onRan} fallback={p.fallback} returnTo={() => document.querySelector<HTMLElement>('[data-testid="palette-open"]')} placeholder="Search pages, run a command, or ask the agent..." />
