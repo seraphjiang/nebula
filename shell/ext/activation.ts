@@ -8,6 +8,9 @@
 export type Trigger = { kind: "route"; prefix: string } | { kind: "command"; id: string } | { kind: "datasource"; type: string };
 export interface Plan { eager: boolean; triggers: Trigger[] }
 
+import { canonRoute, inNamespace, routeUnder } from "../../packages/sdk/src/surface";
+export { canonRoute, inNamespace, routeClean, routeUnder } from "../../packages/sdk/src/surface";
+
 export const MAX_EVENTS = 16;
 const ROUTE = /^\/[A-Za-z0-9._~:{}-]+(\/[A-Za-z0-9._~:{}-]+)*$/, CMD = /^[a-z0-9][a-z0-9_.-]{0,63}$/, DS = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
@@ -44,5 +47,19 @@ export function routeMatches(prefix: string, path: string): boolean {
  * Anything else is left to the extension's own registration when it loads, so a manifest string cannot take another extension's command.
  */
 export function mayStub(extId: string, firstParty: boolean, cmdId: string, declared: readonly string[]): boolean {
-  return declared.includes(cmdId) && (firstParty || cmdId.startsWith(extId));
+  return declared.includes(cmdId) && (firstParty || inNamespace(extId, cmdId));
+}
+
+/** R185-02c: a third-party `onRoute:` event must be at or below a page the extension declares in contributes.nav (canonical forms, as the server checks at install);
+ * one that is not is dropped, and an extension left with no trigger loads at boot. An extension installed before the rule keeps loading, just not on that event. */
+export function tieRoutes(plan: Plan, navRoutes: readonly string[], firstParty: boolean): { triggers: Trigger[]; eager: boolean; dropped: string[] } {
+  if (plan.eager || firstParty) return { triggers: plan.triggers, eager: plan.eager, dropped: [] };
+  const own = navRoutes.map(canonRoute), dropped: string[] = [], triggers = plan.triggers.filter((t) => {
+    if (t.kind !== "route") return true;
+    const c = canonRoute(t.prefix);
+    if (own.some((r) => routeUnder(c, r))) return true;
+    dropped.push(t.prefix);
+    return false;
+  });
+  return { triggers, eager: triggers.length === 0, dropped };
 }

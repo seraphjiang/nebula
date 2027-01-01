@@ -16,6 +16,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import type { Trigger } from "./ext/activation";
 import { failedBlock, loadingBlock } from "./deferred-view";
+import { autoClashes, autoId, slug } from "./ext/autoid";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
 import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, firstRunText, ownerText, clip } from "./ext/frameroute";
@@ -747,7 +748,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions, // journey:emit arrives here already (the server treats it as implicit, X33.2)
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, askAgent: (from, prompt) => askHandler?.(from, prompt), declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
-      declaredViz: declaredViz(e.manifest),
+      declaredViz: declaredViz(e.manifest), firstParty: e.firstParty === true, declaredCommands: declaredCommandIds(e),
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);
@@ -785,6 +786,7 @@ const declaresViz = (e: BootExt) => (e.manifest?.contributes?.visualizations ?? 
 const vizOnly = (e: BootExt) => declaresViz(e) && e.vizOnly === true;
 let vizLoader: import("./viz/loader").VizLoader | undefined;
 let vizBind: ((facade: never, host: never) => void) | undefined;
+const declaredCommandIds = (e: BootExt): string[] => ((e.manifest?.contributes as { commands?: { id?: unknown }[] } | undefined)?.commands ?? []).map((c) => c?.id).filter((x): x is string => typeof x === "string");
 const declaredViz = (m: BootExt["manifest"]): string[] => (m?.contributes?.visualizations ?? []).map((v) => v.id).filter((x) => typeof x === "string");
 const activating = new Map<string, Promise<void>>();
 const activateOnDemand = (id: string): Promise<void> => {
@@ -890,6 +892,12 @@ const loadExtensions = async () => {
   if (boot.extensions.some((e) => e.manifest?.activationEvents !== undefined)) activation = await import("./ext/activation"); // a deployment where nobody lists activation events pays nothing
   await Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => {
     const plan = activation?.planOf(e.manifest?.activationEvents, (e.manifest?.provides?.points ?? []).length > 0);
+    if (plan && !plan.eager) { // R185-02c: an `onRoute:` the extension's own pages do not cover is dropped (and the extension then loads at boot if nothing else is left)
+      const navRoutes = (e.manifest?.contributes?.nav ?? []).map((n) => n.route).filter((r): r is string => typeof r === "string");
+      const tied = activation!.tieRoutes(plan, navRoutes, e.firstParty === true);
+      if (tied.dropped.length) console.warn(`[nebula] ${e.id}: ignoring activation ${tied.dropped.map((r) => "onRoute:" + r).join(", ")}: the extension declares no page there.`);
+      plan.triggers = tied.triggers; plan.eager = tied.eager;
+    }
     if (plan && !plan.eager && boot.importMap.imports["@ext/" + e.id]) { deferExtension(e, plan.triggers); return Promise.resolve(); }
     return loadExtension(e).catch(() => undefined);
   })]);
@@ -941,14 +949,20 @@ registerShellCommands({
 });
 // Extension commands and agent actions become ext.<extension>.<name> commands; they run exactly what the palette or the agent would run.
 const extOff = new Map<string, { dispose(): void }>();
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
+function autoClashSet(): Set<string> {
+  const pairs: [string, string][] = [];
+  for (const c of registry.commands.values()) if (!(framedExt.has(c.extensionId) && c.id.startsWith(c.extensionId + "/"))) pairs.push([c.extensionId, c.id]);
+  for (const a of registry.actions.values()) pairs.push([a.extensionId, a.id]);
+  return autoClashes(pairs);
+}
 function syncExtCommands() {
   const want = new Map<string, Parameters<typeof commands.register>[0]>();
+  const clash = autoClashSet();
   for (const c of registry.commands.values()) {
     // R173-01: a framed command is keyed "<extension>/<command>" and its automation id puts "/" between them; "/" is in neither id's charset, so
     // ext.acme.reports/export.csv and ext.acme.reports.export/csv can never be the same command, and it can never equal a first-party id.
     const fr = framedExt.has(c.extensionId) && c.id.startsWith(c.extensionId + "/");
-    const id = fr ? framedAutomationId(c.extensionId, c.id.slice(c.extensionId.length + 1)) : `ext.${slug(c.extensionId)}.${slug(c.id)}`;
+    const id = fr ? framedAutomationId(c.extensionId, c.id.slice(c.extensionId.length + 1)) : autoId(c.extensionId, c.id, clash);
     const k = fr ? c.id : c.extensionId + "/" + c.id, w = manifestCmdWhen.get(k), has = manifestCmdWhen.has(k);
     const live = framedLiveCheck.get(k);
     want.set(id, { id, title: c.title, source: c.extensionId, description: fr ? framedOwnerText(c.extensionId, c.title) : c.title, input: { type: "object", additionalProperties: false, properties: {} }, ...(fr ? { destructive: true } : {}), run: async (_i, cx) => { const rc = (c as { runConfirmed?: () => Promise<void> }).runConfirmed; await (cx?.source === "automation" && rc ? rc() : c.run()); return null; }, // R175-03: only a run the person already confirmed in the automation dialog skips the first-run question
@@ -956,7 +970,7 @@ function syncExtCommands() {
       ...(has || live ? { available: () => (live && !live() ? "open its page first" : whenHolds(w) ? true : "its condition does not hold here") } : {}) }); // G6.2: hidden and refused while the condition is false
   }
   for (const a of registry.actions.values()) {
-    const id = `ext.${slug(a.extensionId)}.${slug(a.id)}`;
+    const id = autoId(a.extensionId, a.id, clash);
     want.set(id, { id, source: a.extensionId, description: a.description ?? a.title ?? a.id, input: (a.schema ?? { type: "object" }) as Record<string, unknown>, destructive: a.safe !== true,
       run: (i) => a.run(i, new AbortController().signal) });
   }
@@ -1024,4 +1038,4 @@ bus.on("core.agent.state", (v) => {
 agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
 palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
-import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ registerAsk: (f: typeof askHandler) => { askHandler = f; }, confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, extCommandShown: (x: string, id: string) => { const fr = framedExt.has(x) && id.startsWith(x + "/"); const aid = fr ? framedAutomationId(x, id.slice(x.length + 1)) : `ext.${slug(x)}.${slug(id)}`; return commands.all().find((c) => c.id === aid)?.whenHolds !== false; }, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ registerAsk: (f: typeof askHandler) => { askHandler = f; }, confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, extCommandShown: (x: string, id: string) => { const fr = framedExt.has(x) && id.startsWith(x + "/"); const aid = fr ? framedAutomationId(x, id.slice(x.length + 1)) : autoId(x, id, autoClashSet()); return commands.all().find((c) => c.id === aid)?.whenHolds !== false; }, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));

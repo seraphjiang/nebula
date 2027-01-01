@@ -27,7 +27,6 @@ func TestActivationEvents(t *testing.T) {
 		"dot":          `["onRoute:/a/./b"]`,
 		"command case": `["onCommand:Bad Id"]`,
 		"undeclared":   `["onCommand:a.b.nothing"]`,
-		"not its own":  `["onCommand:x.other"]`,
 		"repeat":       `["onRoute:/a","onRoute:/a"]`,
 		"number":       `[1]`,
 		"too long":     `["onRoute:/` + string(make([]byte, 0)) + `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]`,
@@ -46,16 +45,20 @@ func TestActivationEvents(t *testing.T) {
 	}
 }
 
-// R184-01: a first-party (reserved) id may name a command outside its own id, a third party may not; neither may name one it does not declare.
+// R185-02: a manifest is read leniently (an extension installed before the namespace rule keeps loading); Parse still requires an onCommand id to be declared,
+// and the namespace is the install check's job (CheckSurfaceRules, surface_test.go).
 func TestActivationCommandNamespace(t *testing.T) {
 	raw := func(id string) []byte {
 		return []byte(`{"id":"` + id + `","version":"1.0.0","engines":{"nebula":"^0.1.0"},"contributes":{"commands":[{"id":"dash.new","title":"New"}]},"activationEvents":["onCommand:dash.new"]}`)
 	}
-	if _, err := Parse(raw("nebula.dash")); err != nil {
-		t.Errorf("a first-party id: %v", err)
-	}
-	if _, err := Parse(raw("acme.dash")); err == nil {
-		t.Error("a third party named a command outside its own id")
+	for _, id := range []string{"nebula.dash", "acme.dash"} {
+		m, err := Parse(raw(id))
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if (m.CheckSurfaceRules() == nil) != IsReservedID(id) {
+			t.Errorf("%s: the install rule must refuse a third party's foreign id and let first party through", id)
+		}
 	}
 }
 

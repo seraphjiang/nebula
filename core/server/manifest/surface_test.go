@@ -1,0 +1,119 @@
+package manifest
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+type surfaceTable struct {
+	Canon     [][2]string `json:"canon"`
+	Namespace [][3]any    `json:"namespace"`
+	Clean     [][2]any    `json:"clean"`
+	Under     [][3]any    `json:"under"`
+}
+
+func loadSurfaceTable(t *testing.T) surfaceTable {
+	t.Helper()
+	b, err := os.ReadFile("testdata/surface-canon.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tb surfaceTable
+	if err := json.Unmarshal(b, &tb); err != nil {
+		t.Fatal(err)
+	}
+	return tb
+}
+
+// R185-01/02: the shared table (the TypeScript twin reads the same file).
+func TestSurfaceTable(t *testing.T) {
+	tb := loadSurfaceTable(t)
+	for _, c := range tb.Canon {
+		if got := CanonRoute(c[0]); got != c[1] {
+			t.Errorf("CanonRoute(%q) = %q, want %q", c[0], got, c[1])
+		}
+	}
+	for _, c := range tb.Namespace {
+		if got := InNamespace(c[0].(string), c[1].(string)); got != c[2].(bool) {
+			t.Errorf("InNamespace(%v, %v) = %v", c[0], c[1], got)
+		}
+	}
+	for _, c := range tb.Clean {
+		if got := RouteClean(c[0].(string)); got != c[1].(bool) {
+			t.Errorf("RouteClean(%q) = %v", c[0], got)
+		}
+	}
+	for _, c := range tb.Under {
+		if got := RouteUnder(CanonRoute(c[0].(string)), CanonRoute(c[1].(string))); got != c[2].(bool) {
+			t.Errorf("RouteUnder(%v, %v) = %v", c[0], c[1], got)
+		}
+	}
+}
+
+func surfaceManifest(t *testing.T, id, body string) *Manifest {
+	t.Helper()
+	raw := `{"id":"` + id + `","name":"N","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"}` + body + `}`
+	m, err := Parse([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestSurfacesAreCanonical(t *testing.T) {
+	m := surfaceManifest(t, "acme.reports", `,"contributes":{"nav":[{"id":"n","title":"N","route":"//Reports/:Id/"}]}`)
+	if _, r := m.Surfaces(); len(r) != 1 || r[0] != "/reports/:" {
+		t.Fatalf("%v", r)
+	}
+}
+
+func TestCheckSurfaceRules(t *testing.T) {
+	nav := func(r string) string { return `{"id":"n","title":"N","route":"` + r + `"}` }
+	cases := []struct {
+		name, id, body string
+		ok             bool
+	}{
+		{"own namespace", "acme.rep", `,"contributes":{"commands":[{"id":"acme.rep.go","title":"Go"}],"nav":[` + nav("/rep") + `]}`, true},
+		{"id itself", "acme.rep", `,"contributes":{"commands":[{"id":"acme.rep","title":"Go"}]}`, true},
+		{"string prefix only", "acme.rep", `,"contributes":{"commands":[{"id":"acme.reports.export","title":"Go"}]}`, false},
+		{"another namespace", "acme.pa", `,"contributes":{"commands":[{"id":"acme.reports.other","title":"Go"}]}`, false},
+		{"first party exempt", "nebula.dashboards", `,"contributes":{"commands":[{"id":"nebula.dashboards.new","title":"Go"},{"id":"other.x","title":"Go"}]}`, true},
+		{"dot segment", "acme.rep", `,"contributes":{"nav":[` + nav("/x/../reports/:id") + `]}`, false},
+		{"query", "acme.rep", `,"contributes":{"nav":[` + nav("/x?a=1") + `]}`, false},
+		{"space", "acme.rep", `,"contributes":{"nav":[` + nav("/x y") + `]}`, false},
+		{"onRoute on own page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `]},"activationEvents":["onRoute:/rep/x"]`, true},
+		{"onRoute on someone else's page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `]},"activationEvents":["onRoute:/dashboards"]`, false},
+		{"onRoute above own page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep/x") + `]},"activationEvents":["onRoute:/rep"]`, false},
+		{"onRoute with other param name", "acme.rep", `,"contributes":{"nav":[` + nav("/rep/:id") + `]},"activationEvents":["onRoute:/rep/:a/x"]`, true},
+	}
+	for _, c := range cases {
+		m := surfaceManifest(t, c.id, c.body)
+		if err := m.CheckSurfaceRules(); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// Every bundled extension (and every fixture manifest under extensions/) passes the install rules, or the rule is wrong.
+func TestBundledExtensionsPassTheSurfaceRules(t *testing.T) {
+	files, _ := filepath.Glob("../../../extensions/*/nebula.json")
+	if len(files) < 10 {
+		t.Fatalf("found only %d bundled manifests", len(files))
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := Parse(b)
+		if err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		if err := m.CheckSurfaceRules(); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+}
