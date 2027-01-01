@@ -15,8 +15,8 @@ func TestASecondExtensionCannotDeclareTheSameCommandOrPage(t *testing.T) {
 		return `{"id":"` + id + `","name":"N","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"commands":[{"id":"` + cmd + `","title":"T"}],"nav":[{"id":"n","title":"N","route":"` + route + `"}]}}`
 	}
 	write(t, dir, "b", mk("t.b", "t.b.go", "/b"))
-	write(t, dir, "a-cmd", mk("nebula.a1", "t.b.go", "/a1"))   // claims b's command id
-	write(t, dir, "a-route", mk("t.a2", "t.a2.go", "/B/")) // claims b's page
+	write(t, dir, "a-cmd", mk("nebula.a1", "t.b.go", "/a1")) // claims b's command id
+	write(t, dir, "a-route", mk("t.a2", "t.a2.go", "/B/"))   // claims b's page
 	write(t, dir, "a-ok", mk("t.a3", "t.a3.go", "/a3"))
 	cat, errs := manifest.Scan(dir)
 	if len(errs) > 0 {
