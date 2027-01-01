@@ -854,8 +854,12 @@ async function loadFramePages() {
       } as never);
       framedLiveCheck.set(framedCommandKey(e.id, c.id), () => m.framedLive(e.id));
     }
-    if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry, commands: cmds.map((c) => c.id) }, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
+    const panels = m.framePanels((e.manifest?.contributes as { panels?: unknown[] } | undefined)?.panels);
+    const fext = { id: e.id, version: e.version, name: e.name ?? e.id, entry: entry ?? "", commands: cmds.map((c) => c.id), panels: panels.map((p) => p.id) };
+    if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, fext, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
+    if (entry) m.registerFramedPanels(registry, deps, fext, routes, panels, (t) => shownTitle({ title: t, ext: e.id })); // G3.1 slice 3: listed from the manifest, drawn in the frame when the agent dock opens it
   }
+  registry.onChange();
 }
 /** G5.1: a deferred extension with `onCommand:` events is listed from its manifest (contributes.commands gives the title); choosing it loads the code, which registers the real command over this one. */
 function deferExtension(e: BootExt, triggers: Trigger[]) {

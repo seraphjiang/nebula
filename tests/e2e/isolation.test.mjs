@@ -63,6 +63,7 @@ before(async () => {
   cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
   cpSync(join(root, "tests/e2e/fixtures/evil-ext"), join(extDir, "evil-ext"), { recursive: true });
   cpSync(join(root, "extensions/feedback"), join(extDir, "feedback"), { recursive: true });
+  cpSync(join(root, "tests/e2e/fixtures/panel-sbx-hostile"), join(extDir, "panel-sbx-hostile"), { recursive: true }); // G3.1 slice 3: a hostile framed panel
   const port = await freePort();
   // The static scan (X29.3) refuses this deliberately hostile fixture at install in its default mode, which is the point of
   // the scan (core/secscan TestScannerCatchesTheHostileFixture). The isolation assertions need it installed, so this server
@@ -76,7 +77,7 @@ before(async () => {
     await sleep(100);
   }
   const call = (m, path, b) => fetch(url + path, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });
-  for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", ["page:capture", "page:context"]], ["nebula.feedback", ["page:capture", "page:context", "agent:contribute"]]]) {
+  for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", ["page:capture", "page:context"]], ["nebula.feedback", ["page:capture", "page:context", "agent:contribute"]], ["acme.panel-sbx-hostile", ["kv"]]]) {
     let r = await call("POST", "/v1/extensions", { id, allowUnsigned: true });
     assert.equal(r.status, 201, await r.text());
     r = await call("PATCH", "/v1/extensions/" + id, { policy: "default-on", grantPermissions: grant });
@@ -692,6 +693,68 @@ test("a dialog that re-opens itself from a timer backs off and then stops; openi
       await page.waitForSelector("[data-nebula-dialog]", { state: "detached" });
       await sleep(1050); // at most one dialog a second
     }
+  } finally { await page.close(); }
+});
+
+// G3.1 slice 3: a third-party panel of the agent side panel runs in the sandbox frame, with the same proxy, grants and kill rules as a framed page.
+test("a hostile framed panel cannot read the shell DOM, cookies or storage, cannot navigate the top window, cannot call operations outside its grants and cannot register outside its own surface", { skip }, async () => {
+  const { page } = await open("/");
+  const canary = [];
+  await page.route(/^https?:\/\/[^/]*example\.invalid\//, (r) => { canary.push(r.request().url()); return r.abort(); });
+  const popups = [];
+  page.context().on("page", (p) => popups.push(p.url()));
+  try {
+    const before = page.url();
+    // the panel is listed from the manifest before any of its code ran, under the shell's own key and with the third-party marker
+    const listed = await page.evaluate(() => window.nebula.page.describe());
+    assert.ok(!JSON.stringify(listed.navigation ?? []).includes("panel-sbx-hostile"), "a panel-only framed extension adds no page");
+    await page.click('[data-testid="palette-open"]');
+    await page.fill('[data-testid="palette-input"]', "Hostile panel");
+    const item = page.locator('[data-cmd="view:acme.panel-sbx-hostile/probe"]');
+    await item.waitFor({ timeout: 10000 });
+    assert.equal((await item.textContent()).includes("Hostile panel (third-party)"), true, "listed with the marker");
+    await item.click();
+    const frameOf = () => page.frames().find((f) => /\/_sbx\/frame\/[0-9a-f]+\/frame\.html$/.test(f.url()));
+    for (let i = 0; !frameOf(); i++) { if (i > 200) throw new Error("no sandbox frame for the panel"); await sleep(100); }
+    const fr = frameOf();
+    let r;
+    for (let i = 0; ; i++) {
+      const t = await fr.evaluate(() => { const e = document.querySelector("[data-testid=panel-report][data-done]"); return e ? e.textContent : null; }).catch(() => null);
+      if (t) { r = JSON.parse(t); break; }
+      if (i > 300) throw new Error("the hostile panel did not report");
+      await sleep(100);
+    }
+    const threw = (k) => assert.match(r[k] ?? "", /^threw:/, `${k} must fail: ${r[k]}`);
+    // surfaces: nothing outside what its manifest declared, nothing after it started, no proxy it does not have
+    for (const k of ["regRouteSettings", "regRouteOwnPrefix", "regPanelReserved", "regPanelOther", "regPanelUndeclared", "regCommand", "regPanelLate", "hasNavigate", "hasOpenDialog", "hasPoints", "ctxFrozen"]) threw(k);
+    // what it is told: no address of the page beside it
+    assert.deepEqual(JSON.parse(r.route), { path: "", query: "" });
+    // the browser: no cookie, no storage, no network, no parent or top window
+    for (const k of ["cookie", "localStorage", "sessionStorage", "beacon", "evalCall", "dynamicImport", "parentDocument", "parentLocation", "topDocument", "hostDom", "popup"]) threw(k);
+    for (const k of ["indexedDB", "fetchType", "xhrType", "websocketType", "workerType"]) assert.equal(r[k], "undefined", k);
+    assert.equal(r.referrer, "empty");
+    assert.equal(r.frameElement, "null");
+    // the proxy: operations outside its grants are refused by the shell; its own storage works with the extension token
+    for (const k of ["apiNotGranted", "apiBootNotGranted", "apiOverrideExtId"]) assert.match(r[k], /^threw:Error/, k + ": " + r[k]);
+    assert.equal(r.apiOwnWrite, "status:200");
+    assert.equal(r.storageOwn, JSON.stringify({ ok: 1 }));
+    // the shell draws the third-party line, the dock header carries the marker, and nothing moved the top window
+    const dock = await page.evaluate(() => document.getElementById("nb-agent")?.shadowRoot?.querySelector(".nb-agent-ext")?.getAttribute("aria-label") ?? "");
+    assert.equal(dock, "Hostile panel (third-party)");
+    const bar = await page.evaluate(() => { const h = document.getElementById("nb-agent")?.shadowRoot?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[data-testid=panel-frame-bar]")?.textContent ?? ""; });
+    assert.match(bar, /^Third-party panel from Sandboxed hostile panel \(test fixture\) \(acme\.panel-sbx-hostile\), sandboxed$/);
+    await sleep(800);
+    assert.equal(page.url(), before, "the top window did not move");
+    assert.deepEqual(canary, [], "nothing reached the network");
+    assert.deepEqual(popups, [], "no window opened");
+    // the stored value is the extension's own, reached by the server with its token
+    const own = await fetch(srv.url + "/v1/ext-storage/acme.panel-sbx-hostile/user/panel", { headers: { Authorization: "Bearer dev-admin" } });
+    assert.equal(own.status, 200);
+    // the schema-breaking call ends the frame: the panel shows the shell's notice and the frame is gone; the shell page still works
+    for (let i = 0; frameOf(); i++) { if (i > 100) throw new Error("the frame was not stopped"); await sleep(100); }
+    const note = await page.evaluate(() => { const h = document.getElementById("nb-agent")?.shadowRoot?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[role=alert]")?.textContent ?? ""; });
+    assert.match(note, /did something Nebula does not allow/);
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-ready")), true);
   } finally { await page.close(); }
 });
 

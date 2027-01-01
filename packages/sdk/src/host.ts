@@ -376,6 +376,9 @@ export function createHostContext(d: HostDeps): HostContext {
   // Anything else is not registered, with a warning; first-party extensions are exempt.
   // An extension the server did not mark reserved never registers an id in a namespace the platform keeps (R188-01), declared or not.
   const mine = (key: string) => d.firstParty === true || (!d.reserved && reservedNamespace(key) ? false : (d.declaredIds ?? []).includes(key) || owns(key));
+  // G3.1 slice 3: "<extension>/<id>" is the key space of framed commands and panels (the shell registers them from the manifest); a third party in this realm never
+  // takes one, even one its manifest declares as a nav id, so it cannot pre-empt a framed extension's command or panel by registering first.
+  const framedKey = (key: string) => d.firstParty !== true && typeof key === "string" && key.includes("/");
   const refuse = (what: string, key: string, bad: boolean): Disposable | undefined => bad ? (console.warn(`[nebula] ${id} did not register the ${what} "${key}": another extension owns it.`), track({ dispose() { /* nothing registered */ } })) : undefined;
   const ui: UiApi = {
     registerRoute: (def) => {
@@ -386,8 +389,8 @@ export function createHostContext(d: HostDeps): HostContext {
       return refuse("page", path, bad) ?? put(reg.routes, path, { ...def, path, extensionId: id });
     },
     registerNav: (item) => refuse("navigation entry", item.id, !mine(item.id)) ?? put(reg.nav, item.id, { ...item, extensionId: id }),
-    registerCommand: (cmd) => refuse("command", cmd.id, !mine(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
-    registerPanel: (def) => refuse("panel", def.id, !mine(def.id)) ?? put(reg.panels, def.id, { ...def, extensionId: id }),
+    registerCommand: (cmd) => refuse("command", cmd.id, !mine(cmd.id) || framedKey(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
+    registerPanel: (def) => refuse("panel", def.id, !mine(def.id) || framedKey(def.id)) ?? put(reg.panels, def.id, { ...def, extensionId: id }),
     openDialog(def) {
       if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");
       if (typeof def?.title !== "string" || !def.title || typeof def.mount !== "function") throw new Error("ctx.ui.openDialog: title and mount are required");

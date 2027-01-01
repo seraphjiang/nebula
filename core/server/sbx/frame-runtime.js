@@ -55,7 +55,7 @@
   } catch (e) { /* no observer: the heartbeat check still stops the frame */ }
 
   // ---- helpers ----
-  var port = null, seq = 0, mounted = null, loaded = false, types = {}, declared = [], cmdDeclared = [], cmds = {}, activating = false, instance = null, root = null, hostEl = null;
+  var port = null, seq = 0, mounted = null, loaded = false, types = {}, declared = [], cmdDeclared = [], panelDeclared = [], cmds = {}, activating = false, instance = null, root = null, hostEl = null;
   var storagePending = {}, storageSeq = 0, apiPending = {}, apiSeq = 0, apiOpen = 0, pageMode = false, pageAbort = null;
 
   function send(t, body, transfer) {
@@ -118,6 +118,7 @@
     loaded = true;
     declared = m.ids.filter(function (x) { return typeof x === "string" && x.length <= 100; });
     cmdDeclared = isArray(m.commands) ? m.commands.filter(function (x) { return typeof x === "string" && x.length <= 100; }).slice(0, 16) : [];
+    panelDeclared = isArray(m.panels) ? m.panels.filter(function (x) { return typeof x === "string" && x.length <= 64; }).slice(0, 8) : [];
     pageMode = m.kind === "page"; // G3.1: the pack is an extension's pages (ui.registerRoute, api.call), not visualization types
     var url = createObjectURL(new Blob_([m.bytes], { type: "text/javascript" }));
     var storageApi = freeze({
@@ -137,6 +138,13 @@
         registerCommand: function (def) {
           if (!activating || !def || typeof def.id !== "string" || cmdDeclared.indexOf(def.id) < 0 || Object.prototype.hasOwnProperty.call(cmds, def.id) || typeof def.run !== "function") throw new Error("This extension may not register the command " + String(def && def.id).slice(0, 100));
           cmds[def.id] = def.run;
+        },
+        // G3.1 slice 3: a panel the manifest declared (the shell lists it and owns its title and slot), only while the page starts, one mount function.
+        // It is keyed "panel:<id>" so it can never be a route; the shell mounts the one it opened and nothing else.
+        registerPanel: function (def) {
+          if (!activating || !def || typeof def.id !== "string" || panelDeclared.indexOf(def.id) < 0 || types["panel:" + def.id] || typeof def.mount !== "function") throw new Error("This extension may not register the panel " + String(def && def.id).slice(0, 100));
+          types["panel:" + def.id] = { mount: function (r, p) { return mountPanel(def, r, p); } };
+          return freeze({ dispose: function () {} });
         },
       }),
       api: freeze({ call: apiCall }),
@@ -210,6 +218,16 @@
     return {
       update: function () {}, resize: function () {}, focus: function () {},
       destroy: function () { try { ac.abort(); } catch (e) { /* ignore */ } done.then(function (d) { if (d && typeof d.dispose === "function") d.dispose(); else if (typeof d === "function") d(); }).catch(function () { /* the page is going away */ }); },
+    };
+  }
+  // A panel: a closed root, the theme mode and an abort signal. No route: a panel sits beside whatever page is open, and that page's address (which can
+  // hold query text) is not the extension's to read.
+  function mountPanel(def, r, p) {
+    var ac = new AbortController(); pageAbort = ac;
+    var done = Promise.resolve(def.mount({ root: r, route: { path: "", params: {}, query: new URLSearchParams("") }, theme: p.theme || {}, signal: ac.signal }));
+    return {
+      update: function () {}, resize: function () {}, focus: function () {},
+      destroy: function () { try { ac.abort(); } catch (e) { /* ignore */ } done.then(function (d) { if (d && typeof d.dispose === "function") d.dispose(); else if (typeof d === "function") d(); }).catch(function () { /* the panel is going away */ }); },
     };
   }
   // A command the shell asked for: it names a declared id and nothing more (no arguments). The answer is a yes or no and a short reason.

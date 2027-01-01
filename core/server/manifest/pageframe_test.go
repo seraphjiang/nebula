@@ -28,6 +28,9 @@ func TestPageFrameVerdict(t *testing.T) {
 		"no entry":                {mkPage(`{"isolation":"iframe"}`, navOnly, ""), false},
 		"nav and a command":       {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"C"}]}`, ""), true},
 		"commands without a nav":  {mkPage(webFrame, `{"commands":[{"id":"c","title":"C"}]}`, ""), false},
+		"a panel only":            {mkPage(webFrame, `{"panels":[{"id":"side","title":"Side","slot":"sidebar"}]}`, ""), true},
+		"nav and a panel":         {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"panels":[{"id":"side","title":"Side","slot":"sidebar"}]}`, ""), true},
+		"a panel and a topbar":    {mkPage(webFrame, `{"panels":[{"id":"side","title":"Side","slot":"sidebar"}],"topbar":[]}`, ""), false},
 		"nav and a topbar item":   {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"topbar":[]}`, ""), false},
 		"nav and visualizations":  {mkPage(webFrame, `{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"visualizations":[]}`, ""), false},
 		"no nav at all":           {mkPage(webFrame, `{}`, ""), false},
@@ -194,5 +197,58 @@ func TestFramedPageCommands(t *testing.T) {
 		if err := ok(c); err == nil {
 			t.Errorf("%s: must be refused", name)
 		}
+	}
+}
+
+// G3.1 slice 3: the panels of a framed extension are data the shell reads before any code runs: an id, a title, the one hosted slot.
+func TestFramedPanels(t *testing.T) {
+	ok := func(contrib string) error {
+		_, err := Parse(mkPage(webFrame, contrib, ""))
+		return err
+	}
+	if err := ok(`{"panels":[{"id":"side","title":"Side notes","slot":"sidebar"}]}`); err != nil {
+		t.Fatalf("a panel-only framed extension: %v", err)
+	}
+	if err := ok(`{"nav":[{"id":"p","title":"P","route":"/pages/acme.page"}],"commands":[{"id":"c","title":"Sync"}],"panels":[{"id":"side","title":"Side","slot":"sidebar"},{"id":"two","title":"Two","slot":"sidebar"}]}`); err != nil {
+		t.Fatalf("pages, a command and two panels: %v", err)
+	}
+	for name, c := range map[string]string{
+		"extra key":           `[{"id":"a","title":"A","slot":"sidebar","mount":"x"}]`,
+		"no slot":             `[{"id":"a","title":"A"}]`,
+		"unhosted slot":       `[{"id":"a","title":"A","slot":"dashboard-panel"}]`,
+		"bottom slot":         `[{"id":"a","title":"A","slot":"bottom"}]`,
+		"duplicate id":        `[{"id":"a","title":"A","slot":"sidebar"},{"id":"a","title":"B","slot":"sidebar"}]`,
+		"bad id":              `[{"id":"A b","title":"A","slot":"sidebar"}]`,
+		"slash in id":         `[{"id":"a/b","title":"A","slot":"sidebar"}]`,
+		"reserved nebula.":    `[{"id":"nebula.agent","title":"A","slot":"sidebar"}]`,
+		"reserved core":       `[{"id":"core","title":"A","slot":"sidebar"}]`,
+		"reserved core.":      `[{"id":"core.x","title":"A","slot":"sidebar"}]`,
+		"empty title":         `[{"id":"a","title":"","slot":"sidebar"}]`,
+		"first-party title":   `[{"id":"a","title":"Agent","slot":"sidebar"}]`,
+		"confusable title":    `[{"id":"a","title":"Ѕettings","slot":"sidebar"}]`,
+		"authority":           `[{"id":"a","title":"Nebula official","slot":"sidebar"}]`,
+		"title not text":      `[{"id":"a","title":7,"slot":"sidebar"}]`,
+		"not a list":          `{"id":"a","title":"A","slot":"sidebar"}`,
+		"too many":            `[{"id":"a1","title":"A1","slot":"sidebar"},{"id":"a2","title":"A2","slot":"sidebar"},{"id":"a3","title":"A3","slot":"sidebar"},{"id":"a4","title":"A4","slot":"sidebar"},{"id":"a5","title":"A5","slot":"sidebar"}]`,
+	} {
+		if err := ok(`{"panels":` + c + `}`); err == nil {
+			t.Errorf("%s: must be refused", name)
+		}
+	}
+	// the framed verdict needs iframe isolation: an in-realm extension's contributes.panels is not read by the frame rules (it registers panels in code)
+	if _, err := Parse(mkPage(`{"entry":"web/index.js"}`, `{"nav":[{"id":"p","title":"P","route":"/mine"}],"panels":[{"id":"x","title":"Agent","slot":"bottom"}]}`, "")); err != nil && strings.Contains(err.Error(), "panels") {
+		t.Fatalf("shadow isolation is unchanged: %v", err)
+	}
+	// a framed panel next to a contribution the frame does not run makes the declared isolation untrue: refused
+	if err := ok(`{"panels":[{"id":"a","title":"A","slot":"sidebar"}],"topbar":[{"id":"t","title":"T","command":"x"}]}`); err == nil || !strings.Contains(err.Error(), "iframe") {
+		t.Fatalf("a framed panel with a topbar item must be refused: %v", err)
+	}
+	// a framed panel is a framed surface: its id is not held to the namespace rule (the shell keys it by extension), and Surfaces lists no panel
+	m, err := Parse(mkPage(webFrame, `{"panels":[{"id":"free.id","title":"A","slot":"sidebar"}]}`, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CheckSurfaceRules(); err != nil {
+		t.Fatalf("surface rules of a framed panel: %v", err)
 	}
 }

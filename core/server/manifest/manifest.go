@@ -898,9 +898,10 @@ func ValidPermission(p string) bool {
 }
 
 // PageFrameJSON is the server's verdict (G3.1, X32.2b) that an extension's web part runs in a sandboxed frame as a page: `web.isolation` is
-// "iframe", it has a web entry, and it contributes navigation entries and commands and nothing else (no points, topbar items, agent parts,
-// data source types or visualizations, and it owns no extension point). Unparseable input is not a frame page (fail closed). The browser
-// never infers this from the manifest; it follows the verdict (Extension.pageFrame).
+// "iframe", it has a web entry, and it contributes navigation entries, panels, commands and nothing else (no points, topbar items, agent parts,
+// data source types or visualizations, and it owns no extension point); it has at least one navigation entry or one panel (G3.1 slice 3: a
+// panel of the agent side panel drawn in the same frame). Unparseable input is not a frame page (fail closed). The browser never infers this
+// from the manifest; it follows the verdict (Extension.pageFrame).
 func PageFrameJSON(raw []byte) bool {
 	var m struct {
 		Web struct {
@@ -915,13 +916,14 @@ func PageFrameJSON(raw []byte) bool {
 	if json.Unmarshal(raw, &m) != nil || m.Web.Isolation != "iframe" || m.Web.Entry == "" || len(m.Provides.Points) > 0 {
 		return false
 	}
-	_, has := m.Contributes["nav"]
+	_, nav := m.Contributes["nav"]
+	_, panels := m.Contributes["panels"]
 	for k := range m.Contributes {
-		if k != "nav" && k != "commands" { // G3.1 slice 2: commands run the page's own code through the frame, nothing else is added
+		if k != "nav" && k != "commands" && k != "panels" { // G3.1 slice 2: commands run the page's own code through the frame; slice 3: so do panels
 			return false
 		}
 	}
-	return has
+	return nav || panels
 }
 
 // vizOnlyJSON is the X32.2 kind that already runs in a frame: a visualization pack (contributes.visualizations and nothing else).
@@ -957,7 +959,7 @@ func (m *Manifest) validateFramePage() error {
 		}
 	}
 	if raw := m.Raw; len(raw) > 0 && !PageFrameJSON(raw) && !vizOnlyJSON(raw) {
-		return errors.New(`web.isolation "iframe" runs pages (contributes.nav only) or visualization packs (contributes.visualizations only) in a sandboxed frame, with no other contribution (no commands, topbar items, points, agent parts or data source types, and no provided extension points); split the extension`)
+		return errors.New(`web.isolation "iframe" runs pages and panels (contributes.nav, contributes.panels and contributes.commands only) or visualization packs (contributes.visualizations only) in a sandboxed frame, with no other contribution (no topbar items, points, agent parts or data source types, and no provided extension points); split the extension`)
 	}
 	return nil
 }
@@ -1111,8 +1113,12 @@ func framePageNavProblems(id string, raw []byte) error {
 	if err := frameCommandProblems(m.Contributes.Commands, raw); err != nil {
 		return err
 	}
-	if n := len(m.Contributes.Nav); n == 0 || n > MaxFramePageNav {
-		return fmt.Errorf("a framed page declares 1 to %d navigation entries (this one has %d)", MaxFramePageNav, n)
+	panels, err := framePanelProblems(raw)
+	if err != nil {
+		return err
+	}
+	if n := len(m.Contributes.Nav); (n == 0 && panels == 0) || n > MaxFramePageNav {
+		return fmt.Errorf("a framed extension declares up to %d navigation entries and at least one navigation entry or panel (this one has %d entries and %d panels)", MaxFramePageNav, n, panels)
 	}
 	routes, ids := map[string]bool{}, map[string]bool{}
 	for i, n := range m.Contributes.Nav {
@@ -1286,6 +1292,64 @@ func frameCommandProblems(cmds []struct {
 		}
 	}
 	return nil
+}
+
+// MaxFramePanels bounds the panels a framed extension declares.
+const MaxFramePanels = 4
+
+// framePanelProblems checks contributes.panels of a framed extension (G3.1 slice 3) and returns how many it declares. A panel is data the shell reads
+// before any of the extension's code runs: an id, a title and the slot. Only the one slot the shell hosts is accepted ("sidebar", the agent side
+// panel); the shell keys it "<extension>/<panel>" (the slash is outside the id charset, as for framed commands, R173-01), so a panel id can never be or
+// shadow another extension's or a first-party panel. The id may not sit in a reserved namespace (R188-01) and the title follows the navigation title
+// rules (it is shown in the dock header and the palette, always with the third-party marker the shell adds).
+func framePanelProblems(raw []byte) (int, error) {
+	var loose struct {
+		Contributes struct {
+			Panels json.RawMessage `json:"panels"`
+		} `json:"contributes"`
+	}
+	if json.Unmarshal(raw, &loose) != nil || len(loose.Contributes.Panels) == 0 || string(loose.Contributes.Panels) == "null" {
+		return 0, nil
+	}
+	var panels []map[string]json.RawMessage
+	if err := json.Unmarshal(loose.Contributes.Panels, &panels); err != nil {
+		return 0, errors.New("contributes.panels: a list of {id, title, slot}")
+	}
+	if len(panels) > MaxFramePanels {
+		return 0, fmt.Errorf("a framed extension declares at most %d panels (this one has %d)", MaxFramePanels, len(panels))
+	}
+	seen := map[string]bool{}
+	for i, p := range panels {
+		for k := range p {
+			if k != "id" && k != "title" && k != "slot" {
+				return 0, fmt.Errorf("contributes.panels[%d].%s: a framed panel has only an id, a title and a slot", i, truncate(k, 40))
+			}
+		}
+		var id, title, slot string
+		if json.Unmarshal(p["id"], &id) != nil || json.Unmarshal(p["title"], &title) != nil || json.Unmarshal(p["slot"], &slot) != nil {
+			return 0, fmt.Errorf("contributes.panels[%d]: id, title and slot are text", i)
+		}
+		if slot != "sidebar" {
+			return 0, fmt.Errorf("contributes.panels[%d].slot %q: a framed panel is shown in the agent side panel (slot \"sidebar\"); the shell hosts no other slot yet", i, truncate(slot, 40))
+		}
+		if !frameNavID.MatchString(id) || seen[id] {
+			return 0, fmt.Errorf("contributes.panels[%d].id %q: use a unique lowercase id of up to 64 characters", i, truncate(id, 60))
+		}
+		if ReservedNamespace(id) {
+			return 0, fmt.Errorf("contributes.panels[%d].id %q: ids starting with nebula. or core. belong to the platform", i, truncate(id, 60))
+		}
+		seen[id] = true
+		if err := ValidFrameTitle(title); err != nil {
+			return 0, fmt.Errorf("contributes.panels[%d].title: %v", i, err)
+		}
+		if err := TitleClaimsAuthority(title); err != nil {
+			return 0, fmt.Errorf("contributes.panels[%d].title: %v", i, err)
+		}
+		if ReservedNavTitle(title) || titleSkeleton(title) == "" {
+			return 0, fmt.Errorf("contributes.panels[%d].title: it must not read as the name of a first-party page, or be blank", i)
+		}
+	}
+	return len(panels), nil
 }
 
 // Surfaces returns the command ids (contributes.commands) and the canonical page routes (contributes.nav, CanonRoute) this manifest declares. The shell lists

@@ -889,3 +889,20 @@ test("R188-01/02: a name the platform keeps is registered only by an extension t
     assert.ok(registry.routes.has("/x/y"));
   } finally { console.warn = warn; }
 });
+
+test("G3.1 slice 3: a third party in the shell realm never registers a key in the framed key space (<extension>/<id>), even one its manifest declares", () => {
+  const registry = H.newRegistry(() => {});
+  const ctxFor = (id, over = {}) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {}, ...over });
+  const warn = console.warn, said = []; console.warn = (m) => said.push(String(m));
+  const mount = () => ({ dispose() {} });
+  try {
+    const t = ctxFor("acme.squat", { declaredIds: ["acme.framed/side", "acme.framed/sync"], extensionIds: ["acme.squat"] }).ctx.ui;
+    t.registerPanel({ id: "acme.framed/side", title: "Side (third-party)", slot: "sidebar", mount });
+    t.registerCommand({ id: "acme.framed/sync", title: "Sync", run() {} });
+    t.registerPanel({ id: "acme.squat/x", title: "X", slot: "sidebar", mount }); // not even under its own id: the slash is the framed separator
+    assert.equal(registry.panels.size + registry.commands.size, 0, "nothing registered: " + said.join(" | "));
+    assert.equal(said.length, 3);
+    t.registerPanel({ id: "acme.squat.side", title: "Own", slot: "sidebar", mount });
+    assert.ok(registry.panels.has("acme.squat.side"), "its own panel still registers");
+  } finally { console.warn = warn; }
+});

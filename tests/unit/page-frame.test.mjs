@@ -356,3 +356,34 @@ test("R175-03 (source guard): only an automation run skips the first-run questio
   assert.match(src, /cx\?\.source === "automation" && rc \? rc\(\) : c\.run\(\)/, "the ui source runs c.run (with the first-run dialog)");
   assert.doesNotMatch(src, /\?\? c\.run\)\(\)/, "no unconditional runConfirmed");
 });
+
+test("G3.1 slice 3: framePanels keeps the sidebar slot, usual ids outside the reserved namespaces, short titles, at most 4, no repeats", () => {
+  const p = (id, title = "T", slot = "sidebar", extra = {}) => ({ id, title, slot, ...extra });
+  assert.deepEqual(PF.framePanels([p("side", "  Side notes  ")]), [{ id: "side", title: "Side notes" }]);
+  assert.deepEqual(PF.framePanels([p("a", "T", "dashboard-panel"), p("b", "T", "bottom"), { id: "c", title: "T" }, p("Bad Id"), p("a/b"), p("nebula.agent"), p("core"), p("CORE.x"), p("d", ""), p("e", 7), null, "x", p("ok", "x".repeat(99), "sidebar", { mount: "evil" })]).map((x) => x.id), ["ok"]);
+  assert.equal(PF.framePanels([p("ok", "x".repeat(99))])[0].title.length, 40);
+  assert.equal(PF.framePanels(["a", "b", "c", "d", "e", "f"].map((x) => p(x))).length, PF.MAX_FRAME_PANELS);
+  assert.deepEqual(PF.framePanels([p("a", "One"), p("a", "Two")]), [{ id: "a", title: "One" }]);
+  assert.deepEqual(PF.framePanels(undefined), []);
+  assert.deepEqual(PF.framePanels({ length: 1, 0: p("a") }), [], "not a list");
+});
+
+test("G3.1 slice 3: a framed panel's registry key and frame key cannot be another extension's panel, a first-party panel or a route", () => {
+  assert.equal(PF.framedPanelKey("acme.reports", "side"), "acme.reports/side");
+  assert.notEqual(PF.framedPanelKey("acme.reports", "x.side"), PF.framedPanelKey("acme.reports.x", "side"));
+  assert.equal(PF.panelTypeId("side"), "panel:side");
+  assert.ok(!PF.panelTypeId("x").startsWith("/"), "never a route: the frame keys routes by their path");
+  assert.match(PF.plainFrameText("Acme", "did not register", "panel"), /could not show this panel: it tried to open a panel it never announced/);
+  assert.match(PF.plainFrameText("Acme", ""), /could not show this page/);
+});
+
+test("G3.1 slice 3 (source guard): a panel frame gets no route and never becomes the command runner; the runtime keys panels apart from routes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(join(root, "shell/ext/pageframe.ts"), "utf8");
+  assert.match(src, /isPage \? \{ path: props\.route\.path, params: props\.route\.params, query: props\.route\.query\.toString\(\) \} : \{ path: "", params: \{\}, query: "" \}/);
+  assert.match(src, /if \(isPage && ext\.commands\?\.length\) liveRunners\.set/);
+  const rt = readFileSync(join(root, "core/server/sbx/frame-runtime.js"), "utf8");
+  assert.match(rt, /panelDeclared\.indexOf\(def\.id\) < 0/, "only a declared panel");
+  assert.match(rt, /types\["panel:" \+ def\.id\]/);
+  assert.match(rt, /route: \{ path: "", params: \{\}, query: new URLSearchParams\(""\) \}/, "the panel's mount sees no address");
+});

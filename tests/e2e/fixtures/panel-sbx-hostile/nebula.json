@@ -1,0 +1,10 @@
+{
+  "id": "acme.panel-sbx-hostile",
+  "name": "Sandboxed hostile panel (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A panel of the agent side panel that runs in the sandbox frame and tries every way out of it, every operation it was not granted, and every surface it did not declare (tests/e2e/isolation.test.mjs, G3.1 slice 3).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": { "panels": [{ "id": "probe", "title": "Hostile panel", "slot": "sidebar" }] },
+  "permissions": ["kv"]
+}

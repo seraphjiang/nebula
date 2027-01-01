@@ -148,7 +148,7 @@ type Extension struct {
 	// in the sandbox frame (third-party) or be left unloaded at boot; the shell never infers it from the manifest. Any other contribution
 	// (nav, commands, points) means the extension runs in the shell realm with the full session.
 	VizOnly bool `json:"vizOnly,omitempty"`
-	// PageFrame is the server's verdict (G3.1): the extension's pages run in a sandboxed frame (web.isolation "iframe" and nav only,
+	// PageFrame is the server's verdict (G3.1): the extension's pages and panels run in a sandboxed frame (web.isolation "iframe"; nav, panels and commands only,
 	// manifest.PageFrameJSON). The shell then never imports its entry into the shell realm.
 	PageFrame bool `json:"pageFrame,omitempty"`
 	// Security is the static scan result stored at install (X29.3); absent when scanning is off.

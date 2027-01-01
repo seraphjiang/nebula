@@ -13,7 +13,11 @@ import { acquireFrame, bindFrame, bundleOf, createFrame, releaseFrame, storageCa
 import { readTheme } from "../../packages/ui/src/viz/theme";
 import { LIMITS, type FromFrame } from "../viz/sandbox/protocol";
 
-export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string; /** the command ids its manifest declares (G3.1 slice 2) */ commands?: string[] }
+export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string; /** the command ids its manifest declares (G3.1 slice 2) */ commands?: string[]; /** the panel ids its manifest declares (G3.1 slice 3) */ panels?: string[] }
+/** What one frame shows: a page at a route, or a panel of the agent side panel (G3.1 slice 3). The frame registers all of the extension's declared surfaces; the shell mounts this one. */
+type Surface = { kind: "page"; path: string; routes: string[] } | { kind: "panel"; id: string; routes: string[] };
+/** The frame's key of a panel: never a route (routes start with "/"). */
+export const panelTypeId = (id: string): string => "panel:" + id;
 export type PageFrameDeps = SandboxDeps;
 
 /** Where the frame document lives: the server tells it with the visualization list; absent when the sandbox runtime is off. */
@@ -113,15 +117,15 @@ async function readCapped(r: Response, cap: number): Promise<string | null> {
  * X25.p29-1: what the person reads when a framed page is stopped or fails. The raw reason (a protocol word, a route, a limit) goes to the audit row and the
  * `title` of the notice for whoever debugs it; the sentence says what happened in plain words and what to do. No route, id or protocol word in it.
  */
-export function plainFrameText(name: string, raw: string): string {
+export function plainFrameText(name: string, raw: string, what: "page" | "panel" = "page"): string {
   const r = String(raw ?? "");
   const again = " Reload the page to try again. If it keeps happening, tell the person who installed it.";
   if (/malformed message|unsolicited|another kind|could not send|navigated|links too fast|too many violations/i.test(r)) return `${name} did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved.` + again;
   if (/no heartbeat|not ready in time|did not draw in time|did not respond|timed out/i.test(r)) return `${name} stopped answering, so Nebula stopped it.` + again;
   if (/not granted|permission|operations it was not/i.test(r)) return `${name} tried to do something it has not been given permission for, so Nebula stopped it. An administrator can change what it may do under Extensions.`;
-  if (/may not register|did not register|not announce|declared/i.test(r)) return `${name} could not show this page: it tried to open a page it never announced.` + again;
+  if (/may not register|did not register|not announce|declared/i.test(r)) return `${name} could not show this ${what}: it tried to open a ${what} it never announced.` + again;
   if (/stopped twice/i.test(r)) return `${name} was stopped twice on this page and is off until you reload.`;
-  return `${name} could not show this page.` + again;
+  return `${name} could not show this ${what}.` + again;
 }
 
 /**
@@ -188,9 +192,59 @@ export const plainCommandError = (name: string, raw: string | undefined): string
   return t ? `${name} says: ${t}`.slice(0, 240) : `${name} could not do that.`;
 };
 
+const PANEL_ID = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+export const MAX_FRAME_PANELS = 4;
+/** G3.1 slice 3: the key of a framed panel in the shell's panel registry: "<extension>/<panel>", like a framed command (R173-01), so it never equals another extension's or a first-party panel id. */
+export const framedPanelKey = (ext: string, panel: string): string => ext + "/" + panel;
+const reservedPanel = (id: string): boolean => { const n = id.toLowerCase(); return n === "nebula" || n === "core" || n.startsWith("nebula.") || n.startsWith("core."); };
+/**
+ * G3.1 slice 3: the panels of a framed extension the shell will list (the server checked them at install; the shell reads them again because it never trusts a boot
+ * answer): slot "sidebar" only, an id of the command shape outside the reserved namespaces, a title of at most 40 characters, at most 4, no repeats. Nothing else is read.
+ */
+export function framePanels(panels: readonly unknown[] | undefined): { id: string; title: string }[] {
+  const out: { id: string; title: string }[] = [], seen = new Set<string>();
+  for (const p of Array.isArray(panels) ? panels : []) {
+    if (out.length >= MAX_FRAME_PANELS) break;
+    const o = p as { id?: unknown; title?: unknown; slot?: unknown } | null;
+    if (!o || typeof o !== "object" || o.slot !== "sidebar" || typeof o.id !== "string" || !PANEL_ID.test(o.id) || reservedPanel(o.id) || typeof o.title !== "string" || !o.title.trim() || seen.has(o.id)) continue;
+    seen.add(o.id);
+    out.push({ id: o.id, title: o.title.trim().slice(0, 40) });
+  }
+  return out;
+}
+
+/** G3.1 slice 3: lists the framed panels of one extension in the shell's panel registry (a taken key is skipped with a warning, never replaced). In this lazy chunk so the first paint does not carry it. */
+export function registerFramedPanels(registry: { panels: Map<string, unknown> }, d: PageFrameDeps, ext: FramedExt, routes: string[], panels: { id: string; title: string }[], title: (t: string) => string): void {
+  for (const pn of panels) {
+    const key = framedPanelKey(ext.id, pn.id);
+    if (registry.panels.has(key)) { console.warn("[nebula] frame page", ext.id, "panel", pn.id, "is taken"); continue; }
+    registry.panels.set(key, { id: key, slot: "sidebar", title: title(pn.title), extensionId: ext.id, mount: (p: MountProps) => mountPanelFrame(d, ext, routes, pn.id, p) });
+  }
+}
+
 /** Mounts one page of a framed extension into `props.root` (the closed root the shell made for the route). */
 export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[], routePath: string, props: MountProps): Disposable {
-  const root = props.root, doc = root.ownerDocument;
+  return mountFramed(d, ext, { kind: "page", path: routePath, routes }, props);
+}
+
+/**
+ * G3.1 slice 3: mounts one panel of a framed extension into `props.root` (the closed root the agent dock made for it). The same frame, bridge, gate, budget,
+ * permission map and kill rules as a page; what differs is what the panel is told: no route (the address of the page beside it is not its to read), and it
+ * never runs the extension's commands (those need its page). The shell draws the third-party line above the frame itself.
+ */
+export function mountPanelFrame(d: PageFrameDeps, ext: FramedExt, routes: string[], panelId: string, props: MountProps): Disposable {
+  const doc = props.root.ownerDocument, bar = doc.createElement("div");
+  bar.setAttribute("data-testid", "panel-frame-bar");
+  bar.style.cssText = "font-size:12px;color:var(--nb-fg-muted, inherit);padding:4px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+  bar.textContent = `Third-party panel from ${ext.name.slice(0, 40)} (${ext.id.slice(0, 80)}), sandboxed`;
+  bar.title = bar.textContent;
+  props.root.append(bar);
+  return mountFramed(d, ext, { kind: "panel", id: panelId, routes }, props);
+}
+
+function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: MountProps): Disposable {
+  const root = props.root, doc = root.ownerDocument, isPage = surface.kind === "page", what = surface.kind;
+  const routes = surface.routes, typeId = isPage ? surface.path : panelTypeId(surface.id), routePath = isPage ? surface.path : "panel " + surface.id; // routePath: the label of audit rows
   const note = doc.createElement("div");
   note.setAttribute("role", "alert");
   note.style.cssText = "display:none;border:1px solid var(--nb-danger-border);background:var(--nb-danger-bg);color:var(--nb-fg);border-radius:10px;padding:10px 14px;margin:8px 0";
@@ -199,14 +253,13 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   if (!d.frameUrl) { say("This server does not run sandboxed extensions, so " + ext.name + " cannot be shown."); return { dispose() { /* nothing mounted */ } }; }
   try { acquireFrame(d, ext.id, ext.name); } catch (e) { const w = String((e as Error).message); say(/stopped twice/.test(w) ? plainFrameText(ext.name, w) : w, w); return { dispose() { /* nothing mounted */ } }; }
 
-  const iframe = createFrame(doc, ext.id, `${ext.name} (third party page, sandboxed)`);
-  const fit = () => { const top = iframe.getBoundingClientRect().top; iframe.style.height = Math.max(360, innerHeight - Math.max(0, top) - 16) + "px"; };
+  const iframe = createFrame(doc, ext.id, `${ext.name} (third party ${what}, sandboxed)`);
+  const fit = () => { if (!isPage) return; const top = iframe.getBoundingClientRect().top; iframe.style.height = Math.max(360, innerHeight - Math.max(0, top) - 16) + "px"; };
   iframe.style.cssText = "border:0;display:block;width:100%;contain:strict;isolation:isolate;background:transparent;opacity:0";
   iframe.style.colorScheme = (props.theme as { mode?: string } | undefined)?.mode === "dark" ? "dark" : "light";
-  iframe.style.height = "480px";
+  iframe.style.height = isPage ? "480px" : "360px"; // a panel has the dock's width and a fixed height; it scrolls inside its own frame
   root.append(iframe);
-  addEventListener("resize", fit);
-  queueMicrotask(fit);
+  if (isPage) { addEventListener("resize", fit); queueMicrotask(fit); }
 
   let bound: BoundFrame | undefined, done = false, mounted = false, denied = 0;
   // G3.1 themed tokens: the page gets the shell's colour tokens as DATA (text, border, status and series colours, mode, density), read where the frame sits, and is sent them again
@@ -240,7 +293,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
     if (reason) d.audit?.(ext.id, routePath, "denied", "frame killed: " + reason);
     chan()?.close();
     iframe.remove();
-    if (reason) say(plainFrameText(ext.name, reason), reason);
+    if (reason) say(plainFrameText(ext.name, reason, what), reason);
   };
   // commands: one at a time; the answer must carry the id the shell chose; silence is counted and ends the frame (the unsolicited and the late are refused)
   const slot = new CommandSlot();
@@ -294,15 +347,22 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   const handle = (m: FromFrame) => {
     switch (m.t) {
       case "hello":
-        void bundleOf(d, { bundle: ext.entry } as never).then((buf) => { if (done) return; const copy = buf.slice(0); chan()?.send("load", { bytes: copy, ids: routes, commands: ext.commands ?? [], kind: "page" }, [copy]); }, (e) => { if (!done) { say(plainFrameText(ext.name, ""), String(e?.message ?? e)); stop(undefined); } });
+        // the frame is told every surface the manifest declares (so the extension's activate registers them all), and the shell mounts only `typeId`
+        void bundleOf(d, { bundle: ext.entry } as never).then((buf) => { if (done) return; const copy = buf.slice(0); chan()?.send("load", { bytes: copy, ids: routes, commands: ext.commands ?? [], panels: ext.panels ?? [], kind: "page" }, [copy]); }, (e) => { if (!done) { say(plainFrameText(ext.name, "", what), String(e?.message ?? e)); stop(undefined); } });
         break;
       case "ready":
-        if (!m.types.includes(routePath)) { say(plainFrameText(ext.name, "did not register"), `did not register ${routePath}`); stop(undefined); break; }
-        if (!mounted) { mounted = true; if (ext.commands?.length) liveRunners.set(ext.id, runner); chan()?.send("mount", { typeId: routePath, props: { route: { path: props.route.path, params: props.route.params, query: props.route.query.toString() }, theme: themeNow() } }); chan()?.expectRendered(); }
+        if (!m.types.includes(typeId)) { say(plainFrameText(ext.name, "did not register", what), `did not register ${routePath}`); stop(undefined); break; }
+        if (!mounted) {
+          mounted = true;
+          if (isPage && ext.commands?.length) liveRunners.set(ext.id, runner); // commands run in the page's frame only, never in a panel's
+          // a page gets its own route; a panel gets none (the shell's address beside it is not the extension's to read)
+          const route = isPage ? { path: props.route.path, params: props.route.params, query: props.route.query.toString() } : { path: "", params: {}, query: "" };
+          chan()?.send("mount", { typeId, props: { route, theme: themeNow() } }); chan()?.expectRendered();
+        }
         break;
       case "rendered": iframe.style.opacity = ""; break;
-      case "report": if (m.state === "error") say(plainFrameText(ext.name, m.message ?? ""), m.message ?? "the page failed to draw"); break;
-      case "error": say(plainFrameText(ext.name, m.message), m.message); break;
+      case "report": if (m.state === "error") say(plainFrameText(ext.name, m.message ?? "", what), m.message ?? "the " + what + " failed to draw"); break;
+      case "error": say(plainFrameText(ext.name, m.message, what), m.message); break;
       case "storage":
         void gate.run(m.op === "put" || m.op === "delete", storageBytes(m), () => storageCall(d, ext.id, m, true)).then((o) => reply("storage.reply", o.ok ? { id: m.id, ok: true, value: o.value } : { id: m.id, ok: false, error: o.error }), (err) => reply("storage.reply", { id: m.id, ok: false, error: String(err?.message ?? err).slice(0, 200) }));
         break;

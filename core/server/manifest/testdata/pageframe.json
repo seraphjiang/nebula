@@ -5,6 +5,8 @@
     {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "shadow"}, "contributes": {"nav": [{"id": "n", "title": "N", "route": "/f"}], "commands": [{"id": "acme.f.free", "title": "T"}]}}},
     {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"nav": [{"id": "n", "title": "N", "route": "/f"}], "topbar": [{"id": "t"}], "commands": [{"id": "acme.f.free", "title": "T"}]}}},
     {"framed": false, "raw": {"id": "acme.f", "Web": {"entry": "e.js", "isolation": "iframe"}, "Contributes": {"Nav": [{"id": "n", "title": "N", "route": "/f"}], "Commands": [{"id": "acme.f.free", "title": "T"}]}}},
-    {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"commands": [{"id": "acme.f.free", "title": "T"}]}}}
+    {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"commands": [{"id": "acme.f.free", "title": "T"}]}}},
+    {"framed": true,  "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"panels": [{"id": "p", "title": "P", "slot": "sidebar"}], "commands": [{"id": "acme.f.free", "title": "T"}]}}},
+    {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"Panels": [{"id": "p", "title": "P", "slot": "sidebar"}], "commands": [{"id": "acme.f.free", "title": "T"}]}}}
   ]
 }
