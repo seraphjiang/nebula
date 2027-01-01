@@ -55,7 +55,7 @@ func TestExpandRefusesCredentialsAndAddressesInEveryName(t *testing.T) {
 		}
 	}
 	in.Source.Field = "f"
-	honest := []string{"normal text", "checkout-api", "123e4567-e89b-12d3-a456-4266141740ab", "GET /api/orders", "5xx", "10.0.0.12", "error: connection refused"}
+	honest := []string{"normal text", "checkout-api", "GET /api/orders", "5xx", "10.0.0.12", "error: connection refused"}
 	for _, s := range honest {
 		v := Values{Datasource: "ds", Field: "f", Value: s, Row: map[string]string{"x": s}, From: "now-6h", To: "now"}
 		if _, err := in.Expand(v); err != nil {
@@ -270,7 +270,7 @@ func TestHexIdShapeOnlyForIdFields(t *testing.T) {
 			}
 		}
 	}
-	for _, f := range []string{"request_id", "order", "correlationId", "trace_id", "key_id", "monkey", "turkey"} {
+	for _, f := range []string{"request_id", "correlationId", "trace_id", "key_id", "id", "user_id", "uuid", "guid", "order_uuid", "requestid", "traceid", "userId"} {
 		if err := try(f, "123e4567-e89b-12d3-a456-4266141740ab"); err != nil {
 			t.Errorf("a UUID must keep passing in the field %s: %v", f, err)
 		}
@@ -302,7 +302,7 @@ func TestUUIDInAKeyLikeFieldIsRefused(t *testing.T) {
 			t.Errorf("a UUID in the field %s was put into a link", f)
 		}
 	}
-	for _, f := range []string{"id", "request_id", "requestId", "span_id", "user_id", "order", "correlation_id", "key_id", "keyId", "api_key_id", "monkey", "turkey", "hockey", "license_key_id"} {
+	for _, f := range []string{"id", "request_id", "requestId", "span_id", "user_id", "order_id", "correlation_id", "key_id", "keyId", "api_key_id", "license_key_id"} {
 		if err := try(f); err != nil {
 			t.Errorf("a UUID in the field %s was refused: %v", f, err)
 		}
@@ -322,6 +322,40 @@ func TestUUIDInAKeyLikeFieldIsRefused(t *testing.T) {
 		_, err := in.Expand(Values{Datasource: "tempo", Field: field, Value: u, From: "now-1h", To: "now"})
 		if (err == nil) != want {
 			t.Errorf("{{value}} of the field %s: err %v, want ok %v", field, err, want)
+		}
+	}
+}
+
+// R179-04: a UUID goes into a link only for a field that reads as an identifier; it is refused everywhere else, so no list of credential names has to be complete.
+func TestAUUIDIsAllowedOnlyForFieldsThatReadAsIdentifiers(t *testing.T) {
+	const u = "123e4567-e89b-12d3-a456-4266141740ab"
+	in := good()
+	try := func(field string) error {
+		v := Values{Datasource: "tempo", Field: "trace_id", Value: "abc", Row: map[string]string{field: u}, From: "now-1h", To: "now"}
+		in.Target.Params = map[string]string{"q": "{{row." + field + "}}"}
+		_, err := in.Expand(v)
+		return err
+	}
+	for _, f := range []string{"sid", "jti", "csrf", "xsrf", "nonce", "code", "oauthcode", "otp", "pin", "pat", "userpat", "xauth", "state", "ticket", "handle", "ref", "link", "order", "monkey", "turkey", "value", "k", "", "x", "rid", "cid", "aid", "tid", "lid", "xid", "order_ref", "user_handle", "trace_link"} {
+		if err := try(f); err == nil {
+			t.Errorf("a UUID in the field %q was put into a link", f)
+		}
+	}
+	// these names pass the template check, so it is the value check that refuses them (a name ending in "id" is not an identifier by that alone)
+	for _, f := range []string{"jti", "nonce", "code", "oauthcode", "pat", "userpat", "xauth", "state", "ticket", "handle", "ref", "link", "order", "monkey", "rid", "cid", "xid"} {
+		if err := try(f); err == nil || !strings.Contains(err.Error(), "looks like a credential") {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	for _, f := range []string{"id", "ID", "uuid", "guid", "request_id", "requestId", "trace_id", "traceid", "span_id", "user_id", "userid", "correlation_id", "instance_uuid", "orderGuid", "tenantid", "order_ids"} {
+		if err := try(f); err != nil {
+			t.Errorf("a UUID in the identifier field %q was refused: %v", f, err)
+		}
+	}
+	// the word "id" alone at the end does not excuse a credential: these stay refused by name
+	for _, f := range []string{"token_id", "secret_id", "password_id", "session_id", "cookie_id", "apikey_id"} {
+		if err := try(f); err == nil {
+			t.Errorf("a UUID in %s was put into a link", f)
 		}
 	}
 }

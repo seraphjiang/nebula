@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // X34.2c: the controls around the queue (NOTIFICATIONS 11, 12): the circuit breaker of a channel, storm digests, the per recipient hourly
@@ -231,6 +232,7 @@ func (s *Service) Notice(ctx context.Context, tn, key, template string, vars map
 	if !ok || tp.Class != ClassWorkflow || key == "" {
 		return 0
 	}
+	vars = fitText(tp, vars) // R179-01: a name longer than its variable allows is shortened, not the reason the notice is never written
 	if admins {
 		s.writeInbox(ctx, tn, key, template, vars) // always, whether the workspace has a channel or not (p22-5)
 	}
@@ -279,6 +281,30 @@ func (c *Channel) allowedAddresses(now time.Time, max int) []string {
 		if len(out) < max && ValidAddress(u) {
 			out = append(out, u)
 		}
+	}
+	return out
+}
+
+// fitText returns vars with every text variable longer than its template limit cut to the limit, ending in "...". A system notice names things an
+// outsider chose (an extension id, a source name); when one is too long the notice still has to be written, with the name shortened (R179-01).
+// A copy is returned; the caller's map is not changed.
+func fitText(tp Template, vars map[string]any) map[string]any {
+	var out map[string]any
+	for name, sp := range tp.Vars {
+		s, ok := vars[name].(string)
+		if !ok || sp.Type != VString || sp.Max < 8 || utf8.RuneCountInString(s) <= sp.Max {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]any, len(vars))
+			for k, v := range vars {
+				out[k] = v
+			}
+		}
+		out[name] = string([]rune(s)[:sp.Max-3]) + "..."
+	}
+	if out == nil {
+		return vars
 	}
 	return out
 }

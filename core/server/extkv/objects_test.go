@@ -773,3 +773,71 @@ func TestManagedExtOfATypedObjectComesFromItsKindId(t *testing.T) {
 		}
 	}
 }
+
+// R179-02: the share shrinks with use. A few people take their full share, and everyone else still gets their first objects.
+func TestTheShareOfAPersonShrinksWithTheUseOfTheKind(t *testing.T) {
+	names := []string{"alice", "bob", "carol", "dave", "erin"}
+	e := newMEnv(t, names...)
+	e.withKinds("A").kinds[0].MaxObjects = 20 // share 5, reserve 4, room 16
+	got := map[string]int{}
+	for _, n := range names { // one after the other, each creates as many as it is allowed
+		p := person("A", n, nil, "read", "write")
+		for i := 0; i < 8; i++ {
+			if _, err := e.putObj(p, "user", fmt.Sprintf("%s%d", n, i), obj(n)); err != nil {
+				if ecode(err) != "too_many_objects" {
+					t.Fatal(err)
+				}
+				break
+			}
+			got[n]++
+		}
+	}
+	if got["alice"] != 5 || got["bob"] < 3 || got["carol"] < 2 || got["dave"] < 2 || got["erin"] < 2 {
+		t.Fatalf("%v", got)
+	}
+	total := 0
+	for _, v := range got {
+		total += v
+	}
+	if total > 16 {
+		t.Fatalf("%d objects in a room of 16: %v", total, got)
+	}
+	adam := person("A", "adam", nil, "admin")
+	if _, err := e.kv.Put(ctxOf(adam), adam, acmeA, "tenant", "acme.a.query:ws", obj("w")); err != nil {
+		t.Fatalf("the reserve is kept: %v", err)
+	}
+}
+
+func TestTenMembersAllGetTheirFirstObjectsWhileTwoTakeTheirShare(t *testing.T) {
+	names := []string{"m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"}
+	e := newMEnv(t, names...)
+	e.withKinds("A").kinds[0].MaxObjects = 40 // share 10, reserve 8, room 32
+	mk := func(n string) tenant.Principal { return person("A", n, nil, "read", "write") }
+	fill := func(n string, max int) int {
+		c := 0
+		for i := 0; i < max; i++ {
+			if _, err := e.putObj(mk(n), "user", fmt.Sprintf("%s-%d", n, i), obj(n)); err != nil {
+				break
+			}
+			c++
+		}
+		return c
+	}
+	if a, b := fill("m0", 10), fill("m1", 10); a != 10 || b < 5 {
+		t.Fatalf("the two who take their share: %d and %d", a, b)
+	}
+	for _, n := range names[2:6] {
+		if c := fill(n, 2); c != 2 {
+			t.Errorf("%s got %d of the first 2 objects", n, c)
+		}
+	}
+	// the workspace now holds more than half of the room (and has room left): nobody goes beyond their first 2
+	if _, err := e.putObj(mk("m2"), "user", "m2-extra", obj("x")); ecode(err) != "too_many_objects" { // m2 already holds 2, and the third is beyond the first 2
+		t.Errorf("m2 got a third object in a kind that is more than half full: %v", err)
+	}
+	for _, n := range names[6:] {
+		if c := fill(n, 2); c != 2 {
+			t.Errorf("%s got %d of the first 2 objects", n, c)
+		}
+	}
+}

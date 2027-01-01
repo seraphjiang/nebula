@@ -98,4 +98,4 @@ Hidden and missing look the same: a datasource the caller cannot see (another te
 
 Audit: the datasource audit row of a discovery or query call (action `query`, the native query, rows, outcome, person) carries `source` `mcp` when the call came through `/mcp` and `agent` when the gateway made it, so the log shows which door was used; the agent also writes its own `tool_call` row per call. `explainQuery` reads nothing from a datasource and writes none.
 
-Operations: the operation entries are `getDatasourceSchema` and `explainQuery` in `api/openapi.yaml` (`x-nebula-mcp` takes `untrusted`, `maxRows`, `maxBytes`); `docs/AUTHORIZATION-AUDIT.md` lists both.
+Operations: the operation entries are `getDatasourceSchema` and `explainQuery` in `api/openapi.yaml` (`x-nebula-mcp` takes `untrusted`, `maxRows`, `maxBytes`, and `minScope`: a scope the tool needs beyond the operation's own, so a credential without it is not offered the tool and cannot call it, R179-05; `putExtSettings` has it because a token or grant needs `write` for the user scope settings it may change); `docs/AUTHORIZATION-AUDIT.md` lists both.
