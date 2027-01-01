@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useErrorBoundary, useId, useRef, useState } from "preact/hooks";
 import { Button, Badge, cx } from "./primitives.js";
 import { Icon } from "./components.js";
 import { foldEvents, type ApiError, type ChatItem, type StreamEntry } from "./events.js";
@@ -77,16 +77,36 @@ export function ApprovalPrompt(p: {
 
 export type BlockRenderers = Record<string, (props: unknown, meta?: { id?: string; scope?: string; live?: boolean }) => ComponentChildren>;
 
+/** R196-01: a name the model or server supplies selects an entry only when the object owns it ("constructor", "toString", "__proto__" are not entries). */
+export function own<T>(o: Record<string, T> | undefined, k: unknown): T | undefined {
+  return o && typeof k === "string" && Object.hasOwn(o, k) ? o[k] : undefined;
+}
+
+/** One block is drawn inside its own error boundary: a renderer that throws shows a plain note and leaves the rest of the chat alone. */
+function BlockView(p: { name: string; render: BlockRenderers[string]; item: Extract<ChatItem, { kind: "block" }> }) {
+  const [err, reset] = useErrorBoundary();
+  if (err) {
+    console.error("chat block failed", p.name, err);
+    return <div class="nb-hint" role="note" data-testid="block-error">The block "{p.name.slice(0, 64)}" could not be drawn.</div>;
+  }
+  void reset;
+  return <div class="nb-block"><BlockBody {...p} /></div>;
+}
+/** The renderer is called in a child of the boundary: a boundary only sees errors thrown below it. */
+function BlockBody(p: { render: BlockRenderers[string]; item: Extract<ChatItem, { kind: "block" }> }) {
+  return <>{p.render(p.item.props, { id: p.item.id, scope: p.item.scope, live: p.item.live })}</>;
+}
+
 function renderItem(it: ChatItem, last: boolean, p: ChatPanelProps) {
   switch (it.kind) {
     case "user": return <div class="nb-msg nb-msg-user">{it.text}</div>;
     case "agent": return <div class="nb-msg nb-msg-agent"><StreamingText text={it.text} streaming={last && p.streaming} sources={p.sources} /></div>;
     case "tool": return <ToolCallCard name={it.name} input={it.input} status={it.status} output={it.output} error={it.error} />;
     case "approval": return p.renderApproval ? p.renderApproval(it) : <ApprovalPrompt approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
-      decision={p.decisions?.[it.approvalId]} onDecide={p.onDecide} />;
+      decision={own(p.decisions, it.approvalId)} onDecide={p.onDecide} />;
     case "block": {
-      const r = p.blocks?.[it.component];
-      return r ? <div class="nb-block">{r(it.props, { id: it.id, scope: it.scope, live: it.live })}</div> : <ToolCallCard name={`ui:${it.component}`} input={it.props} status="ok" />;
+      const r = own(p.blocks, it.component);
+      return typeof r === "function" ? <BlockView name={it.component} render={r} item={it} /> : <ToolCallCard name={`ui:${it.component}`} input={it.props} status="ok" />;
     }
     case "done": return it.usage ? <div class="nb-chat-usage">{Object.entries(it.usage).map(([k, v]) => `${k}: ${String(v)}`).join(" | ")}</div> : null;
   }

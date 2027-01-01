@@ -214,7 +214,7 @@ export function Dock(p: {
             <ChatPanel events={s.entries} streaming={streaming} onSend={p.onSend} draft={ui.suggestion ? { text: ui.suggestion, seq: ui.draftSeq ?? 0, ...(ui.suggestionFrom ? { from: ui.suggestionFrom } : {}) } : undefined} blocks={blocks} suggestions={p.suggestions} emptyText="It can look things up, explain what is on screen and propose changes. You approve anything that changes something."
               decisions={s.decisions}
               renderApproval={(it) => <ApprovalCard approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
-                decision={s.decisions[it.approvalId]} busy={!!s.answering[it.approvalId]} onDecide={(id, d, sc) => void c.decide(id, d, sc)} />} />
+                decision={Object.hasOwn(s.decisions, it.approvalId) ? s.decisions[it.approvalId] : undefined} busy={Object.hasOwn(s.answering, it.approvalId)} onDecide={(id, d, sc) => void c.decide(id, d, sc)} />} />
           </div>
           {extDef && <ExtPanelHost key={ui.extPanel} def={extDef} onClose={() => p.setUi({ extPanel: null })} />}
         </aside>

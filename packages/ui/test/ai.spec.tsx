@@ -121,3 +121,36 @@ test("ChatPanel: renderApproval replaces the default approval card", async () =>
   assert.equal(m.qa(".nb-approval").length, 0, "default card not rendered");
   m.unmount();
 });
+
+// R196-01: a block name and an approval id come from the model / server. Names every object inherits must not select a function.
+const PROTO_NAMES = [...Object.getOwnPropertyNames(Object.prototype), "__proto__"];
+
+test("ChatPanel: inherited property names as block component or approval id draw the plain fallback, never throw (R196-01)", async () => {
+  for (const name of PROTO_NAMES) {
+    const events: StreamEntry[] = [
+      { type: "ui_block", id: "b1", component: name, props: { a: 1 } },
+      { type: "approval_request", approvalId: name, action: "act" },
+      { type: "ui_block", id: "b2", component: "good", props: { a: 2 } },
+    ];
+    const m = await mountShadow(<ChatPanel events={events} onSend={() => {}} blocks={{ good: () => <b data-testid="good">ok</b> }} decisions={{}} />);
+    assert.ok(m.q("[data-testid=good]"), `valid block after ${name} is drawn`);
+    assert.ok(m.qa(".nb-tool").length >= 1 || m.host.shadowRoot!.textContent!.includes(`ui:${name}`), `${name}: falls back to the tool card`);
+    assert.equal(m.qa(".nb-approval").length, 1);
+    assert.equal(m.q(".nb-approval").getAttribute("data-decision"), null, `${name}: an inherited key is not a decision`);
+    m.unmount();
+  }
+});
+
+test("ChatPanel: a block renderer that throws is replaced by a plain note and the chat stays alive (R196-01)", async () => {
+  const events: StreamEntry[] = [
+    { type: "ui_block", id: "b1", component: "bad", props: {} },
+    { type: "message", text: "after" },
+    { type: "ui_block", id: "b2", component: "good", props: {} },
+  ];
+  const m = await mountShadow(<ChatPanel events={events} onSend={() => {}} blocks={{ bad: () => { throw new Error("boom"); }, good: () => <b data-testid="good">ok</b> }} />);
+  assert.ok(m.q("[data-testid=good]"));
+  assert.ok(m.q(".nb-stream"), "the message after the bad block is drawn");
+  assert.ok(m.q("[data-testid=block-error]"));
+  assert.ok(m.q("[data-testid=block-error]").textContent!.includes("bad"));
+  m.unmount();
+});

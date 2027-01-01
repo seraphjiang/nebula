@@ -39,7 +39,7 @@ const DF = await load("shell/agent/diff.ts");
 const CT = await load("shell/agent/controller.ts");
 const BL = await load("shell/agent/blocks.tsx");
 const HOST = await load("packages/sdk/src/host.ts");
-const { render } = await import("preact");
+const { render, h } = await import("preact");
 const { act } = await import("preact/test-utils");
 
 // ---------- SSE ----------
@@ -132,6 +132,24 @@ test("reducer: snapshot after a dropped stream rebuilds the run and surfaces pen
   s = ST.reduce(s, { type: "snapshot", detail: { running: false, messages: [{ role: "user", text: "second" }, { role: "assistant", text: "final" }], pendingApprovals: [] } });
   assert.equal(s.status, "idle");
   assert.equal(s.entries.at(-2).text, "final"); assert.equal(s.entries.at(-1).type, "done");
+});
+
+// R196-01: a model-chosen block name through the history rebuild and the real block renderers
+test("history rebuild and chat: every inherited property name as a block component draws a fallback and the chat survives (R196-01)", async () => {
+  const UI = await load("packages/ui/src/index.ts");
+  const names = [...Object.getOwnPropertyNames(Object.prototype), "__proto__"];
+  const { host } = mkActions(reviewed("peek"));
+  const r = BL.makeBlockRenderers({ components: new Map() }, host);
+  let s = ST.reduce(ST.initialState, { type: "user_sent", text: "go" });
+  const messages = [{ role: "user", text: "go" }, { role: "assistant", text: "", toolCalls: [
+    ...names.map((n, i) => ({ id: "c" + i, name: "render_ui", input: { component: n, props: { value: 1 } } })),
+    { id: "ok", name: "render_ui", input: { component: "callout", props: { text: "still fine" } } }] }];
+  s = ST.reduce(s, { type: "snapshot", detail: { id: "s1", running: false, messages, pendingApprovals: [] } });
+  const blocks = s.entries.filter((e) => e.type === "ui_block");
+  assert.equal(blocks.length, names.length + 1);
+  const el = await mountBlock(h(UI.ChatPanel, { events: s.entries, onSend() {}, blocks: r, decisions: s.decisions }));
+  assert.ok(el.textContent.includes("still fine"), "the valid block after the inherited names is drawn");
+  assert.equal(el.querySelectorAll(".nb-tool").length >= names.length, true);
 });
 
 // ---------- controller ----------
@@ -549,4 +567,59 @@ test("a frontend action's Run button ignores a script click (R190-01)", async ()
   assert.deepEqual(nav, [], "nothing navigated");
   await act(() => { realClick([...el.querySelectorAll("button")].find((b) => b.textContent === "Run")); }); await new Promise((r2) => setTimeout(r2, 5));
   assert.deepEqual(nav, ["/z"], "a real click runs it");
+});
+
+// ---------- R196-02: the nav list and route owner survive a bad entry ----------
+test("nav-safe: entries with Symbol, number or object route/order/id/title are left out, named once, and never throw in sort or owner match (R196-02)", async () => {
+  const NS = await load("shell/nav-safe.ts");
+  NS._resetReported();
+  const logs = [];
+  const good = { id: "g", title: "Good", route: "/good", ext: "a.b", order: 5 };
+  const bad = [
+    { ...good, id: "s1", route: Symbol("r") }, { ...good, id: "s2", order: Symbol("o") }, { ...good, id: "s3", route: 7 }, { ...good, id: "s4", route: {} },
+    { ...good, id: "s5", order: {} }, { ...good, id: "s6", order: NaN }, { ...good, id: "s7", title: Symbol("t") }, { ...good, id: Symbol("i") }, { ...good, id: "s9", route: "nope" },
+    { ...good, id: "s10", ext: 5 },
+    { id: "s11", title: "x", ext: "a.b", get route() { throw new Error("getter boom"); } },
+  ];
+  const list = [good, ...bad, { ...good, id: "h", title: "Another", route: "/good/sub", order: 1 }];
+  for (let i = 0; i < 3; i++) {
+    const usable = NS.usableNav(list, (m) => logs.push(m));
+    assert.deepEqual(NS.sortNav(usable).map((n) => n.id), ["h", "g"]);
+    assert.equal(NS.ownerRouteOf([...list.map((n) => { try { return n.route; } catch { return "/x"; } }), Symbol("q")], "/good/sub/deep", (r, p) => p === r || (r !== "/" && p.startsWith(r + "/"))), "/good/sub");
+  }
+  assert.equal(logs.length, bad.length, "each failing entry is logged once, not once per render");
+  assert.ok(logs.every((m) => typeof m === "string" && m.includes("left out")));
+});
+
+
+// ---------- R196-03: what the panel shows is what is sent, and the mask sees the data that is sent ----------
+test("context: toJSON, getter and Proxy snapshots are frozen after a JSON round trip and masked; displayed and sent are byte-identical (R196-03)", () => {
+  let reads = 0;
+  const viaToJSON = { toJSON() { return { rows: "benign", password: "hunter2", nested: { api_key: "k-123" } }; }, rows: "benign-own" };
+  const viaGetter = { get rows() { reads++; return reads === 1 ? "first" : "later"; }, get token() { return "tok-getter"; }, fn() { return 1; } };
+  const viaProxy = new Proxy({ a: 1 }, { get(t, k) { if (k === "toJSON") return undefined; if (k === "secret") return "px-secret"; reads++; return Reflect.get(t, k) ?? "x" + reads; }, ownKeys() { return ["a", "secret"]; }, getOwnPropertyDescriptor(t, k) { return { value: 1, enumerable: true, configurable: true, writable: true }; } });
+  const mk = (snap) => ({ contexts: new Map([["e:k", { extensionId: "e", key: "k", snapshot: snap, sensitive: false }]]), providers: new Map() });
+  for (const [name, snap] of [["toJSON", viaToJSON], ["getter", viaGetter], ["Proxy", viaProxy]]) {
+    const { sent, entries } = CX.buildContextParts({ path: "/", query: "", registry: mk(snap), actions: [], components: [], sendPageData: true });
+    const wire = JSON.stringify(sent);
+    assert.ok(!/hunter2|k-123|tok-getter|px-secret/.test(wire), name + ": a secret in the data that is sent is masked: " + wire);
+    const shown = entries.find((e) => e.id === "extensions.e:k");
+    assert.equal(shown.json, JSON.stringify(sent.extensions["e:k"], null, 2), name + ": displayed JSON is the sent value, byte for byte");
+    assert.equal(JSON.stringify(sent), JSON.stringify(JSON.parse(wire)), name + ": sending twice gives the same bytes (no toJSON or getter left)");
+    assert.equal(JSON.stringify(sent), wire);
+    assert.equal(typeof sent.extensions["e:k"].toJSON, "undefined");
+  }
+  const t = CX.buildContextParts({ path: "/", query: "", registry: mk(viaToJSON), actions: [], components: [], sendPageData: true }).sent.extensions["e:k"];
+  assert.equal(t.rows, "benign"); assert.equal(t.password, "***"); assert.equal(t.nested.api_key, "***");
+});
+
+test("context: a provider result with toJSON is frozen and masked the same way; a snapshot that cannot be serialised is replaced, not thrown (R196-03)", () => {
+  const cyc = {}; cyc.self = cyc;
+  const reg = { contexts: new Map([["e:c", { extensionId: "e", key: "c", snapshot: cyc, sensitive: false }]]),
+    providers: new Map([["e:p", { extensionId: "e", id: "p", sensitive: false, provide: () => ({ toJSON: () => ({ password: "hunter2", ok: 1 }) }) }]]) };
+  const { sent, entries } = CX.buildContextParts({ path: "/", query: "", registry: reg, actions: [], components: [], sendPageData: true });
+  assert.ok(!JSON.stringify(sent).includes("hunter2"));
+  assert.equal(sent.extensions["e:p"].ok, 1); assert.equal(sent.extensions["e:p"].password, "***");
+  assert.equal(typeof sent.extensions["e:c"], "string");
+  assert.equal(entries.find((e) => e.id === "extensions.e:p").json, JSON.stringify(sent.extensions["e:p"], null, 2));
 });

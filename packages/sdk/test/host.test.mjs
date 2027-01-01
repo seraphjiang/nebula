@@ -906,3 +906,58 @@ test("G3.1 slice 3: a third party in the shell realm never registers a key in th
     assert.ok(registry.panels.has("acme.squat.side"), "its own panel still registers");
   } finally { console.warn = warn; }
 });
+
+// R196-02: every register function checks the type of what it stores, and nav has a per-extension cap
+test("R196-02: registerNav / registerCommand / registerPanel / notify refuse Symbol, number, object and bad values", () => {
+  const { hc, registry } = mk({ firstParty: false, extension: { id: "acme.x", version: "1" }, notify: () => { throw new Error("must not be reached"); } });
+  const ui = hc.ctx.ui, mount = () => {}, run = () => {};
+  const odd = [Symbol("s"), 5, {}, [], null, true, () => {}, 10n];
+  const nav = (over) => () => ui.registerNav({ id: "acme.x.n", title: "T", route: "/acme", order: 1, ...over });
+  for (const v of odd) {
+    if (typeof v !== "string") assert.throws(nav({ route: v }), /route/, "route " + String(typeof v));
+    if (typeof v !== "number") assert.throws(nav({ order: v }), /order/, "order " + typeof v);
+    if (typeof v !== "string") assert.throws(nav({ id: v }), /id/, "id " + typeof v);
+    if (typeof v !== "function") assert.throws(() => ui.registerCommand({ id: "acme.x.c", title: "T", run: v }), /run/, "run " + typeof v);
+    if (typeof v !== "string") assert.throws(() => ui.registerCommand({ id: v, title: "T", run }), /id/);
+    assert.throws(() => ui.registerPanel({ id: "acme.x.p", title: "T", slot: v, mount }), /slot/, "slot " + typeof v);
+    if (typeof v !== "function") assert.throws(() => ui.registerPanel({ id: "acme.x.p", title: "T", slot: "sidebar", mount: v }), /mount/, "mount " + typeof v);
+    if (typeof v !== "string") assert.throws(() => ui.registerPanel({ id: v, title: "T", slot: "sidebar", mount }), /id/);
+    assert.throws(() => ui.notify({ level: v, title: "T" }), /level/, "level " + typeof v);
+  }
+  assert.throws(nav({ route: "acme" }), /route/, "a route starts with a slash");
+  assert.throws(nav({ route: "/" + "a".repeat(300) }), /route/, "a route has a length cap");
+  assert.throws(nav({ order: NaN }), /order/); assert.throws(nav({ order: Infinity }), /order/);
+  assert.throws(() => ui.notify({ level: "fatal", title: "T" }), /level/);
+  assert.throws(() => ui.registerPanel({ id: "acme.x.p", title: "T", slot: "footer", mount }), /slot/);
+  assert.equal(registry.nav.size + registry.commands.size + registry.panels.size, 0, "nothing was stored");
+  // the good forms still register
+  ui.registerNav({ id: "acme.x.n", title: "T", route: "/acme", order: 2 });
+  ui.registerNav({ id: "acme.x.n2", title: "T", route: "/acme/b" }); // order is optional
+  ui.registerCommand({ id: "acme.x.c", title: "T", run });
+  ui.registerPanel({ id: "acme.x.p", title: "T", slot: "bottom", mount });
+  assert.equal(registry.nav.size, 2); assert.equal(registry.commands.size, 1); assert.equal(registry.panels.size, 1);
+});
+
+test("R196-02: notify passes a known level through and is the same for first-party", () => {
+  const seen = [];
+  const { hc } = mk({ notify: (m) => seen.push(m.level) });
+  for (const l of ["info", "success", "warning", "error"]) hc.ctx.ui.notify({ level: l, title: "T" });
+  assert.deepEqual(seen, ["info", "success", "warning", "error"]);
+  assert.throws(() => hc.ctx.ui.notify({ level: Symbol("x"), title: "T" }), /level/);
+});
+
+test("R196-02: a third-party extension lists at most MAX_NAV_PER_EXT navigation entries; a held id may be replaced; first-party is exempt", () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    const { hc, registry } = mk({ firstParty: false, extension: { id: "acme.n", version: "1" } });
+    const cap = H.MAX_NAV_PER_EXT;
+    assert.equal(typeof cap, "number");
+    for (let i = 0; i < cap + 5; i++) hc.ctx.ui.registerNav({ id: "acme.n.e" + i, title: "T", route: "/acme/" + i });
+    assert.equal(registry.nav.size, cap);
+    hc.ctx.ui.registerNav({ id: "acme.n.e0", title: "Again", route: "/acme/0" });
+    assert.equal(registry.nav.get("acme.n.e0").title, "Again");
+    const fp = mk({ firstParty: true });
+    for (let i = 0; i < cap + 5; i++) fp.hc.ctx.ui.registerNav({ id: "x" + i, title: "T", route: "/x" + i });
+    assert.equal(fp.registry.nav.size, cap + 5);
+  } finally { console.warn = warn; }
+});

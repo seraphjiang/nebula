@@ -22,6 +22,7 @@ import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
 import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, firstRunText, ownerText, clip } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
+import { ownerRouteOf, sortNav, usableNav } from "./nav-safe";
 
 interface BootExt {
   id: string; firstParty?: boolean; reserved?: boolean; vizOnly?: boolean; pageFrame?: boolean; version: string; name?: string; grantedPermissions: string[];
@@ -418,9 +419,8 @@ function renderTopbarExt() {
 const isAdminUser = () => (boot.user.scopes ?? []).includes("admin") || (boot.user.roles ?? []).includes("admin");
 const allNav = (): NavEntry[] => {
   const seen = new Set<string>();
-  return [...manifestNav.filter((n) => (!n.adminOnly || isAdminUser()) && whenHolds(n.when)).map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))]
-    .filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))
-    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title));
+  const list = [...manifestNav.filter((n) => (!n.adminOnly || isAdminUser()) && whenHolds(n.when)).map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))];
+  return sortNav(usableNav(list).filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))); // R196-02: each entry is checked on its own before the sort, so one bad entry cannot make every later route() throw
 };
 // Navigation has two groups: Apps and Workspace (data sources, sample data, extensions, settings: everything an admin sets up). What was
 // "Admin", "Administration" and "Settings" before is one group. Account (My extensions) lives in the user menu at the foot of the sidebar.
@@ -432,7 +432,7 @@ const SECTION_ORDER = ["Apps", "Workspace", "Samples"];
 const iconOf = (n: NavEntry) => (isSample(n.ext) ? "bolt" : hasIcon(n.icon) ? n.icon : n.route.startsWith("/admin") ? "puzzle" : n.route.startsWith("/me") ? "user" : "layers");
 const isHere = (route: string, path: string) => path === route || (route !== "/" && path.startsWith(route + "/"));
 /** The one nav route that owns the current path: the longest matching prefix, so /settings/datasources lights Data sources and not Settings too. */
-const ownerRoute = (path: string): string | undefined => ["/", ...allNav().map((n) => n.route)].filter((r) => isHere(r, path)).sort((a, b) => b.length - a.length)[0];
+const ownerRoute = (path: string): string | undefined => ownerRouteOf(allNav().map((n) => n.route), path, isHere);
 const navLink = (title: string, route: string, icon: string, ext?: string, owner = ownerRoute(currentPath())) => {
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));

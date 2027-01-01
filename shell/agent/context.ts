@@ -28,6 +28,11 @@ export interface ContextEntry {
   sensitive?: boolean;
 }
 
+/** R196-03: freeze a value the extension handed over as plain data: one JSON round trip (this runs toJSON and getters once, drops functions and symbols, takes own enumerable data),
+ * THEN the mask on that data. What is masked is what is sent and shown; nothing on it can answer differently the next time. A value that cannot be serialised becomes a note. */
+const freeze = (v: unknown): unknown => {
+  try { const j = JSON.stringify(v); return j === undefined ? null : maskSecrets(JSON.parse(j)); } catch { return "(could not be read as data)"; }
+};
 const humanize = (k: string) => { const t = k.replace(/[_.-]+/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const oneLine = (v: unknown, n: number) => { const j = JSON.stringify(v) ?? "null"; return j.length > n ? j.slice(0, n - 1) + "…" : j; };
 
@@ -38,7 +43,7 @@ export function buildContextParts(i: ContextInput, labels: { page?: string } = {
   const keep = (sensitive: boolean) => !sensitive || i.sendPageData === true;
   for (const c of i.registry.contexts.values()) {
     const id = c.extensionId + ":" + c.key;
-    if (keep(c.sensitive !== false)) extensions[id] = maskSecrets(c.snapshot); else withheld.push({ id, label: humanize(c.key) });
+    if (keep(c.sensitive !== false)) extensions[id] = freeze(c.snapshot); else withheld.push({ id, label: humanize(c.key) });
   }
   // Context providers run now, one at a time, each isolated: a provider that throws or returns too much is skipped or cut.
   // The result is keyed by the owning extension; no extension receives another's output (only the shell calls provide()).
@@ -46,19 +51,21 @@ export function buildContextParts(i: ContextInput, labels: { page?: string } = {
     const id = p.extensionId + ":" + p.id;
     if (!keep(p.sensitive !== false)) { withheld.push({ id, label: humanize(p.id) }); continue; }
     try {
-      const v = maskSecrets(p.provide());
+      const v = freeze(p.provide());
       const j = JSON.stringify(v);
-      extensions[id] = j === undefined ? null : j.length > PROVIDER_MAX ? { truncated: j.slice(0, PROVIDER_MAX) } : v;
+      extensions[id] = j.length > PROVIDER_MAX ? { truncated: j.slice(0, PROVIDER_MAX) } : v;
     } catch { extensions[id] = "(provider failed)"; }
   }
-  const full = {
-    route: { path: i.path, ...(i.query && i.sendPageData ? { query: maskSecrets(i.query) } : {}) },
+  const built = {
+    route: { path: i.path, ...(i.query && i.sendPageData ? { query: freeze(i.query) } : {}) },
     ...(i.datasource ? { selectedDatasource: i.datasource } : {}),
     extensions,
     frontendActions: i.actions.map((a) => ({ id: a.id, description: a.description.slice(0, 160), safe: a.safe, schema: a.schema })),
     uiComponents: i.components,
     howToUse: "Call the render_ui tool: component \"frontend_action\" with props {actionId, input, reason} proposes a browser action (the user confirms), any other component name shows a UI block.",
   };
+  // Everything that is sent (action schemas and component names too) is frozen once here, after the masking above; the size checks, the panel and the request all use this value.
+  const full = JSON.parse(JSON.stringify(built)) as typeof built;
   const size = (v: unknown) => JSON.stringify(v).length;
   let sent: Record<string, unknown>;
   // Too big: drop schemas first, then extension snapshots, never the route.

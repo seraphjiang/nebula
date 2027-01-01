@@ -159,6 +159,15 @@ export interface HostContext {
 
 /** Only same-origin API paths are allowed: /v1/... or this extension's /x/<id>/... */
 const MAX_PANELS_PER_EXT = 8;
+/** R196-02: one third-party extension lists at most this many navigation entries through ctx.ui.registerNav (first-party and manifest `contributes.nav` are not counted), so it cannot fill the sidebar. Documented in docs/EXTENSION-GUIDE.md. */
+export const MAX_NAV_PER_EXT = 24;
+const ROUTE_MAX = 200, ID_MAX = 200;
+const SLOTS: readonly string[] = ["sidebar", "bottom", "inspector", "dashboard-panel"];
+const LEVELS: readonly string[] = ["info", "success", "warning", "error"];
+/** R196-02: the non-text fields an extension hands to a register function. Like needText they are read once into locals by the caller, checked here, and refused (thrown) when wrong, so the registry only ever holds a string id, a string route that starts with a slash, a finite order, a function and a known slot or level. */
+const needId = (what: string, v: unknown): void => { if (typeof v !== "string" || !v || v.length > ID_MAX) throw new Error(`${what}: id must be a non-empty string of at most ${ID_MAX} characters`); };
+const needFn = (what: string, field: string, v: unknown): void => { if (typeof v !== "function") throw new Error(`${what}: ${field} must be a function`); };
+const needOneOf = (what: string, field: string, v: unknown, allowed: readonly string[]): void => { if (typeof v !== "string" || !allowed.includes(v)) throw new Error(`${what}: ${field} must be one of ${allowed.join(", ")}`); };
 /** R194-01: the text an extension hands to the shell (titles, sections, descriptions, keywords) must be a string of bounded length. An object there (a hand-made Preact vnode) would be drawn by the shell
  * as a child of its closed roots, and its ref callback would hand the extension an element inside one. Refused at registration; the shell also draws such values as plain text. */
 const TEXT_MAX = 120;
@@ -393,6 +402,7 @@ export function createHostContext(d: HostDeps): HostContext {
   const refuse = (what: string, key: string, bad: boolean): Disposable | undefined => bad ? (console.warn(`[nebula] ${id} did not register the ${what} "${key}": another extension owns it.`), track({ dispose() { /* nothing registered */ } })) : undefined;
   // R193-03: one extension lists at most MAX_PANELS_PER_EXT panels, so it cannot push other extensions' entries out of the dock's Panels menu (a key it already holds may be replaced)
   const tooManyPanels = (key: string): Disposable | undefined => { if (d.firstParty === true || reg.panels.has(key)) return undefined; let n = 0; for (const v of reg.panels.values()) if (v.extensionId === id) n++; return n >= MAX_PANELS_PER_EXT ? (console.warn(`[nebula] ${id} did not register the panel "${key}": at most ${MAX_PANELS_PER_EXT} panels per extension.`), track({ dispose() { /* nothing registered */ } })) : undefined; };
+  const tooManyNav = (key: string): Disposable | undefined => { if (d.firstParty === true || reg.nav.has(key)) return undefined; let n = 0; for (const v of reg.nav.values()) if (v.extensionId === id) n++; return n >= MAX_NAV_PER_EXT ? (console.warn(`[nebula] ${id} did not register the navigation entry "${key}": at most ${MAX_NAV_PER_EXT} entries per extension.`), track({ dispose() { /* nothing registered */ } })) : undefined; };
   const ui: UiApi = {
     registerRoute: (def) => {
       const rawPath = def.path;
@@ -405,16 +415,21 @@ export function createHostContext(d: HostDeps): HostContext {
     },
     registerNav: (item) => {
       const nid = item.id, title = item.title, route = item.route, icon = item.icon, section = item.section, order = item.order;
+      needId("ctx.ui.registerNav", nid);
       needText("ctx.ui.registerNav", "title", title); needText("ctx.ui.registerNav", "section", section, 60, true); needText("ctx.ui.registerNav", "icon", icon, 60, true);
-      return refuse("navigation entry", nid, !mine(nid)) ?? put(reg.nav, nid, { id: nid, title, route, icon, section, order, extensionId: id });
+      if (typeof route !== "string" || !route.startsWith("/") || route.length > ROUTE_MAX) throw new Error(`ctx.ui.registerNav: route must be a string that starts with / and has at most ${ROUTE_MAX} characters`);
+      if (order !== undefined && (typeof order !== "number" || !Number.isFinite(order))) throw new Error("ctx.ui.registerNav: order must be a finite number");
+      return refuse("navigation entry", nid, !mine(nid)) ?? tooManyNav(nid) ?? put(reg.nav, nid, { id: nid, title, route, icon, section, order, extensionId: id });
     },
     registerCommand: (cmd) => {
       const cid = cmd.id, title = cmd.title, kw = cmd.keywords, run = cmd.run;
+      needId("ctx.ui.registerCommand", cid); needFn("ctx.ui.registerCommand", "run", run);
       needText("ctx.ui.registerCommand", "title", title); needKeywords("ctx.ui.registerCommand", kw);
       return refuse("command", cid, !mine(cid) || framedKey(cid)) ?? put(reg.commands, cid, { id: cid, title, keywords: Array.isArray(kw) ? [...kw] : undefined, run, extensionId: id });
     },
     registerPanel: (def) => {
       const pid = def.id, slot = def.slot, title = def.title, mountFn = def.mount;
+      needId("ctx.ui.registerPanel", pid); needOneOf("ctx.ui.registerPanel", "slot", slot, SLOTS); needFn("ctx.ui.registerPanel", "mount", mountFn);
       needText("ctx.ui.registerPanel", "title", title);
       return refuse("panel", pid, !mine(pid) || framedKey(pid)) ?? tooManyPanels(pid) ?? put(reg.panels, pid, { id: pid, slot, title, mount: mountFn, extensionId: id });
     },
@@ -431,6 +446,7 @@ export function createHostContext(d: HostDeps): HostContext {
     navigate: (p, o) => d.navigate(p, o),
     notify: (m) => {
       const level = m.level, title = m.title, body = m.body;
+      needOneOf("ctx.ui.notify", "level", level, LEVELS);
       needText("ctx.ui.notify", "title", title, 200); needText("ctx.ui.notify", "body", body, 1000, true);
       return d.notify({ level, title, ...(body !== undefined ? { body } : {}) });
     },

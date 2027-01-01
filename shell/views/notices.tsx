@@ -21,7 +21,7 @@ export const ownPath = (l: string): string => (/^\/(?!\/)[\w\-./?=&%#]*$/.test(l
 /** Where "See details" goes. The audit notices come with the home page as their link, but the answer (the state and Check now) is the Security row in Settings. */
 const MOVED: Record<string, string> = { "/store": "/admin/extensions", "/notifications": "/access/notifications", "/settings/notifications": "/access/notifications" }; // links that notices stored before X25.p27-1 carry; those pages are not there
 const TAB: Record<string, string> = { "store.version_blocked": "/admin/extensions?tab=revocations", "store.source_unreachable": "/admin/extensions?tab=store" }; // X25.p29-2: the tab that answers the notice
-const target = (n: { kind: string; link: string }): string => { const l = MOVED[ownPath(n.link)] ?? ownPath(n.link); return l === "/admin/extensions" && TAB[n.kind] ? TAB[n.kind]! : l === "/" && n.kind.startsWith("audit.") ? "/settings?tab=workspace" : l; };
+const target = (n: { kind: string; link: string }): string => { const l = MOVED[ownPath(n.link)] ?? ownPath(n.link); return l === "/admin/extensions" && Object.hasOwn(TAB, n.kind) ? TAB[n.kind]! : l === "/" && n.kind.startsWith("audit.") ? "/settings?tab=workspace" : l; };
 function useNotices(api: Api, limit: number) {
   const [page, setPage] = useState<Page | null>(null);
   const [err, setErr] = useState<{ text: string; wait: number } | null>(null);

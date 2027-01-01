@@ -67,7 +67,7 @@ export function createController(d: ControllerDeps) {
       catch (e) { dispatch({ type: "failed", message: describe(e) }); ac?.abort(); }
     },
     async decide(approvalId: string, decision: "approve" | "deny", scope: "once" | "session" = "once"): Promise<void> {
-      if (!sessionId || state.decisions[approvalId] || state.answering[approvalId]) return;
+      if (!sessionId || Object.hasOwn(state.decisions, approvalId) || Object.hasOwn(state.answering, approvalId)) return;
       dispatch({ type: "answering", approvalId });
       try { await d.client.resolveApproval(sessionId, approvalId, decision, scope); }
       catch (e) { dispatch({ type: "answer_failed", approvalId, message: describe(e) }); }
