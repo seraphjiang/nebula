@@ -64,6 +64,8 @@ test("R185-01/02: the canonical route, namespace, plain-route and under rules gi
   for (const [e, k, ok] of T.namespace) assert.equal(A.inNamespace(e, k), ok, e + " " + k);
   for (const [r, ok] of T.clean) assert.equal(A.routeClean(r), ok, r);
   for (const [r, b, ok] of T.under) assert.equal(A.routeUnder(A.canonRoute(r), A.canonRoute(b)), ok, r + " " + b);
+  for (const [a, b, ok] of T.overlap) { assert.equal(A.routesOverlap(a, b), ok, a + " " + b); assert.equal(A.routesOverlap(b, a), ok, b + " " + a); }
+  for (const [k, ids, o] of T.owner) assert.equal(A.ownerOf(k, ids), o, k);
 });
 
 test("R185-02a: mayStub uses the id and a dot, not a string prefix", () => {

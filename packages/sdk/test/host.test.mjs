@@ -37,7 +37,7 @@ test("api.fetch only reaches /v1 and the extension's own /x/<id>, never other ho
 test("dispose removes everything registered and aborts the signal; it is idempotent", () => {
   const { hc, registry } = mk();
   hc.ctx.ui.registerRoute({ path: "/a", mount() {} });
-  hc.ctx.ui.registerNav({ id: "n", title: "N", route: "/a" });
+  hc.ctx.ui.registerNav({ id: "a.b.n", title: "N", route: "/a" });
   hc.ctx.ui.registerCommand({ id: "a.b.c", title: "C", run() {} });
   assert.equal(registry.routes.size + registry.nav.size + registry.commands.size, 3);
   hc.dispose(); hc.dispose();
@@ -786,7 +786,7 @@ test("R185-02a: the namespace has a boundary: acme.rep owns acme.rep.* and not a
     ctxFor("acme.rep").ctx.ui.registerCommand({ id: "acme.reports.export", title: "X", run() {} });
     assert.equal(registry.commands.get("acme.reports.export").stub, true, "acme.rep did not replace the placeholder of acme.reports");
     // even when its (old) manifest declares the id, the second layer holds: the placeholder gives way only to an extension whose id is a namespace of the key
-    assert.throws(() => ctxFor("acme.rep", { declaredCommands: ["acme.reports.export"] }).ctx.ui.registerCommand({ id: "acme.reports.export", title: "X", run() {} }), /already registered by acme\.reports/);
+    assert.throws(() => ctxFor("acme.rep", { declaredIds: ["acme.reports.export"] }).ctx.ui.registerCommand({ id: "acme.reports.export", title: "X", run() {} }), /already registered by acme\.reports/);
   } finally { console.warn = warn; }
   assert.equal(registry.commands.get("acme.reports.export").stub, true);
   ctxFor("acme.reports").ctx.ui.registerCommand({ id: "acme.reports.export", title: "Real", run() {} }); // the owner still registers without an error
@@ -803,9 +803,53 @@ test("R185-02d: a third party registers command ids in its own namespace (or one
     assert.equal(said.length, 1);
     ctxFor("acme.pa").ctx.ui.registerCommand({ id: "acme.pa.ok", title: "X", run() {} });
     assert.ok(registry.commands.has("acme.pa.ok"));
-    ctxFor("acme.old", { declaredCommands: ["legacy.go"] }).ctx.ui.registerCommand({ id: "legacy.go", title: "X", run() {} });
+    ctxFor("acme.old", { declaredIds: ["legacy.go"] }).ctx.ui.registerCommand({ id: "legacy.go", title: "X", run() {} });
     assert.ok(registry.commands.has("legacy.go"), "an id the manifest declares keeps working (installed before the rule)");
     ctxFor("nebula.dashboards", { firstParty: true }).ctx.ui.registerCommand({ id: "nebula.dashboards.new", title: "Y", run() {} });
     assert.equal(registry.commands.get("nebula.dashboards.new").extensionId, "nebula.dashboards");
+  } finally { console.warn = warn; }
+});
+
+test("R186-01: a third party cannot register, in code, a page another extension declares, nor a navigation entry or panel id outside its namespace", () => {
+  const registry = H.newRegistry(() => {});
+  const ctxFor = (id, over = {}) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {}, ...over });
+  const warn = console.warn, said = []; console.warn = (m) => said.push(String(m));
+  const taken = ["/reports/:id"], mount = () => ({ dispose() {} });
+  try {
+    for (const p of ["/reports/:id", "/reports/:other/", "//Reports/:x"]) ctxFor("acme.squat", { takenRoutes: taken, extensionIds: ["acme.squat", "acme.reports"] }).ctx.ui.registerRoute({ path: p, mount });
+    assert.equal(registry.routes.size, 0, "the squatter's code registered no page the owner declares");
+    assert.equal(said.length, 3);
+    ctxFor("acme.squat", { takenRoutes: taken }).ctx.ui.registerRoute({ path: "/squat", mount }); // its own page
+    assert.ok(registry.routes.has("/squat"));
+    ctxFor("acme.reports", { takenRoutes: [] }).ctx.ui.registerRoute({ path: "/reports/:id", mount }); // the owner registers later and is not blocked
+    assert.equal(registry.routes.get("/reports/:id").extensionId, "acme.reports");
+    const sq = ctxFor("acme.squat", { extensionIds: ["acme.squat", "acme.reports"], declaredIds: ["mine"] }).ctx.ui;
+    sq.registerNav({ id: "acme.reports.nav", title: "X", route: "/squat" });
+    sq.registerPanel({ id: "acme.reports.panel", title: "X", slot: "sidebar", mount });
+    assert.equal(registry.nav.size + registry.panels.size, 0, "ids in another extension's namespace are refused");
+    sq.registerNav({ id: "mine", title: "X", route: "/squat" }); // declared in its manifest
+    sq.registerNav({ id: "acme.squat.n", title: "X", route: "/squat" });
+    sq.registerPanel({ id: "acme.squat.p", title: "X", slot: "sidebar", mount });
+    assert.equal(registry.nav.size, 2); assert.equal(registry.panels.size, 1);
+    ctxFor("nebula.x", { firstParty: true, takenRoutes: taken }).ctx.ui.registerNav({ id: "anything", title: "X", route: "/x" });
+    assert.ok(registry.nav.has("anything"), "first-party is exempt");
+  } finally { console.warn = warn; }
+});
+
+test("R186-03: the longest extension id owns a key: an ancestor id cannot register or take a stub in a descendant's namespace", () => {
+  const registry = H.newRegistry(() => {});
+  const ids = ["acme.reports", "acme.reports.pro"];
+  const ctxFor = (id, over = {}) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {}, extensionIds: ids, ...over });
+  const warn = console.warn; console.warn = () => {};
+  try {
+    registry.commands.set("acme.reports.pro.x", { id: "acme.reports.pro.x", title: "stub", extensionId: "acme.reports.pro", stub: true, run() {} });
+    ctxFor("acme.reports").ctx.ui.registerCommand({ id: "acme.reports.pro.x", title: "A", run() {} });
+    assert.equal(registry.commands.get("acme.reports.pro.x").stub, true, "the ancestor did not replace the descendant's placeholder");
+    // even when its old manifest declares the id, put() still lets only the longest id replace a placeholder
+    assert.throws(() => ctxFor("acme.reports", { declaredIds: ["acme.reports.pro.x"] }).ctx.ui.registerCommand({ id: "acme.reports.pro.x", title: "A", run() {} }), /already registered by acme\.reports\.pro/);
+    ctxFor("acme.reports.pro").ctx.ui.registerCommand({ id: "acme.reports.pro.x", title: "Real", run() {} });
+    assert.equal(registry.commands.get("acme.reports.pro.x").extensionId, "acme.reports.pro");
+    ctxFor("acme.reports").ctx.ui.registerCommand({ id: "acme.reports.own", title: "A", run() {} });
+    assert.ok(registry.commands.has("acme.reports.own"));
   } finally { console.warn = warn; }
 });

@@ -9,7 +9,7 @@ import { kindOwner, OBJECT_ID, OBJECT_KIND_ID, type ObjectsApi, type ObjectEntry
 import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
 import type { AlertsApi, AlertRule, RuleGroup, AlertInstance, Silence } from "./alerting";
 import { resolveRange } from "./frames";
-import { inNamespace } from "./surface";
+import { canonRoute, ownerOf } from "./surface";
 import type { HelpRegistry } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
@@ -134,8 +134,12 @@ export interface HostDeps {
   declaredPoints?: DeclaredPoints;
   /** R185-02d: a first-party extension (provenance decided by the server) may register any command id; everyone else only its own namespace or an id its manifest declares. */
   firstParty?: boolean;
-  /** The command ids the manifest declares (contributes.commands[].id). */
-  declaredCommands?: readonly string[];
+  /** The command and navigation ids the manifest declares (contributes.commands[].id, contributes.nav[].id). */
+  declaredIds?: readonly string[];
+  /** Every enabled extension's id: the longest one that is a dot prefix of an id owns it. */
+  extensionIds?: readonly string[];
+  /** The page routes other enabled extensions declare (contributes.nav[].route): this extension's code may not register one of them. */
+  takenRoutes?: readonly string[];
   /** The visualization type ids the manifest declares (contributes.visualizations[].id). */
   declaredViz?: readonly string[];
   fetchImpl?: typeof fetch;
@@ -352,29 +356,27 @@ export function createHostContext(d: HostDeps): HostContext {
     return d2;
   };
   const reg = d.registry;
+  const owns = (key: string) => ownerOf(key, [...(d.extensionIds ?? []), id]) === id;
   const put = <T extends { extensionId: string }>(m: Map<string, T>, key: string, v: T): Disposable => {
     const prev = m.get(key);
     // R184-01: a placeholder the shell listed for a deferred extension (stub: true, no code behind it) gives way to the real registration of the extension whose
     // namespace the key is in; it never makes that extension's load fail. Any other clash is still first come, first served.
-    if (prev && prev.extensionId !== id && !((prev as { stub?: boolean }).stub === true && inNamespace(id, key))) throw new Error(`${key} is already registered by ${prev.extensionId}`);
+    if (prev && prev.extensionId !== id && !((prev as { stub?: boolean }).stub === true && owns(key))) throw new Error(`${key} is already registered by ${prev.extensionId}`);
     m.set(key, v);
     reg.onChange();
     return track({ dispose() { if (m.get(key) === v) { m.delete(key); reg.onChange(); } } });
   };
 
+  // R185-02d, R186-01/03: a third party registers a command, navigation entry or panel id in a namespace it owns (the longest extension id that is a dot prefix
+  // of the id owns it) or one its manifest declares (an extension installed before the rules keeps loading), and a page no other extension declares.
+  // Anything else is not registered, with a warning; first-party extensions are exempt.
+  const mine = (key: string) => d.firstParty === true || (d.declaredIds ?? []).includes(key) || owns(key);
+  const refuse = (what: string, key: string, bad: boolean): Disposable | undefined => bad ? (console.warn(`[nebula] ${id} did not register the ${what} "${key}": another extension owns it.`), track({ dispose() { /* nothing registered */ } })) : undefined;
   const ui: UiApi = {
-    registerRoute: (def) => { const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"); return put(reg.routes, path, { ...def, path, extensionId: id }); }, // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
-    registerNav: (item) => put(reg.nav, item.id, { ...item, extensionId: id }),
-    registerCommand: (cmd) => {
-      // R185-02d: a third party registers a command id in its own namespace (or one its manifest already declares: an extension installed before the rule keeps
-      // loading). Any other id is not registered; first-party extensions are exempt.
-      if (d.firstParty !== true && !inNamespace(id, cmd.id) && !(d.declaredCommands ?? []).includes(cmd.id)) {
-        console.warn(`[nebula] ${id} did not register the command "${cmd.id}": a command id must start with the extension's own id ("${id}.").`);
-        return track({ dispose() { /* nothing was registered */ } });
-      }
-      return put(reg.commands, cmd.id, { ...cmd, extensionId: id });
-    },
-    registerPanel: (def) => put(reg.panels, def.id, { ...def, extensionId: id }),
+    registerRoute: (def) => { const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"); return refuse("page", path, d.firstParty !== true && (d.takenRoutes ?? []).some((r) => canonRoute(r) === canonRoute(path))) ?? put(reg.routes, path, { ...def, path, extensionId: id }); }, // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
+    registerNav: (item) => refuse("navigation entry", item.id, !mine(item.id)) ?? put(reg.nav, item.id, { ...item, extensionId: id }),
+    registerCommand: (cmd) => refuse("command", cmd.id, !mine(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
+    registerPanel: (def) => refuse("panel", def.id, !mine(def.id)) ?? put(reg.panels, def.id, { ...def, extensionId: id }),
     openDialog(def) {
       if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");
       if (typeof def?.title !== "string" || !def.title || typeof def.mount !== "function") throw new Error("ctx.ui.openDialog: title and mount are required");

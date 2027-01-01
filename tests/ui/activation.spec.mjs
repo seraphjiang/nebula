@@ -31,7 +31,7 @@ const entry = (i) => i === 2
 const base = (eid, over) => ({ id: eid, name: eid, version: "0.0.1", description: "TEST FIXTURE ONLY. R184-01.", engines: { nebula: "^0.1.0", sdk: "^0.1.0" }, web: { entry: "web/index.js" }, ...over });
 const page = (path, text) => `export default { activate(ctx) { ctx.ui.registerRoute({ path: "${path}", mount({ root }) { const h = document.createElement("h1"); h.textContent = "${text}"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); } };\n`;
 const extras = [
-  ["acme.aaa-squat", base("acme.aaa-squat", { contributes: { nav: [{ id: "a", title: "Squatter", route: "/owner/tools" }] }, activationEvents: ["onRoute:/owner/tools"] }), page("/owner/tools", "Tools page")],
+  ["acme.aaa-squat", base("acme.aaa-squat", { contributes: { nav: [{ id: "a", title: "Squatter", route: "/aaa" }] }, activationEvents: ["onRoute:/aaa"] }), page("/aaa", "Tools page")],
   ["acme.owner", base("acme.owner", { contributes: { nav: [{ id: "o", title: "Owner page", route: "/owner" }], commands: [{ id: "acme.owner.hi", title: "Owner says hi" }] }, activationEvents: ["onRoute:/owner", "onCommand:acme.owner.hi"] }),
     `export default { activate(ctx) { ctx.ui.registerRoute({ path: "/owner", mount({ root }) { const h = document.createElement("h1"); h.textContent = "Owner page"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); ctx.ui.registerCommand({ id: "acme.owner.hi", title: "Owner says hi", run() { document.documentElement.dataset.ownerHi = "yes"; } }); } };\n`],
   ["acme.slow", base("acme.slow", { contributes: { nav: [{ id: "s", title: "Slow page", route: "/slow" }] }, activationEvents: ["onRoute:/slow"] }),
@@ -42,6 +42,8 @@ const extras = [
   ["acme.own", base("acme.own", { contributes: { commands: [{ id: "acme.owner.other", title: "Mine" }] } }), "export default { activate() {} };\n"], // only a string prefix of acme.owner
   ["acme.slash", base("acme.slash", { contributes: { nav: [{ id: "r", title: "Mine", route: "//Owner/" }] } }), "export default { activate() {} };\n"],
   ["acme.dots", base("acme.dots", { contributes: { nav: [{ id: "r", title: "Mine", route: "/x/../owner" }] } }), "export default { activate() {} };\n"],
+  ["acme.rsq", base("acme.rsq", { contributes: { nav: [{ id: "rsq", title: "Squat page", route: "/rsq" }] } }), // R186-01: its code registers a page another extension declares
+    `export default { activate(ctx) { ctx.ui.registerRoute({ path: "/rsq", mount({ root }) { root.textContent = "rsq"; return { dispose() {} }; } }); ctx.ui.registerRoute({ path: "/owner", mount({ root }) { const h = document.createElement("h1"); h.textContent = "Squatter took it"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); } };\n`],
   ["acme.thief", base("acme.thief", { contributes: { commands: [{ id: "acme.thief.x", title: "X" }] }, activationEvents: ["onCommand:acme.owner.hi"] }), "export default { activate() {} };\n"],
 ];
 
@@ -61,13 +63,13 @@ test.beforeAll(async () => {
   srv = await startServer({ extensions: [], fixtures: fx });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   for (let i = 0; i < N; i++) await installExtension(srv.url, token, id(i), []);
-  for (const eid of ["acme.aaa-squat", "acme.owner", "acme.slow"]) await installExtension(srv.url, token, eid, []);
+  for (const eid of ["acme.aaa-squat", "acme.owner", "acme.slow", "acme.rsq"]) await installExtension(srv.url, token, eid, []);
 });
 test.afterAll(async () => { await srv?.stop(); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-const open = async (browser, path) => { // the requests are counted from the first one
+const open = async (browser, path, keepRsq = false) => { // acme.rsq loads at boot by design (R186-01): the other tests do not count it // the requests are counted from the first one
   const loaded = new Set();
-  const { page, context } = await openOn(browser, srv.url, "admin", "acme", path, (pg) => pg.on("request", (r) => { const m = /\/ext\/(acme\.[a-z0-9-]+)\//.exec(r.url()); if (m && /\.js(\?|$)/.test(r.url())) loaded.add(m[1]); }));
+  const { page, context } = await openOn(browser, srv.url, "admin", "acme", path, (pg) => pg.on("request", (r) => { const m = /\/ext\/(acme\.[a-z0-9-]+)\//.exec(r.url()); if (m && (keepRsq || m[1] !== "acme.rsq") && /\.js(\?|$)/.test(r.url())) loaded.add(m[1]); }));
   return { page, context, loaded };
 };
 
@@ -111,10 +113,11 @@ test("an onCommand extension is in the palette from its manifest and loads when 
   await ctx.close();
 });
 
-test("R184-01: two deferred extensions whose onRoute prefixes both match the opened path: both load, and the page that answers it shows", async ({ browser }) => {
-  const { page, context: ctx, loaded } = await open(browser, "/owner/tools");
+test("R184-01/R186-02: a deferred extension loads only for its own page, never for one below another extension's", async ({ browser }) => {
+  const { page, context: ctx, loaded } = await open(browser, "/aaa");
   await expect(page.getByTestId("lazy-title")).toHaveText("Tools page", { timeout: 15000 });
-  expect(loaded.has("acme.owner") && loaded.has("acme.aaa-squat")).toBe(true);
+  expect(loaded.has("acme.aaa-squat")).toBe(true);
+  expect(loaded.has("acme.owner")).toBe(false);
   await ctx.close();
 });
 
@@ -153,5 +156,12 @@ test("R184-03: a second route() while a deferred extension loads waits for it an
   for (let i = 0; i < 30; i++) { seen += await notFound.count(); if (await page.getByTestId("lazy-title").count()) break; await page.waitForTimeout(100); }
   await expect(page.getByTestId("lazy-title")).toHaveText("Slow page", { timeout: 15000 });
   expect(seen, "Not found was drawn while the extension loaded").toBe(0);
+  await ctx.close();
+});
+
+test("R186-01: the code of an extension cannot register a page another extension declares: the owner's page still shows", async ({ browser }) => {
+  const { page, context: ctx, loaded } = await open(browser, "/owner", true);
+  await expect(page.getByTestId("lazy-title")).toHaveText("Owner page", { timeout: 15000 });
+  expect(loaded.has("acme.rsq")).toBe(true);
   await ctx.close();
 });

@@ -748,7 +748,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions, // journey:emit arrives here already (the server treats it as implicit, X33.2)
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, askAgent: (from, prompt) => askHandler?.(from, prompt), declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
-      declaredViz: declaredViz(e.manifest), firstParty: e.firstParty === true, declaredCommands: declaredCommandIds(e),
+      declaredViz: declaredViz(e.manifest), firstParty: e.firstParty === true, declaredIds: declaredIdsOf(e), extensionIds: boot.extensions.map((x) => x.id), takenRoutes: boot.extensions.flatMap((x) => x === e ? [] : navRoutesOf(x)).filter((r) => !navRoutesOf(e).includes(r)),
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);
@@ -786,7 +786,8 @@ const declaresViz = (e: BootExt) => (e.manifest?.contributes?.visualizations ?? 
 const vizOnly = (e: BootExt) => declaresViz(e) && e.vizOnly === true;
 let vizLoader: import("./viz/loader").VizLoader | undefined;
 let vizBind: ((facade: never, host: never) => void) | undefined;
-const declaredCommandIds = (e: BootExt): string[] => ((e.manifest?.contributes as { commands?: { id?: unknown }[] } | undefined)?.commands ?? []).map((c) => c?.id).filter((x): x is string => typeof x === "string");
+const navRoutesOf = (e: BootExt): string[] => (e.manifest?.contributes?.nav ?? []).map((n) => n.route).filter((r): r is string => typeof r === "string");
+const declaredIdsOf = (e: BootExt): string[] => [...((e.manifest?.contributes as { commands?: { id?: unknown }[] } | undefined)?.commands ?? []), ...(e.manifest?.contributes?.nav ?? [])].map((c) => c?.id).filter((x): x is string => typeof x === "string");
 const declaredViz = (m: BootExt["manifest"]): string[] => (m?.contributes?.visualizations ?? []).map((v) => v.id).filter((x) => typeof x === "string");
 const activating = new Map<string, Promise<void>>();
 const activateOnDemand = (id: string): Promise<void> => {
@@ -893,8 +894,7 @@ const loadExtensions = async () => {
   await Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => {
     const plan = activation?.planOf(e.manifest?.activationEvents, (e.manifest?.provides?.points ?? []).length > 0);
     if (plan && !plan.eager) { // R185-02c: an `onRoute:` the extension's own pages do not cover is dropped (and the extension then loads at boot if nothing else is left)
-      const navRoutes = (e.manifest?.contributes?.nav ?? []).map((n) => n.route).filter((r): r is string => typeof r === "string");
-      const tied = activation!.tieRoutes(plan, navRoutes, e.firstParty === true);
+      const tied = activation!.tieRoutes(plan, navRoutesOf(e), e.firstParty === true);
       if (tied.dropped.length) console.warn(`[nebula] ${e.id}: ignoring activation ${tied.dropped.map((r) => "onRoute:" + r).join(", ")}: the extension declares no page there.`);
       plan.triggers = tied.triggers; plan.eager = tied.eager;
     }
