@@ -41,3 +41,6 @@ export function ownerOf(key: string, ids: readonly string[]): string {
   for (const i of ids) if (inNamespace(i, key) && i.length > best.length) best = i;
   return best;
 }
+
+/** R187-01: the ids the manifest declares that no other extension's manifest declares too: an id two extensions both declare trusts neither of them. */
+export const exclusive = (mine: readonly string[], others: readonly (readonly string[])[]): string[] => mine.filter((n) => !others.some((o) => o.includes(n)));

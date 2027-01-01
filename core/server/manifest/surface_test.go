@@ -14,6 +14,7 @@ type surfaceTable struct {
 	Under     [][3]any    `json:"under"`
 	Overlap   [][3]any    `json:"overlap"`
 	Owner     [][3]any    `json:"owner"`
+	Slug      [][2]string `json:"slug"`
 }
 
 func loadSurfaceTable(t *testing.T) surfaceTable {
@@ -56,6 +57,11 @@ func TestSurfaceTable(t *testing.T) {
 
 func TestSurfaceTableOverlapAndOwner(t *testing.T) {
 	tb := loadSurfaceTable(t)
+	for _, c := range tb.Slug {
+		if got := Slug(c[0]); got != c[1] {
+			t.Errorf("Slug(%q) = %q, want %q", c[0], got, c[1])
+		}
+	}
 	for _, c := range tb.Overlap {
 		if got := RoutesOverlap(c[0].(string), c[1].(string)); got != c[2].(bool) {
 			t.Errorf("RoutesOverlap(%v, %v) = %v", c[0], c[1], got)

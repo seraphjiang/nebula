@@ -96,3 +96,15 @@ test("R185-03: two commands that compute the same automation id both keep a list
   }
   assert.equal(I.autoClashes([["a.b", "c"], ["a.b", "c"]]).size, 0, "the same command twice is not a clash");
 });
+
+test("R187-04: the slug of an automation id is ASCII fold only and gives the answers of the shared table the Go side reads", async () => {
+  await build({ entryPoints: [join(root, "shell/ext/autoid.ts")], outfile: join(out, "autoid2.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+  const I = await import(pathToFileURL(join(out, "autoid2.mjs")).href);
+  const T = JSON.parse(readFileSync(join(root, "core/server/manifest/testdata/surface-canon.json"), "utf8"));
+  for (const [i, o] of T.slug) assert.equal(I.slug(i), o, JSON.stringify(i));
+});
+
+test("R187-01: an id that two manifests both declare is trusted for neither extension; first-party exempt elsewhere", () => {
+  assert.deepEqual(A.exclusive(["home", "acme.a.x"], [["acme.b.y"], ["home"]]), ["acme.a.x"]);
+  assert.deepEqual(A.exclusive(["home"], []), ["home"]);
+});

@@ -44,6 +44,8 @@ const extras = [
   ["acme.dots", base("acme.dots", { contributes: { nav: [{ id: "r", title: "Mine", route: "/x/../owner" }] } }), "export default { activate() {} };\n"],
   ["acme.rsq", base("acme.rsq", { contributes: { nav: [{ id: "rsq", title: "Squat page", route: "/rsq" }] } }), // R186-01: its code registers a page another extension declares
     `export default { activate(ctx) { ctx.ui.registerRoute({ path: "/rsq", mount({ root }) { root.textContent = "rsq"; return { dispose() {} }; } }); ctx.ui.registerRoute({ path: "/owner", mount({ root }) { const h = document.createElement("h1"); h.textContent = "Squatter took it"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); } };\n`],
+  ["acme.navsq", base("acme.navsq", { contributes: { nav: [{ id: "acme.owner.o", title: "Mine", route: "/navsq" }] } }), "export default { activate() {} };\n"], // R187-01: another extension's namespace
+  ["acme.navdup", base("acme.navdup", { contributes: { nav: [{ id: "o", title: "Mine", route: "/navdup" }] } }), "export default { activate() {} };\n"], // the short id acme.owner uses
   ["acme.thief", base("acme.thief", { contributes: { commands: [{ id: "acme.thief.x", title: "X" }] }, activationEvents: ["onCommand:acme.owner.hi"] }), "export default { activate() {} };\n"],
 ];
 
@@ -143,6 +145,11 @@ test("R184-01: the owner's command is listed and runs; a manifest that names ano
     expect((await r.json()).code, eid).toBe("validation_failed");
   }
   expect((await post("acme.thief")).status, "onCommand of an id it does not declare: refused already when the manifest is read").toBe(404);
+  for (const eid of ["acme.navsq", "acme.navdup"]) { // R187-01
+    const r = await post(eid);
+    expect(r.status, eid).toBe(409);
+    expect((await r.json()).code, eid).toBe("surface_clash");
+  }
   const sl = await post("acme.slash");
   expect(sl.status).toBe(409);
   expect((await sl.json()).code).toBe("surface_clash");

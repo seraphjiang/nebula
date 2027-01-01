@@ -18,6 +18,7 @@ type surfaceHold struct {
 	ext     string
 	cmds    []string
 	routes  []string
+	navs    []string
 	ids     []string
 	expires time.Time
 }
@@ -37,12 +38,13 @@ type surfaceView struct {
 	reserv bool
 	cmds   []string
 	routes []string
+	navs   []string
 	autos  []string
 }
 
 func viewOf(m *manifest.Manifest) surfaceView {
 	c, r := m.Surfaces()
-	return surfaceView{id: m.ID, reserv: manifest.IsReservedID(m.ID), cmds: c, routes: r, autos: m.AutomationIDs()}
+	return surfaceView{id: m.ID, reserv: manifest.IsReservedID(m.ID), cmds: c, routes: r, navs: m.NavIDs(), autos: m.AutomationIDs()}
 }
 
 // CheckSurfaceClash refuses a manifest that breaks the surface rules (manifest.CheckSurfaceRules) or declares something another installed extension already has
@@ -73,7 +75,7 @@ func (s *Service) ClaimSurfaces(ctx context.Context, m *manifest.Manifest) (func
 	if s.surf.held == nil {
 		s.surf.held = map[string]surfaceHold{}
 	}
-	h := surfaceHold{ext: m.ID, cmds: v.cmds, routes: v.routes, ids: append([]string{m.ID}, v.autos...), expires: s.surfNow().Add(surfaceHoldFor)}
+	h := surfaceHold{ext: m.ID, cmds: v.cmds, routes: v.routes, navs: v.navs, ids: append([]string{m.ID}, v.autos...), expires: s.surfNow().Add(surfaceHoldFor)}
 	s.surf.held[key] = h
 	return func() {
 		s.surf.mu.Lock()
@@ -97,7 +99,7 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 		return surfaceView{}, apierr.Validation(err.Error(), "Command ids belong in the extension's own namespace, and pages in plain paths.")
 	}
 	me := viewOf(m)
-	if len(me.cmds) == 0 && len(me.routes) == 0 && len(me.autos) == 0 {
+	if len(me.cmds) == 0 && len(me.routes) == 0 && len(me.autos) == 0 && len(me.navs) == 0 {
 		return me, nil
 	}
 	all, err := s.st.ListExt(ctx)
@@ -120,6 +122,22 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 		}
 		others = append(others, viewOf(entry.Manifest))
 	}
+	if !me.reserv { // R187-03: a third party's pages and ids are held against every first-party extension the catalog ships, installed or not
+		seen := map[string]bool{m.ID: true}
+		for _, o := range others {
+			seen[o.id] = true
+		}
+		for _, e := range s.cat.All() {
+			if e.Manifest == nil || seen[e.Manifest.ID] || !manifest.IsReservedID(e.Manifest.ID) {
+				continue
+			}
+			ids = append(ids, e.Manifest.ID)
+			v := viewOf(e.Manifest)
+			v.id += " (a first-party extension)"
+			v.cmds, v.autos = nil, nil // pages and navigation ids only: a third party's command ids are in its own namespace anyway
+			others = append(others, v)
+		}
+	}
 	tid, now := tenantOf(ctx), s.surfNow()
 	for k, h := range s.surf.held {
 		if !h.expires.After(now) {
@@ -128,7 +146,7 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 		}
 		if k != tid+"/"+m.ID && len(k) > len(tid) && k[:len(tid)+1] == tid+"/" {
 			ids = append(ids, h.ext)
-			others = append(others, surfaceView{id: h.ext + " (being installed)", cmds: h.cmds, routes: h.routes, autos: h.ids[1:], reserv: manifest.IsReservedID(h.ext)})
+			others = append(others, surfaceView{id: h.ext + " (being installed)", cmds: h.cmds, routes: h.routes, navs: h.navs, autos: h.ids[1:], reserv: manifest.IsReservedID(h.ext)})
 		}
 	}
 	for _, o := range others {
@@ -140,7 +158,7 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 		}
 		for _, r := range me.routes {
 			for _, or := range o.routes {
-				if r == or || (!me.reserv && manifest.RoutesOverlap(r, or)) {
+				if r == or || (!(me.reserv && o.reserv) && manifest.RoutesOverlap(r, or)) {
 					return me, apierr.Conflict("surface_clash", "the page "+r+" overlaps the page "+or+" of "+o.id,
 						"A page cannot answer addresses another extension's page answers (the same page, its parent or child, or a fixed address under a :parameter page). Remove "+o.id+" first, or pick another route.")
 				}
@@ -154,6 +172,19 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 		}
 	}
 	if !me.reserv {
+		for _, n := range me.navs { // R187-01: a navigation id is held like a command id: in the extension's own namespace, or unique and in nobody else's
+			own := manifest.InNamespace(m.ID, n)
+			if o := manifest.Owner(n, ids); o != "" && (!own || len(o) > len(m.ID)) {
+				return me, apierr.Conflict("surface_clash", "the navigation id "+n+" lies in the namespace of "+o,
+					"A navigation id is in your own namespace, or a name nobody else uses. Pick another id, or remove "+o+" first.")
+			}
+			for _, ot := range others {
+				if slices.Contains(ot.navs, n) || slices.Contains(ot.cmds, n) {
+					return me, apierr.Conflict("surface_clash", "the navigation id "+n+" is already used by "+ot.id,
+						"A navigation id is in your own namespace, or a name nobody else uses. Pick another id.")
+				}
+			}
+		}
 		for _, c := range me.cmds { // the most specific extension id owns a key (R186-03)
 			if o := manifest.Owner(c, ids); o != "" && len(o) > len(m.ID) {
 				return me, apierr.Conflict("surface_clash", "the command "+c+" lies in the namespace of "+o+", which is installed",

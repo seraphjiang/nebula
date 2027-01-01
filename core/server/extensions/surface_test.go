@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 func TestASecondExtensionCannotDeclareTheSameCommandOrPage(t *testing.T) {
 	dir := t.TempDir()
 	mk := func(id, cmd, route string) string {
-		return `{"id":"` + id + `","name":"N","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"commands":[{"id":"` + cmd + `","title":"T"}],"nav":[{"id":"n","title":"N","route":"` + route + `"}]}}`
+		return `{"id":"` + id + `","name":"N","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"commands":[{"id":"` + cmd + `","title":"T"}],"nav":[{"id":"` + id + `.home","title":"N","route":"` + route + `"}]}}`
 	}
 	write(t, dir, "b", mk("t.b", "t.b.go", "/b"))
 	write(t, dir, "a-cmd", mk("nebula.a1", "t.b.go", "/a1")) // claims b's command id
@@ -57,8 +58,15 @@ func surfMan(id, cmds, nav, extra string) string {
 	return `{"id":"` + id + `","name":"N","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"contributes":{"commands":[` + cmds + `],"nav":[` + nav + `]}` + extra + `}`
 }
 
-func cmd(id string) string    { return `{"id":"` + id + `","title":"T"}` }
-func nav(route string) string { return `{"id":"n","title":"N","route":"` + route + `"}` }
+func cmd(id string) string { return `{"id":"` + id + `","title":"T"}` }
+func nav(route string) string {
+	return `{"id":"n-` + strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(route)) + `","title":"N","route":"` + route + `"}`
+}
 
 // R185-01: the routes the shell reads as the same page (slashes, parameter names, case) clash; a dot segment or a query is refused as not plain.
 func TestSurfaceRoutesClashInTheirCanonicalForm(t *testing.T) {
@@ -214,5 +222,60 @@ func TestSurfaceAutomationIDsAreUnique(t *testing.T) {
 		if _, err := s.Install(admin(), InstallRequest{ID: ids[second]}, false); code(err) != "surface_clash" {
 			t.Errorf("%s then %s: %v", first, second, err)
 		}
+	}
+}
+
+func navAs(id, route string) string { return `{"id":"` + id + `","title":"N","route":"` + route + `"}` }
+
+// R187-01: a navigation id is held like a command id: in the extension's own namespace, or a name nobody else uses (installed extensions' navigation and command
+// ids, and the first-party catalog's navigation ids, installed or not).
+func TestSurfaceNavIDsAreHeld(t *testing.T) {
+	s := surfaceCat(t, map[string]string{
+		"b":   surfMan("acme.reports", cmd("acme.reports.go"), navAs("acme.reports.home", "/reports/:id")+","+navAs("rep", "/reports2"), ""),
+		"pa":  surfMan("acme.pa", "", navAs("acme.reports.home", "/pa"), ""), // another extension's namespace
+		"pb":  surfMan("acme.pb", "", navAs("nebula.dashboards", "/pb"), ""), // a first-party extension's id
+		"pc":  surfMan("acme.pc", "", navAs("rep", "/pc"), ""),               // the short id another installed extension already uses
+		"pd":  surfMan("acme.pd", "", navAs("acme.reports.go", "/pd"), ""),   // another extension's command id
+		"pe":  surfMan("acme.pe", "", navAs("mine-only", "/pe"), ""),         // a unique short name
+		"pf":  surfMan("acme.pf", "", navAs("search", "/pf"), ""),            // a first-party nav id (the catalog has it, installed or not)
+		"fp":  surfMan("nebula.search", "", navAs("search", "/search"), ""),
+		"fpd": surfMan("nebula.dashboards", "", navAs("dashboards", "/dashboards"), ""),
+	})
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.reports"}, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"acme.pa", "acme.pb", "acme.pc", "acme.pd", "acme.pf"} {
+		if _, err := s.Install(admin(), InstallRequest{ID: id}, false); code(err) != "surface_clash" {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.pe"}, false); err != nil {
+		t.Errorf("a unique short navigation id: %v", err)
+	}
+}
+
+// R187-03: a third party's page is held against the first-party catalog, installed or not, with overlap; and a first-party extension installed over an existing
+// overlap is refused with the name of the third party.
+func TestSurfaceFirstPartyPagesAreHeldBeforeTheyAreInstalled(t *testing.T) {
+	s := surfaceCat(t, map[string]string{
+		"fp":  surfMan("nebula.alerting", "", navAs("alerting", "/alerting/:id"), ""),
+		"t":   surfMan("acme.t", "", navAs("acme.t.home", "/alerting/new"), ""),
+		"t2":  surfMan("acme.t2", "", navAs("acme.t2.home", "/t2"), ""),
+		"fp2": surfMan("nebula.t2page", "", navAs("t2page", "/t2/:id"), ""),
+	})
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.t"}, false); code(err) != "surface_clash" {
+		t.Errorf("a literal under a first-party page that is not installed yet: %v", err)
+	}
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.t2"}, false); code(err) != "surface_clash" {
+		t.Errorf("a third-party page above a first-party child page: %v", err)
+	}
+	// installed before the first-party extension came to the catalog (written directly): the first-party install is the one refused
+	if err := s.st.PutExt(admin(), store.TenantExt{ID: "acme.t2", Version: "1.0.0", Policy: "enabled"}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := s.cat.Get("nebula.t2page")
+	err := s.CheckSurfaceClash(admin(), m.Manifest)
+	if code(err) != "surface_clash" || !strings.Contains(err.Error(), "acme.t2") {
+		t.Errorf("a first-party extension over an installed third-party page (want a refusal naming it): %v", err)
 	}
 }
