@@ -125,9 +125,14 @@ func (m *Manifest) CheckSurfaceRules() error {
 	if IsReservedID(m.ID) {
 		return nil
 	}
-	for _, id := range append(append([]string{}, cmds...), m.NavIDs()...) { // R188-01: a name the platform keeps for itself, whether or not an extension uses it yet
+	for _, id := range cmds { // R188-01: a name the platform keeps for itself, whether or not an extension uses it yet
 		if ReservedNamespace(id) {
 			return fmt.Errorf("the id %q is in a reserved namespace (nebula. and core. belong to the platform)", id)
+		}
+	}
+	for _, id := range m.NavIDs() { // X25.p41-3: its own words, so the hint can speak of nav ids
+		if ReservedNamespace(id) {
+			return fmt.Errorf("contributes.nav: the nav id %q is in a reserved namespace (nebula. and core. belong to the platform)", id)
 		}
 	}
 	for _, c := range cmds {

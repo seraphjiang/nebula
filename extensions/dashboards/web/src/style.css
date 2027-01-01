@@ -172,3 +172,7 @@
 /* X25.p39-5: a tall picker (checkbox groups) in the variable bar: the other controls sit at the top of the row beside it, not in the middle of its height */
 .db .nbd-toolbar-main:has(.db-optpick, .db-dsmulti), .db .nbd-group:has(.db-optpick, .db-dsmulti) { align-items: flex-start; }
 .db .nbd-group:has(.db-optpick, .db-dsmulti) > .nbd-glabel { padding-top: 10px; }
+
+/* X25.p41-1: the printed sheet says which range and values it shows (the toolbar is left off in print). */
+.db-print-summary { display: none; }
+@media print { .db-print-summary { display: block; margin: 0 0 8px; font-size: 12px; } }

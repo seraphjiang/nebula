@@ -328,3 +328,19 @@ func TestSurfaceRefusalsNameTheOtherExtensionAndLeadPlainly(t *testing.T) {
 		t.Errorf("the hint names commands: %q", ae.Hint)
 	}
 }
+
+// X25.p41-3: a reserved nav id is refused with a hint written for nav ids, not the command-id hint.
+func TestReservedNavIDRefusalHasItsOwnHint(t *testing.T) {
+	s := surfaceCat(t, map[string]string{"coreid": surfMan("acme.coreid", "", navAs("core.x", "/coreid"), "")})
+	_, err := s.Install(admin(), InstallRequest{ID: "acme.coreid"}, false)
+	var ae *apierr.Error
+	if !errors.As(err, &ae) {
+		t.Fatalf("want an api error: %v", err)
+	}
+	if !strings.Contains(ae.Hint, "nav entry") || strings.Contains(ae.Hint, "command ids") || strings.Contains(ae.Hint, "pages use plain paths") {
+		t.Errorf("the hint must speak of nav ids: %q", ae.Hint)
+	}
+	if !strings.Contains(ae.Message, "nav id") {
+		t.Errorf("the message names a nav id: %q", ae.Message)
+	}
+}

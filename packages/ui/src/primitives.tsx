@@ -77,6 +77,8 @@ export function Select({ label, hint, error, id, options, class: c, ...rest }: F
         aria-describedby={error || hint ? `${iid}-d` : undefined} {...rest}>
         {[...new Set(options.map((o) => o.group))].map((g) => { const r = options.filter((o) => o.group === g).map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>); return g ? <optgroup key={g} label={g}>{r}</optgroup> : r; })}
       </select>
+      {/* X25.p41-2: the select is left off a printed sheet, so its chosen text is printed in its place */}
+      <span class="nb-print-val">{options.find((o) => o.value === String((rest as { value?: unknown }).value ?? ""))?.label}</span>
       {(error || hint) && <span id={`${iid}-d`} class={error ? "nb-error" : "nb-hint"}>{error ?? hint}</span>}
     </div>
   );
