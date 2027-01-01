@@ -331,6 +331,9 @@ func (s *Service) mPutMode(ctx context.Context, p tenant.Principal, m ManagedKey
 		if len(key) > MaxObjectKey { // the storage key is 128 characters at most, as the path of a put says (R180-02): an id that makes it longer is refused here, for a put, its dry run and an import alike
 			return nil, apierr.Validation("this id makes the key longer than "+strconv.Itoa(MaxObjectKey)+" characters", "Use a shorter object id; the key is the kind id, a colon and the id.")
 		}
+		if !bundleID.MatchString(key[len(m.Prefix):]) { // R181-03: an object that is put must be one an export can hand out and an import take back
+			return nil, apierr.Validation("the object id must be 1 to 80 letters, digits, dots, dashes, tildes or underscores, starting with a letter or digit", "Use such an id after the kind id and a colon.")
+		}
 		if probs := m.Kind.Validate(value); len(probs) > 0 {
 			return nil, apierr.Validation("the object does not fit the kind "+m.Kind.ID+": "+strings.Join(probs, "; "), "Fix the fields named; GET /v1/ext-objects/kinds shows the schema.")
 		}

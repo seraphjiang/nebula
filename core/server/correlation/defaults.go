@@ -28,7 +28,7 @@ func Defaults() []Record {
 		out = append(out, Record{Name: fmt.Sprintf("default-logs-%d", i+1), Input: Input{
 			Title:  "Logs for this service",
 			Source: Source{Field: f, Match: Match{Type: "any"}},
-			Target: Target{Page: "/explorer", Params: map[string]string{"q": `service:"{{value}}"`, "from": "{{from}}", "to": "{{to}}", "ds": "{{datasource}}"}},
+			Target: Target{Page: "/explorer", Params: map[string]string{"q": `service:"{{value|q}}"`, "from": "{{from}}", "to": "{{to}}", "ds": "{{datasource}}"}},
 		}})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

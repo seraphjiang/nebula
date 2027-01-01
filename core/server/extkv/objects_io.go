@@ -153,14 +153,14 @@ func decodeCursor(tok string, phases []string) (phase int, id string, err error)
 	}
 	bad := apierr.Validation("the page token is not one this export gave", "Start again without after, or use the next token of the previous page.")
 	raw, e := base64.RawURLEncoding.DecodeString(tok)
-	if e != nil || len(raw) < 2 || len(raw) > 90 || raw[1] != ':' {
+	if e != nil || len(raw) < 2 || len(raw) > 2+MaxObjectKey || raw[1] != ':' {
 		return 0, "", bad
 	}
 	want := map[byte]string{'u': "user", 't': "tenant"}[raw[0]]
 	for i, ph := range phases {
 		if ph == want {
 			id = string(raw[2:])
-			if id == "" || !bundleID.MatchString(id) {
+			if id == "" { // R181-03: any id the store holds (up to the key limit) can be a position, also one older than the id rule of a put
 				return 0, "", bad
 			}
 			return i, id, nil
@@ -207,8 +207,8 @@ type ImportReport struct {
 
 // objectImport checks every object of a bundle first (shape, id, existence, the kind's schema and limits, the caller's access), all of them, and
 // writes only when none is invalid: one bad object refuses the whole import with nothing written. A dry run stops after the checks and answers the
-// same report. The writes are ordinary puts, so each one is checked again (a racing writer can still fill the kind), and an import that stops then
-// says how far it got.
+// same report. The writes are the checks of a put without the counting a batch has done once, under the lock of the extension and the kind, so the room counted
+// is the room written into; a single put of another writer is still checked and can fill the kind first, and an import that stops then says how far it got.
 func (s *Service) objectImport(ctx context.Context, p tenant.Principal, kindID string, req ImportRequest, dry bool) (*ImportReport, error) {
 	kind, ext, err := s.kindOf(ctx, kindID)
 	if err != nil {
@@ -249,6 +249,9 @@ func (s *Service) objectImport(ctx context.Context, p tenant.Principal, kindID s
 		return nil, errNoKind
 	}
 	if !dry { // the counts below and the writes are one step, as for a put: no other writer of the kind takes a place in between; the puts of the batch do not lock again
+		// R181-04: the person's key limit and the extension's total span every kind of the extension, so a second import into another kind of the same
+		// extension waits for this one (the extension first, then the kind: a put takes only the kind's lock, so the order cannot deadlock)
+		defer s.lockKind(p.TenantID, "ext\x00"+ext)()
 		defer s.lockKind(p.TenantID, kindID)()
 	}
 	rep := &ImportReport{DryRun: dry, Items: make([]ImportItem, 0, len(b.Items))}
