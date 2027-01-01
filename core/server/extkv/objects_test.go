@@ -531,6 +531,7 @@ type objHTTP struct {
 	t   *testing.T
 	do  func(tok, method, path, body string) (int, string)
 	srv *httpapi.Server
+	e   *mEnv
 }
 
 func newObjHTTP(t *testing.T) *objHTTP {
@@ -555,7 +556,7 @@ func newObjHTTP(t *testing.T) *objHTTP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &objHTTP{t: t, srv: srv}
+	h := &objHTTP{t: t, srv: srv, e: e}
 	h.do = func(tok, method, path, body string) (int, string) {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+tok)

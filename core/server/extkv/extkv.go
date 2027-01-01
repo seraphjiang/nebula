@@ -4,6 +4,7 @@
 package extkv
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -681,6 +682,35 @@ func (s *Service) Module() httpapi.Module {
 				limit = max(1, min(limit, 500))
 			}
 			return s.objectList(ctx, p, r.Path["kind"], r.Query.Get("scope"), limit)
+		},
+		"extObjectExport": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			p, err := who(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return s.objectExport(ctx, p, r.Path["kind"], r.Query.Get("scope"))
+		},
+		"extObjectImport": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			p, err := who(ctx)
+			if err != nil {
+				return nil, err
+			}
+			kindID := r.Path["kind"]
+			_, ext, err := s.kindOf(ctx, kindID)
+			if err != nil {
+				return nil, err
+			}
+			// a write: an extension imports its own kinds only (access refuses a foreign write), the same decision as for a put
+			if _, err := s.access(ctx, p, ext, true, "import", "import:"+kindID); err != nil {
+				return nil, err
+			}
+			var req ImportRequest
+			dec := json.NewDecoder(bytes.NewReader(r.Body))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&req); err != nil {
+				return nil, apierr.Validation("the request body must be {\"bundle\": {...}, \"scope\"?, \"replace\"?}", "Send the bundle an export produced under the bundle key.")
+			}
+			return s.objectImport(ctx, p, kindID, req, r.DryRun)
 		},
 		"extStorageGet": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := who(ctx)

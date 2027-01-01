@@ -5,6 +5,7 @@ import type {
   AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Datasource, DatasourceType, Disposable, EventsApi, ExtensionContext, Logger, MountFn,
   NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, SettingsApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
+import { kindOwner, OBJECT_ID, OBJECT_KIND_ID, type ObjectsApi, type ObjectEntry, type ObjectBundle, type ObjectImportReport, type ObjectKindInfo } from "./objects";
 import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
 import type { AlertsApi, AlertRule, RuleGroup, AlertInstance, Silence } from "./alerting";
 import { resolveRange } from "./frames";
@@ -496,6 +497,54 @@ export function createHostContext(d: HostDeps): HostContext {
     },
   };
 
+  // G10.1 and G10.2: typed objects. A kind id names its extension; reading a foreign kind needs kv:read:<owner> (as listFrom), everything else is this extension's own.
+  const okind = (kind: string, what: string, own: boolean): string => {
+    if (!OBJECT_KIND_ID.test(kind) || kind.length > 64) throw new Error(`${what}: "${kind}" is not a kind id`);
+    const owner = kindOwner(kind);
+    if (owner !== id) {
+      if (own) throw new Error(`${what}: ${kind} is a kind of ${owner}; an extension writes only its own kinds`);
+      need("kv:read:" + owner, what);
+    } else need("kv", what);
+    return kind;
+  };
+  const oid = (oidv: string, what: string): string => {
+    if (!OBJECT_ID.test(oidv)) throw new Error(`${what}: "${oidv}" is not an object id (1 to 80 letters, digits, . _ ~ -, starting with a letter or digit)`);
+    return oidv;
+  };
+  const objects: ObjectsApi = {
+    async kinds() { need("kv", "ctx.objects"); return (await json<{ items: ObjectKindInfo[] }>("GET", `/v1/ext-objects/kinds?ext=${enc(id)}`))!.items; },
+    async list<T>(kind: string, o?: { scope?: StorageScope; limit?: number }) {
+      okind(kind, "ctx.objects.list", false);
+      const q = new URLSearchParams(); if (o?.scope) q.set("scope", o.scope); if (o?.limit) q.set("limit", String(o.limit));
+      return (await json<{ items: ObjectEntry<T>[] }>("GET", `/v1/ext-objects/${enc(kind)}${q.size ? "?" + q : ""}`))!.items;
+    },
+    async get<T>(kind: string, oidv: string, scope: StorageScope) {
+      okind(kind, "ctx.objects.get", true); oid(oidv, "ctx.objects.get");
+      try { return (await json<StorageEntry<T>>("GET", `/v1/ext-storage/${enc(id)}/${scope}/${enc(kind + ":" + oidv)}`))!.value; }
+      catch (e) { if (e instanceof NebulaApiError && e.status === 404) return undefined; throw e; }
+    },
+    async set(kind, oidv, scope, value, o) {
+      okind(kind, "ctx.objects.set", true); oid(oidv, "ctx.objects.set");
+      await json("PUT", `/v1/ext-storage/${enc(id)}/${scope}/${enc(kind + ":" + oidv)}`, o?.shared === undefined ? { value } : { value, shared: !!o.shared });
+    },
+    async delete(kind, oidv, scope) {
+      okind(kind, "ctx.objects.delete", true); oid(oidv, "ctx.objects.delete");
+      await json("DELETE", `/v1/ext-storage/${enc(id)}/${scope}/${enc(kind + ":" + oidv)}`);
+    },
+    async export<T>(kind: string, o?: { scope?: StorageScope }) {
+      okind(kind, "ctx.objects.export", false);
+      return (await json<ObjectBundle<T>>("GET", `/v1/ext-objects/${enc(kind)}/export${o?.scope ? "?scope=" + o.scope : ""}`))!;
+    },
+    async import(kind, bundle, o) {
+      okind(kind, "ctx.objects.import", true);
+      if (!bundle || typeof bundle !== "object" || !Array.isArray(bundle.items)) throw new Error("ctx.objects.import: the bundle is not an export bundle");
+      const body: Record<string, unknown> = { bundle };
+      if (o?.scope) body.scope = o.scope;
+      if (o?.replace !== undefined) body.replace = !!o.replace;
+      return (await json<ObjectImportReport>("POST", `/v1/ext-objects/${enc(kind)}/import${o?.dryRun ? "?dryRun=true" : ""}`, body))!;
+    },
+  };
+
   // G9.1: the values of the settings this extension declares (contributes.settings). The server checks every value against the declaration and
   // decides who may write which scope; set() only sends. onChange hears this extension's own topic, which set() and the settings form emit.
   const settingsTopic = id + ".settings.changed";
@@ -704,7 +753,7 @@ export function createHostContext(d: HostDeps): HostContext {
     tenant: Object.freeze({ ...d.tenant }),
     permissions: Object.freeze([...d.grantedPermissions]),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
-    signal: ac.signal, ui, data, agent, storage, settings, api, events, log,
+    signal: ac.signal, ui, data, agent, storage, objects, settings, api, events, log,
     time: timeH.api, page, journey,
     notify: notifyApi,
     alerts: alertsApi,

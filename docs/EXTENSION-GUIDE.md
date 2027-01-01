@@ -169,6 +169,7 @@ The host enforces them where the call is made (the SDK guards, then the server a
 | `ctx.api.fetch(path)` | The REST API as the signed-in person. The path must be a `/v1/...` route; the API guide ([docs/API-GUIDE.md](API-GUIDE.md)) lists them. |
 | `ctx.storage` | `get`, `set`, `delete`, `list` in scope `"user"` or `"tenant"` (permission `kv`). |
 | `ctx.settings` | `get`, `set`, `onChange` for the values of `contributes.settings` (permission `settings`; the server validates and decides who may write a scope). |
+| `ctx.objects` | The typed objects of the kinds in `contributes.objects` (permission `kv`): `kinds`, `list`, `get`, `set`, `delete`, and `export(kind)` / `import(kind, bundle, {scope, replace, dryRun})` for a JSON bundle of a kind (G10.2; `docs/INTERFACES.md` 2k). The server checks every object against the kind exactly as for a single write; one invalid object refuses the whole import; a dry run reports without writing. An extension writes and imports only its own kinds and reads another's with `kv:read:<id>`. |
 | `ctx.data` | Query data sources (permission `datasource:*`). |
 | `ctx.agent`, `ctx.events`, `ctx.points`, `ctx.time`, `ctx.help`, `ctx.notify`, `ctx.alerts`, `ctx.log` | The agent sidebar, event topics, extension points, the shared time range, help topics, notifications, alerting, logging. |
 
