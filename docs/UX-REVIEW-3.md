@@ -2884,3 +2884,35 @@ None.
 1. Tab bars that overflow at 390 show a visible cue (fade or arrow) in light as well as dark; every rail icon distinct or labelled.
 2. Notices that differ only by source carry the source in the title.
 3. Agent approvals with a model provider, Developer tools on a real-auth server, and the two unseen notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) with an operator relay and center; keep dock, Panels, confirm, approval and sign-in on closed roots.
+
+## Pass 49 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 3edf3034 (p145a merged), real-auth mode, UI automation on, never port 8210.
+
+**Closed roots (no forceOpen):** confirm decline with the dock open (Escape and real Cancel click, light 1440 and dark 390), Panels entries by real click (3 of 3), third-party line alignment (dark 390), keyboard sign-in. **Forced-open roots:** the metrics tool, the axe sweep (96 views), and the rail and tab-bar measurements (page DOM, not dock).
+
+### Scorecard vs pass 48 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 px at 1440 and 40 px at 390; clipped titles 0. Axe 0 serious, 0 sideways, no failed responses or console errors outside the hostile fixture.
+
+### Closed (verified)
+
+- X25.p48-1 (tab bar cue at 390): the Extensions tab list (419 px in 358 px) now has a 40 px fade mask on its right edge; Audit log visibly fades out, which tells a person there is more. Keyboard still reaches Trust. Evidence: `docs/ux/review3/shots/p49-1-extensions-tabs-cue-390.jpg`.
+- X25.p48-2 (notice titles): the two notices now read "Extension source dead1 cannot be reached" and "... dead2 ...".
+- X25.p48-3 (rail icons): of 24 nav entries in the Explorer rail, only the four third-party pages still share an icon (the designed fallback). Traces/Jobs, Workflows/Hello and Feedback/Notices are distinct. All 24 entries carry a label, and a real mouse hover on a rail icon shows a tooltip ("Traces"). Evidence: `docs/ux/review3/shots/p49-2-rail-tooltip.jpg`.
+- Still holding on closed roots: confirm decline focus (p45-2), panel line alignment (p46-1), Panels real clicks.
+
+### Findings
+
+None new. Observation only: the cue is a fade with no arrow, so a person who does not notice the fade has nothing else to go by; acceptable.
+
+### Regressions
+
+None.
+
+### Raised bar for pass 50
+
+1. Agent approvals with a model provider, Developer tools on a real-auth server, and the two unseen notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) with an operator email relay and center.
+2. Keep dock, Panels, confirm, approval and sign-in checks on closed roots only.
