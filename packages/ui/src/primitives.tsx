@@ -127,6 +127,23 @@ export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string;
   const cur = p.value ?? inner;
   const enabled = p.tabs.filter((t) => !t.disabled);
   const select = (id: string) => { setInner(id); p.onChange?.(id); };
+  const listRef = useRef<HTMLDivElement>(null);
+  // X25.p48-1: a bar wider than its box fades out (mask, so it reads on any background in both themes) at each end that has tabs behind it, and the selected or focused tab is scrolled into view
+  const edges = () => {
+    const l = listRef.current; if (!l) return;
+    const more = l.scrollWidth - l.clientWidth > 1;
+    l.toggleAttribute("data-fade-start", more && l.scrollLeft > 1);
+    l.toggleAttribute("data-fade-end", more && l.scrollLeft + l.clientWidth < l.scrollWidth - 1);
+  };
+  const reveal = (t: Element | null) => { try { t?.scrollIntoView({ inline: "nearest", block: "nearest" }); } catch { /* no layout (tests) */ } };
+  useEffect(() => {
+    const l = listRef.current; if (!l) return;
+    edges();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(edges) : null;
+    ro?.observe(l);
+    return () => ro?.disconnect();
+  }, [p.tabs.length]);
+  useEffect(() => { reveal(listRef.current?.querySelector(`[data-tab="${cur}"]`) ?? null); edges(); }, [cur]);
   const onKey = (e: KeyboardEvent) => {
     const i = enabled.findIndex((t) => t.id === cur);
     let n = -1;
@@ -141,7 +158,7 @@ export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string;
   };
   return (
     <div>
-      <div class={cx("nb-tablist", p.variant === "pill" && "nb-tablist-pill")} role="tablist" aria-label={p.label} onKeyDown={onKey}>
+      <div class={cx("nb-tablist", p.variant === "pill" && "nb-tablist-pill")} role="tablist" aria-label={p.label} ref={listRef} onKeyDown={onKey} onScroll={edges} onFocusIn={(e) => reveal(e.target as Element)}>
         {p.tabs.map((t) => (
           <button key={t.id} type="button" role="tab" class="nb-tab" data-tab={t.id} id={`${uid}-t-${t.id}`} aria-controls={`${uid}-p-${t.id}`}
             aria-selected={t.id === cur} tabIndex={t.id === cur ? 0 : -1} disabled={t.disabled} onClick={() => select(t.id)}>{t.label}</button>

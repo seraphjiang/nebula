@@ -46,6 +46,10 @@ export const ICONS = {
   copy: "M9 9h11v11H9z|M5 15V5a1 1 0 0 1 1-1h10",
   layers: "m12 3 9 5-9 5-9-5z|m3 13 9 5 9-5",
   bolt: "M13 3 5 13.5h6L10 21l8-10.5h-6z",
+  activity: "M3 12h4l3-8 4 16 3-8h4",
+  workflow: "M4 4h6v6H4z|M14 14h6v6h-6z|M10 7h4a3 3 0 0 1 3 3v4",
+  flag: "M5 21V4|M5 4h12l-2.5 4L17 12H5",
+  terminal: "M4 5h16v14H4z|m8 10 3 2.5L8 15|M13 15h4",
   more: "M5 12v.01|M12 12v.01|M19 12v.01",
   // one distinct glyph per kind of destination (nav, Home apps, palette): see docs/DESIGN.md "Iconography"
   database: "M12 10c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3z|M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7|M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",

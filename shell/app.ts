@@ -436,6 +436,7 @@ const ownerRoute = (path: string): string | undefined => ownerRouteOf(allNav().m
 const navLink = (title: string, route: string, icon: string, ext?: string, owner = ownerRoute(currentPath())) => {
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));
+  a.title = title; // a hover/long-press name where the rail hides the label (the custom rail tip covers keyboard focus)
   a.setAttribute("aria-label", title); // the name survives the icon-only rail; the rail tooltip (railTip) shows it
   if (isOwnPath(route)) a.href = base + route; // R167-02: an entry whose route is not an own path never becomes a link
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));

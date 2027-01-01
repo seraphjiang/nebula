@@ -39,7 +39,7 @@ export default defineExtension({
     } });
     // /traces/<id>?ds=<datasource>: the deep link the Explorer and the agent use
     ctx.ui.registerRoute({ path: "/traces/:id", mount: (props) => { void ensure(props.route.query); return mountApp(props, () => h(TracePage, { x, id: props.route.params.id ?? "", ds: props.route.query.get("ds") ?? undefined })); } });
-    ctx.ui.registerNav({ id: "traces", title: "Traces", route: "/traces", icon: "clock", order: 16 });
+    ctx.ui.registerNav({ id: "traces", title: "Traces", route: "/traces", icon: "activity", order: 16 });
     const cmds: Disposable[] = [
       ctx.ui.registerCommand({ id: "nebula.trace.open", title: "Traces: search", keywords: ["trace", "span", "latency", "opentelemetry", "otel"], run: () => nav("/traces") }),
       ctx.ui.registerCommand({ id: "nebula.trace.services", title: "Traces: service latency and errors", keywords: ["red", "services", "dependencies"], run: () => nav("/traces") }),
