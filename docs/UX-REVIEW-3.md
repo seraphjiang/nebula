@@ -2727,3 +2727,39 @@ None.
 1. A click on an entry of the Panels menu opens the panel; Arrow Down moves into the menu (p44-1).
 2. Walk a well behaved framed panel (not the hostile fixture), agent approvals once a model provider can be configured, Developer tools on a real-auth server, and the three unseen notice kinds once an operator center exists.
 3. Zero serious axe, ratchet holds.
+
+## Pass 45 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 6df62a59 (bundles rebuilt), real-auth mode with UI automation on, never port 8210. Re-ran `scripts/ux-metrics.mjs --out` and the axe sweep (96 views). The hostile panel fixture only shows a refusal block, so I added two well behaved framed panel fixtures outside the repo ("Notes panel" and "Status panel": a heading, wrapped text and a button) and reviewed the panels themselves, as well as the menu, with real pointer events (mouse move, down, up) and with the keyboard, in light and dark at 1440 and in dark at 390. Limits: the benign panels draw only static content (they call no API), so data-bearing panels were not judged; agent approvals still need a model provider; the three notice kinds that need an operator center are still unseen.
+
+### Scorecard vs pass 44 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 px at 1440 and 40 px at 390; clipped titles 0. Axe 0 serious, 0 sideways over 96 views; the only bad responses and console errors are the hostile page fixture being refused, none anywhere else.
+
+### Closed (verified)
+
+- X25.p44-1: a real mouse click on an entry of the Panels menu opens that panel (three entries, three clicks, each worked, light, dark and 390). The menu lists "Notes panel (third-party)", "Status panel (third-party)", "Hostile panel (third-party)".
+- Switching straight from one panel to another replaces the open panel (Notes to Status to Hostile), no stacking, no stale body.
+- Menu keys: Arrow Down and Arrow Up move and wrap, Home and End jump to the first and last entry, Escape closes the menu and returns focus to the Panels button, the dock stays open (with a 150 ms pause between keys; see p45-1).
+- A working third-party panel reads well: heading "Notes panel (third-party)" with a close button, the line "Third-party panel from Friendly panel 1 (acme.panel-ok1), sandboxed" wrapped with padding, and the frame body themed (light text on dark in dark, "Theme: dark" reported to the panel). At 390 the panel takes the lower third under the composer and stays readable.
+- Escape inside the consent dialog while the dock is open closes the dialog only; the dock stays open; a second Escape closes the dock and focus returns to the "Open agent panel" button.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p45-1 | nit | Keys typed quickly in the Panels menu are dropped: Arrow Down, End, Home sent with no pause left focus on the first entry, and four Arrow Downs in a row stopped on the second entry; with 150 ms between keys every key worked. Focus seems to move after the key handler reads a stale position, so key repeat can skip. | `video/p45-panels-menu-keys.webm` |
+| X25.p45-2 | minor | After Escape closes the confirm dialog for a third-party command (opened from the palette while the dock is open), focus goes to the document body, not back to where it was (the dock message box or the dock button). A keyboard user starts again from the top of the page. | `video/p45-escape-confirm-focus.webm`, `shots/p45-2-panel-dark-390-and-focus-after-esc.jpg` (right panel: the page after Escape, nothing focused) |
+| X25.p45-3 | nit | A panel's own content touches the dock edge: the heading, text and button start at the panel's left border with no inset, while the line above it is padded. A small inset around the frame body would make third-party panels look like part of the dock. | `shots/p45-1-working-panels-and-menu.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 46
+
+1. Focus returns to a sensible element after the confirm dialog closes (p45-2); menu keys do not drop under fast repeat (p45-1); panel body inset (p45-3).
+2. Walk a panel that calls the API, agent approvals with a model provider, Developer tools on a real-auth server, and the three unseen notice kinds with an operator center.
+3. Zero serious axe, ratchet holds.
