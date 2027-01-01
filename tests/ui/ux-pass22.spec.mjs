@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { captureRoots } from "../e2e/lib.mjs";
 import { test, expect } from "../harness/fixtures.mjs";
 import { startServer, installCoreExtensions, installExtension } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
@@ -104,7 +105,7 @@ test("X25.p22-4: Home tells a new administrator that no alert group exists and w
 
 test("X25.p22-1/2: a locked sign-in says when to try again, and the Remove person dialog counts down and comes back", async ({ browser }, testInfo) => {
   // the sign-in page
-  const ctx = await browser.newContext();
+  const ctx = await browser.newContext(); await captureRoots(ctx, { forceOpen: true }); // the sign-in root is closed (R190-01)
   const pg = await ctx.newPage();
   await pg.route("**/auth/login", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "960", "Content-Type": "application/json" }, body: JSON.stringify({ code: "locked", message: "too many failed logins; try again later", hint: "The lock lasts 15 minutes. If you cannot wait, ask an administrator to unlock the account; the only administrator runs \"nebula auth unlock <username>\" on the server." }) }));
   await pg.goto(srv.url + "/");

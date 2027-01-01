@@ -356,6 +356,8 @@ test("diff view: before/after line diff, plain plan, dryRun error", () => {
 });
 
 // ---------- generative UI (rendering) ----------
+// A person's click has isTrusted === true; a script's el.click() does not (R190-01). happy-dom never sets it, so the tests mark the event.
+const realClick = (el) => { const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true }); Object.defineProperty(ev, "isTrusted", { value: true }); el.dispatchEvent(ev); };
 const mountBlock = async (vnode) => {
   const host = win.document.createElement("div"); win.document.body.append(host);
   await act(() => { render(vnode, host); });
@@ -389,7 +391,7 @@ test("safe actions: one automatic run per block and a cap per turn (R115-03)", a
   assert.equal(again.querySelector("[data-frontend-action]").dataset.frontendAction, "pending");
   assert.match(waiting.textContent, /limit of automatic actions/);
   const run = [...again.querySelectorAll("button")].find((b) => b.textContent === "Run");
-  await act(() => { run.click(); }); await wait();
+  await act(() => { realClick(run); }); await wait();
   assert.equal(runs, AC.MAX_AUTO_PER_TURN + 1, "the person's click still runs it");
   // a new block in the new turn runs by itself again
   await mountBlock(r.frontend_action({ actionId: "ext.a.peek", input: { fresh: 1 } })); await wait();
@@ -432,7 +434,7 @@ test("safe actions: a block is identified by session, turn and call id; a reload
   el = await mountBlock(after.r.frontend_action(P(), { id: "call_z", scope: "s9:1", live: false })); await wait();
   assert.equal(after.c.runs, 2);
   const again = [...el.querySelectorAll("button")].find((b) => b.textContent === "Run again");
-  await act(() => { again.click(); }); await wait();
+  await act(() => { realClick(again); }); await wait();
   assert.equal(after.c.runs, 3);
   assert.equal(st(el), "done");
   // five replayed blocks: none runs
@@ -497,7 +499,7 @@ test("frontend_action block: unknown action blocked, unsafe waits for a click, s
   el = await mountBlock(r.frontend_action({ actionId: "core.navigate", input: { path: "/x" }, reason: "to look" }));
   assert.equal(nav.length, 0, "must not run before the user clicks");
   const btn = [...el.querySelectorAll("button")].find((b) => b.textContent === "Run");
-  await act(() => { btn.click(); });
+  await act(() => { realClick(btn); });
   await new Promise((r2) => setTimeout(r2, 5));
   assert.deepEqual(nav, ["/x"]);
   el = await mountBlock(r.frontend_action({ actionId: "ext.a.peek", input: {} }));
@@ -522,4 +524,29 @@ test("R165-01: the shell's navigate refuses `//host`, dot segments (also %2e) an
   const dots = new Function("return " + re[1])();
   for (const p of ["/..//evil.example", "/a/%2e%2e//e.com", "/a/%2E%2e/b", "/a/./b", "/a/..", "/a/.?x", "/a\\b", "/a/..#f"]) assert.ok(dots.test(p), p);
   for (const p of ["/", "/explorer?q=a..b", "/a/..y", "/a/.b", "/a/...", "/a/%2eb"]) assert.ok(!dots.test(p), p);
+});
+
+// R190-01: approval and run buttons in the agent dock act only on a real (trusted) click; a script's click() does nothing.
+test("approval buttons ignore a script click and answer a real click (R190-01)", async () => {
+  const AP = await load("shell/agent/approval.tsx");
+  const got = [];
+  const el = await mountBlock(AP.ApprovalCard({ approvalId: "a1", action: "ext.install", onDecide: (...a) => got.push(a) }));
+  const btn = (t) => [...el.querySelectorAll("button")].find((b) => b.textContent === t);
+  await act(() => { for (const t of ["Approve", "Deny", "Approve for session"]) { btn(t).click(); btn(t).dispatchEvent(new win.MouseEvent("click", { bubbles: true })); } });
+  assert.deepEqual(got, [], "synthetic clicks decide nothing");
+  await act(() => { realClick(btn("Approve")); });
+  assert.deepEqual(got, [["a1", "approve", "once"]]);
+  await act(() => { realClick(btn("Approve for session")); realClick(btn("Deny")); });
+  assert.deepEqual(got.slice(1), [["a1", "approve", "session"], ["a1", "deny", "once"]]);
+});
+test("a frontend action's Run button ignores a script click (R190-01)", async () => {
+  const { host, nav } = mkActions();
+  const r = BL.makeBlockRenderers({ components: new Map() }, host);
+  const el = await mountBlock(r.frontend_action({ actionId: "core.navigate", input: { path: "/z" } }));
+  const run = [...el.querySelectorAll("button")].find((b) => b.textContent === "Run");
+  await act(() => { run.click(); }); await new Promise((r2) => setTimeout(r2, 5));
+  assert.equal(el.querySelector("[data-frontend-action]").dataset.frontendAction, "pending", "a script click does not run it");
+  assert.deepEqual(nav, [], "nothing navigated");
+  await act(() => { realClick([...el.querySelectorAll("button")].find((b) => b.textContent === "Run")); }); await new Promise((r2) => setTimeout(r2, 5));
+  assert.deepEqual(nav, ["/z"], "a real click runs it");
 });

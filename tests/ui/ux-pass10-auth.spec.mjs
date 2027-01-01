@@ -4,6 +4,7 @@ import { test, expect } from "../harness/fixtures.mjs";
 import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
+import { captureRoots } from "../e2e/lib.mjs";
 import { checkA11y, axePath } from "../harness/a11y.mjs";
 
 test.describe.configure({ mode: "serial" });
@@ -42,6 +43,7 @@ for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"], 
   test(`P10-17: after a wrong password the cursor is in the password field (${width} px, ${scheme})`, async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, colorScheme: scheme, baseURL: srv.url });
     await ctx.addInitScript({ path: axePath }); // before the shell freezes the built-ins
+    await captureRoots(ctx, { forceOpen: true }); // the sign-in root is closed (R190-01)
     const page = await ctx.newPage();
     await page.goto(srv.url + "/");
     await page.getByLabel("Username").fill("root");

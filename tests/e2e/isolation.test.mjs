@@ -151,6 +151,9 @@ test("other extensions' shadow roots are unreachable (closed roots, attachShadow
     assert.equal(spy.sawText, false, "host.innerText/textContent must not expose the extension's rendered text");
     assert.notEqual(spy.reattached, true, "an extension cannot attach a fresh root over another's host");
     assert.equal(await page.evaluate(() => document.querySelector('[data-extension="nebula.hello"]').shadowRoot), null);
+    // R190-01: the agent dock (conversation, context chips, composer, Approve buttons) is a closed root too
+    assert.equal(await page.evaluate(() => document.getElementById("nb-agent").shadowRoot), null, "the dock root is closed");
+    assert.equal(await page.evaluate(() => !!window.__root(document.getElementById("nb-agent"))), true, "the shell (test hook) still reads the dock");
     // the real shell can still read it: this is the test hook, not page code
     assert.match(await page.evaluate(() => window.__root(document.querySelector('[data-extension="nebula.hello"]')).querySelector("h1").textContent), /Hello from/);
   } finally { await page.close(); }
@@ -709,11 +712,14 @@ test("a hostile framed panel cannot read the shell DOM, cookies or storage, cann
     const listed = await page.evaluate(() => window.nebula.page.describe());
     assert.ok(!JSON.stringify(listed.navigation ?? []).includes("panel-sbx-hostile"), "a panel-only framed extension adds no page");
     await page.click('[data-testid="palette-open"]');
-    await page.fill('[data-testid="palette-input"]', "Hostile panel");
-    const item = page.locator('[data-cmd="view:acme.panel-sbx-hostile/probe"]');
-    await item.waitFor({ timeout: 10000 });
-    assert.equal((await item.textContent()).includes("Hostile panel (third-party)"), true, "listed with the marker");
-    await item.click();
+    // the dock is a closed root: the test reads it through the hook, Playwright locators cannot pierce it
+    const inDock = (fn, arg) => page.evaluate(`(${fn})(window.__root(document.getElementById("nb-agent")), ${JSON.stringify(arg ?? null)})`);
+    await page.waitForFunction(() => !!window.__root(document.getElementById("nb-agent"))?.querySelector('[data-testid="palette-input"]'), null, { timeout: 30000 });
+    await inDock((r, v) => { const i = r.querySelector('[data-testid="palette-input"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "Hostile panel"); i.dispatchEvent(new Event("input", { bubbles: true })); });
+    const itemText = () => inDock((r) => r.querySelector('[data-cmd="view:acme.panel-sbx-hostile/probe"]')?.textContent ?? null);
+    for (let i = 0; (await itemText()) === null; i++) { if (i > 100) throw new Error("the framed panel is not listed"); await sleep(100); }
+    assert.equal((await itemText()).includes("Hostile panel (third-party)"), true, "listed with the marker");
+    await inDock((r) => r.querySelector('[data-cmd="view:acme.panel-sbx-hostile/probe"]').click());
     const frameOf = () => page.frames().find((f) => /\/_sbx\/frame\/[0-9a-f]+\/frame\.html$/.test(f.url()));
     for (let i = 0; !frameOf(); i++) { if (i > 200) throw new Error("no sandbox frame for the panel"); await sleep(100); }
     const fr = frameOf();
@@ -739,9 +745,9 @@ test("a hostile framed panel cannot read the shell DOM, cookies or storage, cann
     assert.equal(r.apiOwnWrite, "status:200");
     assert.equal(r.storageOwn, JSON.stringify({ ok: 1 }));
     // the shell draws the third-party line, the dock header carries the marker, and nothing moved the top window
-    const dock = await page.evaluate(() => document.getElementById("nb-agent")?.shadowRoot?.querySelector(".nb-agent-ext")?.getAttribute("aria-label") ?? "");
+    const dock = await page.evaluate(() => window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext")?.getAttribute("aria-label") ?? "");
     assert.equal(dock, "Hostile panel (third-party)");
-    const bar = await page.evaluate(() => { const h = document.getElementById("nb-agent")?.shadowRoot?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[data-testid=panel-frame-bar]")?.textContent ?? ""; });
+    const bar = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[data-testid=panel-frame-bar]")?.textContent ?? ""; });
     assert.match(bar, /^Third-party panel from Sandboxed hostile panel \(test fixture\) \(acme\.panel-sbx-hostile\), sandboxed$/);
     await sleep(800);
     assert.equal(page.url(), before, "the top window did not move");
@@ -752,7 +758,7 @@ test("a hostile framed panel cannot read the shell DOM, cookies or storage, cann
     assert.equal(own.status, 200);
     // the schema-breaking call ends the frame: the panel shows the shell's notice and the frame is gone; the shell page still works
     for (let i = 0; frameOf(); i++) { if (i > 100) throw new Error("the frame was not stopped"); await sleep(100); }
-    const note = await page.evaluate(() => { const h = document.getElementById("nb-agent")?.shadowRoot?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[role=alert]")?.textContent ?? ""; });
+    const note = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[role=alert]")?.textContent ?? ""; });
     assert.match(note, /did something Nebula does not allow/);
     assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-ready")), true);
   } finally { await page.close(); }

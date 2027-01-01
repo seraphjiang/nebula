@@ -12,6 +12,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { buildShell } from "../../scripts/build.mjs";
+import { captureRoots } from "./lib.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const pw = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), ".cache/ms-playwright"));
@@ -65,6 +66,7 @@ after(async () => {
 
 async function open(path = "/") {
   const page = await browser.newPage();
+  await captureRoots(page, { forceOpen: true }); // Playwright locators cannot pierce the closed dock root (R190-01); isolation.test.mjs asserts it is closed
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

@@ -129,7 +129,11 @@ test("a non-readOnly tool waits for the user's click", async () => {
   const el = await mountBlock(BL.makeBlockRenderers(reg, host).frontend_action({ actionId: "ext.w.wipe", input: {} }));
   await new Promise((x) => setTimeout(x, 10));
   assert.equal(ran, 0);
-  await act(() => { [...el.querySelectorAll("button")].find((b) => b.textContent === "Run").click(); });
+  const run = [...el.querySelectorAll("button")].find((b) => b.textContent === "Run");
+  await act(() => { run.click(); }); // a script click does nothing (R190-01)
+  await new Promise((x) => setTimeout(x, 10));
+  assert.equal(ran, 0);
+  await act(() => { const ev = new win.MouseEvent("click", { bubbles: true }); Object.defineProperty(ev, "isTrusted", { value: true }); run.dispatchEvent(ev); }); // a person's click
   await new Promise((x) => setTimeout(x, 10));
   assert.equal(ran, 1);
 });

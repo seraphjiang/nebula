@@ -1,6 +1,7 @@
 // Documentation screenshots of the whole UI (docs/DESIGN.md). Not a regression test: it only runs when NEBULA_SHOTS
 // names an output directory, e.g.  NEBULA_SHOTS=/tmp/shots npm run test:ui:e2e -- tests/ui/screens.spec.mjs
 // Each scene is captured in light and dark, on a desktop (1280x800) and a phone (390x800) viewport.
+import { captureRoots } from "../e2e/lib.mjs";
 import { test } from "../harness/fixtures.mjs";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -86,6 +87,7 @@ for (const [name, scene] of Object.entries(scenes)) {
       const ctx = {
         anon: async () => {
           const c = await browser.newContext({ baseURL, viewport, colorScheme: scheme, reducedMotion: "reduce" });
+          await captureRoots(c, { forceOpen: true }); // the sign-in root is closed (R190-01)
           problems.hook(c);
           return c.newPage();
         },

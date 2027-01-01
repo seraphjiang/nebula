@@ -19,7 +19,7 @@ test.describe("command palette", () => {
     await page.goto("/"); await ready(page);
     await page.getByRole("button", { name: /Search or run a command/ }).waitFor();
     const best = await page.evaluate(async () => {
-      const root = () => document.getElementById("nb-agent")?.shadowRoot;
+      const root = () => window.__root(document.getElementById("nb-agent"));
       const times = [];
       for (let i = 0; i < 3; i++) {
         const t0 = performance.now();

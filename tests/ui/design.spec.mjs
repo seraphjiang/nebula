@@ -1,5 +1,6 @@
 // The design system in the real shell: accessibility (axe, includes colour contrast) of every screen in both themes,
 // the theme toggle and its persistence, narrow-screen navigation, and the isolation guarantee for tokens.
+import { captureRoots } from "../e2e/lib.mjs";
 import { test, expect } from "../harness/fixtures.mjs";
 import { axePath } from "../harness/a11y.mjs";
 import { openPalette } from "../harness/palette.mjs";
@@ -28,6 +29,7 @@ for (const scheme of ["light", "dark"]) {
     for (const status of [{ setupRequired: false, localLogin: true, oidc: true }, { setupRequired: true, localLogin: true, oidc: false }]) {
       const ctx = await browser.newContext({ baseURL, colorScheme: scheme });
       await ctx.addInitScript({ path: axePath }); // before boot.js freezes the built-ins
+      await captureRoots(ctx, { forceOpen: true }); // the sign-in root is closed (R190-01); axe can only scan an open one
       const page = await ctx.newPage();
       await page.route("**/auth/status", (r) => r.fulfill({ json: status }));
       await page.goto("/");

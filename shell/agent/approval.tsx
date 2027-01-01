@@ -2,6 +2,7 @@
 import { Badge, Button, Icon } from "@nebula/ui";
 import { maskSecrets } from "../automation/mask";
 import { toDiffView } from "./diff";
+import { trusted } from "./trusted";
 
 const pretty = (v: unknown) => { try { return JSON.stringify(maskSecrets(v), null, 2) ?? ""; } catch { return String(v); } };
 
@@ -24,9 +25,9 @@ export function ApprovalCard(p: {
       {v.kind === "none" && <div class="nb-hint">No preview available for this action.</div>}
       {p.decision ? <div><Badge tone={p.decision === "approved" ? "success" : "danger"} dot>{p.decision}</Badge></div> : (
         <div class="nb-approval-actions">
-          <Button size="sm" disabled={p.busy} onClick={() => p.onDecide(p.approvalId, "approve", "once")}>Approve</Button>
-          <Button size="sm" variant="outline" disabled={p.busy} onClick={() => p.onDecide(p.approvalId, "deny", "once")}>Deny</Button>
-          <Button size="sm" variant="ghost" class="nb-approval-session" disabled={p.busy} title="Approve this and later calls to the same tool in this conversation" onClick={() => p.onDecide(p.approvalId, "approve", "session")}>Approve for session</Button>
+          <Button size="sm" disabled={p.busy} onClick={trusted(() => p.onDecide(p.approvalId, "approve", "once"))}>Approve</Button>
+          <Button size="sm" variant="outline" disabled={p.busy} onClick={trusted(() => p.onDecide(p.approvalId, "deny", "once"))}>Deny</Button>
+          <Button size="sm" variant="ghost" class="nb-approval-session" disabled={p.busy} title="Approve this and later calls to the same tool in this conversation" onClick={trusted(() => p.onDecide(p.approvalId, "approve", "session"))}>Approve for session</Button>
         </div>
       )}
     </div>

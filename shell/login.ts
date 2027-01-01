@@ -10,7 +10,7 @@ const root = document.getElementById("nb-root")!;
 root.textContent = "";
 const host = document.createElement("div");
 root.append(host);
-const shadow = host.attachShadow({ mode: "open" });
+const shadow = host.attachShadow({ mode: "closed" });
 let expired = false; let signedOut = false;
 try { expired = sessionStorage.getItem("nebula.expired") === "1"; sessionStorage.removeItem("nebula.expired"); signedOut = sessionStorage.getItem("nebula.signedout") === "1"; sessionStorage.removeItem("nebula.signedout"); } catch { /* storage blocked */ }
 const api = createApi({ base: G.base, headers: () => ({}) });

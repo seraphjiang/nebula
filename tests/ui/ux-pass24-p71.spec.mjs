@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { captureRoots } from "../e2e/lib.mjs";
 import { test, expect } from "../harness/fixtures.mjs";
 import { startServer, installCoreExtensions, installExtension } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
@@ -63,7 +64,7 @@ test("X25.p23-2: a broken chain reads as full sentences in Settings and on Home"
 });
 
 test("X25.p23-6: a locked sign-in says the time once and shows the real username", async ({ browser }, testInfo) => {
-  const ctx = await browser.newContext(); const pg = await ctx.newPage();
+  const ctx = await browser.newContext(); await captureRoots(ctx, { forceOpen: true }); const pg = await ctx.newPage();
   await pg.route("**/auth/login", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "900", "Content-Type": "application/json" }, body: JSON.stringify({ code: "locked", message: "too many failed logins; try again later", hint: "The lock lasts 15 minutes. If you cannot wait ... nebula auth unlock <username> ..." }) }));
   await pg.goto(srv.url + "/");
   await pg.getByLabel("Username").fill("root");

@@ -47,7 +47,7 @@ export interface InstallDeps {
 export function install(d: InstallDeps): Disposable & { controller: ReturnType<typeof createController> } {
   const host = document.createElement("div");
   host.id = "nb-agent";
-  const shadow = host.attachShadow({ mode: "open" });
+  const shadow = host.attachShadow({ mode: "closed" }); // closed (R190-01): an extension must not read the conversation or reach the Approve button; tests read it through window.__root(host)
   const releaseUi = adoptStyles(shadow);
   const own = document.createElement("style");
   own.textContent = css;

@@ -8,6 +8,7 @@ import { Badge, Button, Card, ToolCallCard, type BlockRenderers } from "@nebula/
 import type { HostRegistry } from "../../packages/sdk/src/host";
 import { digestOf, type ActionHost, type ActionSpec } from "./actions";
 import { validate } from "./schema";
+import { trusted } from "./trusted";
 
 export const safeUrl = (u: unknown): string | undefined => {
   if (typeof u !== "string" || u.length > 2048) return undefined;
@@ -120,10 +121,10 @@ export function FrontendActionBlock(p: { props: unknown; actions: ActionHost; id
       <pre aria-label="Input">{JSON.stringify(maskSecrets(pr.input ?? {}), null, 2)}</pre>
       {phase === "pending" && chk.spec.safe && <div class="nb-hint">This action is read only, but the limit of automatic actions for one turn is used up. Run it if you want it.</div>}
       {phase === "pending" && <div style="display:flex;gap:8px">
-        <Button size="sm" onClick={() => run(spec)}>Run</Button>
+        <Button size="sm" onClick={trusted(() => run(spec))}>Run</Button>
         <Button size="sm" variant="outline" onClick={() => setPhase("dismissed")}>Dismiss</Button></div>}
       {phase === "expired" && <div><div class="nb-hint" data-testid="action-expired">This proposal is from earlier in the conversation and has expired. Nothing ran. Run it again only if you still want it.</div>
-        <div style="display:flex;gap:8px"><Button size="sm" onClick={() => run(spec)}>Run again</Button></div></div>}
+        <div style="display:flex;gap:8px"><Button size="sm" onClick={trusted(() => run(spec))}>Run again</Button></div></div>}
       {phase === "running" && <Badge tone="primary">running</Badge>}
       {phase === "done" && <div><Badge tone="success">done</Badge> <span class="nb-hint">{out ? out.slice(0, 300) : "It ran earlier in this conversation. The result is not kept."}</span>
         {out.length > 300 && <details><summary class="nb-hint">Result</summary><pre aria-label="Result" style="max-height:240px;overflow:auto;white-space:pre-wrap">{out.slice(0, 4000)}</pre></details>}</div>}
