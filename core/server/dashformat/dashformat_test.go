@@ -170,11 +170,11 @@ func TestEachRuleRefusesItsViolation(t *testing.T) {
 		"bad id":              {func(d map[string]any) { d["id"] = "../x" }, "required form"},
 		"empty name":          {func(d map[string]any) { d["name"] = "" }, "characters"},
 		"v1 document":         {func(d map[string]any) { d["schemaVersion"] = 1 }, "allowed values"},
-		"v3 document":         {func(d map[string]any) { d["schemaVersion"] = 3 }, "allowed values"},
+		"v4 document":         {func(d map[string]any) { d["schemaVersion"] = 4 }, "allowed values"},
 		"too many panels":     {func(d map[string]any) { d["panels"] = make([]any, 201) }, "items, at"},
 		"too many tags":       {func(d map[string]any) { d["tags"] = make([]any, 51) }, "items, at"},
 		"bad variable name":   {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["name"] = "1x" }, "required form"},
-		"unknown kind":        {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["kind"] = "datasource" }, "allowed values"},
+		"unknown kind":        {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["kind"] = "gauge" }, "allowed values"},
 		"query var no source": {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["kind"] = "query" }, "missing"},
 		"too many options":    {func(d map[string]any) { d["variables"].([]any)[0].(map[string]any)["options"] = make([]any, 201) }, "items, at"},
 		"viz type":            {func(d map[string]any) { panel(d)["viz"].(map[string]any)["type"] = "Bad Type" }, "required form"},
@@ -441,21 +441,21 @@ func TestProblemWithNoPlaceHasNoEmptyPath(t *testing.T) {
 
 func TestAnEnumErrorListsTheAllowedValues(t *testing.T) {
 	d := doc()
-	d["variables"].([]any)[0].(map[string]any)["kind"] = "datasource"
+	d["variables"].([]any)[0].(map[string]any)["kind"] = "gauge"
 	got := problems(marshal(t, d))
-	if !strings.Contains(got, "allowed values: custom, text, query") {
+	if !strings.Contains(got, "allowed values: custom, text, query, datasource") {
 		t.Fatalf("%s", got)
 	}
 	d = doc()
-	d["schemaVersion"] = 3
-	if got := problems(marshal(t, d)); !strings.Contains(got, "allowed values: 2") {
+	d["schemaVersion"] = 4
+	if got := problems(marshal(t, d)); !strings.Contains(got, "allowed values: 2, 3") {
 		t.Fatalf("%s", got)
 	}
 }
 
 func TestOneRunListsTheSchemaProblemsAndTheDuplicateId(t *testing.T) {
 	d := doc()
-	d["variables"].([]any)[0].(map[string]any)["kind"] = "datasource" // a schema problem
+	d["variables"].([]any)[0].(map[string]any)["kind"] = "gauge" // a schema problem
 	p2 := map[string]any{}
 	for k, v := range d["panels"].([]any)[0].(map[string]any) {
 		p2[k] = v
@@ -488,5 +488,39 @@ func TestRangeProblemsStateTheBounds(t *testing.T) {
 	d["panels"] = make([]any, 201)
 	if got := problems(marshal(t, d)); !strings.Contains(got, "/panels: has too many items, at most 200") {
 		t.Fatal(got)
+	}
+}
+
+// G11.3: an export file says its version in the envelope and in the dashboard; the two are the same number. The problems name a place and a rule, and
+// the answer for a version 2 document that uses something new says what to do.
+func TestVersionThreeFeaturesAndTheEnvelope(t *testing.T) {
+	d := doc()
+	d["schemaVersion"] = 3
+	d["variables"] = []any{map[string]any{"name": "ds", "kind": "datasource", "multi": true, "default": "a"}}
+	d["panels"].([]any)[0].(map[string]any)["repeat"] = map[string]any{"variable": "ds"}
+	d["panels"].([]any)[0].(map[string]any)["queries"].([]any)[0].(map[string]any)["datasourceId"] = "$ds"
+	env := map[string]any{"kind": "nebula.dashboard", "schemaVersion": 3, "dashboard": d}
+	if ps := Validate(marshal(t, env)); len(ps) > 0 {
+		t.Fatalf("a version 3 export with a datasource variable and a repeat: %v", ps)
+	}
+	env["schemaVersion"] = 2
+	if got := problems(marshal(t, env)); !strings.Contains(got, "/schemaVersion: is not the schemaVersion of the dashboard inside it") {
+		t.Fatalf("envelope 2, dashboard 3: %s", got)
+	}
+	env["schemaVersion"] = 3
+	d["schemaVersion"] = 2
+	got := problems(marshal(t, env))
+	for _, want := range []string{"/schemaVersion:", "/dashboard/variables/0/kind: datasource needs schemaVersion 3", "/dashboard/panels/0/repeat: needs schemaVersion 3", "/dashboard/panels/0/queries/0/datasourceId: a variable reference needs schemaVersion 3"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q in %s", want, got)
+		}
+	}
+	// a repeat over an unknown variable names the place, not the name the document used
+	d["schemaVersion"] = 3
+	d["panels"].([]any)[0].(map[string]any)["repeat"] = map[string]any{"variable": "Hunter2Secret"}
+	env["schemaVersion"] = 3
+	got = problems(marshal(t, env))
+	if !strings.Contains(got, "/dashboard/panels/0/repeat/variable: must name a variable of this dashboard") || strings.Contains(got, "Hunter2Secret") {
+		t.Fatalf("%s", got)
 	}
 }

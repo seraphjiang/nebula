@@ -5,6 +5,8 @@ import { DASHBOARD_SCHEMA_VERSION, EXPORT_KIND, clampBox, importDashboard, newId
 import type { Range } from "./timerange";
 
 export const DASHBOARD_SCHEMA_V2 = 2;
+/** G11.3 (ADR 0012): version 3 adds the variable kind `datasource`, the panel `repeat` and a datasource id written as a variable ($name). A document says 3 only when it uses one of them. */
+export const DASHBOARD_SCHEMA_V3 = 3;
 export const TEMPLATE_POINT = "dashboards.template";
 
 /** The ids v1 panels map to. The pack that owns them (`nebula.viz-basic`, X28.3) lists the same ids; the old names are its aliases. */
@@ -29,15 +31,25 @@ export interface PanelV2 {
   x: number; y: number; w: number; h: number;
   /** When set the panel ignores the dashboard time range. */
   timeRange?: Range;
+  /** G11.3 (schemaVersion 3): draw the panel once per selected value of a multi value variable, one under the other. */
+  repeat?: PanelRepeat;
 }
+/** `max` is how many copies at most (default REPEAT_DEFAULT, largest REPEAT_MAX); the page says when it drew fewer than there were values. */
+export interface PanelRepeat { variable: string; max?: number }
+export const REPEAT_DEFAULT = 12;
+export const REPEAT_MAX = 20;
+/** The most panels one dashboard draws after repeating (the rest is left out with a note): a dashboard of 200 panels with a repeat must not draw 4,000. */
+export const REPEAT_PANELS_MAX = 100;
 
 /** A dashboard variable. `$name` or `${name}` in a query string or in markdown text is replaced by the current value. */
 export interface Variable {
   name: string;
   label?: string;
-  kind: "custom" | "text" | "query";
+  kind: "custom" | "text" | "query" | "datasource";
   /** A `query` variable takes its choices from the first column of this query (run with the viewer's own rights, no variables inside it). */
   source?: { datasourceId: string; language: string; text: string };
+  /** A `datasource` variable (schemaVersion 3) offers the data sources of this type (absent: all); its value is a data source id. */
+  dsType?: string;
   /** Choices of a custom variable. */
   options?: string[];
   multi?: boolean;
@@ -55,7 +67,7 @@ export interface DashboardV2 {
   variables: Variable[];
   /** Type ids the panels use, recomputed on every save: lets an import say which packs to install first. */
   requires: Requirement[];
-  schemaVersion: 2;
+  schemaVersion: 2 | 3;
   updatedAt: string;
   /** Documented extension keys written by the importers (core/migrate/dashboards): where the dashboard came from and the datasource placeholders. Kept on a round trip. */
   migration?: Record<string, unknown>;
@@ -80,10 +92,21 @@ export const requiresOf = (panels: readonly PanelV2[]): Requirement[] => {
   return [...seen.values()].sort((a, b) => a.id.localeCompare(b.id));
 };
 
+/** The name a datasource reference ($name or ${name}) of a query names, or undefined when the id is an ordinary data source id. */
+const DS_REF = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]{0,30})\}|([A-Za-z_][A-Za-z0-9_]{0,30}))$/;
+export const datasourceRef = (id: string): string | undefined => { const m = DS_REF.exec(id); return m ? (m[1] ?? m[2]) : undefined; };
+
+/** True when the dashboard uses something only schemaVersion 3 can say. */
+export const usesV3 = (d: { panels: readonly PanelV2[]; variables: readonly Variable[] }): boolean =>
+  d.variables.some((v) => v.kind === "datasource") || d.panels.some((p) => !!p.repeat || p.queries.some((q) => typeof q.datasourceId === "string" && q.datasourceId.startsWith("$")));
+/** The lowest version that can say this dashboard: a document that uses nothing new stays 2, so an older build still reads it (ADR 0012, G11.3). */
+export const neededVersion = (d: { schemaVersion?: number; panels: readonly PanelV2[]; variables: readonly Variable[] }): 2 | 3 => (d.schemaVersion === 3 || usesV3(d) ? 3 : 2);
+
 export function upgradeDashboard(d: Dashboard | DashboardV2): DashboardV2 {
   const panels = (d.panels as (Panel | PanelV2)[]).map(upgradePanel);
   const v = (d as Partial<DashboardV2>).variables;
-  return { ...d, panels, variables: Array.isArray(v) ? v : [], requires: requiresOf(panels), schemaVersion: 2 };
+  const variables = Array.isArray(v) ? v : [];
+  return { ...d, panels, variables, requires: requiresOf(panels), schemaVersion: neededVersion({ schemaVersion: (d as { schemaVersion?: number }).schemaVersion, panels, variables }) };
 }
 
 /** Back to the v1 shape, only for what v1 can say (type ids of the three built-ins). Used when exporting for an older Nebula. */
@@ -101,8 +124,8 @@ export function downgradeDashboard(d: DashboardV2): { ok: true; dashboard: Dashb
 
 // ---------- export and import ----------
 export function exportDashboardV2(d: DashboardV2): string {
-  const out: DashboardV2 = { ...d, requires: requiresOf(d.panels), schemaVersion: 2 };
-  return JSON.stringify({ kind: EXPORT_KIND, schemaVersion: DASHBOARD_SCHEMA_V2, dashboard: out }, null, 2);
+  const out: DashboardV2 = { ...d, requires: requiresOf(d.panels), schemaVersion: neededVersion(d) };
+  return JSON.stringify({ kind: EXPORT_KIND, schemaVersion: out.schemaVersion, dashboard: out }, null, 2);
 }
 
 export type ImportV2 = { ok: true; dashboard: DashboardV2; requires: Requirement[] } | { ok: false; errors: string[] };
@@ -116,7 +139,7 @@ export function importDashboardV2(text: string, opts: { freshId?: boolean; now?:
   if (bad) return { ok: false, errors: ["The file has a key that is not allowed (__proto__, constructor or prototype)."] };
   if (!isObj(raw)) return { ok: false, errors: ["Expected a JSON object."] };
   const ver = typeof raw.schemaVersion === "number" ? raw.schemaVersion : 0;
-  if (ver > DASHBOARD_SCHEMA_V2) return { ok: false, errors: [`This file uses schema version ${ver}; this build understands up to ${DASHBOARD_SCHEMA_V2}. Update Nebula and try again.`] };
+  if (ver > DASHBOARD_SCHEMA_V3) return { ok: false, errors: [`This file uses schema version ${ver}; this build understands up to ${DASHBOARD_SCHEMA_V3}. Update Nebula and try again.`] };
   if (ver <= DASHBOARD_SCHEMA_VERSION) {
     const r = importDashboard(text, opts);
     if (!r.ok) return r;
@@ -125,7 +148,8 @@ export function importDashboardV2(text: string, opts: { freshId?: boolean; now?:
   }
   if (raw.kind !== undefined && raw.kind !== EXPORT_KIND) return { ok: false, errors: [`Unexpected kind ${JSON.stringify(raw.kind)}; expected ${EXPORT_KIND}.`] };
   const d = isObj(raw.dashboard) ? raw.dashboard : raw;
-  const r = parseV2(d, opts);
+  if (isObj(raw.dashboard) && typeof d.schemaVersion === "number" && d.schemaVersion !== ver) return { ok: false, errors: [`The file says schema version ${ver} and the dashboard inside it says ${d.schemaVersion}.`] };
+  const r = parseV2(d, { ...opts, version: ver });
   return r.ok ? { ok: true, dashboard: r.dashboard, requires: r.dashboard.requires } : r;
 }
 
@@ -153,8 +177,11 @@ export function hasForbiddenKey(root: unknown): boolean {
   return false;
 }
 /** Validates a v2 dashboard object (file or template). Collects every problem, never throws. */
-export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}): { ok: true; dashboard: DashboardV2 } | { ok: false; errors: string[] } {
+export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string; version?: number } = {}): { ok: true; dashboard: DashboardV2 } | { ok: false; errors: string[] } {
   const errors: string[] = [];
+  // the version the document says (the envelope's, else its own, else 2): what only version 3 may use is refused below when it says less
+  const ver = typeof d.schemaVersion === "number" ? d.schemaVersion : (opts.version ?? 2);
+  if (ver !== 2 && ver !== 3) return { ok: false, errors: [`dashboard.schemaVersion must be 2 or 3.`] };
   if (hasForbiddenKey(d)) return { ok: false, errors: ["The dashboard has a key that is not allowed (__proto__, constructor or prototype)."] };
   // R176-03: a name made only of white space or invisible format characters (NBSP, tab, U+200B) is as empty as "" and is refused, as the Go validator does.
   if (typeof d.name !== "string" || isBlankName(d.name)) errors.push("dashboard.name must be a non-empty string.");
@@ -171,7 +198,19 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     if (p.viz.options !== undefined && !isObj(p.viz.options)) errors.push(`panels[${i}].viz.options must be an object.`);
     const qs = p.queries as unknown;
     if (qs !== undefined && !Array.isArray(qs)) errors.push(`panels[${i}].queries must be an array.`);
-    (Array.isArray(qs) ? qs : []).forEach((q: unknown, j: number) => { if (!isObj(q) || typeof q.datasourceId !== "string") errors.push(`panels[${i}].queries[${j}].datasourceId must be a string.`); });
+    (Array.isArray(qs) ? qs : []).forEach((q: unknown, j: number) => {
+      if (!isObj(q) || typeof q.datasourceId !== "string") { errors.push(`panels[${i}].queries[${j}].datasourceId must be a string.`); return; }
+      if (q.datasourceId.startsWith("$")) { // G11.3: a variable reference; the variable is checked once the variables are read
+        if (!datasourceRef(q.datasourceId)) errors.push(`panels[${i}].queries[${j}].datasourceId is not a variable reference ($name or \${name}).`);
+        else if (ver < 3) errors.push(`panels[${i}].queries[${j}].datasourceId: a variable reference needs schemaVersion 3.`);
+      }
+    });
+    if (p.repeat !== undefined) {
+      const r = p.repeat as unknown;
+      if (!isObj(r) || typeof r.variable !== "string" || !VAR_NAME.test(r.variable) || Object.keys(r).some((k) => k !== "variable" && k !== "max")
+        || (r.max !== undefined && !(Number.isInteger(r.max) && (r.max as number) >= 1 && (r.max as number) <= REPEAT_MAX))) errors.push(`panels[${i}].repeat must be {variable, max?} with max from 1 to ${REPEAT_MAX}.`);
+      else if (ver < 3) errors.push(`panels[${i}].repeat needs schemaVersion 3.`);
+    }
     for (const k of ["x", "y", "w", "h"] as const) if (p[k] !== undefined && !Number.isFinite(p[k])) errors.push(`panels[${i}].${k} must be a number.`);
     const id = typeof p.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(p.id) && !seen.has(p.id) ? p.id : newId("p");
     seen.add(id);
@@ -182,13 +221,32 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     if (!isObj(v) || typeof v.name !== "string" || !VAR_NAME.test(v.name)) { errors.push(`variables[${i}].name must be a letter or underscore followed by letters, digits or underscores.`); return; }
     if (vars.some((x) => x.name === v.name)) { errors.push(`variables[${i}].name "${v.name}" is used twice.`); return; }
     // G11.2: a kind this build does not know is refused, not read as "custom": a document of a newer format would lose its meaning without a word (ADR 0012)
-    if (v.kind !== undefined && v.kind !== "custom" && v.kind !== "text" && v.kind !== "query") { errors.push(`variables[${i}].kind is not one of custom, text, query.`); return; }
-    const kind = v.kind === "text" ? "text" : v.kind === "query" ? "query" : "custom";
+    if (v.kind !== undefined && v.kind !== "custom" && v.kind !== "text" && v.kind !== "query" && v.kind !== "datasource") { errors.push(`variables[${i}].kind is not one of custom, text, query, datasource.`); return; }
+    const kind = v.kind === "text" ? "text" : v.kind === "query" ? "query" : v.kind === "datasource" ? "datasource" : "custom";
+    if (kind === "datasource") {
+      if (ver < 3) { errors.push(`variables[${i}].kind datasource needs schemaVersion 3.`); return; }
+      if (v.source !== undefined || v.options !== undefined) { errors.push(`variables[${i}] is a datasource variable: its choices are the data sources, so it has no source and no options.`); return; }
+    }
+    if (v.dsType !== undefined && (kind !== "datasource" || typeof v.dsType !== "string" || !/^[a-z][a-z0-9_-]{0,40}$/.test(v.dsType))) { errors.push(`variables[${i}].dsType is only for a datasource variable and must be a type id like prometheus.`); return; }
     const src = isObj(v.source) && typeof v.source.datasourceId === "string" && typeof v.source.text === "string" && typeof v.source.language === "string" && /^[a-z][a-z0-9_-]{0,20}$/.test(v.source.language) && [...v.source.text].length <= 4096 /* R176-03: code points, the unit the Go validator and the schema count */
       ? { datasourceId: v.source.datasourceId, language: v.source.language, text: v.source.text } : undefined;
     if (kind === "query" && !src) { errors.push(`variables[${i}] is a query variable and needs source {datasourceId, language, text}.`); return; }
     const options = Array.isArray(v.options) ? v.options.filter((o): o is string => typeof o === "string").slice(0, 200) : undefined;
-    vars.push({ name: v.name, ...(typeof v.label === "string" ? { label: v.label } : {}), kind, ...(kind === "query" ? { source: src } : {}), ...(kind === "custom" ? { options: options ?? [] } : {}), ...(v.multi === true && kind !== "text" ? { multi: true } : {}), ...(typeof v.type === "string" ? { type: v.type } : {}), ...(typeof v.query === "string" ? { query: v.query } : {}), default: typeof v.default === "string" ? v.default : (options?.[0] ?? "") });
+    vars.push({ name: v.name, ...(typeof v.label === "string" ? { label: v.label } : {}), kind, ...(kind === "query" ? { source: src } : {}), ...(kind === "datasource" && typeof v.dsType === "string" ? { dsType: v.dsType } : {}), ...(kind === "custom" ? { options: options ?? [] } : {}), ...(v.multi === true && kind !== "text" ? { multi: true } : {}), ...(typeof v.type === "string" ? { type: v.type } : {}), ...(typeof v.query === "string" ? { query: v.query } : {}), default: typeof v.default === "string" ? v.default : (options?.[0] ?? "") });
+  });
+  // G11.3: what a repeat and a datasource reference name must exist and have the right kind
+  (Array.isArray(d.panels) ? d.panels : []).forEach((p: unknown, i: number) => {
+    if (!isObj(p)) return;
+    const r = p.repeat;
+    if (isObj(r) && typeof r.variable === "string") {
+      const v = vars.find((x) => x.name === r.variable);
+      if (!v) errors.push(`panels[${i}].repeat.variable must name a variable of this dashboard.`);
+      else if (!v.multi || v.kind === "text") errors.push(`panels[${i}].repeat.variable must name a variable that allows several values.`);
+    }
+    (Array.isArray(p.queries) ? p.queries : []).forEach((q: unknown, j: number) => {
+      const n = isObj(q) && typeof q.datasourceId === "string" ? datasourceRef(q.datasourceId) : undefined;
+      if (n !== undefined && vars.find((x) => x.name === n)?.kind !== "datasource") errors.push(`panels[${i}].queries[${j}].datasourceId must name a datasource variable of this dashboard.`);
+    });
   });
   if (errors.length) return { ok: false, errors };
   const idOk = typeof d.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(d.id);
@@ -199,7 +257,7 @@ export function parseV2(d: Obj, opts: { freshId?: boolean; now?: string } = {}):
     description: typeof d.description === "string" ? d.description : undefined,
     tags: Array.isArray(d.tags) ? d.tags.filter((t): t is string => typeof t === "string") : undefined,
     timeRange: isObj(tr) ? { from: String(tr.from), to: String(tr.to) } : { from: "now-1h", to: "now" },
-    panels: settled, variables: vars, requires: requiresOf(settled), schemaVersion: 2,
+    panels: settled, variables: vars, requires: requiresOf(settled), schemaVersion: ver,
     updatedAt: opts.now ?? new Date().toISOString(),
     // G11.2: the two documented extension keys of the importers survive a round trip (where it came from, which placeholders were bound)
     ...(isObj(d.migration) ? { migration: d.migration } : {}), ...(Array.isArray(d.datasources) ? { datasources: d.datasources } : {}),
@@ -245,6 +303,87 @@ export function interpolateDeep<T>(value: T, values: VarValues): T {
 export function variablesUsed(value: unknown, names: readonly string[]): string[] {
   const text = JSON.stringify(value) ?? "";
   return names.filter((n) => new RegExp("\\$\\{" + n + "\\}|\\$" + n + "(?![A-Za-z0-9_])").test(text));
+}
+
+// ---------- datasource variables and repeat (G11.3, schemaVersion 3) ----------
+/** The data source id a query runs on once the variables are filled in: `$ds` or `${ds}` becomes the variable's value (the first one when it holds several); any other id is itself. */
+export function resolveDatasource(id: string, values: VarValues): string {
+  const n = datasourceRef(id);
+  if (n === undefined || !Object.prototype.hasOwnProperty.call(values, n)) return id;
+  const v = values[n]!;
+  return Array.isArray(v) ? (v[0] ?? "") : v;
+}
+/** The panel with its data source references filled in. A panel that names no variable is returned as it is. */
+export function bindDatasources(p: PanelV2, values: VarValues): PanelV2 {
+  if (!p.queries.some((q) => q.datasourceId.startsWith("$"))) return p;
+  return { ...p, queries: p.queries.map((q) => (q.datasourceId.startsWith("$") ? { ...q, datasourceId: resolveDatasource(q.datasourceId, values) } : q)) };
+}
+
+/** What the data source choices of a datasource variable are: the sources of its type (all when it has none), by name. */
+export function datasourceChoices<T extends { id: string; name: string; type: string }>(v: Pick<Variable, "dsType">, list: readonly T[]): T[] {
+  return list.filter((d) => !v.dsType || d.type === v.dsType).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export interface RepeatNote { panel: string; title: string; variable: string; shown: number; values: number; reason: "max" | "dashboard" | "none" }
+export interface Expanded { panels: PanelV2[]; /** Values of the variables that differ for a copy: the copy's own value of the repeated variable. */ own: Record<string, VarValues>; notes: RepeatNote[] }
+
+/** The plain sentence for a note (shown above the grid; never a type id or a key name). */
+export function repeatNoteText(n: RepeatNote): string {
+  if (n.reason === "none") return `${n.title} repeats for each value of ${n.variable}, which has no value now, so it is drawn once.`;
+  if (n.reason === "dashboard") return `${n.title} shows ${n.shown} of ${n.values} values of ${n.variable}: a dashboard draws at most ${REPEAT_PANELS_MAX} panels.`;
+  return `${n.title} shows ${n.shown} of ${n.values} values of ${n.variable}: a repeat draws at most ${n.shown}. Pick fewer values to see the rest.`;
+}
+
+/**
+ * Draws each repeating panel once per selected value of its variable, one under the other (the width and height of the panel, the same column), and moves what
+ * is below down by the height added. Bounded: at most `max` copies of a panel (default REPEAT_DEFAULT, largest REPEAT_MAX) and REPEAT_PANELS_MAX panels in all; what is
+ * left out is said in `notes`. A copy has the id `<panel id>~<value>` and its own value of the variable in `own`, so a query reads `$name` as that single value and a
+ * `$name` data source as that source. A title that does not mention the variable gets the value (or its label) added. Pure: the same dashboard and values give the same copies.
+ */
+export function expandRepeats(panels: readonly PanelV2[], variables: readonly Variable[], values: VarValues, labels: Readonly<Record<string, Readonly<Record<string, string>>>> = {}): Expanded {
+  const notes: RepeatNote[] = [];
+  const own: Record<string, VarValues> = {};
+  if (!panels.some((p) => p.repeat)) return { panels: panels.slice(), own, notes };
+  const order = panels.map((p, i) => ({ p, i })).sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x || a.i - b.i);
+  const valuesOf = (p: PanelV2): string[] => {
+    const v = p.repeat ? values[p.repeat.variable] : undefined;
+    const list = v === undefined ? [] : Array.isArray(v) ? v : [v];
+    return [...new Set(list.filter((x) => x !== ""))];
+  };
+  // how many copies each repeating panel gets: its own cap first, then what is left of the dashboard's budget (panels drawn once count first)
+  let budget = REPEAT_PANELS_MAX - panels.filter((p) => !p.repeat).length;
+  const count = new Map<string, number>();
+  for (const { p } of order) {
+    if (!p.repeat) continue;
+    const vs = valuesOf(p);
+    const cap = Math.min(p.repeat.max ?? REPEAT_DEFAULT, REPEAT_MAX);
+    const want = Math.min(vs.length, cap);
+    const n = vs.length === 0 ? 1 : Math.max(0, Math.min(want, budget));
+    budget -= n;
+    count.set(p.id, n);
+    if (vs.length === 0) notes.push({ panel: p.id, title: p.title, variable: "$" + p.repeat.variable, shown: 1, values: 0, reason: "none" });
+    else if (n < vs.length) notes.push({ panel: p.id, title: p.title, variable: "$" + p.repeat.variable, shown: n, values: vs.length, reason: n < want ? "dashboard" : "max" });
+  }
+  const added = (p: PanelV2) => Math.max(0, (count.get(p.id) ?? 1) - 1) * p.h;
+  const out: PanelV2[] = [];
+  for (const { p } of order) {
+    const shift = panels.reduce((sum, r) => (r.repeat && r !== p && p.y >= r.y + r.h ? sum + added(r) : sum), 0);
+    if (!p.repeat) { out.push(shift ? { ...p, y: p.y + shift } : p); continue; }
+    const vs = valuesOf(p), n = count.get(p.id) ?? 0;
+    if (vs.length === 0) { out.push(shift ? { ...p, y: p.y + shift } : p); continue; }
+    const name = p.repeat.variable;
+    const mentions = variablesUsed([p.title], [name]).length > 0;
+    for (let k = 0; k < n; k++) {
+      const value = vs[k]!;
+      const mine: VarValues = { ...values, [name]: value };
+      const label = labels[name]?.[value] ?? value;
+      const id = `${p.id}~${value}`;
+      out.push({ ...p, id, title: mentions ? interpolate(p.title, { ...mine, [name]: label }) : `${p.title} · ${label}`, y: p.y + shift + k * p.h });
+      own[id] = mine;
+    }
+  }
+  void variables;
+  return { panels: out, own, notes };
 }
 
 // ---------- missing types ----------

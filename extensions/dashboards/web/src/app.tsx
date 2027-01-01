@@ -19,7 +19,7 @@ import { ErrDetails, FriendlyError } from "../../../_shared/src/errdetails";
 import { startingQuery } from "../../../_shared/src/schema";
 import { COLS, DASH_PREFIX, addPanel, layoutHeight, newId } from "../../../_shared/src/models";
 import {
-  LEGACY_VIZ, TEMPLATE_POINT, exportDashboardV2, fromTemplate, importDashboardV2, neededTypes, requiresOf, resolveVariables, upgradeDashboard, variablesUsed,
+  LEGACY_VIZ, TEMPLATE_POINT, bindDatasources, datasourceChoices, expandRepeats, exportDashboardV2, fromTemplate, importDashboardV2, neededTypes, neededVersion, repeatNoteText, requiresOf, resolveVariables, upgradeDashboard, variablesUsed,
   parseV2, type DashboardV2, type PanelV2, type TemplateContribution, type TemplateImpl, type TemplateReadiness, type Variable,
 } from "../../../_shared/src/panel-model";
 
@@ -311,8 +311,13 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
     const r = resolveVariables(dash?.variables ?? [], picked);
     // a query variable with no saved default and no pick starts at its first choice
     for (const v of dash?.variables ?? []) if (v.kind === "query" && !Object.prototype.hasOwnProperty.call(picked, v.name) && !v.default) { const f = choices[v.name]?.list[0]; if (f !== undefined) r[v.name] = v.multi ? [f] : f; }
+    // G11.3: a data source variable with no saved default and no pick starts at the first data source of its type
+    for (const v of dash?.variables ?? []) if (v.kind === "datasource" && !Object.prototype.hasOwnProperty.call(picked, v.name) && !v.default) { const f = datasourceChoices(v, ds.list)[0]?.id; if (f !== undefined) r[v.name] = v.multi ? [f] : f; }
     return r;
-  }, [dash?.variables, picked, choices]);
+  }, [dash?.variables, picked, choices, ds.list]);
+  // G11.3: while viewing, a repeating panel is drawn once per selected value (bounded, with notes); while editing every panel is drawn once, so the layout stays the one that is saved
+  const labels = useMemo(() => Object.fromEntries((dash?.variables ?? []).filter((v) => v.kind === "datasource").map((v) => [v.name, Object.fromEntries(ds.list.map((d) => [d.id, d.name]))])), [dash?.variables, ds.list]);
+  const view = useMemo(() => (editing ? { panels: dash?.panels ?? [], own: {} as Record<string, typeof values>, notes: [] as ReturnType<typeof expandRepeats>["notes"] } : expandRepeats(dash?.panels ?? [], dash?.variables ?? [], values, labels)), [editing, dash?.panels, dash?.variables, values, labels]);
   const pick = (name: string, v: string) => {
     setPicked((o) => ({ ...o, [name]: v }));
     const u = new URL(location.href);
@@ -324,7 +329,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
     if (!dash) return;
     // a query saved without its language gets the one its text is written in (read from its shape), so the file says what each panel runs
     const panels = dash.panels.map((p) => ({ ...p, queries: p.queries.map((q) => { const l = q.language ?? languageOf(q); return l ? { ...q, language: l } : q; }) }));
-    const d = { ...dash, panels, requires: requiresOf(panels), schemaVersion: 2 as const, updatedAt: new Date().toISOString() };
+    const d = { ...dash, panels, requires: requiresOf(panels), schemaVersion: neededVersion({ ...dash, panels }), updatedAt: new Date().toISOString() };
     // Journey step (X33.2e): a write, expected to end with the "Saved." notice. Neither the name nor the panels are recorded.
     const h = ctx.journey.step({ action: { kind: "click", target: "db-save", classHint: "write" }, expect: { kind: "state", target: "toast", value: "saved" } });
     try { await ctx.storage.set(scope, DASH_PREFIX + d.id, d); setDash(d); setDirty(false); setMsg("Saved."); setErr(""); h.observe({ kind: "state", target: "toast", value: "saved" }); h.end(); } catch (e) { setErr(errText(e)); h.end("error", "storage.failed"); }
@@ -383,7 +388,9 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         <ToolbarGroup label="Time range"><RangePicker value={dash.timeRange} validate={rangeError} label="Dashboard time range" onChange={(r) => change((d) => ({ ...d, timeRange: r }))} /></ToolbarGroup>
         {dash.variables.map((v) => (
           <ToolbarGroup key={v.name} label={v.label ?? v.name} inline>
-            {(v.kind === "custom" || v.kind === "query") && !v.multi
+            {v.kind === "datasource"
+              ? <DatasourcePick v={v} list={datasourceChoices(v, ds.list)} value={values[v.name]} loading={ds.loading} onPick={(x) => pick(v.name, x)} />
+              : (v.kind === "custom" || v.kind === "query") && !v.multi
               ? <Select aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={String(values[v.name] ?? "")} hint={choices[v.name]?.error} onChange={(e) => pick(v.name, (e.currentTarget as HTMLSelectElement).value)} options={(v.kind === "query" ? [...new Set([String(values[v.name] ?? ""), ...(choices[v.name]?.list ?? [])])].filter(Boolean) : v.options ?? []).map((o) => ({ value: o, label: o }))} />
               : <Input aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={Array.isArray(values[v.name]) ? (values[v.name] as string[]).join(",") : String(values[v.name] ?? "")} placeholder={v.multi ? "a,b,c" : ""} onChange={(e) => pick(v.name, (e.currentTarget as HTMLInputElement).value)} />}
           </ToolbarGroup>
@@ -406,13 +413,15 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
           <Button size="sm" variant="outline" data-testid="db-retry-all" onClick={() => setTick((t) => t + 1)}><Icon name="refresh" size={14} />Try all again</Button>
         </div>
       )}
+      {view.notes.length > 0 && <div class="db-repeat-notes" data-testid="db-repeat-notes" role="status">{view.notes.map((x) => <p key={x.panel} class="nb-hint">{repeatNoteText(x)}</p>)}</div>}
+      {editing && dash.panels.some((q) => q.repeat) && <p class="nb-hint" data-testid="db-repeat-edit-hint">A panel that repeats is drawn once while you edit; it is drawn once per selected value when you are done.</p>}
       {editing && n > 0 && <p class="nb-hint db-edit-hint">Drag the grip to move a panel and the corner to resize it. With the keyboard: focus a panel, arrow keys move it, Shift plus arrows resize it.</p>}
       {n === 0 && (
         <EmptyState icon="grid" title="No panels yet" description={editing ? "Add a panel to run a query and see it here." : "Add a panel to run a query on a data source and see the result here."}
           actions={ds.loading || editing ? undefined : ds.list.length ? <Button onClick={addNew}><Icon name="plus" size={14} />Add panel</Button> : <Button variant="outline" onClick={() => ctx.ui.navigate("/settings/datasources")}>Add a data source first</Button>} />
       )}
-      <Grid isTile={(q) => { const v = (q as { viz?: unknown }).viz; return (typeof v === "string" ? v : (v as { type?: string } | undefined)?.type ?? "").replace(/^.*[.:]/, "") === "stat"; }} panels={dash.panels} editing={editing} onChange={(next) => change((d) => ({ ...d, panels: next }))}
-        render={(q, hh) => <PanelBody folded={foldedIds.has(q.id)} ctx={ctx} panel={q} range={q.timeRange ?? dash.timeRange} values={values} tick={tick} height={hh} report={report} onFix={() => { setEditing(true); setEditPanel({ panel: q, isNew: false }); }}
+      <Grid isTile={(q) => { const v = (q as { viz?: unknown }).viz; return (typeof v === "string" ? v : (v as { type?: string } | undefined)?.type ?? "").replace(/^.*[.:]/, "") === "stat"; }} panels={view.panels} editing={editing} onChange={(next) => change((d) => ({ ...d, panels: next }))}
+        render={(q, hh) => <PanelBody folded={foldedIds.has(q.id)} ctx={ctx} panel={bindDatasources(q, view.own[q.id] ?? values)} range={q.timeRange ?? dash.timeRange} values={view.own[q.id] ?? values} tick={tick} height={hh} report={report} onFix={() => { setEditing(true); setEditPanel({ panel: q, isNew: false }); }}
           onBrush={(from, to) => change((d) => ({ ...d, timeRange: { from: new Date(from).toISOString(), to: new Date(to).toISOString() } }))} />}
         actions={(q) => editing ? (
           <>
@@ -421,13 +430,26 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
           </>
         ) : null} />
       {editPanel && <PanelDialog ctx={ctx} panel={editPanel.panel} isNew={editPanel.isNew} dss={ds.list} variables={dash.variables} values={values} range={dash.timeRange} onClose={() => setEditPanel(null)}
-        onSave={(q) => { change((d) => ({ ...d, panels: d.panels.some((x) => x.id === q.id) ? d.panels.map((x) => (x.id === q.id ? { ...x, ...q, x: x.x, y: x.y, w: x.w, h: x.h } : x)) : addPanel(d.panels, q) })); setEditPanel(null); }} />}
+        onSave={(q) => { change((d) => ({ ...d, panels: d.panels.some((x) => x.id === q.id) ? d.panels.map((x) => (x.id === q.id ? { ...x, ...q, repeat: q.repeat, x: x.x, y: x.y, w: x.w, h: x.h } : x)) : addPanel(d.panels, q) })); setEditPanel(null); }} />}
       {sharing && <ShareDialog ctx={ctx} id={dash.id} name={dash.name} onClose={() => setSharing(false)} onChanged={setAccess} />}
       {editVars && <VariablesDialog variables={dash.variables} dss={ds.list} onClose={() => setEditVars(false)} onSave={(v: Variable[]) => { change((d) => ({ ...d, variables: v })); setEditVars(false); }} />}
       <Dialog open={exp} onClose={() => setExp(false)} title="Export dashboard" description="Versioned JSON. Import it on any Nebula to get a copy; it lists the visualization types it needs."
         actions={<><Button variant="ghost" onClick={() => setExp(false)}>Close</Button><Button onClick={() => download(dash)}>Download file</Button></>}>
         <textarea class="qe-json" rows={12} readOnly aria-label="Exported JSON" value={exportDashboardV2(dash)} />
       </Dialog>
+    </div>
+  );
+}
+
+/** G11.3: the control of a data source variable. One value is a Select of the data sources (by name, of the variable's type); several are checkboxes. The value is a data source id. */
+function DatasourcePick({ v, list, value, loading, onPick }: { v: Variable; list: { id: string; name: string; type: string }[]; value: string | string[] | undefined; loading: boolean; onPick: (csv: string) => void }) {
+  const label = v.label ?? v.name;
+  const picked = Array.isArray(value) ? value : value ? [value] : [];
+  if (!list.length) return <span class="nb-hint" data-testid={`var-${v.name}`}>{loading ? "Loading data sources..." : v.dsType ? `No ${v.dsType} data source` : "No data source"}</span>;
+  if (!v.multi) return <Select aria-label={label} data-testid={`var-${v.name}`} value={picked[0] ?? ""} onChange={(e) => onPick((e.currentTarget as HTMLSelectElement).value)} options={[...(picked[0] && !list.some((d) => d.id === picked[0]) ? [{ value: picked[0], label: "(removed data source)" }] : []), ...list.map((d) => ({ value: d.id, label: d.name }))]} />;
+  return (
+    <div class="db-dsmulti" role="group" aria-label={label} data-testid={`var-${v.name}`}>
+      {list.map((d) => <Checkbox key={d.id} label={d.name} checked={picked.includes(d.id)} onChange={(e) => { const on = (e.currentTarget as HTMLInputElement).checked; onPick((on ? [...picked.filter((x) => x !== d.id), d.id] : picked.filter((x) => x !== d.id)).join(",")); }} />)}
     </div>
   );
 }

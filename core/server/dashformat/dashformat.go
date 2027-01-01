@@ -1,4 +1,4 @@
-// Package dashformat validates the dashboard document, schema version 2 (docs/adr/0012-dashboard-format.md, G11.2).
+// Package dashformat validates the dashboard document, schema versions 2 and 3 (docs/adr/0012-dashboard-format.md, G11.2, G11.3).
 //
 // It is the strict, write-path validator: provisioning (G7.1), the API write of an agent and `nebula dashboard validate` use it, and the stored
 // documents of older builds are read leniently by their readers instead (the ADR's decision 4). A document is checked in four steps, and the problems of
@@ -10,7 +10,9 @@
 //     $defs). The open objects of the format (viz.options and a query) are the only places a document carries text of another system, and these
 //     rules reach into them too.
 //  2. The embedded schema (schema/dashboard.schema.json): closed objects, types, patterns, enums and the caps on lengths and counts.
-//  3. The rules a schema cannot say: panel ids and variable names are unique, a panel fits the 12 column grid.
+//  3. The rules a schema cannot say: panel ids and variable names are unique, a panel fits the 12 column grid, and (G11.3) what only version 3 may
+//     use (a datasource variable, a panel repeat, a datasource id written as a variable) is not in a version 2 document and names a variable that
+//     exists and has the right kind.
 //
 // A problem names a place and a rule, never the value that broke it: the value can be a credential, and the text of a document is untrusted.
 package dashformat
@@ -130,7 +132,7 @@ func Validate(raw []byte) []Problem {
 		if d, ok := top["dashboard"].(map[string]any); ok && sch == envelope {
 			dash = d
 		}
-		ps = dedupe(append(ps, semantics(dash, prefix)...))
+		ps = dedupe(append(append(ps, semantics(dash, prefix)...), versionMismatch(top, sch == envelope)...))
 		if len(ps) > MaxProblems {
 			ps = ps[:MaxProblems]
 		}
@@ -140,7 +142,20 @@ func Validate(raw []byte) []Problem {
 	if d, ok := top["dashboard"].(map[string]any); ok && sch == envelope {
 		dash = d
 	}
-	return semantics(dash, prefix)
+	return append(semantics(dash, prefix), versionMismatch(top, sch == envelope)...)
+}
+
+// versionMismatch: an export file says its version twice (the envelope and the dashboard); they must be the same number (G11.3).
+func versionMismatch(top map[string]any, enveloped bool) []Problem {
+	if !enveloped {
+		return nil
+	}
+	d, _ := top["dashboard"].(map[string]any)
+	a, b := num(top["schemaVersion"]), num(d["schemaVersion"])
+	if top["schemaVersion"] != nil && d["schemaVersion"] != nil && a != b {
+		return []Problem{{"/schemaVersion", "is not the schemaVersion of the dashboard inside it"}}
+	}
+	return nil
 }
 
 // checkText is step 1. It walks the tokens once, so no tree of the document is built before the limits have held.
@@ -362,6 +377,44 @@ func semantics(d map[string]any, base string) []Problem {
 	if n, ok := d["name"].(string); ok && blank(n) { // R176-03: a name that shows nothing is no name (the reader refuses it too)
 		add("/name", "must contain a visible character, not only spaces and invisible characters")
 	}
+	ver := int(num(d["schemaVersion"]))
+	// the variables first: a repeat and a datasource reference of a panel name one of them
+	type variable struct {
+		kind  string
+		multi bool
+	}
+	vs := map[string]variable{}
+	names := map[string]bool{}
+	vars, _ := d["variables"].([]any)
+	for i, v := range vars {
+		vm, _ := v.(map[string]any)
+		at := fmt.Sprintf("/variables/%d", i)
+		kind, _ := vm["kind"].(string)
+		if kind == "" {
+			kind = "custom"
+		}
+		multi, _ := vm["multi"].(bool)
+		if n, _ := vm["name"].(string); n != "" {
+			if names[n] {
+				add(at+"/name", "is used by another variable")
+			}
+			names[n] = true
+			vs[n] = variable{kind, multi}
+		}
+		if kind == "datasource" {
+			if ver < 3 {
+				add(at+"/kind", "datasource needs schemaVersion 3")
+			}
+			if _, ok := vm["source"]; ok {
+				add(at+"/source", "is not allowed on a datasource variable: its choices are the data sources")
+			}
+			if _, ok := vm["options"]; ok {
+				add(at+"/options", "is not allowed on a datasource variable: its choices are the data sources")
+			}
+		} else if _, ok := vm["dsType"]; ok {
+			add(at+"/dsType", "is only for a datasource variable")
+		}
+	}
 	ids := map[string]bool{}
 	panels, _ := d["panels"].([]any)
 	for i, p := range panels {
@@ -377,16 +430,33 @@ func semantics(d map[string]any, base string) []Problem {
 		if x+w > Cols {
 			add(at, fmt.Sprintf("does not fit the %d column grid (x plus w is over %d)", Cols, Cols))
 		}
-	}
-	names := map[string]bool{}
-	vars, _ := d["variables"].([]any)
-	for i, v := range vars {
-		vm, _ := v.(map[string]any)
-		if n, _ := vm["name"].(string); n != "" {
-			if names[n] {
-				add(fmt.Sprintf("/variables/%d/name", i), "is used by another variable")
+		if rp, ok := pm["repeat"].(map[string]any); ok {
+			if ver < 3 {
+				add(at+"/repeat", "needs schemaVersion 3")
 			}
-			names[n] = true
+			name, _ := rp["variable"].(string)
+			v, found := vs[name]
+			switch {
+			case !found:
+				add(at+"/repeat/variable", "must name a variable of this dashboard")
+			case !v.multi || v.kind == "text":
+				add(at+"/repeat/variable", "must name a variable that allows several values")
+			}
+		}
+		qs, _ := pm["queries"].([]any)
+		for j, q := range qs {
+			qm, _ := q.(map[string]any)
+			ref, _ := qm["datasourceId"].(string)
+			if !strings.HasPrefix(ref, "$") {
+				continue
+			}
+			qa := fmt.Sprintf("%s/queries/%d/datasourceId", at, j)
+			if ver < 3 {
+				add(qa, "a variable reference needs schemaVersion 3")
+			}
+			if v, found := vs[strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(ref, "$"), "{"), "}")]; !found || v.kind != "datasource" {
+				add(qa, "must name a datasource variable of this dashboard")
+			}
 		}
 	}
 	return ps

@@ -62,7 +62,7 @@ func TestDashboardsRefusedEntries(t *testing.T) {
 		"directory":          "  - {file: adir}\n",
 		"unknown field":      inline(strings.Replace(okDash, `"name":"Ops"`, `"name":"Ops","extra":"`+secret+`"`, 1)),
 		"bad type value":     inline(strings.Replace(okDash, `"name":"Ops"`, `"name":["`+secret+`"]`, 1)),
-		"wrong version":      inline(strings.Replace(okDash, `"schemaVersion":2`, `"schemaVersion":3`, 1)),
+		"wrong version":      inline(strings.Replace(okDash, `"schemaVersion":2`, `"schemaVersion":4`, 1)),
 		"not a mapping":      "  - 5\n",
 		"empty file value":   "  - {file: ''}\n",
 		"inline proto":       inline(strings.Replace(okDash, `"name":"Ops"`, `"name":"Ops","__proto__":{"a":1}`, 1)),

@@ -143,3 +143,28 @@ func TestDashboardValidatePrintsNoEmptyPlaceAndHelpsRead(t *testing.T) {
 		t.Fatalf("usage: %q", errs)
 	}
 }
+
+// G11.3: `nebula dashboard validate` accepts a version 3 file that uses a datasource variable and a repeat, refuses the same content under version 2 and
+// says what to do, and a reference to a variable that is not there names the place and never the text.
+func TestDashboardValidateVersionThree(t *testing.T) {
+	v3 := strings.NewReplacer(`"schemaVersion":2`, `"schemaVersion":3`).Replace(goodDashboard)
+	v3 = strings.Replace(v3, `"timeRange"`, `"variables":[{"name":"ds","kind":"datasource","dsType":"prometheus","multi":true,"default":"a"}],"timeRange"`, 1)
+	v3 = strings.Replace(v3, `"datasourceId":"prom"`, `"datasourceId":"$ds"`, 1)
+	v3 = strings.Replace(v3, `"x":0,"y":0`, `"repeat":{"variable":"ds","max":4},"x":0,"y":0`, 1)
+	ok := writeTmp(t, "v3.json", v3)
+	if c, out, _ := dashRun("validate", ok); c != 0 || strings.TrimSpace(out) != ok+": ok" {
+		t.Fatalf("a version 3 file: %d %q", c, out)
+	}
+	v2 := writeTmp(t, "v2.json", strings.NewReplacer(`"schemaVersion":3`, `"schemaVersion":2`).Replace(v3))
+	c, out, _ := dashRun("validate", v2)
+	for _, want := range []string{"/dashboard/variables/0/kind: datasource needs schemaVersion 3", "/dashboard/panels/0/repeat: needs schemaVersion 3", "a variable reference needs schemaVersion 3"} {
+		if c != 1 || !strings.Contains(out, want) {
+			t.Errorf("version 2 with version 3 content: want %q in %d %q", want, c, out)
+		}
+	}
+	gone := writeTmp(t, "gone.json", strings.Replace(v3, `"datasourceId":"$ds"`, `"datasourceId":"$Hunter2"`, 1))
+	c, out, _ = dashRun("validate", gone)
+	if c != 1 || !strings.Contains(out, "must name a datasource variable of this dashboard") || strings.Contains(out, "Hunter2") {
+		t.Fatalf("a reference to nothing: %d %q", c, out)
+	}
+}
