@@ -706,9 +706,9 @@ test("ctx.objects: own kinds read, write, export and import with the right reque
   assert.deepEqual(await o.get("a.b.q", "x", "user"), { n: 2 });
   await o.set("a.b.q", "x", "user", { n: 3 }, { shared: true });
   await o.delete("a.b.q", "x", "user");
-  const b = await o.export("a.b.q", { scope: "tenant" });
+  const b = await o.export("a.b.q", { scope: "tenant", after: "dTph", limit: 5 });
   assert.equal(b.items.length, 1);
-  const rep = await o.import("a.b.q", b, { scope: "user", replace: true, dryRun: true });
+  const rep = await o.import("a.b.q", b, { scope: "user", replace: true, dryRun: true, carry: { objects: 3, bytes: 90 } });
   assert.equal(rep.dryRun, true);
   assert.deepEqual(seen, [
     "GET /base/v1/ext-objects/kinds?ext=a.b",
@@ -716,8 +716,8 @@ test("ctx.objects: own kinds read, write, export and import with the right reque
     "GET /base/v1/ext-storage/a.b/user/a.b.q%3Ax",
     'PUT /base/v1/ext-storage/a.b/user/a.b.q%3Ax {"value":{"n":3},"shared":true}',
     "DELETE /base/v1/ext-storage/a.b/user/a.b.q%3Ax",
-    "GET /base/v1/ext-objects/a.b.q/export?scope=tenant",
-    `POST /base/v1/ext-objects/a.b.q/import?dryRun=true {"bundle":${JSON.stringify(b)},"scope":"user","replace":true}`,
+    "GET /base/v1/ext-objects/a.b.q/export?scope=tenant&after=dTph&limit=5",
+    `POST /base/v1/ext-objects/a.b.q/import?dryRun=true {"bundle":${JSON.stringify(b)},"scope":"user","carry":{"objects":3,"bytes":90},"replace":true}`,
   ]);
 });
 
@@ -744,7 +744,13 @@ test("ctx.objects: permissions, foreign kinds and ids are checked before any req
     await assert.rejects(kv.get("a.b.q", i, "user"), /object id/);
     await assert.rejects(kv.set("a.b.q", i, "user", {}), /object id/);
   }
+  // the key is the kind id, a colon and the id: at most 128 characters in all (R180-02)
+  const longKind = "a.b." + "k".repeat(60); // 64 characters, the longest kind id
+  await kv.get(longKind, "x".repeat(63), "user"); // 64 + 1 + 63 = 128
+  await assert.rejects(kv.get(longKind, "x".repeat(64), "user"), /longer than 128/);
+  await assert.rejects(kv.set(longKind, "x".repeat(64), "user", {}), /longer than 128/);
+  await assert.rejects(kv.delete(longKind, "x".repeat(64), "user"), /longer than 128/);
   await assert.rejects(kv.import("a.b.q", null), /bundle/);
   await assert.rejects(kv.import("a.b.q", { items: "x" }), /bundle/);
-  assert.equal(seen.length, 2, "only the two permitted foreign reads were sent: " + seen.join(","));
+  assert.equal(seen.length, 3, "only the two permitted foreign reads and the 128-character edge get were sent: " + seen.join(","));
 });

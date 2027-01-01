@@ -24,8 +24,10 @@ export interface ObjectBundle<T = unknown> {
   format: typeof OBJECT_BUNDLE_FORMAT;
   kind: { id: string; version: number };
   exportedAt?: string;
-  /** There were more objects (or more bytes) than one bundle holds. */
+  /** There are more objects than this page holds; `next` says how to get them. */
   truncated?: boolean;
+  /** The token of the next page of an export (pass it as `after`); absent on the last page. An import ignores it (G10.3). */
+  next?: string;
   items: { id: string; value: T }[];
 }
 
@@ -33,7 +35,7 @@ export interface ObjectImportReport {
   dryRun: boolean;
   /** True when the objects were written (never with dryRun). */
   applied: boolean;
-  created: number; updated: number; skipped: number; invalid: number;
+  created: number; /** The size of the values of the objects that would be or were created; carry it into the dry run of the next page of a paged import. */ createdBytes: number; updated: number; skipped: number; invalid: number;
   items: { id: string; status: "create" | "update" | "skip" | "invalid"; problems?: string[] }[];
 }
 
@@ -47,8 +49,8 @@ export interface ObjectsApi {
   /** Create or replace an object; the server refuses a value that does not fit the kind and says which field. Scope tenant needs an administrator. Own kinds only. */
   set(kind: string, id: string, scope: ObjectScope, value: unknown, opts?: { shared?: boolean }): Promise<void>;
   delete(kind: string, id: string, scope: ObjectScope): Promise<void>;
-  /** The objects of a kind the person may read as one bundle (at most 500 objects and 768 KiB; `truncated` says when there are more). */
-  export<T = unknown>(kind: string, opts?: { scope?: ObjectScope }): Promise<ObjectBundle<T>>;
-  /** Import a bundle into an own kind. Every object is checked as a put would be and the bundle as a whole against the room of the kind; one invalid object refuses the import and nothing is written (the rejection names the objects). `dryRun` answers the same report and writes nothing. An existing id is skipped unless `replace`. Scope user (default) imports as the person's own private objects; tenant needs an administrator. */
-  import(kind: string, bundle: ObjectBundle, opts?: { scope?: ObjectScope; replace?: boolean; dryRun?: boolean }): Promise<ObjectImportReport>;
+  /** One page of the objects of a kind the person may read as a bundle (at most 500 objects and 768 KiB; `limit` makes it smaller). When `next` is set, ask again with `after: next`; every page is a new access decision. */
+  export<T = unknown>(kind: string, opts?: { scope?: ObjectScope; after?: string; limit?: number }): Promise<ObjectBundle<T>>;
+  /** Import a bundle into an own kind. Every object is checked as a put would be and the bundle as a whole against the room of the kind; one invalid object refuses the import and nothing is written (the rejection names the objects). `dryRun` answers the same report and writes nothing. A bundle too large for one request is imported in pages: each page is checked and applied as its own all-or-nothing import; in the dry run of the later pages pass `carry` (the `created` and `createdBytes` of the earlier pages added up) so the room of the kind is checked for all of them. An existing id is skipped unless `replace`. Scope user (default) imports as the person's own private objects; tenant needs an administrator. */
+  import(kind: string, bundle: ObjectBundle, opts?: { scope?: ObjectScope; replace?: boolean; dryRun?: boolean; carry?: { objects: number; bytes: number } }): Promise<ObjectImportReport>;
 }

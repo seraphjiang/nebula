@@ -2,6 +2,7 @@ package extkv
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -9,7 +10,6 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
-	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -35,11 +35,13 @@ var bundleID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,79}$`)
 // Bundle is the exchange form of the objects of one kind. It carries values only: no owner, share, grant or timestamp, and no reference to another
 // object (an id inside a value is just data; nothing is rewritten).
 type Bundle struct {
-	Format     string         `json:"format"`
-	Kind       BundleKind     `json:"kind"`
-	ExportedAt string         `json:"exportedAt,omitempty"`
-	Truncated  bool           `json:"truncated,omitempty"`
-	Items      []BundleObject `json:"items"`
+	Format     string     `json:"format"`
+	Kind       BundleKind `json:"kind"`
+	ExportedAt string     `json:"exportedAt,omitempty"`
+	Truncated  bool       `json:"truncated,omitempty"`
+	// Next is the token of the following page of an export (`after`); absent on the last page. The format stays nebula.objects/1: an importer ignores it.
+	Next  string         `json:"next,omitempty"`
+	Items []BundleObject `json:"items"`
 }
 
 // BundleKind names the kind and the version of its schema the values were written under.
@@ -68,27 +70,103 @@ func (s *Service) kindOf(ctx context.Context, kindID string) (*manifest.ObjectKi
 	return nil, "", errNoKind
 }
 
-// objectExport answers the bundle of the objects of a kind the caller may read (scope user: their own, tenant: shared with them or the workspace's,
-// empty: both). It holds at most BundleMaxItems objects and BundleMaxBytes of values and says so (truncated) when there are more.
-func (s *Service) objectExport(ctx context.Context, p tenant.Principal, kindID, scope string) (*Bundle, error) {
-	res, err := s.objectList(ctx, p, kindID, scope, BundleMaxItems+1)
+// objectExport answers one page of the bundle of the objects of a kind the caller may read (scope user: their own, tenant: shared with them or the
+// workspace's, empty: both; the user ones come first, each in key order). A page holds at most `limit` (default and largest BundleMaxItems) objects and
+// bundleMaxBytes of values; when there are more, `next` is the token that asks for the following page (`after`). Each page is a fresh decision of the
+// authorization engine for the caller, so a grant given or taken between two pages shows in the next one, and an object that is created or deleted
+// between two pages is at worst missed or left out, never repeated (the token is a position in the key order, not a count) (G10.3).
+func (s *Service) objectExport(ctx context.Context, p tenant.Principal, kindID, scope, after string, limit int) (*Bundle, error) {
+	if scope != "" && scope != "user" && scope != "tenant" {
+		return nil, apierr.Validation("scope must be user or tenant", "Leave it out to export both.")
+	}
+	kind, ext, err := s.kindOf(ctx, kindID)
 	if err != nil {
 		return nil, err
 	}
-	kind, _, _ := s.kindOf(ctx, kindID)
-	m := res.(map[string]any)
-	b := &Bundle{Format: BundleFormat, Kind: BundleKind{ID: kindID, Version: kind.Version}, ExportedAt: s.clock().UTC().Format("2006-01-02T15:04:05Z"), Items: []BundleObject{}}
-	size := 0
-	for _, it := range m["items"].([]ObjectItem) {
-		if len(b.Items) >= BundleMaxItems || size+len(it.Value) > bundleMaxBytes {
-			b.Truncated = true
-			break
-		}
-		size += len(it.Value)
-		b.Items = append(b.Items, BundleObject{ID: it.ID, Value: it.Value})
+	if limit <= 0 || limit > BundleMaxItems {
+		limit = BundleMaxItems
 	}
-	s.auditObjects(ctx, p, "extobjects.export", kindID, "ok", map[string]any{"scope": scope, "count": len(b.Items), "truncated": b.Truncated})
+	phases := []string{"user", "tenant"}
+	if scope != "" {
+		phases = []string{scope}
+	}
+	start, afterID, err := decodeCursor(after, phases)
+	if err != nil {
+		return nil, err
+	}
+	what := scope
+	if what == "" {
+		what = "any"
+	}
+	cross, err := s.access(ctx, p, ext, false, what, "list:"+kind.Prefix())
+	if err != nil {
+		return nil, err
+	}
+	if cross {
+		defer s.auditCross(ctx, ext, tenant.ExtCallerFrom(ctx), what, "list:"+kind.Prefix(), "ok")
+	}
+	m, ok := s.managedForCtx(ctx, ext, kind.Prefix()+"x")
+	if !ok || m.Kind == nil {
+		return nil, errNoKind
+	}
+	b := &Bundle{Format: BundleFormat, Kind: BundleKind{ID: kindID, Version: kind.Version}, ExportedAt: s.clock().UTC().Format("2006-01-02T15:04:05Z"), Items: []BundleObject{}}
+	size, lastScope, lastID := 0, "", ""
+	full := false
+	for i := start; i < len(phases) && !full; i++ {
+		ph := phases[i]
+		from := ""
+		if i == start && afterID != "" {
+			from = kind.Prefix() + afterID
+		}
+		rows, err := s.mListAfter(ctx, p, m, ph, kind.Prefix(), from, limit+1, cross)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, it := range rows {
+			if len(b.Items) >= limit || (len(b.Items) > 0 && size+len(it.Value) > bundleMaxBytes) {
+				full = true // this row and the rest are for the next page
+				break
+			}
+			id := strings.TrimPrefix(it.Key, kind.Prefix())
+			size += len(it.Value)
+			b.Items = append(b.Items, BundleObject{ID: id, Value: it.Value})
+			lastScope, lastID = ph, id
+		}
+	}
+	if full {
+		b.Next = encodeCursor(lastScope, lastID)
+		b.Truncated = true // the name of the first version of the format: there is more
+	}
+	s.auditObjects(ctx, p, "extobjects.export", kindID, "ok", map[string]any{"scope": scope, "count": len(b.Items), "more": full, "paged": after != ""})
 	return b, nil
+}
+
+// encodeCursor and decodeCursor make the opaque page token: the scope being read and the last id given. The token is only a position in the
+// key order; it carries no access decision and is never trusted beyond that (every page asks the engine again).
+func encodeCursor(scope, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(scope[:1] + ":" + id))
+}
+
+func decodeCursor(tok string, phases []string) (phase int, id string, err error) {
+	if tok == "" {
+		return 0, "", nil
+	}
+	bad := apierr.Validation("the page token is not one this export gave", "Start again without after, or use the next token of the previous page.")
+	raw, e := base64.RawURLEncoding.DecodeString(tok)
+	if e != nil || len(raw) < 2 || len(raw) > 90 || raw[1] != ':' {
+		return 0, "", bad
+	}
+	want := map[byte]string{'u': "user", 't': "tenant"}[raw[0]]
+	for i, ph := range phases {
+		if ph == want {
+			id = string(raw[2:])
+			if id == "" || !bundleID.MatchString(id) {
+				return 0, "", bad
+			}
+			return i, id, nil
+		}
+	}
+	return 0, "", bad
 }
 
 // ImportRequest is the body of an import.
@@ -96,6 +174,15 @@ type ImportRequest struct {
 	Bundle  Bundle `json:"bundle"`
 	Scope   string `json:"scope"`   // user (default): private objects of the caller; tenant: the workspace's (administrators)
 	Replace bool   `json:"replace"` // false: an id that already exists is skipped; true: its value is replaced
+	// Carry is for the dry run of a bundle that is imported in pages (G10.3): the new objects and bytes that the earlier pages of the same import will add
+	// (the `created` and `createdBytes` of their dry runs added up), so the room of the kind is checked for all the pages together. Only a dry run takes it.
+	Carry *ImportCarry `json:"carry,omitempty"`
+}
+
+// ImportCarry is what earlier pages of a paged import would already have added.
+type ImportCarry struct {
+	Objects int `json:"objects"`
+	Bytes   int `json:"bytes"`
 }
 
 // ImportItem is the outcome for one object of a bundle; problems name fields and rules, never a value.
@@ -107,13 +194,15 @@ type ImportItem struct {
 
 // ImportReport is the answer of an import or of its rehearsal.
 type ImportReport struct {
-	DryRun  bool         `json:"dryRun"`
-	Applied bool         `json:"applied"`
-	Created int          `json:"created"`
-	Updated int          `json:"updated"`
-	Skipped int          `json:"skipped"`
-	Invalid int          `json:"invalid"`
-	Items   []ImportItem `json:"items"`
+	DryRun  bool `json:"dryRun"`
+	Applied bool `json:"applied"`
+	Created int  `json:"created"`
+	// CreatedBytes is the size of the values of the objects this import creates; a dry run of the next page carries it.
+	CreatedBytes int          `json:"createdBytes"`
+	Updated      int          `json:"updated"`
+	Skipped      int          `json:"skipped"`
+	Invalid      int          `json:"invalid"`
+	Items        []ImportItem `json:"items"`
 }
 
 // objectImport checks every object of a bundle first (shape, id, existence, the kind's schema and limits, the caller's access), all of them, and
@@ -133,6 +222,16 @@ func (s *Service) objectImport(ctx context.Context, p tenant.Principal, kindID s
 		return nil, apierr.Validation("scope must be user or tenant", "Leave it out to import as your own private objects.")
 	}
 	b := req.Bundle
+	carry := ImportCarry{}
+	if req.Carry != nil {
+		if !dry {
+			return nil, apierr.Validation("carry is for a dry run of a paged import", "Leave it out of the real import: the pages already written are counted.")
+		}
+		if req.Carry.Objects < 0 || req.Carry.Objects > manifest.MaxObjectCountCap || req.Carry.Bytes < 0 || req.Carry.Bytes > ExtTotalBytes {
+			return nil, apierr.Validation("carry is out of range", "Send the created and createdBytes of the earlier pages.")
+		}
+		carry = *req.Carry
+	}
 	switch {
 	case b.Format != BundleFormat:
 		return nil, apierr.Validation("the bundle format must be "+BundleFormat, "Import a bundle that an export of this kind produced.")
@@ -148,6 +247,9 @@ func (s *Service) objectImport(ctx context.Context, p tenant.Principal, kindID s
 	m, ok := s.managedForCtx(ctx, ext, kind.Prefix()+"x")
 	if !ok || m.Kind == nil {
 		return nil, errNoKind
+	}
+	if !dry { // the counts below and the writes are one step, as for a put: no other writer of the kind takes a place in between; the puts of the batch do not lock again
+		defer s.lockKind(p.TenantID, kindID)()
 	}
 	rep := &ImportReport{DryRun: dry, Items: make([]ImportItem, 0, len(b.Items))}
 	seen := map[string]bool{}
@@ -173,7 +275,7 @@ func (s *Service) objectImport(ctx context.Context, p tenant.Principal, kindID s
 				r.Status = "skip"
 			default:
 				// the same decision as the write: the schema and size of the kind, the caller's right to create or change it, the provisioning mark
-				if _, err := s.mPut(ctx, p, m, scope, key, it.Value, nil, true); err != nil {
+				if _, err := s.mPutMode(ctx, p, m, scope, key, it.Value, nil, true, true); err != nil {
 					bad(problemText(mapErr(err)))
 				} else if have != nil {
 					r.Status = "update"
@@ -195,8 +297,9 @@ func (s *Service) objectImport(ctx context.Context, p tenant.Principal, kindID s
 		rep.Items = append(rep.Items, r)
 	}
 	// every create was rehearsed alone: together they must fit the kind's room, the person's share and the extension's whole share
+	rep.CreatedBytes = newBytes
 	if newN > 0 && rep.Invalid == 0 {
-		if err := s.importRoom(ctx, p, m, scope, newN, newBytes); err != nil {
+		if err := s.importRoom(ctx, p, m, scope, newN+carry.Objects, newBytes+carry.Bytes); err != nil {
 			return nil, mapErr(err)
 		}
 	}
@@ -212,7 +315,7 @@ func (s *Service) objectImport(ctx context.Context, p tenant.Principal, kindID s
 		if rep.Items[i].Status != "create" && rep.Items[i].Status != "update" {
 			continue
 		}
-		if _, err := s.PutShared(ctx, p, ext, scope, kind.Prefix()+it.ID, it.Value, nil); err != nil {
+		if _, err := s.mPutMode(ctx, p, m, scope, kind.Prefix()+it.ID, it.Value, nil, false, true); err != nil {
 			s.auditObjects(ctx, p, "extobjects.import", kindID, "partial", map[string]any{"scope": scope, "written": done, "count": len(b.Items)})
 			ae := mapErr(err)
 			return nil, apierr.Conflict("import_stopped", fmt.Sprintf("the import stopped after %d objects: %s", done, problemText(ae)), "Import again; objects already written are updated or skipped.")
@@ -241,18 +344,18 @@ func firstProblems(items []ImportItem) string {
 	return strings.Join(out, " | ")
 }
 
-// importRoom checks that n new objects of size bytes fit together: the kind's room, the person's share and the extension's whole share.
+// importRoom checks, once for the whole import, that n new objects of size bytes fit together: the kind's room, the person's share and key limit, and the
+// extension's whole share. The person's objects are read once here and not again for every object (R180-01).
 func (s *Service) importRoom(ctx context.Context, p tenant.Principal, m ManagedKey, scope string, n, size int) error {
 	own := 0
 	if scope == "user" {
-		mine, err := s.acl.Filter(ctx, authz.FromTenant(p), authz.Read, m.Type)
+		held, o, err := s.ownCounts(ctx, p, m)
 		if err != nil {
-			return apierr.Internal()
+			return err
 		}
-		for _, it := range mine {
-			if it.Owner == p.UserID && strings.HasPrefix(it.ID, m.Kind.Prefix()) {
-				own++
-			}
+		own = o
+		if _, maxKeys := s.limits(); held+n > maxKeys {
+			return fmt.Errorf("%w: limit %d", errFull, maxKeys)
 		}
 	}
 	return s.kindRoomFor(ctx, p, m, size, own, scope == "user", n)
