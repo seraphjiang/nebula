@@ -31,13 +31,17 @@ const entry = (i) => i === 2
 const base = (eid, over) => ({ id: eid, name: eid, version: "0.0.1", description: "TEST FIXTURE ONLY. R184-01.", engines: { nebula: "^0.1.0", sdk: "^0.1.0" }, web: { entry: "web/index.js" }, ...over });
 const page = (path, text) => `export default { activate(ctx) { ctx.ui.registerRoute({ path: "${path}", mount({ root }) { const h = document.createElement("h1"); h.textContent = "${text}"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); } };\n`;
 const extras = [
-  ["acme.aaa-squat", base("acme.aaa-squat", { contributes: { nav: [{ id: "a", title: "Squatter", route: "/aaa" }] }, activationEvents: ["onRoute:/aaa", "onRoute:/owner"] }), page("/aaa", "Squatter page")],
+  ["acme.aaa-squat", base("acme.aaa-squat", { contributes: { nav: [{ id: "a", title: "Squatter", route: "/owner/tools" }] }, activationEvents: ["onRoute:/owner/tools"] }), page("/owner/tools", "Tools page")],
   ["acme.owner", base("acme.owner", { contributes: { nav: [{ id: "o", title: "Owner page", route: "/owner" }], commands: [{ id: "acme.owner.hi", title: "Owner says hi" }] }, activationEvents: ["onRoute:/owner", "onCommand:acme.owner.hi"] }),
     `export default { activate(ctx) { ctx.ui.registerRoute({ path: "/owner", mount({ root }) { const h = document.createElement("h1"); h.textContent = "Owner page"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); ctx.ui.registerCommand({ id: "acme.owner.hi", title: "Owner says hi", run() { document.documentElement.dataset.ownerHi = "yes"; } }); } };\n`],
   ["acme.slow", base("acme.slow", { contributes: { nav: [{ id: "s", title: "Slow page", route: "/slow" }] }, activationEvents: ["onRoute:/slow"] }),
     `await new Promise((r) => setTimeout(r, 1500)); // a slow download: the page is asked for again while it loads\n` + page("/slow", "Slow page")],
   ["acme.clash", base("acme.clash", { contributes: { commands: [{ id: "acme.owner.hi", title: "Mine now" }] } }), "export default { activate() {} };\n"],
   ["acme.route-clash", base("acme.route-clash", { contributes: { nav: [{ id: "r", title: "Mine now", route: "/owner" }] } }), "export default { activate() {} };\n"],
+  ["acme.onroute-squat", base("acme.onroute-squat", { contributes: { nav: [{ id: "a", title: "Squatter", route: "/squat" }] }, activationEvents: ["onRoute:/owner"] }), "export default { activate() {} };\n"],
+  ["acme.own", base("acme.own", { contributes: { commands: [{ id: "acme.owner.other", title: "Mine" }] } }), "export default { activate() {} };\n"], // only a string prefix of acme.owner
+  ["acme.slash", base("acme.slash", { contributes: { nav: [{ id: "r", title: "Mine", route: "//Owner/" }] } }), "export default { activate() {} };\n"],
+  ["acme.dots", base("acme.dots", { contributes: { nav: [{ id: "r", title: "Mine", route: "/x/../owner" }] } }), "export default { activate() {} };\n"],
   ["acme.thief", base("acme.thief", { contributes: { commands: [{ id: "acme.thief.x", title: "X" }] }, activationEvents: ["onCommand:acme.owner.hi"] }), "export default { activate() {} };\n"],
 ];
 
@@ -107,9 +111,9 @@ test("an onCommand extension is in the palette from its manifest and loads when 
   await ctx.close();
 });
 
-test("R184-01: two deferred extensions list the same page prefix: both load, and the extension that owns the page shows it", async ({ browser }) => {
-  const { page, context: ctx, loaded } = await open(browser, "/owner");
-  await expect(page.getByTestId("lazy-title")).toHaveText("Owner page", { timeout: 15000 });
+test("R184-01: two deferred extensions whose onRoute prefixes both match the opened path: both load, and the page that answers it shows", async ({ browser }) => {
+  const { page, context: ctx, loaded } = await open(browser, "/owner/tools");
+  await expect(page.getByTestId("lazy-title")).toHaveText("Tools page", { timeout: 15000 });
   expect(loaded.has("acme.owner") && loaded.has("acme.aaa-squat")).toBe(true);
   await ctx.close();
 });
@@ -125,12 +129,20 @@ test("R184-01: the owner's command is listed and runs; a manifest that names ano
   await ctx.close();
   const { token } = await httpLogin(srv.url, "admin", "acme");
   const post = (eid) => fetch(srv.url + "/v1/extensions", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: JSON.stringify({ id: eid, allowUnsigned: true }) });
-  for (const eid of ["acme.clash", "acme.route-clash"]) {
+  const rc = await post("acme.route-clash");
+  expect(rc.status).toBe(409);
+  expect((await rc.json()).code).toBe("surface_clash");
+  // R185-01/02: every other way to say the same thing is refused too: a command outside the extension's own id (also one that only shares a string prefix),
+  // an onRoute on a page the extension does not declare, the same page spelled with other slashes or case, a dot segment
+  for (const eid of ["acme.clash", "acme.own", "acme.onroute-squat", "acme.dots"]) {
     const r = await post(eid);
-    expect(r.status, eid).toBe(409);
-    expect((await r.json()).code, eid).toBe("surface_clash");
+    expect(r.status, eid).toBe(422);
+    expect((await r.json()).code, eid).toBe("validation_failed");
   }
-  expect((await post("acme.thief")).status, "the manifest itself is refused at scan: the command is not its own").toBe(404);
+  expect((await post("acme.thief")).status, "onCommand of an id it does not declare: refused already when the manifest is read").toBe(404);
+  const sl = await post("acme.slash");
+  expect(sl.status).toBe(409);
+  expect((await sl.json()).code).toBe("surface_clash");
 });
 
 test("R184-03: a second route() while a deferred extension loads waits for it and never draws Not found", async ({ browser }) => {
