@@ -2693,3 +2693,37 @@ None found; p43-1 is the same at 1440 (Escape does not close the docked panel th
 1. p42-1, p42-2, p42-3 closed (lane p139a); p43-1: Escape closes the dock, focus goes to the message box on open.
 2. Re-run the axe sweep; walk agent approvals once a model provider can be configured in the harness.
 3. Walk the three unseen notice kinds once an operator center exists; Developer tools on a real-auth server.
+
+## Pass 44 (2027-01-01)
+
+### Method and limits
+
+Own server built from main c5ed9980 (bundles rebuilt), real-auth mode with UI automation on, never port 8210. Re-ran `scripts/ux-metrics.mjs --out` and the axe sweep (96 views, skipped in pass 43). Verified p42-1..3, p43-1 and the phone overlay by keyboard and by mouse in light and dark at 1440 and at 390 with the hostile panel fixture. Print was checked twice: with media emulation in a screenshot and with a real PDF from the print pipeline rasterised with Ghostscript. R191-01 is a docs-only item (docs/ISOLATION.md), nothing to walk. Limits: the fixture panel is hostile on purpose, so the panel body only shows the refusal block; agent approvals still need a model provider the harness lacks; the three notice kinds that need an operator center are still unseen.
+
+### Scorecard vs pass 43 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 px at 1440 and 40 px at 390; clipped titles 0. Axe: 0 serious, 0 sideways scroll over 96 views. The sweep logged 28 console errors and 8 bad responses; every one is the hostile page fixture being refused (CSP, sandbox, 403/404 storage), which is its job.
+
+### Closed (verified)
+
+- X25.p42-1: the third-party panel line wraps with padding and shows the whole id: "Third-party panel from Sandboxed hostile panel (test fixture) (acme.panel-sbx-hostile), sandboxed", in light, dark and at 390.
+- X25.p42-2: in the real print output (PDF) the per-panel "..." tools and the Settings tab list are gone, the time range and chosen variable values print as text, selects print their values. Note for reviewers: a screenshot under `emulateMedia({media: "print"})` still shows the "..." menus and the tab list, because the screenshot path does not run the print pipeline; only the PDF is the truth.
+- X25.p42-3: a "Panels" button sits in the dock header and opens a menu listing "Hostile panel (third-party)"; the panel then opens in the dock (by keyboard, see p44-1 for the mouse).
+- X25.p43-1: opening the dock by mouse or keyboard puts focus in the message box ("hello" typed lands in it); Escape closes the dock and focus returns to the "Open agent panel" button; at 390 choosing a page in the palette closes the overlay (at 1440 the docked panel stays, which is right).
+- R191-01: docs only.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p44-1 | major | The Panels menu in the dock header does nothing when an entry is clicked with the mouse: the menu closes and no panel opens (1 of 1 tries, and again on a second run). Tab to the entry and Enter opens the panel, so it works by keyboard only. Likely the menu closes on pointer down (focus leaves) before the click is delivered. Arrow Down from the Panels button does not move into the menu either (focus stays on the button, Enter then does nothing), so the menu is not arrow navigable. This is the only visible way to open an extension panel, so most people cannot open one. | `shots/p44-1-panels-menu-click-opens-nothing.jpg`, `video/p44-panels-menu-click.webm` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 45
+
+1. A click on an entry of the Panels menu opens the panel; Arrow Down moves into the menu (p44-1).
+2. Walk a well behaved framed panel (not the hostile fixture), agent approvals once a model provider can be configured, Developer tools on a real-auth server, and the three unseen notice kinds once an operator center exists.
+3. Zero serious axe, ratchet holds.
