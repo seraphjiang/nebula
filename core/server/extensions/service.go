@@ -778,8 +778,8 @@ func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest) error 
 	if err := s.CheckSurfaceClash(ctx, m); err != nil { // R184-01
 		return err
 	}
-	if err := m.CheckInstallRules(); err != nil { // R195-01: an icon name that is not a kit icon name; an extension already installed keeps loading
-		return apierr.Validation("manifest invalid: "+err.Error(), "Use a kit icon name (lowercase words joined by hyphens).")
+	if err := m.CheckInstallRules(); err != nil { // R195-01: an icon name that is not a kit icon name; R198-03: the manifest size and nav caps; an extension already installed keeps loading
+		return apierr.Validation("manifest invalid: "+err.Error(), "Use a kit icon name (lowercase words joined by hyphens), keep the manifest under 256 KB and the navigation within its caps (24 entries; id 64, title 120, section 60, route 200 characters).")
 	}
 	for _, chk := range s.installCheck {
 		if err := chk(ctx, m); err != nil {

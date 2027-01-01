@@ -418,9 +418,8 @@ function renderTopbarExt() {
 /** X36.4: a manifest nav entry with adminOnly is listed for administrators only (data from the manifest, the shell names no extension). The page's own routes still check on the server. */
 const isAdminUser = () => (boot.user.scopes ?? []).includes("admin") || (boot.user.roles ?? []).includes("admin");
 const allNav = (): NavEntry[] => {
-  const seen = new Set<string>();
   const list = [...manifestNav.filter((n) => (!n.adminOnly || isAdminUser()) && whenHolds(n.when)).map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))];
-  return sortNav(usableNav(list).filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))); // R196-02: each entry is checked on its own before the sort, so one bad entry cannot make every later route() throw
+  return sortNav(usableNav(list)); // R196-02, R198-02: usableNav de-duplicates by (extension, id) before it counts; each entry is checked on its own before the sort, so one bad entry cannot make every later route() throw
 };
 // Navigation has two groups: Apps and Workspace (data sources, sample data, extensions, settings: everything an admin sets up). What was
 // "Admin", "Administration" and "Settings" before is one group. Account (My extensions) lives in the user menu at the foot of the sidebar.

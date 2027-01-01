@@ -431,3 +431,36 @@ test("R195-02 the palette lists plain strings for registry entries that hold obj
     assert.deepEqual(spy, [], "no ref callback ran");
   } finally { inst.dispose(); win.Element.prototype.attachShadow = realAttach; }
 });
+
+// R198-01: the three ways a message reaches the model (typed, a slash command's ask(), an unknown /word) each prepare the context once, so the "Last message" line describes that message.
+test("R198-01 typed, slash ask() and unknown-slash messages all set the Last message line from their own context", async () => {
+  const AGENT = await load("shell/agent/index.tsx");
+  const realAttach = win.Element.prototype.attachShadow, realFetch = globalThis.fetch;
+  win.Element.prototype.attachShadow = function (init) { return realAttach.call(this, { ...init, mode: "open" }); };
+  const wires = [];
+  globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith("/sessions")) return new Response(JSON.stringify({ id: "s1" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    wires.push(JSON.parse(init.body));
+    return new Response('event: done\ndata: {"type":"done"}\n\n', { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  let path = "/one", providerCalls = 0;
+  const reg = HOST.newRegistry(), bus = HOST.newBus();
+  reg.providers.set("ext.a:p", { extensionId: "ext.a", id: "p", sensitive: false, provide: () => ({ call: ++providerCalls }) }); // answers differently on every call
+  reg.slash.set("ext.a.go", { name: "go", description: "d", extensionId: "ext.a", key: "ext.a.go", run: async (_a, c) => { c.ask("please look"); } });
+  const inst = AGENT.install({ base: "", headers: () => ({}), boot: { extensions: [] }, registry: reg, bus, navigate() {}, notify() {}, currentPath: () => path });
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+  try {
+    for (const [p, text, textOnWire] of [["/one", "hello", "hello"], ["/two", "/go now", "[sent by extension ext.a] please look"], ["/three", "/nosuch word", "/nosuch word"]]) {
+      path = p; const before = wires.length, callsBefore = providerCalls;
+      inst.submit(text); await settle();
+      assert.equal(wires.length, before + 1, text + ": one message on the wire");
+      const w = wires.at(-1);
+      assert.equal(w.text, textOnWire);
+      assert.equal(w.context.route.path, p);
+      assert.ok(w.context.extensions["ext.a:p"].call > callsBefore, text + ": the provider ran for this message (the chips run it too)");
+      assert.ok(inst.lastSent()?.sent.includes(p), `${text}: the Last message line describes this message (${JSON.stringify(inst.lastSent())})`);
+    }
+  } finally { inst.dispose(); win.Element.prototype.attachShadow = realAttach; globalThis.fetch = realFetch; }
+});
