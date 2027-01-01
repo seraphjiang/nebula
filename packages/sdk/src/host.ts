@@ -507,8 +507,9 @@ export function createHostContext(d: HostDeps): HostContext {
     } else need("kv", what);
     return kind;
   };
-  const oid = (oidv: string, what: string): string => {
+  const oid = (oidv: string, what: string, kind: string): string => {
     if (!OBJECT_ID.test(oidv)) throw new Error(`${what}: "${oidv}" is not an object id (1 to 80 letters, digits, . _ ~ -, starting with a letter or digit)`);
+    if (kind.length + 1 + oidv.length > 128) throw new Error(`${what}: this id makes the key longer than 128 characters (the kind id, a colon and the id)`); // R180-02
     return oidv;
   };
   const objects: ObjectsApi = {
@@ -519,27 +520,29 @@ export function createHostContext(d: HostDeps): HostContext {
       return (await json<{ items: ObjectEntry<T>[] }>("GET", `/v1/ext-objects/${enc(kind)}${q.size ? "?" + q : ""}`))!.items;
     },
     async get<T>(kind: string, oidv: string, scope: StorageScope) {
-      okind(kind, "ctx.objects.get", true); oid(oidv, "ctx.objects.get");
+      okind(kind, "ctx.objects.get", true); oid(oidv, "ctx.objects.get", kind);
       try { return (await json<StorageEntry<T>>("GET", `/v1/ext-storage/${enc(id)}/${scope}/${enc(kind + ":" + oidv)}`))!.value; }
       catch (e) { if (e instanceof NebulaApiError && e.status === 404) return undefined; throw e; }
     },
     async set(kind, oidv, scope, value, o) {
-      okind(kind, "ctx.objects.set", true); oid(oidv, "ctx.objects.set");
+      okind(kind, "ctx.objects.set", true); oid(oidv, "ctx.objects.set", kind);
       await json("PUT", `/v1/ext-storage/${enc(id)}/${scope}/${enc(kind + ":" + oidv)}`, o?.shared === undefined ? { value } : { value, shared: !!o.shared });
     },
     async delete(kind, oidv, scope) {
-      okind(kind, "ctx.objects.delete", true); oid(oidv, "ctx.objects.delete");
+      okind(kind, "ctx.objects.delete", true); oid(oidv, "ctx.objects.delete", kind);
       await json("DELETE", `/v1/ext-storage/${enc(id)}/${scope}/${enc(kind + ":" + oidv)}`);
     },
-    async export<T>(kind: string, o?: { scope?: StorageScope }) {
+    async export<T>(kind: string, o?: { scope?: StorageScope; after?: string; limit?: number }) {
       okind(kind, "ctx.objects.export", false);
-      return (await json<ObjectBundle<T>>("GET", `/v1/ext-objects/${enc(kind)}/export${o?.scope ? "?scope=" + o.scope : ""}`))!;
+      const q = new URLSearchParams(); if (o?.scope) q.set("scope", o.scope); if (o?.after) q.set("after", o.after); if (o?.limit) q.set("limit", String(o.limit));
+      return (await json<ObjectBundle<T>>("GET", `/v1/ext-objects/${enc(kind)}/export${q.size ? "?" + q : ""}`))!;
     },
     async import(kind, bundle, o) {
       okind(kind, "ctx.objects.import", true);
       if (!bundle || typeof bundle !== "object" || !Array.isArray(bundle.items)) throw new Error("ctx.objects.import: the bundle is not an export bundle");
       const body: Record<string, unknown> = { bundle };
       if (o?.scope) body.scope = o.scope;
+      if (o?.carry) body.carry = o.carry;
       if (o?.replace !== undefined) body.replace = !!o.replace;
       return (await json<ObjectImportReport>("POST", `/v1/ext-objects/${enc(kind)}/import${o?.dryRun ? "?dryRun=true" : ""}`, body))!;
     },

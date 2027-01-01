@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/tenant"
 )
 
@@ -214,7 +217,7 @@ func TestImportRespectsTheKindRoomAsAWhole(t *testing.T) {
 	if c, r := h.do(ta, "POST", impURL, imp(bun(2, it("a", "n"), it("b", "n")), "")); c != 200 {
 		t.Fatalf("two fit: %d %s", c, r)
 	}
-	if c, r := h.do(ta, "POST", impURL, imp(bun(2, it("c", "n")), "")); c != 422 || !strings.Contains(r, "one person may hold") {
+	if c, r := h.do(ta, "POST", impURL, imp(bun(2, it("c", "n")), "")); c != 409 || !strings.Contains(r, "one person may hold") {
 		t.Fatalf("a third: %d %s", c, r)
 	}
 }
@@ -449,5 +452,152 @@ func TestImportLeavesTheReserveAndTheExtensionShareForTheWholeBundle(t *testing.
 	req := ImportRequest{Scope: "tenant", Bundle: Bundle{Format: BundleFormat, Kind: BundleKind{ID: "acme.a.query", Version: 2}, Items: []BundleObject{{ID: "z1", Value: obj("z")}, {ID: "z2", Value: obj("z")}}}}
 	if _, err := h2.e.kv.objectImport(ctxOf(adam), adam, "acme.a.query", req, true); ecode(err) != "extension_storage_full" {
 		t.Fatalf("two would pass the extension's share: %v", err)
+	}
+}
+
+// R180-01: the person's objects are counted once for an import, not again for every object of the bundle.
+func TestABigImportIsNotSlowedByWhatThePersonAlreadyHolds(t *testing.T) {
+	h := newObjHTTP(t)
+	h.e.withKinds("A").kinds[0].MaxObjects = 10000 // a share of 2500 for one person
+	h.e.kv.limits = func() (int, int) { return 262144, 100000 }
+	ta := h.mint("alice", acmeA)
+	bundle := func(from int) string {
+		items := make([]string, 500)
+		for i := range items {
+			items[i] = it(fmt.Sprintf("o%05d", from+i), "n")
+		}
+		return imp(bun(2, items...), "")
+	}
+	for from := 0; from < 1500; from += 500 { // 1500 objects held
+		if c, r := h.do(ta, "POST", impURL, bundle(from)); c != 200 {
+			t.Fatalf("seed %d: %d %s", from, c, r)
+		}
+	}
+	for _, dry := range []bool{true, false} {
+		url := impURL
+		if dry {
+			url += "?dryRun=true"
+		}
+		start := time.Now()
+		c, r := h.do(ta, "POST", url, bundle(1500))
+		took := time.Since(start)
+		if c != 200 || !strings.Contains(r, `"created":500`) {
+			t.Fatalf("dry %v: %d %s", dry, c, r)
+		}
+		if took > time.Second && !raceDetector { // 2.2 s and 4.8 s before the fix, a few tens of milliseconds after
+			t.Errorf("an import of 500 objects with 1500 held took %v (dry run %v)", took, dry)
+		}
+	}
+	// the room still holds for the whole: 2000 are held, 500 more make the share of 2500, one more bundle is past it
+	if c, r := h.do(ta, "POST", impURL, bundle(2000)); c != 200 {
+		t.Fatalf("up to the share: %d %s", c, cut(r))
+	}
+	if c, r := h.do(ta, "POST", impURL, bundle(2500)); c != 409 {
+		t.Fatalf("past the share: %d %s", c, cut(r))
+	}
+}
+
+// R180-02: an id that makes the key longer than the storage takes is refused in the rehearsal and the put, so a bundle that passes the dry run is not
+// written halfway.
+func TestAnIdThatMakesTheKeyTooLongIsRefusedBeforeAnythingIsWritten(t *testing.T) {
+	h := newObjHTTP(t)
+	ext := "acme." + strings.Repeat("e", 26)
+	kindID := ext + "." + strings.Repeat("k", 32) // 64 characters
+	ks, err := manifest.ParseObjects(json.RawMessage(`[{"id":"`+kindID+`","version":1,"title":"Long","schema":{"type":"object","properties":{"name":{"type":"string","maxLength":40}}}}]`), ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.e.kv.SetKinds(&stubKinds{kinds: ks, tenants: map[string]bool{"A": true}})
+	url := "/v1/ext-objects/" + kindID + "/import"
+	item := func(id string) string { return `{"id":"` + id + `","value":{"name":"n"}}` }
+	bndl := func(ids ...string) string {
+		var its []string
+		for _, id := range ids {
+			its = append(its, item(id))
+		}
+		return fmt.Sprintf(`{"bundle":{"format":"nebula.objects/1","kind":{"id":"%s","version":1},"items":[%s]},"scope":"tenant"}`, kindID, strings.Join(its, ","))
+	}
+	ok, edge, over := "fine", strings.Repeat("e", 128-65), strings.Repeat("o", 128-64) // keys of 69, 128 and 129 characters
+	for _, scope := range []string{"tenant", "user"} {
+		body := strings.Replace(bndl(ok, edge, over), `"scope":"tenant"`, `"scope":"`+scope+`"`, 1)
+		tok := "adam" // the operator's session reaches the storage of any extension
+		c, r := h.do(tok, "POST", url+"?dryRun=true", body)
+		if c != 200 || !strings.Contains(r, `"invalid":1`) || !strings.Contains(r, "longer than 128 characters") || !strings.Contains(r, `"created":2`) {
+			t.Fatalf("%s dry run: %d %s", scope, c, r)
+		}
+		if c, r := h.do(tok, "POST", url, body); c != 422 || strings.Contains(r, "import_stopped") || !strings.Contains(r, "nothing was written") {
+			t.Fatalf("%s real: %d %s", scope, c, r)
+		}
+		if c, r := h.do(tok, "GET", "/v1/ext-objects/"+kindID, ""); c != 200 || strings.Contains(r, `"id":"fine"`) {
+			t.Fatalf("%s: the good objects of a refused bundle were written: %s", scope, r)
+		}
+	}
+	// without the long one the bundle imports, the edge key included
+	for _, scope := range []string{"tenant", "user"} {
+		if c, r := h.do("adam", "POST", url, strings.Replace(bndl(ok, edge), `"scope":"tenant"`, `"scope":"`+scope+`"`, 1)); c != 200 || !strings.Contains(r, `"created":2`) {
+			t.Fatalf("%s: %d %s", scope, c, cut(r))
+		}
+	}
+	// a single put and its dry run say the same
+	adam := person("A", "adam", nil, "admin")
+	if _, err := h.e.kv.Put(ctxOf(adam), adam, ext, "tenant", kindID+":"+over, json.RawMessage(`{"name":"n"}`)); ecode(err) != "validation_failed" {
+		t.Errorf("put: %v", err)
+	}
+}
+
+func cut(s string) string {
+	if len(s) > 300 {
+		return s[:300]
+	}
+	return s
+}
+
+// The import counts the person's keys once and still refuses a bundle that would pass the per-person key limit (R180-01).
+func TestAnImportPastThePersonKeyLimitIsRefusedAsAWhole(t *testing.T) {
+	h := newObjHTTP(t)
+	h.e.withKinds("A").kinds[0].MaxObjects = 100
+	h.e.kv.limits = func() (int, int) { return 262144, 3 }
+	ta := h.mint("alice", acmeA)
+	if c, r := h.do(ta, "POST", impURL, imp(bun(2, it("a", "n"), it("b", "n")), "")); c != 200 {
+		t.Fatalf("two of three keys: %d %s", c, r)
+	}
+	for _, url := range []string{impURL + "?dryRun=true", impURL} {
+		c, r := h.do(ta, "POST", url, imp(bun(2, it("c", "n"), it("d", "n")), ""))
+		if c != 409 || !strings.Contains(r, "too_many_keys") {
+			t.Fatalf("%s: a bundle past the key limit: %d %s", url, c, cut(r))
+		}
+	}
+	if c, r := h.do(ta, "POST", impURL, imp(bun(2, it("c", "n")), "")); c != 200 {
+		t.Fatalf("the last key: %d %s", c, r)
+	}
+}
+
+// Two imports of the same kind at the same time never write past the room: the kind is locked for the count and the writes (R180-01).
+func TestTwoImportsAtOnceNeverPassTheKindRoom(t *testing.T) {
+	for round := 0; round < 12; round++ {
+		h := newObjHTTP(t)
+		h.e.withKinds("A").kinds[0].MaxObjects = 3 // room for three, two for each person: both cannot have their two
+		h.e.kv.limits = func() (int, int) { return 262144, 100000 }
+		var wg sync.WaitGroup
+		for _, who := range []string{"alice", "bob"} {
+			tk := h.mint(who, acmeA)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				h.do(tk, "POST", impURL, imp(bun(2, it(who+"1", "n"), it(who+"2", "n")), ""))
+			}()
+		}
+		wg.Wait()
+		total := 0
+		for _, who := range []string{"alice", "bob"} {
+			c, r := h.do(h.mint(who, acmeA), "GET", expURL, "")
+			if c != 200 {
+				t.Fatalf("export %s: %d", who, c)
+			}
+			total += strings.Count(r, `"id":"`+who)
+		}
+		if total > 3 {
+			t.Fatalf("round %d: %d objects of a kind with room for 3", round, total)
+		}
 	}
 }
