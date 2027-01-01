@@ -47,7 +47,7 @@ export interface InstallDeps {
 export function install(d: InstallDeps): Disposable & { controller: ReturnType<typeof createController> } {
   const host = document.createElement("div");
   host.id = "nb-agent";
-  const shadow = host.attachShadow({ mode: "closed" }); // closed (R190-01): an extension must not read the conversation or reach the Approve button; tests read it through window.__root(host)
+  const shadow = host.attachShadow({ mode: "closed" }); // closed (R190-01): hides the dock's DOM from querySelector and keeps a script from driving the Approve button (approvals also need event.isTrusted). It does NOT hide the conversation from a realm extension: composed keydown/input events from a closed root still reach a document listener (typed composer text is readable) and streamed answers are readable because the Response/ReadableStream prototypes are not frozen (S-006 / X32.7; docs/ISOLATION.md limitation 9). Tests read it through window.__root(host)
   const releaseUi = adoptStyles(shadow);
   const own = document.createElement("style");
   own.textContent = css;

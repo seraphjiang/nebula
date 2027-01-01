@@ -749,6 +749,14 @@ test("a hostile framed panel cannot read the shell DOM, cookies or storage, cann
     assert.equal(dock, "Hostile panel (third-party)");
     const bar = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[data-testid=panel-frame-bar]")?.textContent ?? ""; });
     assert.match(bar, /^Third-party panel from Sandboxed hostile panel \(test fixture\) \(acme\.panel-sbx-hostile\), sandboxed$/);
+    // X25.p42-1: the line wraps with side padding and is never cut (the id is the part that matters)
+    const fit = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child"); const b = h && window.__root(h)?.querySelector("[data-testid=panel-frame-bar]"); if (!b) return null; const cs = getComputedStyle(b); return { ellipsis: cs.textOverflow, ws: cs.whiteSpace, pl: parseFloat(cs.paddingLeft), pr: parseFloat(cs.paddingRight), cut: b.scrollWidth > b.clientWidth }; });
+    assert.ok(fit && fit.ellipsis !== "ellipsis" && fit.ws === "normal" && fit.pl >= 8 && fit.pr >= 8 && !fit.cut, "panel line: " + JSON.stringify(fit));
+    // X25.p42-3: the dock header has a Panels menu listing the same panel with the marker; a keyboard Enter on it opens the view
+    const menu = () => page.evaluate(() => { const r = window.__root(document.getElementById("nb-agent")); const b = r?.querySelector('[data-testid="agent-panels"]'); return { has: !!b, items: [...(r?.querySelectorAll('[data-testid="agent-panel-item"]') ?? [])].map((x) => x.textContent) }; });
+    assert.equal((await menu()).has, true, "Panels button is in the dock header");
+    await page.evaluate(() => window.__root(document.getElementById("nb-agent")).querySelector('[data-testid="agent-panels"]').click());
+    assert.deepEqual((await menu()).items, ["Hostile panel (third-party)"]);
     await sleep(800);
     assert.equal(page.url(), before, "the top window did not move");
     assert.deepEqual(canary, [], "nothing reached the network");

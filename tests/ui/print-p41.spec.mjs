@@ -50,3 +50,26 @@ test("print: Export and import prints the chosen value next to each label", asyn
     await context.close();
   } finally { await srv.stop(); }
 });
+
+// X25.p42-2: print leaves out the per-panel "..." menus and Settings' left tab list; the open section still prints.
+test("print: no row/panel menus on a dashboard and no tab list on Settings", async ({ browser }) => {
+  const srv = await startServer({ extensions: ["dashboards"] });
+  try {
+    const { token } = await httpLogin(srv.url, "admin", "acme");
+    await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
+    await installCoreExtensions(srv.url, token);
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/dashboards");
+    const more = page.locator(".nbd-menu-wrap").first();
+    await expect(more).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".nbd-menu-wrap")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+    await page.goto(srv.url + "/settings");
+    const tabs = page.getByRole("tablist", { name: "Settings" });
+    await expect(tabs).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(tabs).toBeHidden();
+    await expect(page.locator("#settings-panel")).toBeVisible();
+    await context.close();
+  } finally { await srv.stop(); }
+});

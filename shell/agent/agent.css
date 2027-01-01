@@ -89,3 +89,9 @@
 .nb-agent-ctxbar .nb-agent-ctx>summary{padding-left:0}
 /* X25.54: the context disclosure rows of the agent panel */
 @media (max-width:640px){.nb-agent-dock summary{display:flex;align-items:center;min-height:40px}.nb-chat-suggestion{min-height:40px}}
+
+/* X25.p42-3: the Panels menu of the dock header. */
+.nb-agent-panels{position:relative}
+.nb-agent-panels-list{position:absolute;right:0;top:100%;z-index:5;margin:4px 0 0;padding:4px;list-style:none;min-width:200px;max-width:min(320px,80vw);background:var(--nb-card);border:1px solid var(--nb-border);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.nb-agent-panels-item{display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:6px;background:none;color:var(--nb-fg);font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.nb-agent-panels-item:hover,.nb-agent-panels-item[aria-current]{background:var(--nb-hover, rgba(127,127,127,.15))}

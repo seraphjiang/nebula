@@ -76,6 +76,7 @@ These are properties of running third party code in the same document. They are 
 6. **CSP and inline script.** `script-src` needs `'unsafe-inline'` because the import map is built in the page from `/v1/boot`. Injected markup would therefore run; extensions must not be able to inject markup into the shell (they only get their own root). Moving the import map to a server rendered nonce is a future hardening.
 7. **Fresh realms.** `about:blank` iframes (not blocked by `frame-src`) give access to unfrozen built-ins in a new realm. Those objects cannot be passed to shell code without the shell choosing to use them, and the iframe inherits the CSP, so it gains no network access.
 8. **Denial of service.** A busy loop or large allocation freezes the tab. Nothing in the browser model prevents it.
+9. **The agent conversation (R191-01, S-006 / X32.7).** The agent dock and sign-in roots are closed (R190-01), but closing a root only hides its DOM from `querySelector`. Composed `keydown` and `input` events from a closed root still reach a listener on `document`, so text typed in the composer is readable by an extension that runs in the shell's realm, and streamed answers are readable because the `Response` and `ReadableStream` prototypes are not frozen. The Approve button stays safe through trusted-click-only approvals (`event.isTrusted`), not through the closed root. A framed (sandboxed) extension cannot do either. Fixing the stream read is tracked as S-006 / X32.7.
 
 ## Shared kit (X23): one Preact for extensions, a private one for the shell
 

@@ -254,6 +254,7 @@ export const VIEWS_CSS = `
 .nbv-segbtn:hover{background:var(--nb-hover)}.nbv-segbtn[aria-pressed=true]{background:var(--nb-accent);color:var(--nb-accent-fg);border-color:var(--nb-accent-fg);font-weight:600}
 .nbv-segbtn:focus-visible{outline:2px solid var(--nb-ring);outline-offset:1px}
 .nbv-key{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:8px}.nbv-key .nb-field{min-width:18rem;flex:1;max-width:28rem}
+@media print{.nbv-hubnav{display:none !important}.nbv-hub{display:block}} /* X25.p42-2: the tab list is navigation; the open section prints */
 @media (max-width:760px){.nbv-hub{grid-template-columns:minmax(0,1fr)}.nbv-hubnav{flex-direction:row;flex-wrap:wrap}.nbv-hubgroup{display:none}}
 .nbv-h3{margin:14px 0 6px;font-size:var(--nb-text-sm)}.nbv-scopes{margin:0 0 14px;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .nbv-links{list-style:none;margin:0 0 14px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:8px}.nbv-links li{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--nb-border);border-radius:var(--nb-radius)}.nbv-links .nb-link{font-weight:600}

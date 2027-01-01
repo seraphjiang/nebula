@@ -235,7 +235,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
 export function mountPanelFrame(d: PageFrameDeps, ext: FramedExt, routes: string[], panelId: string, props: MountProps): Disposable {
   const doc = props.root.ownerDocument, bar = doc.createElement("div");
   bar.setAttribute("data-testid", "panel-frame-bar");
-  bar.style.cssText = "font-size:12px;color:var(--nb-fg-muted, inherit);padding:4px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+  bar.style.cssText = "font-size:12px;color:var(--nb-fg-muted, inherit);padding:4px 12px 6px;overflow-wrap:anywhere;white-space:normal"; // X25.p42-1: wraps, never truncated, so the id is always readable
   bar.textContent = `Third-party panel from ${ext.name.slice(0, 40)} (${ext.id.slice(0, 80)}), sandboxed`;
   bar.title = bar.textContent;
   props.root.append(bar);

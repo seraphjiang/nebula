@@ -5,7 +5,7 @@
   "_raised_p115a_merge": "298200: p115a merged on main (ctx.objects in the SDK host) measured 298,105 B gzip, 5 B over 298,100; under the 307200 budget.",
   "_raised_p117a": "298600: p117a (G10.3a: the SDK objects page and carry fields, the 128-character key check in ctx.objects) measured 298,409 B gzip; under the 307200 budget.",
   "_raised_p137a": "299000: p137a (G3.1 slice 3, framed panels: mountPanelFrame, framePanels and registerFramedPanels in the lazy page frame chunk, the framed key space guard in the SDK host) measured 298,926 B gzip merged on main, 626 B over 298,300; under the 307,200 B budget.",
-  "gzipBytes": 299000,
+  "gzipBytes": 299700,
   "_raised_p131a": "297700: p131a (R187: registerRoute requires a third party's page under its own declared pages and uses routesOverlap, exclusive() for declared ids, the ASCII slug in autoid.ts) measured 297,606 B gzip, 6 B over 297,600; under the 307,200 B budget.",
   "_raised_p132a": "297800: failed-load block routing and text (X25.p39-2/3) and the print stylesheet (X25.p39-4), 297,740 B measured; budget 307,200 unchanged",
   "_raised_p129a_merged": "297600: p129a (R186 registration guards) merged on the p130a diet, measured 297,515 B gzip, 215 B over 297,300; under the 307,200 B budget.",
@@ -144,5 +144,6 @@
   "_raised_p122a": "303400: objects.tsx (item positions in the problem list, the duplicate name check, the kit file button, clearing after an import) and the Saved notice beside Save, measured 303,229 B gzip, 229 B over 303,000; under the 307,200 B budget.",
   "_raised_p124a": "304400: G5.1 activation events (deferral glue, route hook and command stubs in shell/app.ts; shell/ext/activation.ts as a lazy chunk), measured 304,191 B gzip, 791 B over 303,400; under the 307,200 B budget.",
   "_raised_p133a_merged": "298200: p133a (R188 reserved-namespace rule in the SDK host, reserved flag from the boot payload) merged with p134a print styles, measured 298,097 B gzip, 97 B over 298,000; under the 307,200 B budget.",
-  "_raised_p136a_merged": "298300: p135a (the shared reserved trim rule in the SDK) and p136a (the kit Select print value) merged, measured 298,202 B gzip, 2 B over 298,200; under the 307,200 B budget."
+  "_raised_p136a_merged": "298300: p135a (the shared reserved trim rule in the SDK) and p136a (the kit Select print value) merged, measured 298,202 B gzip, 2 B over 298,200; under the 307,200 B budget.",
+  "_raised_p139a": "299700: p139a (X25.p42-1/2/3: the dock Panels menu, its CSS, and the print rules for the tab list) measured 299,502 B gzip, 502 B over 299,000; under the 307,200 B budget."
 }
