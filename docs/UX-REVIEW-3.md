@@ -2842,3 +2842,45 @@ None.
 
 1. Distinct icons (or labels) for every entry in the collapsed rail (p47-1).
 2. Agent approvals with a model provider, Developer tools on a real-auth server, and the two unseen notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) with an operator email relay and a center; keep dock, Panels, confirm, approval and sign-in checks on closed roots.
+
+## Pass 48 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 1e9880b4, real-auth mode, UI automation on, never port 8210.
+
+**Closed roots:** confirm decline (Escape and a real Cancel click, light 1440 and dark 390), Panels menu quick keys and Escape (light 1440). **Forced-open roots:** the metrics tool (light and dark), the axe sweep (96 views), the rail icon survey, the tab bar measurement and the screenshot walk. The dark 390 walk covered Home, Dashboards, Explorer, Metrics, Traces, Alerting, Settings, Extensions, Access, Jobs and Notices as screenshots, plus a full dark 390 task run (`--theme=dark --widths=390`: 37 screens, 37 task runs, 0 failed).
+
+### Scorecard vs pass 47 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; min target 18 and 40 px; clipped titles 0; steps median 2 overall (3 at 390, light and dark alike, same per-task values). Axe 0 serious, 0 sideways, no failed responses or console errors outside the hostile fixture. Dark 390: median content 0.55, min target 40, 0 clipped, 0 failed.
+
+### Closed
+
+- Confirm decline with the dock open (p45-2) still holds: Escape and Cancel both return focus to the message box.
+- Panels menu key queue fix: Down x4, End, Home and combinations land in order; Escape returns focus to the Panels button.
+- Nav and topbar icon fallback: no visible change, no console errors.
+
+### X25.p47-1 answered: icons that are shared
+
+Explorer collapses the nav by design: its manifest sets `navMode: "rail"` (`extensions/explorer/nebula.json`); the shell only reads it. Sharing is the same in the full nav, it is only hard to see in the rail. Of 19 entries: Traces and Jobs share the clock; Workflows and Hello share the bolt; Feedback and Notices share the inbox; four third-party pages (the long-named page, Framed commands, Framed page, Hostile framed page) share the default "layers" icon, which is the designed fallback for an extension that names no icon. The first three pairs are first-party choices. Evidence: `docs/ux/review3/shots/p48-2-explorer-rail-icons.jpg`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p47-1 | nit | Rail icons not unique: Traces/Jobs, Workflows/Hello, Feedback/Notices share icons (third-party pages share the fallback by design). Rail has no labels, so pairs can only be told apart by hovering. | `shots/p48-2-explorer-rail-icons.jpg` |
+| X25.p47-2a | minor | At 390 the Extensions tab bar is 419 px wide in a 358 px box: Audit log is cut at the edge and Trust is not visible at all in light mode, with no fade or arrow. Keyboard arrows do scroll it (focus reaches Trust), so it is reachable, but a touch user is not told there is a fifth tab. In dark mode a faint edge fade shows on Audit log. | `shots/p48-1-extensions-tabs-390.jpg`, `video/p48-tabs-keyboard-390.webm` |
+| X25.p47-2b | nit | The two store.source_unreachable notices have the same title, and the source name is only in the body text (Home and Notices pages). | `shots/p48-3-dark-390-walk.jpg` (Notices, last screen) |
+
+Dark 390 walk found no other problems: no clipping, no sideways scroll, contrast fine, targets 40 px.
+
+### Regressions
+
+None.
+
+### Raised bar for pass 49
+
+1. Tab bars that overflow at 390 show a visible cue (fade or arrow) in light as well as dark; every rail icon distinct or labelled.
+2. Notices that differ only by source carry the source in the title.
+3. Agent approvals with a model provider, Developer tools on a real-auth server, and the two unseen notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) with an operator relay and center; keep dock, Panels, confirm, approval and sign-in on closed roots.
