@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // The surface rules (R184-01, R185-01, R185-02). A page route and a command id are what one extension can take from another, so the three places that
@@ -94,10 +95,14 @@ func Owner(key string, ids []string) string {
 	return best
 }
 
+// trimsForReserved is the ONE trim rule of the reserved check, shared with the TypeScript twin: every Unicode White_Space rune plus U+FEFF (R189-01). Go's
+// TrimSpace alone misses U+FEFF and JS trim() alone misses U+0085; trimming the union on both sides fails closed (`nebula` wrapped in either still counts as reserved).
+func trimsForReserved(r rune) bool { return unicode.IsSpace(r) || r == 0xFEFF }
+
 // ReservedNamespace reports whether an id lies in a reserved namespace (`nebula`, `core`, or under `nebula.` / `core.`), on the same normalised form IsReservedID
 // uses. Unlike IsReservedID it does not treat a non-ASCII or blank id as reserved: it answers only "is this a name the platform keeps" (R188-01).
 func ReservedNamespace(id string) bool {
-	n := strings.ToLower(strings.TrimRight(strings.TrimSpace(id), "."))
+	n := strings.ToLower(strings.TrimRight(strings.TrimFunc(id, trimsForReserved), "."))
 	for _, p := range ReservedPrefixes {
 		if n == strings.TrimSuffix(p, ".") || strings.HasPrefix(n, p) {
 			return true
