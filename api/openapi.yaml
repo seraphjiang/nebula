@@ -2247,6 +2247,38 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [kind, items], properties: { kind: { type: object, required: [id, version], properties: { id: { type: string }, version: { type: integer } } }, items: { type: array, items: { $ref: "#/components/schemas/ObjectItem" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/ext-objects/{kind}/export:
+    parameters:
+      - { name: kind, in: path, required: true, description: "A kind id, the extension id plus a dot and a name", schema: { type: string, maxLength: 64, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+    get:
+      operationId: extObjectExport
+      x-nebula-ext-permission: kv
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: The objects of one kind the caller may read as one JSON bundle (G10.2), at most 500 objects and 768 KiB of values (truncated says when there are more). Each object is included only when the authorization engine allows the caller to read it, as for the list. The bundle holds ids and values only. Audited (extobjects.export); another extension needs kv:read:<owner>.
+      parameters:
+        - { name: scope, in: query, schema: { enum: [user, tenant] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectBundle" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/ext-objects/{kind}/import:
+    parameters:
+      - { name: kind, in: path, required: true, description: "A kind id, the extension id plus a dot and a name", schema: { type: string, maxLength: 64, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+    post:
+      operationId: extObjectImport
+      x-nebula-ext-permission: kv
+      x-nebula-authz: { check: self }
+      x-nebula-scope: write
+      tags: [extensions]
+      summary: Import a bundle of objects of one kind (G10.2). Every object is checked first as a put would be (the kind's schema, sizes, limits, the caller's right to create or change it, the provisioning mark) and the whole bundle together against the room of the kind; one invalid object refuses the import and nothing is written. An id that exists is skipped unless replace is true. Scope user (default) imports as the caller's private objects, scope tenant as the workspace's (administrators). With dryRun the answer is the same report and nothing is written. An extension imports only its own kinds. Audited (extobjects.import).
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [bundle], additionalProperties: false, properties: { bundle: { $ref: "#/components/schemas/ObjectBundle" }, scope: { enum: [user, tenant] }, replace: { type: boolean } } } } }
+      responses:
+        "200": { description: Imported (or rehearsed, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ObjectImportReport" } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:X18 (sample data)
   /v1/sampledata/datasets:
     get:
@@ -5849,6 +5881,26 @@ components:
         kindVersion: { type: integer }
         stale: { type: boolean, description: Written under an older version of the kind than the installed one }
         provisioned: { type: boolean }
+    ObjectBundle:
+      type: object
+      required: [format, kind, items]
+      properties:
+        format: { type: string, enum: ["nebula.objects/1"] }
+        kind: { type: object, required: [id, version], properties: { id: { type: string }, version: { type: integer } } }
+        exportedAt: { type: string }
+        truncated: { type: boolean, description: There were more objects than one bundle holds }
+        items: { type: array, maxItems: 500, items: { type: object, required: [id, value], properties: { id: { type: string, maxLength: 80 }, value: { type: object } } } }
+    ObjectImportReport:
+      type: object
+      required: [dryRun, applied, created, updated, skipped, invalid, items]
+      properties:
+        dryRun: { type: boolean }
+        applied: { type: boolean }
+        created: { type: integer }
+        updated: { type: integer }
+        skipped: { type: integer }
+        invalid: { type: integer }
+        items: { type: array, items: { type: object, required: [id, status], properties: { id: { type: string }, status: { enum: [create, update, skip, invalid] }, problems: { type: array, items: { type: string } } } } }
     # >>> schemas:X18
     SampleDataRequest:
       type: object

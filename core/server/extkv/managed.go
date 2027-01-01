@@ -473,6 +473,11 @@ func reservedObjects(k *manifest.ObjectKind) int {
 // kindRoom checks the limits of a kind before a create. own is the number of the person's own objects of the kind; personal is true for a create
 // in the person's own scope, which is held to the per-person share and leaves the reserve free.
 func (s *Service) kindRoom(ctx context.Context, p tenant.Principal, m ManagedKey, size, own int, personal bool) error {
+	return s.kindRoomFor(ctx, p, m, size, own, personal, 1)
+}
+
+// kindRoomFor is kindRoom for n new objects of size bytes together (an import adds many at once).
+func (s *Service) kindRoomFor(ctx context.Context, p tenant.Principal, m ManagedKey, size, own int, personal bool, n int) error {
 	if m.Kind == nil {
 		return nil
 	}
@@ -483,18 +488,18 @@ func (s *Service) kindRoom(ctx context.Context, p tenant.Principal, m ManagedKey
 	if err != nil {
 		return err
 	}
-	if mine >= m.Kind.MaxObjects {
+	if mine+n > m.Kind.MaxObjects {
 		return fmt.Errorf("%w: at most %d", errKindFull, m.Kind.MaxObjects)
 	}
 	if personal {
-		if own >= perPersonObjects(m.Kind) {
+		if own+n > perPersonObjects(m.Kind) {
 			return fmt.Errorf("%w: one person may hold at most %d of this kind", errKindFull, perPersonObjects(m.Kind))
 		}
-		if mine+reservedObjects(m.Kind) >= m.Kind.MaxObjects {
+		if mine+n+reservedObjects(m.Kind) > m.Kind.MaxObjects {
 			return fmt.Errorf("%w: the last %d places are kept for workspace objects", errKindFull, reservedObjects(m.Kind))
 		}
 	}
-	if all >= maxKeys*ExtTotalKeysFactor || bytes+size > ExtTotalBytes {
+	if all+n > maxKeys*ExtTotalKeysFactor || bytes+size > ExtTotalBytes {
 		return fmt.Errorf("%w: at most %d keys and %d MB", errTotal, maxKeys*ExtTotalKeysFactor, ExtTotalBytes>>20)
 	}
 	return nil
