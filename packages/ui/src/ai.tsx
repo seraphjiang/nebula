@@ -82,11 +82,13 @@ export function own<T>(o: Record<string, T> | undefined, k: unknown): T | undefi
   return o && typeof k === "string" && Object.hasOwn(o, k) ? o[k] : undefined;
 }
 
+const failedLogged = new Set<string>(); // keys of blocks already logged (name and id)
 /** One block is drawn inside its own error boundary: a renderer that throws shows a plain note and leaves the rest of the chat alone. */
 function BlockView(p: { name: string; render: BlockRenderers[string]; item: Extract<ChatItem, { kind: "block" }> }) {
   const [err, reset] = useErrorBoundary();
   if (err) {
-    console.error("chat block failed", p.name, err);
+    const key = p.name + "\u0000" + String(p.item.id);
+    if (!failedLogged.has(key)) { failedLogged.add(key); console.error("chat block failed", p.name, err); } // R197-03: once per failure, not on every re-render
     return <div class="nb-hint" role="note" data-testid="block-error">The block "{p.name.slice(0, 64)}" could not be drawn.</div>;
   }
   void reset;

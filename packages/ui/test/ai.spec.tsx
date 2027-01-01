@@ -154,3 +154,20 @@ test("ChatPanel: a block renderer that throws is replaced by a plain note and th
   assert.ok(m.q("[data-testid=block-error]").textContent!.includes("bad"));
   m.unmount();
 });
+
+test("ChatPanel: a failed block logs one time, not on every re-render (R197-03)", async () => {
+  const logged: unknown[][] = [];
+  const orig = console.error; console.error = (...a: unknown[]) => { logged.push(a); };
+  try {
+    const bad = { type: "ui_block", id: "bx1", component: "bad", props: {} } as StreamEntry;
+    const blocks = { bad: () => { throw new Error("boom"); } };
+    let tick: (n: number) => void = () => {};
+    const App = () => { const [n, setN] = useState(0); tick = setN; return <ChatPanel events={[bad, { type: "message", text: "tick" + n } as StreamEntry]} onSend={() => {}} blocks={blocks} />; };
+    const m = await mountShadow(<App />);
+    for (let i = 1; i <= 5; i++) { tick(i); await new Promise((r) => setTimeout(r, 5)); }
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(m.q("[data-testid=block-error]"));
+    assert.equal(logged.filter((a) => String(a[0]).includes("chat block failed")).length, 1);
+    m.unmount();
+  } finally { console.error = orig; }
+});

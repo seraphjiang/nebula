@@ -66,3 +66,15 @@ func (c ServerCeilings) Check(id string, s *Server) error {
 	}
 	return fmt.Errorf("%s. Ask the author to lower the limits in server.limits, or ask your operator to raise the ceiling", msg)
 }
+
+// Manifest caps (R197-01). MaxNavEntries equals the shell's per-extension registration cap (R196-02), so a manifest cannot fill the sidebar either.
+// MaxManifestBytes applies to every extension: the manifest rides in the boot payload every user loads, and the largest first-party manifest is about
+// 40 KB, so 256 KB leaves generous room while stopping a multi-megabyte manifest. An already installed manifest over a cap still loads (clamped, logged once).
+const (
+	MaxNavEntries    = 24
+	MaxNavTitle      = 120
+	MaxNavSection    = 60
+	MaxNavRoute      = 200
+	MaxNavID         = 64
+	MaxManifestBytes = 256 << 10
+)

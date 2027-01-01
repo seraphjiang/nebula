@@ -7,7 +7,7 @@ import { ApprovalCard } from "./approval";
 import { componentNames, makeBlockRenderers } from "./blocks";
 import type { ActionHost } from "./actions";
 import type { Controller } from "./controller";
-import type { ContextEntry } from "./context";
+import type { ContextEntry, SentSummary } from "./context";
 
 export interface Starter { text: string; /** The prompt is about what is on the page: it works best with Send page data on. */ needsData?: boolean }
 const S = (text: string, needsData?: boolean): Starter => (needsData ? { text, needsData } : { text });
@@ -32,7 +32,7 @@ export function contextSummary(entries: readonly ContextEntry[]): string {
   return `Sent to the model: ${sent.length ? names(sent) : "nothing about the page"}${held.length ? `. Withheld: ${names(held)}` : ""}`;
 }
 /** What went with the most recent message: labels of what was sent and of what stayed in the browser. */
-export interface LastSent { sent: string[]; withheld: string[]; bytes: number; pageData: boolean }
+export type LastSent = SentSummary;
 export interface UiState { open: boolean; palette: boolean; extPanel: string | null; suggestion: string | null; /** who suggested it (an extension's title); null for core */ suggestionFrom?: string | null; /** bumps with every new draft so the same text can be prefilled again */ draftSeq?: number; maximized: boolean; width: number }
 
 function useStore(sub: (fn: () => void) => () => void) {
@@ -123,7 +123,7 @@ function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendP
       <div class="nb-agent-chips">
         {page && <span class="nb-badge" title={page.json}>{page.label}</span>}
         <details class="nb-agent-ctx" data-testid="agent-context">
-          <summary data-testid="agent-context-summary">{contextSummary(p.entries)}</summary>
+          <summary data-testid="agent-context-summary" title="A preview: context providers run again when you send, and the line under the chips shows what that message really carried.">{contextSummary(p.entries)}</summary>
           <ul class="nb-agent-ctxlist">
             {[...(page ? [page] : []), ...other].map((e) => (
               <li key={e.id} data-sent={e.sent} data-ctx={e.id}>

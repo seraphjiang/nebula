@@ -13,7 +13,7 @@ import type { HostRegistry, Bus } from "../../packages/sdk/src/host";
 import { createActionHost } from "./actions";
 import { componentNames } from "./blocks";
 import { createAgentClient } from "./client";
-import { buildContext, buildContextParts, type ContextEntry } from "./context";
+import { buildContext, buildContextParts, prepareMessage, type ContextEntry } from "./context";
 import { createController } from "./controller";
 import { runPaletteAction, type PaletteConfirm } from "./palette-actions";
 import { readRecents, writeRecents } from "../recent";
@@ -111,13 +111,12 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   controller.subscribe(() => { const n = controller.state.entries.filter((e) => e.type === "user").length; if (n > userMsgs) actions.newTurn(); userMsgs = n; });
   controller.subscribe(() => { if (controller.state.entries.length === 0 && lastSent) { lastSent = undefined; uiSubs.forEach((f) => f()); } });
   const onSend = (t: string) => {
-    if (!t.trim().startsWith("/")) {
-      const es = buildContextParts(contextInput(), { page: pageName(d.currentPath()) }).entries.filter((e) => !["uiComponents", "frontendActions", "howToUse"].includes(e.id));
-      lastSent = { sent: es.filter((e) => e.sent).map((e) => e.label), withheld: es.filter((e) => !e.sent).map((e) => e.label), bytes: es.reduce((n, e) => n + e.bytes, 0), pageData: sendPageData };
-      uiSubs.forEach((f) => f());
-    }
-    if (t.trim().startsWith("/")) void runSlash(slashHost, t).then((handled) => { if (!handled) void controller.send(t); });
-    else void controller.send(t);
+    if (t.trim().startsWith("/")) { void runSlash(slashHost, t).then((handled) => { if (!handled) void controller.send(t); }); return; }
+    // R197-02: one build per message; the wire body and the "went with the message" line both come from it.
+    const msg = prepareMessage(contextInput(), { page: pageName(d.currentPath()) });
+    lastSent = msg.summary;
+    uiSubs.forEach((f) => f());
+    void controller.send(t, msg.sent);
   };
   // What the agent is told, shown as one chip per top-level key of the very object buildContext sends (shell/agent/context.ts buildContextParts), with its real value.
   const pageName = (path: string) => { const e = d.navEntries?.().find((n) => n.route === path) ?? nav().find((n) => n.route === path); return path === "/" ? "Home" : e?.title ?? path; };

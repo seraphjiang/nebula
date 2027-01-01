@@ -121,6 +121,9 @@ export function Dialog(p: { open: boolean; onClose: () => void; title: string; d
 
 export interface TabDef { id: string; label: string; content: ComponentChildren; disabled?: boolean }
 /** WAI-ARIA tabs with roving tabindex and arrow/Home/End keys. Controlled or uncontrolled. */
+/** R197-04: find a tab by its id without building a selector from it (an id with quotes or brackets is data, not CSS; CSS.escape output is not parsed by every DOM either). */
+const tabEl = (list: ParentNode | null | undefined, id: string): HTMLElement | null => [...(list?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])].find((e) => e.dataset.tab === id) ?? null;
+
 export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string; onChange?: (id: string) => void; label?: string; /** "pill": a quiet segmented bar for tabs nested inside another set of tabs */ variant?: "line" | "pill" }) {
   const uid = useId();
   const [inner, setInner] = useState(p.defaultValue ?? p.tabs[0]?.id);
@@ -143,7 +146,7 @@ export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string;
     ro?.observe(l);
     return () => ro?.disconnect();
   }, [p.tabs.length]);
-  useEffect(() => { reveal(listRef.current?.querySelector(`[data-tab="${cur}"]`) ?? null); edges(); }, [cur]);
+  useEffect(() => { reveal(tabEl(listRef.current, cur)); edges(); }, [cur]);
   const onKey = (e: KeyboardEvent) => {
     const i = enabled.findIndex((t) => t.id === cur);
     let n = -1;
@@ -154,7 +157,7 @@ export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string;
     if (n < 0) return;
     e.preventDefault(); select(enabled[n].id);
     const list = e.currentTarget as HTMLElement; // currentTarget is cleared after dispatch
-    queueMicrotask(() => (list.querySelector(`[data-tab="${enabled[n].id}"]`) as HTMLElement | null)?.focus());
+    queueMicrotask(() => tabEl(list, enabled[n].id)?.focus());
   };
   return (
     <div>
