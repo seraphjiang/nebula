@@ -51,6 +51,43 @@ test("Panels menu: a real pointer picks an item, and a colliding view id opens t
   } finally { await srv.stop(); }
 });
 
+test("Panels menu keyboard: Arrow Down opens and moves, Home/End jump, Enter opens the panel, Escape closes and returns to the button", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: dupFixtures() });
+  try {
+    const token = (await httpLogin(srv.url, "admin", "acme")).token;
+    await installCoreExtensions(srv.url, token);
+    for (const id of ["acme.dup-a", "acme.dup-b"]) await installExtension(srv.url, token, id, ["agent:contribute"]);
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/me/extensions");
+    await page.getByTestId("agent-toggle").click();
+    const agent = page.locator("#nb-agent");
+    const btn = agent.getByTestId("agent-panels");
+    const items = agent.getByTestId("agent-panel-item");
+    await btn.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowDown"); // wraps
+    await expect(items.nth(0)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(items.nth(0)).toBeFocused();
+    await page.keyboard.press("ArrowUp"); // wraps back
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(agent.getByTestId("agent-panels-list")).toHaveCount(0);
+    await expect(btn).toBeFocused();
+    await expect(page.locator("#nb-agent-dock")).toBeVisible(); // Escape closed the menu only
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(agent.getByTestId("dup-body")).toHaveText("panel body B");
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
 test("Escape that declines a shell confirm leaves the dock open", async ({ browser }) => {
   const srv = await startServer({ extensions: [] });
   try {

@@ -69,9 +69,24 @@ function PanelsMenu(p: { panels: { key: string; title: string }[]; current: stri
     document.addEventListener("pointerdown", off);
     return () => document.removeEventListener("pointerdown", off);
   }, [open]);
+  const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>(".nb-agent-panels-item") ?? [])];
+  const focusItem = (i: number) => requestAnimationFrame(() => { const l = items(); l[Math.max(0, Math.min(l.length - 1, i))]?.focus(); });
+  // aria-expanded menu: Arrow Down on the button opens the list and lands on the first entry; Arrow Up/Down, Home and End move between entries; Escape closes and returns to the button
+  const onKey = (e: KeyboardEvent) => {
+    const btn = wrap.current?.querySelector("button") as HTMLElement | null;
+    if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); btn?.focus(); return; }
+    const l = items(), at = l.indexOf(e.target as HTMLElement), onBtn = e.target === btn || (e.target as HTMLElement)?.closest?.("button") === btn;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    if (!open) { if (onBtn && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setOpen(true); focusItem(e.key === "ArrowDown" ? 0 : 1e6); } return; }
+    e.preventDefault();
+    if (e.key === "Home") focusItem(0);
+    else if (e.key === "End") focusItem(l.length - 1);
+    else if (onBtn && at < 0) focusItem(e.key === "ArrowDown" ? 0 : l.length - 1);
+    else focusItem(e.key === "ArrowDown" ? (at + 1) % l.length : (at - 1 + l.length) % l.length);
+  };
   if (!p.panels.length) return null;
   return (
-    <div class="nb-agent-panels" ref={wrap} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); (wrap.current?.querySelector("button") as HTMLElement | null)?.focus(); } }}>
+    <div class="nb-agent-panels" ref={wrap} onKeyDown={onKey}>
       <IconButton icon="panel" label="Panels" pressed={open} aria-haspopup="true" aria-expanded={open} aria-controls="nb-agent-panels-list" data-testid="agent-panels" onClick={() => setOpen(!open)} style="width:28px;height:28px" />
       {open && (
         <ul id="nb-agent-panels-list" class="nb-agent-panels-list" data-testid="agent-panels-list" aria-label="Extension panels">
