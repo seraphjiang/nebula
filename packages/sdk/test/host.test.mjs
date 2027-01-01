@@ -685,3 +685,66 @@ test("R177-04: a forged settings.changed does not reach onChange with its payloa
   const { hc: g } = mk({ grantedPermissions: ["settings", "events:a.b.c.settings.changed"], fetchImpl: r.fetchImpl });
   assert.ok(g.ctx.events.on("a.b.c.settings.changed", () => {}), "an explicit events: permission still opens it");
 });
+
+// G10.1 / G10.2: ctx.objects builds the requests; the server decides the rest.
+test("ctx.objects: own kinds read, write, export and import with the right requests", async () => {
+  const seen = [];
+  const reply = (b, status = 200) => ({ ok: status < 400, status, headers: new Headers(), json: async () => b });
+  const fetchImpl = async (url, init) => {
+    seen.push(`${init?.method ?? "GET"} ${url}${init?.body ? " " + init.body : ""}`);
+    if (/GET .*\/ext-storage\/.*\/nope$/.test(`GET ${url}`) && !init?.method) return reply({ code: "not_found", message: "no" }, 404);
+    if (/export/.test(url)) return reply({ format: "nebula.objects/1", kind: { id: "a.b.q", version: 1 }, items: [{ id: "x", value: { n: 1 } }] });
+    if (/import/.test(url)) return reply({ dryRun: /dryRun=true/.test(url), applied: false, created: 1, updated: 0, skipped: 0, invalid: 0, items: [] });
+    if (/ext-objects\/kinds/.test(url)) return reply({ items: [{ id: "a.b.q", ext: "a.b", version: 1, title: "Q", maxBytes: 1, maxObjects: 1, schema: {} }] });
+    if (/ext-objects/.test(url)) return reply({ items: [{ id: "x", scope: "user", value: { n: 1 }, updatedAt: "t", kindVersion: 1 }] });
+    if (init?.method === "DELETE") return reply(null, 204);
+    return reply({ key: "k", value: { n: 2 }, updatedAt: "t" });
+  };
+  const o = mk({ grantedPermissions: ["kv"], fetchImpl }).hc.ctx.objects;
+  assert.equal((await o.kinds())[0].id, "a.b.q");
+  assert.equal((await o.list("a.b.q", { scope: "user", limit: 5 }))[0].id, "x");
+  assert.deepEqual(await o.get("a.b.q", "x", "user"), { n: 2 });
+  await o.set("a.b.q", "x", "user", { n: 3 }, { shared: true });
+  await o.delete("a.b.q", "x", "user");
+  const b = await o.export("a.b.q", { scope: "tenant" });
+  assert.equal(b.items.length, 1);
+  const rep = await o.import("a.b.q", b, { scope: "user", replace: true, dryRun: true });
+  assert.equal(rep.dryRun, true);
+  assert.deepEqual(seen, [
+    "GET /base/v1/ext-objects/kinds?ext=a.b",
+    "GET /base/v1/ext-objects/a.b.q?scope=user&limit=5",
+    "GET /base/v1/ext-storage/a.b/user/a.b.q%3Ax",
+    'PUT /base/v1/ext-storage/a.b/user/a.b.q%3Ax {"value":{"n":3},"shared":true}',
+    "DELETE /base/v1/ext-storage/a.b/user/a.b.q%3Ax",
+    "GET /base/v1/ext-objects/a.b.q/export?scope=tenant",
+    `POST /base/v1/ext-objects/a.b.q/import?dryRun=true {"bundle":${JSON.stringify(b)},"scope":"user","replace":true}`,
+  ]);
+});
+
+test("ctx.objects: permissions, foreign kinds and ids are checked before any request", async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push(url); return { ok: true, status: 200, headers: new Headers(), json: async () => ({ items: [] }) }; };
+  const none = mk({ grantedPermissions: [], fetchImpl }).hc.ctx.objects;
+  for (const f of [() => none.kinds(), () => none.list("a.b.q"), () => none.get("a.b.q", "x", "user"), () => none.set("a.b.q", "x", "user", {}), () => none.export("a.b.q"), () => none.import("a.b.q", { items: [] })]) {
+    await assert.rejects(f(), /"kv"/);
+  }
+  const kv = mk({ grantedPermissions: ["kv"], fetchImpl }).hc.ctx.objects;
+  // another extension's kind: reading needs kv:read:<owner>, writing is never possible
+  await assert.rejects(kv.list("c.d.q"), /kv:read:c\.d/);
+  await assert.rejects(kv.export("c.d.q"), /kv:read:c\.d/);
+  const rd = mk({ grantedPermissions: ["kv", "kv:read:c.d"], fetchImpl }).hc.ctx.objects;
+  await rd.list("c.d.q");
+  await rd.export("c.d.q");
+  for (const f of [() => rd.get("c.d.q", "x", "user"), () => rd.set("c.d.q", "x", "user", {}), () => rd.delete("c.d.q", "x", "user"), () => rd.import("c.d.q", { items: [] })]) {
+    await assert.rejects(f(), /writes only its own kinds/);
+  }
+  // malformed kind and object ids never reach the network
+  for (const k of ["", "a.b", "A.b.q", "a.b.q/../x", "a.b.q?x=1", "a".repeat(70) + ".q"]) await assert.rejects(kv.list(k), /kind id|kv:read/);
+  for (const i of ["", "../x", "a:b", "a/b", "-a", "a b", "a".repeat(81)]) {
+    await assert.rejects(kv.get("a.b.q", i, "user"), /object id/);
+    await assert.rejects(kv.set("a.b.q", i, "user", {}), /object id/);
+  }
+  await assert.rejects(kv.import("a.b.q", null), /bundle/);
+  await assert.rejects(kv.import("a.b.q", { items: "x" }), /bundle/);
+  assert.equal(seen.length, 2, "only the two permitted foreign reads were sent: " + seen.join(","));
+});

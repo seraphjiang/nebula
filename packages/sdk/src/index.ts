@@ -52,6 +52,8 @@ export interface ExtensionContext {
   readonly data: DataApi;
   readonly agent: AgentApi;
   readonly storage: StorageApi;
+  /** The typed objects of the kinds this extension declares in contributes.objects (G10.1), with export and import as a bundle (G10.2). Needs the permission `kv`; absent on hosts that predate it. */
+  readonly objects?: ObjectsApi;
   /** The settings this extension declares in contributes.settings (G9.1). Needs the permission `settings`; absent on hosts that predate it. */
   readonly settings?: SettingsApi;
   readonly api: ApiClient;
@@ -409,6 +411,9 @@ export type { JourneyApi, JourneyStepDef, JourneyStepHandle, JourneyFields, Fiel
 export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";
 
 import type { NotifyApi } from "./notify";
+import type { ObjectsApi } from "./objects";
+export type { ObjectScope, ObjectKindInfo, ObjectEntry, ObjectBundle, ObjectImportReport, ObjectsApi } from "./objects";
+export { OBJECT_BUNDLE_FORMAT, OBJECT_BUNDLE_MAX_ITEMS, OBJECT_BUNDLE_MAX_BYTES } from "./objects";
 import type { AlertsApi } from "./alerting";
 export type { NotifyClass, ChannelState, NotifyRefusal, NotifyProtocol, NotifyFormat, TemplateVarType, TemplateVar, NotifyTemplate, NotifyMessage, NotifyRequest, DeliveryStatus, ChannelInfo, NotifyApi, NotificationContribution } from "./notify";
 export type { Duration as AlertDuration, Severity, RuleState, Expr as AlertExpr, Condition as AlertCondition, AlertRule, RuleGroup, LabelDef, AlertState, AlertInstance, MatcherOp, Matcher, Silence, Receiver, Route, RoutingPolicy, AlertsApi, AlertRuleInput, SilenceInput, ScoreResult, DetectorParams, FitResult, Detector, DetectorContribution } from "./alerting";
