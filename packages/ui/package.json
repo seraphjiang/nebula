@@ -21,6 +21,6 @@
     "ui:typecheck": "tsc --noEmit -p ."
   },
   "peerDependencies": { "preact": "^10.24.0" },
-  "dependencies": { "preact": "10.24.3" },
+  "dependencies": { "preact": "11.3.0" },
   "license": "Apache-2.0"
 }
