@@ -2379,3 +2379,49 @@ None found. Carried open from pass 35: p35-1 (read only panel Save/Discard), p35
 1. Saved notice visible next to the Save button (p36-2).
 2. Export and import intro said once (p36-1).
 3. Re-check p35-1, p35-2, p35-3; verify `kv:read` consent wording; full metrics and sweep.
+
+## Pass 37 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 8e3733b1 (bundles rebuilt), real-auth mode, never port 8210. Re-ran `scripts/ux-metrics.mjs --out`, the axe sweep (100 views, light/dark x 1440/390, skipped last pass), the p35 and p36 re-walks, and a 390 dark pass over Home, Explorer, Metrics, Traces, Settings (two tabs), My extensions and Publish extensions. For kv:read I used a reviewer fixture kept outside the repo (a copy of the framed commands page with `kv:read:acme.settings-demo` granted). Limits: light and 1440 views beyond the sweep were spot checks, not a full feature-by-feature walk; the three notice kinds that need an operator-configured center are still unseen.
+
+### Scorecard vs pass 36/35
+
+| measure | pass 35 | pass 37 |
+|---|---|---|
+| screens / task runs | 74 / 75 | 74 / 74 (+1 flake, see below) |
+| median content 1440 / 390 | 0.25 / 0.55 | 0.25 / 0.55 |
+| task steps median | 2 | 2 |
+| min target 1440 / 390 | 18 / 40 px | 18 / 40 px |
+| clipped titles (density table) | 0 | 0 |
+| axe serious, sideways scroll | 0, 0 | 0, 0 |
+| bad responses | hostile fixture 403/404 (expected) plus 502 on /traces | hostile fixture 403/404 only |
+
+The one failed run, `add-panel:controls (viz-controls)@1440` (Apply wait, 12 s), passes when run alone (0 failed): the known load-sensitive flow, not a regression.
+
+### Closed (verified held)
+
+- X25.p35-1: the read only settings panel is gone as such (viewers now edit their own settings); Discard shows only while something changed, Save is the only button at rest. Not separately testable as "both settings read only" on this fixture, since both settings are per person.
+- X25.p35-2: provisioned dashboards show a "Read only" badge at 390 next to Shared (`shots/p37-5-readonly-badge-verified-390.jpg`).
+- X25.p35-3: a trace with no spans now says "No spans found for this trace ... It may be older than the source keeps, or it may be in another source: choose the source on Traces" with a Go to Traces button.
+- X25.p35-4: the center empty state has its own icon.
+- X25.p36-1 intro said once; p36-2 "Saved." beside Save changes (`shots/p37-3-saved-beside-save-verified.jpg`); p36-3 "Choose a file" button in the kit style (`shots/p37-4-file-button-verified.jpg`); p36-4 hint and file cleared after import.
+- kv:read wording: the first-run dialog says "It may: read the stored data of acme.settings-demo, keep its own small data in this workspace." sorted by risk, no `kv:read` text.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p37-1 | nit | At 390 the top bar title is cut to three or four letters plus an ellipsis ("My ext...", "Publish...") because the search button sits beside it; the page h1 right below says it in full, so nothing is lost, but the bar title is decoration there. | `shots/p37-1-topbar-title-clipped-390.jpg` |
+| X25.p37-2 | nit | Home: the whole sentence "Nothing is being checked yet: no alert group exists. Create the first one in Alerting." is one underlined link; only "Alerting" needs to be. | `shots/p37-2-home-sentence-link-390.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 38
+
+1. Full feature-by-feature walk light, dark and 390, with a fresh person's tasks.
+2. Walk the three unseen notice kinds once an operator-configured center is available.
+3. Zero serious axe, ratchet holds, the viz-controls flake stays a timing flake.
