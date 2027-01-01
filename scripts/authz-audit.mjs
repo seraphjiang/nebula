@@ -108,8 +108,8 @@ export const RESOURCE = {
   putAccessRole: ["admin", "session only; escalation refused"], deleteAccessRole: ["admin", "session only; last administrator guard"],
   putAccessBinding: ["admin", "session only; escalation refused; no ghost principals"], deleteAccessBinding: ["admin", "session only; last administrator guard"],
   getResourceAccess: ["resource", "needs visible on the object; 404 otherwise; the ACL only for a caller who may share"],
-  setResourceGrant: ["resource", "session only (R50-04); needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited"],
-  removeResourceGrant: ["resource", "session only (R50-04); needs share; audited"],
+  setResourceGrant: ["resource", "session only (R50-04); needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; 409 dashboard_provisioned for a provisioned document unless a provisioning request (R180-03); audited"],
+  removeResourceGrant: ["resource", "session only (R50-04); needs share; 409 dashboard_provisioned for a provisioned document unless a provisioning request (R180-03); audited"],
   // workflows (X41.2a): the core.workflow type; execute is its own action, never implied by write or admin (S-062)
   listWorkflows: ["resource", "filtered by the engine: only workflows the caller may see"], createWorkflow: ["resource", "caller becomes owner; definition validated; no credentials or URLs; audit before commit"],
   validateWorkflow: ["scope", "no storage, no data access"], getWorkflow: ["resource", "needs read; 404 otherwise"], updateWorkflow: ["resource", "needs write; If-Match version; stale delegations"],

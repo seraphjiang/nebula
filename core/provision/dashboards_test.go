@@ -325,3 +325,38 @@ func TestAProblemNamesTheDashboardByIdAndTheRange(t *testing.T) {
 		}
 	}
 }
+
+// R180-03: a stored dashboard that equals the file is not "up to date" when the workspace lost its read access; the plan says so and the write is
+// the same PUT a change would be. Without the right to see the grants the plan invents nothing.
+func TestPlanDashboardSeesALostWorkspaceGrant(t *testing.T) {
+	d, _ := canonical([]byte(okDash))
+	for _, tc := range []struct {
+		name, access string
+		want         string
+	}{
+		{"shared", `{"mine":["read","write","share"],"grants":[{"kind":"everyone","id":"","level":"read"}]}`, "up to date"},
+		{"lost", `{"mine":["read","write","share"]}`, "sharing: give the workspace read access back"},
+		{"only a person", `{"mine":["read","write","share"],"grants":[{"kind":"user","id":"u1","level":"read"}]}`, "sharing: give the workspace read access back"},
+		{"cannot see the grants", `{"mine":["read"]}`, "up to date"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/access"):
+				_, _ = w.Write([]byte(tc.access))
+			case r.Method == "GET":
+				_, _ = w.Write([]byte(`{"value":` + string(d.Raw) + `}`))
+			default:
+				_, _ = w.Write([]byte(`{}`))
+			}
+		}))
+		c, err := NewClient(srv.URL, "t", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := c.planDashboard(context.Background(), d)
+		srv.Close()
+		if err != nil || st.Summary != tc.want || st.Change != (tc.want != "up to date") {
+			t.Errorf("%s: %+v %v", tc.name, st, err)
+		}
+	}
+}

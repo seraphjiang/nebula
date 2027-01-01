@@ -30,6 +30,9 @@ type MCPMeta struct {
 	// MinScope is a scope the tool needs beyond the operation's own scope: the handler refuses a credential without it, so the tool is not listed to
 	// one (R179-05). Empty means the operation's scope alone decides.
 	MinScope string
+	// MinScopeSession says a signed-in session is offered the tool without MinScope (the handler lets a person's own session write what is theirs, whatever
+	// the scope of the session says); a token and an OAuth grant still need it (R180-05).
+	MinScopeSession bool
 }
 
 type Operation struct {
@@ -179,6 +182,7 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 		meta.Untrusted, _ = m["untrusted"].(bool)
 		meta.MaxRows, meta.MaxBytes = posInt(m["maxRows"]), posInt(m["maxBytes"])
 		meta.MinScope, _ = m["minScope"].(string)
+		meta.MinScopeSession, _ = m["minScopeSession"].(bool)
 		op.MCP = meta
 	}
 	for _, pv := range append(append([]any{}, shared...), asSlice(ov["parameters"])...) {

@@ -33,7 +33,8 @@ type tool struct {
 // handler needs more than the scope says (x-nebula-mcp minScope; putExtSettings: a token or grant needs write for the user scope settings it may
 // change), so a read only credential is not offered a tool it can never use (R179-05).
 func (t *tool) offeredTo(p tenant.Principal) bool {
-	return p.HasScope(t.op.Scope) && (t.op.MCP.MinScope == "" || p.HasScope(t.op.MCP.MinScope))
+	m := t.op.MCP
+	return p.HasScope(t.op.Scope) && (m.MinScope == "" || p.HasScope(m.MinScope) || (m.MinScopeSession && p.AuthMethod == tenant.AuthSession))
 }
 
 func buildTools(sp *spec.Spec) ([]tool, error) {

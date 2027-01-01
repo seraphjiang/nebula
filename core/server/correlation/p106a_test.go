@@ -302,7 +302,7 @@ func TestUUIDInAKeyLikeFieldIsRefused(t *testing.T) {
 			t.Errorf("a UUID in the field %s was put into a link", f)
 		}
 	}
-	for _, f := range []string{"id", "request_id", "requestId", "span_id", "user_id", "order_id", "correlation_id", "key_id", "keyId", "api_key_id", "license_key_id"} {
+	for _, f := range []string{"id", "request_id", "requestId", "span_id", "user_id", "order_id", "correlation_id", "key_id", "keyId"} {
 		if err := try(f); err != nil {
 			t.Errorf("a UUID in the field %s was refused: %v", f, err)
 		}
@@ -317,7 +317,7 @@ func TestUUIDInAKeyLikeFieldIsRefused(t *testing.T) {
 	}
 	// {{value}} takes the name of the source field
 	in.Target.Params = map[string]string{"q": "{{value}}"}
-	for field, want := range map[string]bool{"api_key": false, "x-api-key": false, "x-key": false, "x.key": false, "my-token": false, "token": false, "session": false, "secret": false, "accesskey": false, "secretkey": false, "privatekey": false, "authtoken": false, "bearertoken": false, "sessiontoken": false, "accesstoken": false, "tokens": false, "secrets": false, "apiKey": false, "request_id": true, "trace_id": true, "key_id": true, "api_key_id": true} {
+	for field, want := range map[string]bool{"api_key": false, "x-api-key": false, "x-key": false, "x.key": false, "my-token": false, "token": false, "session": false, "secret": false, "accesskey": false, "secretkey": false, "privatekey": false, "authtoken": false, "bearertoken": false, "sessiontoken": false, "accesstoken": false, "tokens": false, "secrets": false, "apiKey": false, "request_id": true, "trace_id": true, "key_id": true, "api_key_id": false} {
 		in.Source.Field = field
 		_, err := in.Expand(Values{Datasource: "tempo", Field: field, Value: u, From: "now-1h", To: "now"})
 		if (err == nil) != want {
@@ -356,6 +356,30 @@ func TestAUUIDIsAllowedOnlyForFieldsThatReadAsIdentifiers(t *testing.T) {
 	for _, f := range []string{"token_id", "secret_id", "password_id", "session_id", "cookie_id", "apikey_id"} {
 		if err := try(f); err == nil {
 			t.Errorf("a UUID in %s was put into a link", f)
+		}
+	}
+}
+
+// R180-04: a UUID is allowed in a field that names an identifier; a name that is a capability (an invitation, a reset or download link, a share, a
+// verification) or whose first words are not identifier stems holds single use links and keys, and is refused.
+func TestUUIDInACapabilityNamedFieldIsRefused(t *testing.T) {
+	const u = "123e4567-e89b-12d3-a456-4266141740ab"
+	in := good()
+	try := func(field string) error {
+		v := Values{Datasource: "tempo", Field: "trace_id", Value: "abc", Row: map[string]string{field: u}, From: "now-1h", To: "now"}
+		in.Target.Params = map[string]string{"q": "{{row." + field + "}}"}
+		_, err := in.Expand(v)
+		return err
+	}
+	for _, f := range []string{"invite_id", "inviteId", "reset_id", "share_id", "magic_link_id", "download_id", "verification_id", "access_id", "api_key_id", "license_key_id", "confirm_id",
+		"recovery_id", "activation_id", "verify_id", "password_reset_id", "reset_request_id", "invite_user_id", "share_order_id"} {
+		if err := try(f); err == nil {
+			t.Errorf("a UUID in the field %s was put into a link", f)
+		}
+	}
+	for _, f := range []string{"request_id", "trace_id", "user_id", "order_id", "x-request-id", "userUuid", "id", "uuid", "key_id", "parent_span_id", "correlationId"} {
+		if err := try(f); err != nil {
+			t.Errorf("a UUID in the field %s was refused: %v", f, err)
 		}
 	}
 }

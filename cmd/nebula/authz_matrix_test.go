@@ -382,7 +382,8 @@ func TestPermissionMatrixMCPTools(t *testing.T) {
 		before := m.s.fingerprint(m.admin.token)
 		for _, op := range tools {
 			// a tool may need more than its operation's scope (x-nebula-mcp minScope, R179-05): it is then listed only to a credential that holds both
-			offered := c.hasTool(op.Scope) && (op.MCP.MinScope == "" || c.hasTool(op.MCP.MinScope))
+			session := c.token != "" && c.status == 0 && !strings.HasPrefix(c.name, "token:")
+			offered := c.hasTool(op.Scope) && (op.MCP.MinScope == "" || c.hasTool(op.MCP.MinScope) || (op.MCP.MinScopeSession && session)) // a signed-in session is offered a tool marked minScopeSession without the minimum (R180-05)
 			if listed[op.ID] != offered {
 				t.Errorf("MCP tools/list as %s: tool %s (scope %s, min scope %q) listed=%v, want %v", c.name, op.ID, op.Scope, op.MCP.MinScope, listed[op.ID], offered)
 			}

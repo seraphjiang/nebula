@@ -458,6 +458,11 @@ func (s *Service) mPutMode(ctx context.Context, p tenant.Principal, m ManagedKey
 		}
 		return nil, err
 	}
+	if update && !dry && scope == "tenant" && tenant.Provisioning(ctx) { // R180-03: a run of provisioning puts the workspace's read access back if it was lost
+		if err := s.reassertWorkspaceRead(ctx, ap, authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}); err != nil {
+			return nil, err
+		}
+	}
 	if aliasOf != "" {
 		if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO ext_kv_alias(tenant,ext,owner,key,internal) VALUES(?,?,?,?,?)`, p.TenantID, m.Ext, p.UserID, aliasOf, key); err != nil {
 			ref.ID = key
@@ -561,6 +566,56 @@ func (s *Service) provisionedRow(ctx context.Context, tenantID, ext, key string)
 	var pv int
 	_ = s.db.QueryRowContext(ctx, `SELECT provisioned FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, tenantID, ext, managedOwner, key).Scan(&pv)
 	return pv == 1
+}
+
+// Provisioned reports whether the managed resource (a dashboard, a typed object) is marked by provisioning; id is the stored key. The access
+// operations ask it so that the sharing of a provisioned document is as fixed as its content (R180-03).
+func (s *Service) Provisioned(ctx context.Context, tenantID, typ, id string) bool {
+	if typ == ObjectType {
+		i := strings.IndexByte(id, ':')
+		if i <= 0 {
+			return false
+		}
+		j := strings.LastIndexByte(id[:i], '.')
+		if j <= 0 {
+			return false
+		}
+		return s.provisionedRow(ctx, tenantID, id[:j], id)
+	}
+	for _, m := range managedKeys {
+		if m.Type == typ && strings.HasPrefix(id, m.Prefix) {
+			return s.provisionedRow(ctx, tenantID, m.Ext, id)
+		}
+	}
+	return false
+}
+
+// ManagedTypeFor names the resource type of the managed documents whose keys start with prefix.
+func ManagedTypeFor(prefix string) (string, bool) {
+	for _, m := range managedKeys {
+		if m.Prefix == prefix {
+			return m.Type, true
+		}
+	}
+	return "", false
+}
+
+// reassertWorkspaceRead makes sure a workspace document that provisioning writes is readable by the workspace (the access every new one gets): a
+// provisioning file declares no other sharing, so the declared state is "everyone reads". An everyone grant of any level is left as it is.
+func (s *Service) reassertWorkspaceRead(ctx context.Context, ap authz.Principal, ref authz.Ref) error {
+	a, err := s.acl.Describe(ctx, ap, ref)
+	if err != nil {
+		return authz.APIError(err)
+	}
+	for _, g := range a.Grants {
+		if g.Kind == authz.KindEveryone {
+			return nil
+		}
+	}
+	if _, err := s.acl.Grant(ctx, ap, ref, authz.GrantSpec{Kind: authz.KindEveryone, Level: authz.Read}); err != nil {
+		return authz.APIError(err)
+	}
+	return nil
 }
 
 // errProvisioned answers an ordinary change or delete of a managed document that provisioning wrote (G7.2).

@@ -251,9 +251,13 @@ func (c *Client) planDashboard(ctx context.Context, d Dashboard) (Step, error) {
 		if derr == nil {
 			ps := diffDoc(have, d.Parsed)
 			if len(ps) == 0 {
-				return Step{Kind: "dashboard", Target: d.ID, Summary: "up to date"}, nil
+				if c.workspaceCanRead(ctx, d.ID) {
+					return Step{Kind: "dashboard", Target: d.ID, Summary: "up to date"}, nil
+				}
+				summary = "sharing: give the workspace read access back" // R180-03: the content is the file's but the sharing was changed
+			} else {
+				summary = "update: " + strings.Join(limitPaths(ps), ", ")
 			}
-			summary = "update: " + strings.Join(limitPaths(ps), ", ")
 		} else {
 			summary = "update: the stored document is not readable, replace it"
 		}
@@ -265,6 +269,38 @@ func (c *Client) planDashboard(ctx context.Context, d Dashboard) (Step, error) {
 	return Step{Kind: "dashboard", Target: d.ID, Summary: summary, Change: true, run: func(ctx context.Context, c *Client) error {
 		return c.Do(ctx, "PUT", dashPath(d.ID), nil, body, nil)
 	}}, nil
+}
+
+// workspaceCanRead reports whether the workspace still holds a grant on a stored dashboard. A provisioned dashboard is shared with the workspace
+// and nothing in the file says otherwise, so a missing grant is a difference to put right (R180-03). When the access cannot be read, the answer is
+// "yes": the plan does not invent a change it cannot check.
+func (c *Client) workspaceCanRead(ctx context.Context, id string) bool {
+	typ, ok := extkv.ManagedTypeFor(dashboardsKey)
+	if !ok {
+		return true
+	}
+	var a struct {
+		Mine   []string `json:"mine"`
+		Grants []struct {
+			Kind string `json:"kind"`
+		} `json:"grants"`
+	}
+	if err := c.Do(ctx, "GET", "/v1/resources/"+typ+"/"+url.PathEscape(dashboardsKey+id)+"/access", nil, nil, &a); err != nil {
+		return true
+	}
+	mayShare := false
+	for _, x := range a.Mine {
+		mayShare = mayShare || x == "share"
+	}
+	if !mayShare {
+		return true // the list of grants is shown only to someone who may share: without it nothing is known
+	}
+	for _, g := range a.Grants {
+		if g.Kind == "everyone" {
+			return true
+		}
+	}
+	return false
 }
 
 func plural(n int) string {
