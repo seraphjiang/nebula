@@ -5731,7 +5731,7 @@ components:
             params:
               type: object
               maxProperties: 8
-              additionalProperties: { type: string, maxLength: 500, description: "A template. {{value}}, {{field}}, {{datasource}}, {{from}}, {{to}} and {{row.<field>}} are replaced once (write {{value|q}} to escape a backslash and a quote for a quoted string); nothing else is dynamic" }
+              additionalProperties: { type: string, maxLength: 500, description: "A template. {{value}}, {{field}}, {{datasource}}, {{from}}, {{to}} and {{row.<field>}} are replaced once (write {{value|q}} inside a quoted string: a value that holds a double quote is refused with a reason, a backslash is kept); nothing else is dynamic" }
     ExtSettings:
       type: object
       required: [extId, schema, values, set, stale]

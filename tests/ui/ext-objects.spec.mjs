@@ -44,6 +44,19 @@ test("the page names the kind in plain words, never an id", async ({ browser }) 
   await context.close();
 });
 
+test("X25.p36-1/3: the intro is said once, and the file chooser is the kit button with the file's name beside it", async ({ browser }) => {
+  const { page, context } = await open(browser, "admin");
+  await expect(page.getByText("bring a file back in")).toHaveCount(1); // the tab's hint; the page does not say it again
+  const choose = page.getByTestId("objects-choose");
+  await expect(choose).toBeVisible();
+  await expect(choose).toHaveClass(/nb-btn/);
+  expect(await page.getByTestId("objects-file").evaluate((e) => getComputedStyle(e).opacity)).toBe("0"); // the browser's grey control is not drawn
+  await expect(page.getByTestId("objects-file-name")).toHaveText("No file chosen");
+  await page.getByTestId("objects-file").setInputFiles(file(notes(1, "name")));
+  await expect(page.getByTestId("objects-file-name")).toHaveText("in.json");
+  await context.close();
+});
+
 test("export walks every page into one file", async ({ browser }) => {
   await seed("admin", "user", notes(520, "seed"));
   const { page, context } = await open(browser, "admin");
@@ -51,7 +64,9 @@ test("export walks every page into one file", async ({ browser }) => {
   page.on("request", (r) => { if (r.url().includes("/export")) asked.push(r.url()); });
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("objects-export").click()]);
   const path = await dl.path();
-  const b = JSON.parse(await readFile(path, "utf8"));
+  const txt = await readFile(path, "utf8");
+  expect(txt, "compact, so a full export stays inside what the page imports back").not.toContain("\n  ");
+  const b = JSON.parse(txt);
   expect(b.format).toBe("nebula.objects/1"); expect(b.kind.id).toBe(KIND); expect(b.items.length).toBe(520);
   expect(asked.length).toBe(2);
   await expect(page.getByTestId("objects-note")).toContainText("Exported 520 items");
@@ -74,6 +89,10 @@ test("import by file: the check lists problems and Import waits for a clean chec
   await expect(page.getByTestId("objects-report")).toContainText("The file is fine");
   await page.getByTestId("objects-import").click();
   await expect(page.getByTestId("objects-note")).toContainText("3 objects added");
+  // X25.p36-4: the file is done with: no stale hint, nothing left loaded
+  await expect(page.getByTestId("objects-file-info")).toHaveCount(0);
+  await expect(page.getByText("Check the file first")).toHaveCount(0);
+  await expect(page.getByTestId("objects-file-name")).toHaveText("No file chosen");
   // again: the same objects are left as they were
   await page.getByTestId("objects-file").setInputFiles(file(good));
   await page.getByTestId("objects-check").click();

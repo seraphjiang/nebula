@@ -10,7 +10,7 @@ import { RANGE_FIELDS, bucket, registerFields, relRange, track } from "../../../
 import { readPref } from "../../../_shared/src/prefs";
 import {
   WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, validSource, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
-  DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
+  corrRetryable, DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
   canModify, metricsLink, startersFor, coverageOf, orderedText, type Order, type Coverage, type Bucket, type Range, type Saved, type SavedItem,
 } from "./logic";
 import type { RowAction } from "./logic";
@@ -335,10 +335,10 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     async loadMetricNames() { if (mnames) return; const n = await metricNames(ctx); if (n) { mnames = n; set({}); } },
     /** Where the person is, as a trail entry for the next page's Back chip. */
     hop(service?: string): Hop { return { signal: "logs", label: service ? `logs for ${service}` : "logs", href: api.shareLink() }; },
-    /** G8.2: the links the correlation records make for these rows (the server expands them and refuses a value that looks like a credential). `undefined` when the call fails (R181-04b: the page asks again later; a failure is never kept as "no links"). */
+    /** G8.2: the links the correlation records make for these rows (the server expands them and refuses a value that looks like a credential). `undefined` when the call fails in a way that may pass (R181-04b: the page asks again later; a failure is never kept as "no links"). */
     async correlate(rows: Record<string, unknown>[]): Promise<CorrRow[] | undefined> {
       if (!s.dsId || !rows.length) return rows.map(() => ({ links: [] }));
-      try { return await corr({ datasource: s.dsId, from: s.range.from, to: s.range.to, rows: rows.map(corrFields) }); } catch { return undefined; }
+      try { return await corr({ datasource: s.dsId, from: s.range.from, to: s.range.to, rows: rows.map(corrFields) }); } catch (e) { return corrRetryable(e) ? undefined : rows.map(() => ({ links: [] })); } // R182-02: a refusal the server meant (a 422) is final, so no retry
     },
     /** Open an address a correlation record made (the server built and checked it; it is always a page of the app). */
     openLink(href: string, service?: string) { if (!href.startsWith("/") || href.startsWith("//")) return; pivot(api.hop(service), href); ctx.ui.navigate(href); },

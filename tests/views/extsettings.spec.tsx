@@ -64,6 +64,8 @@ test("saving checks first (dry run) and then stores only what changed", async ()
   assert.equal(puts[1]!.query?.dryRun, undefined);
   assert.deepEqual(puts[1]!.body, { values: { refreshSeconds: 60 } });
   assert.ok(m.q('[data-testid="xs-saved"]'));
+  assert.equal(m.q('[data-testid="xs-saved"]').parentElement, m.q('[data-testid="xs-save"]').parentElement, "X25.p36-2: the notice is in the row of the Save button");
+  assert.equal(m.q('[data-testid="xs-saved"]').getAttribute("role"), "status");
   m.unmount();
 });
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -164,9 +165,10 @@ func readCtx() context.Context {
 	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "u1", Scopes: []string{"read"}})
 }
 
-// R181-01: the work of one request is bounded as a product (rows x records x parameters x substitutions), not only by each factor. The reviewer's shape:
-// 200 records on one field, 8 parameters of twelve {{value}}, long values, 100 rows, took minutes.
-func TestExpandOfDenseRecordsIsRefusedQuicklyNotRunForMinutes(t *testing.T) {
+// R181-01 and R182-02: the work of one request is bounded as a product (rows x records x parameters x substitutions). The reviewer's shape, 200 records on
+// one field, 8 parameters of twelve {{value}}, long values, 100 rows, took minutes; now each row stops after MaxRowMatches matches with one note, so the call
+// answers quickly and keeps every row's first links instead of failing whole.
+func TestExpandOfDenseRecordsDegradesPerRowQuickly(t *testing.T) {
 	e := newEnv(t, Options{})
 	makeDenseRecords(t, e, 200, 8, 12, "message")
 	for _, size := range []int{990, 250} {
@@ -176,13 +178,51 @@ func TestExpandOfDenseRecordsIsRefusedQuicklyNotRunForMinutes(t *testing.T) {
 		}
 		raw, _ := json.Marshal(map[string]any{"datasource": "loki", "rows": rows})
 		start := time.Now()
-		_, err := e.svc.Expand(readCtx(), raw)
+		out, err := e.svc.Expand(readCtx(), raw)
 		if took := time.Since(start); took > time.Second && !raceDetector {
 			t.Errorf("size %d: %v", size, took)
 		}
-		var ae *apierr.Error
-		if !errors.As(err, &ae) || ae.Status != 422 || !strings.Contains(err.Error(), "too much work") {
-			t.Errorf("size %d: want a 422 naming the limit, got %v", size, err)
+		if err != nil {
+			t.Fatalf("size %d: %v", size, err)
+		}
+		for i, r := range out {
+			if len(r.Links)+len(r.Refused) > MaxRowMatches+1 || !hasTooManyNote(r) {
+				t.Fatalf("size %d row %d: %d links, refused %v", size, i, len(r.Links), r.Refused)
+			}
+		}
+		if b, _ := json.Marshal(out); len(b) > MaxExpandAnswerBytes {
+			t.Errorf("size %d: the answer is %d bytes", size, len(b))
+		}
+	}
+}
+
+func hasTooManyNote(r ExpandedRow) bool {
+	for _, f := range r.Refused {
+		if f.Name == "more-records" && strings.Contains(f.Reason, "too many records match this row") {
+			return true
+		}
+	}
+	return false
+}
+
+// R182-02: 41 (and 100) dense records on one field x 50 rows used to answer 422 and lose every link.
+func TestFortyOneDenseRecordsTimesFiftyRowsAnswer200WithNotes(t *testing.T) {
+	for _, n := range []int{41, 100} {
+		e := newEnv(t, Options{})
+		makeDenseRecords(t, e, n, 1, 1, "message")
+		rows := make([]map[string]string, 50)
+		for i := range rows {
+			rows[i] = map[string]string{"message": fmt.Sprintf("row %d", i), "service": "checkout"}
+		}
+		raw, _ := json.Marshal(map[string]any{"datasource": "loki", "rows": rows})
+		out, err := e.svc.Expand(readCtx(), raw)
+		if err != nil || len(out) != 50 {
+			t.Fatalf("%d records: %v", n, err)
+		}
+		for i, r := range out {
+			if len(r.Links) == 0 || !hasTooManyNote(r) {
+				t.Fatalf("%d records, row %d: %d links, refused %v", n, i, len(r.Links), r.Refused)
+			}
 		}
 	}
 }
@@ -214,11 +254,11 @@ func TestExpandChecksEachDistinctValueOnce(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"datasource": "loki", "rows": []map[string]string{{"message": "abcdefgh"}}})
 	start := time.Now()
 	out, err := e.svc.Expand(readCtx(), raw)
-	if err != nil || len(out[0].Links) != 30 {
+	if err != nil || len(out[0].Links) == 0 || !hasTooManyNote(out[0]) {
 		t.Fatalf("%v %d", err, len(out[0].Links))
 	}
 	if took := time.Since(start); took > 500*time.Millisecond && !raceDetector {
-		t.Fatalf("30 dense records for one row took %v", took)
+		t.Fatalf("a row of 30 dense records took %v", took)
 	}
 }
 
@@ -250,45 +290,59 @@ func TestExpandAnswerIsBoundedInSize(t *testing.T) {
 	}
 	raw, _ := json.Marshal(map[string]any{"datasource": "loki", "rows": rows})
 	out, err := e.svc.Expand(readCtx(), raw)
-	if err == nil || !strings.Contains(err.Error(), "too much work") {
-		t.Logf("%d links, %d refused, first refusal %v", len(out[0].Links), len(out[0].Refused), out[0].Refused)
-		t.Fatalf("1,200 links were answered: %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(out); len(b) > MaxExpandAnswerBytes {
+		t.Fatalf("the answer is %d bytes", len(b))
+	}
+	for i, r := range out {
+		if len(r.Links) > MaxRowMatches || !hasTooManyNote(r) {
+			t.Fatalf("row %d: %d links, %v", i, len(r.Links), r.Refused)
+		}
 	}
 }
 
-// R181-02: a service name is log data; the default logs link puts it inside one quoted string whatever it holds.
-func TestTheLogsLinkKeepsAnyServiceNameInsideOneQuotedString(t *testing.T) {
+type logsValue struct {
+	Value    string `json:"value"`
+	Accepted bool   `json:"accepted"`
+}
+
+// R181-02 and R182-01: a service name is log data, and the default logs link puts it inside one quoted string of the Explorer search. That search has no
+// escape (a quote ends the string), so a name with a double quote is refused with a reason and a backslash stays as it is. The same table is read by
+// tests/ext/explorer.test.mjs, which checks the Explorer's own parser reads each accepted link as one field term with exactly that value.
+func TestTheLogsLinkRefusesAQuoteAndKeepsABackslash(t *testing.T) {
+	raw, err := os.ReadFile("testdata/logs-link-values.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table []logsValue
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
 	e := newEnv(t, Options{})
-	for _, name := range []string{`checkout" OR service:"x`, `a" OR *`, `a\`, `a"`, `a\"b`, `checkout) OR (service:*`, `plain`} {
-		r := e.want(e.do("POST", "/v1/correlations/expand", "user-a", expandBody(map[string]string{"service": name})), 200)
+	for _, c := range table {
+		r := e.want(e.do("POST", "/v1/correlations/expand", "user-a", expandBody(map[string]string{"service": c.Value})), 200)
+		row := rowsOf(r)[0].(map[string]any)
 		var q string
-		for _, l := range rowsOf(r)[0].(map[string]any)["links"].([]any) {
+		for _, l := range row["links"].([]any) {
 			u, err := url.Parse(l.(map[string]any)["href"].(string))
 			if err != nil {
 				t.Fatal(err)
 			}
-			q = u.Query().Get("q")
-		}
-		if !strings.HasPrefix(q, `service:"`) || !strings.HasSuffix(q, `"`) || len(q) < 10 {
-			t.Fatalf("%q: q is %q", name, q)
-		}
-		inner, open := q[len(`service:"`):len(q)-1], false
-		for i := 0; i < len(inner); i++ {
-			switch inner[i] {
-			case '\\':
-				if i++; i >= len(inner) {
-					open = true
-				}
-			case '"':
-				open = true
+			if u.Path == "/explorer" {
+				q = u.Query().Get("q")
 			}
 		}
-		if open {
-			t.Errorf("%q: the value leaves its string: q is %s", name, q)
+		if !c.Accepted {
+			refused, _ := json.Marshal(row["refused"])
+			if q != "" || !strings.Contains(string(refused), "double quote") {
+				t.Errorf("%q: want a refusal naming the quote, got q=%q refused=%s", c.Value, q, refused)
+			}
+			continue
 		}
-		// and it is the same text once the escapes are read back
-		if got := strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(inner); got != name {
-			t.Errorf("%q: the string reads back as %q", name, got)
+		if q != `service:"`+c.Value+`"` {
+			t.Errorf("%q: q is %q", c.Value, q)
 		}
 	}
 }
@@ -350,5 +404,16 @@ func TestExpandLooksAtItsContextPerRowEvenWhenNothingMatches(t *testing.T) {
 		if _, err := e.svc.Expand(&errAfter{readCtx(), n}, raw); !errors.Is(err, context.Canceled) {
 			t.Fatalf("n=%d: %v", n, err)
 		}
+	}
+}
+
+// R182-03: a client that left is not an internal error.
+func TestACanceledRequestIsNotAnInternalError(t *testing.T) {
+	var ae *apierr.Error
+	if !errors.As(mapErr(context.Canceled), &ae) || ae.Status != 499 {
+		t.Fatalf("got %v", mapErr(context.Canceled))
+	}
+	if !errors.As(mapErr(errors.New("boom")), &ae) || ae.Status != 500 {
+		t.Fatalf("an unknown error must stay internal: %v", ae)
 	}
 }

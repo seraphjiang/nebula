@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "../../shell/views/api";
-import { ObjectsTransfer, checkPages, importPages, pagesOf, parseFile, stoppedText, walkExport, PAGE_ITEMS, type Kind } from "../../shell/views/objects";
+import { ObjectsTransfer, checkPages, lineName, importPages, pagesOf, parseFile, stoppedText, walkExport, PAGE_ITEMS, type Kind } from "../../shell/views/objects";
 import { fakeApi, mountShadow, settle } from "./harness";
 
 const K: Kind = { id: "acme.notes.note", ext: "acme.notes", version: 1, title: "Saved notes" };
@@ -65,6 +65,9 @@ test("the page lists kinds by title with the extension name, never an id", async
   const opts = m.qa("option").map((o) => o.textContent);
   assert.ok(opts.includes("Saved notes (Notes)") && opts.includes("Saved notes (Other)"));
   assert.ok(!m.text().includes("acme.notes.note"));
+  assert.equal(m.q('[data-testid="objects-file-name"]').textContent, "No file chosen"); // X25.p36-3
+  assert.ok(m.q('[data-testid="objects-choose"]'));
+  assert.ok(!/bring a file back in/.test(m.text()), "X25.p36-1: the tab says the intro, the page does not repeat it");
   m.unmount();
 });
 
@@ -73,4 +76,14 @@ test("no kinds gives a plain empty state", async () => {
   await settle();
   assert.match(m.q('[data-testid="objects-none"]').textContent!, /None of your extensions/);
   m.unmount();
+});
+
+test("R182-03: a problem line names the place in the file when the server blanked a bad id; a name twice in a file is refused", async () => {
+  const api = fakeApi({ "POST /v1/ext-objects/acme.notes.note/import": (o: { body?: { bundle: { items: unknown[] } } }) => report({ invalid: 1, items: o.body!.bundle.items.map((_, j) => (j === 1 ? { id: "", status: "invalid", problems: ["the id must be 1 to 80 characters"] } : { id: "ok" + j, status: "create" })) }) });
+  const pages = [items(3), items(3, 3)];
+  const t = await checkPages(api, K, 1, pages, "user", false);
+  assert.deepEqual(t.lines.map((l) => l.pos), [2, 5]);
+  assert.equal(lineName(t.lines[0]!), "Item 2 (no usable name)"); assert.equal(lineName({ id: "n1", pos: 7 }), "Item 7 (n1)");
+  const dup = parseFile(JSON.stringify({ format: "nebula.objects/1", kind: { id: K.id, version: 1 }, items: [...items(2), { id: "n0", value: 1 }] }), K) as { msg: string };
+  assert.match(dup.msg, /Item 3 has the same name as item 1/);
 });
