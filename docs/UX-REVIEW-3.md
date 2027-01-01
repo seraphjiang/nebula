@@ -2260,3 +2260,48 @@ None.
 3. `nebula provision` names the dashboard by id and says the range (X25.p33-6); provisioned dashboards are marked (X25.p33-7).
 4. Walk the three still unseen notice kinds with an operator-configured center.
 5. Zero serious axe, ratchet holds.
+
+## Pass 34 (2026-12-31)
+
+Merged main (2c7be151, batch 176: provisioned read-only views, My extensions "Your settings", settings limits while typing, new confirm dialog text), rebuilt shell and extension bundles (`npm run build:shell`, `npm run build:ext`, `make build`), own server on a free port (same fixtures as pass 33 plus automation on for the script dialog). I re-provisioned two dashboards with the built `nebula provision`. Typed objects (G10.1) skipped as told. Never the live address.
+
+### Method and limits
+
+- Provisioned dashboards at 1440 light (admin, viewer) and 390 dark (admin); settings limits at 1440 light; the viewer's own settings at 1440 light; consent dialog and the held Running toast at 390 dark; crumb at 390 dark and with the long-named fixture in light.
+- Not walked: dark at 1440 for the settings form; a provisioned dashboard re-provisioned after a hand edit (the Edit button is gone, so there is no hand edit to lose).
+
+### Metrics against pass 33
+
+Median content 0.25 (74 screens), median task steps 2, 390 minimum target 40, 1440 minimum 18: unchanged. Task run: 75 runs, 0 failed (the Apply flake did not come back). Sweep: 108 loads (light and dark, 1440 and 390), 0 serious, 0 sideways scroll; the only bad responses are the hostile fixture's own forbidden storage calls.
+
+### Closed since pass 33 (verified)
+
+- X25.p33-7 provisioned mark: the list shows "Read only (provisioned)" beside Shared on both provisioned dashboards. The dashboard hides Edit and Delete; it keeps Export, Share and "Save a copy", with the sentence "This dashboard is managed by provisioning, so it is read only here. Change it in the provisioning file and run nebula provision; a change made here would be undone by the next run. Copy it to make a version of your own." `shots/p34-01-dash-list-first-admin-light-1440.jpg`, `p34-02-dash-open-first-admin-dark-390.jpg`, `video/p34-provisioned-dashboard.webm`.
+- X25.p33-1 own settings: `viewer-one` has "Your settings" at the foot of My extensions: "Only you see and change yours", the extension picker, "Your role can read these settings but not change them. An administrator can give you a role that may.", each setting marked "read only", Save and Discard disabled. `shots/p34-04-me-viewer-one-light-1440.jpg`, `video/p34-viewer-own-settings.webm`.
+- X25.p33-2/3/4 limits: each setting shows its limit ("Allowed: 5 to 3600.", "Allowed: up to 5 items.", "Allowed: up to 20 characters."); typing 2 marks it at once ("Refresh every (seconds): must be at least 5; you entered 2."), six labels read "Labels: 6 items, the limit is 5.", Save is disabled while a value is invalid and comes back when it is valid; Region says "Choose a data source first" instead of "read only". `shots/p34-05-xs-typing-light-1440.jpg`, `p34-06-xs-labels-light-1440.jpg`, `video/p34-settings-limits-typing.webm`.
+- X25.p33-6 provision wording: an invalid dashboard is named "dashboards[0] id broken: /panels/1/id: is used by another panel".
+- X25.p32-1 permission words: the consent dialog says "Run it? It may: keep its own small data in this workspace." instead of `kv`. `video/p34-consent-dialog-390.webm`.
+- X25.p32-2 held toast: "Running Framed slow..." appears at 1.0 s and stays until the failure toast "<name> did not answer in time." at 10.1 s; no idle gap. `video/p34-slow-command-390.webm`.
+- X25.p32-5 crumb at 390: the top bar wraps the name over two lines with the whole "(third-party)" under it; a long name is cut after about 15 letters with an ellipsis and the marker stays whole. `shots/p34-09-crumb-dark-390.jpg`, `p34-07-crumb-long-light-390.jpg`.
+- Consent dialog: no longer says `kv`; heading "Run a command of a third-party page?", then "Run it? It may: ... It is code of <name> (<id>), a third-party page; the name of a command says nothing about what it does. You are asked once for each command." Shows the command and "No input"; Cancel focused.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p34-1 | nit | In the consent dialog the page name is cut mid-word with an ellipsis ("Sandboxed page with commands (test fixt…") and the toast cuts it with no ellipsis at all ("...(test fixtu reports it is done"). The id after it is whole, so who is clear, but a toast that ends a word half-way reads as a bug. | `video/p34-consent-dialog-390.webm` |
+| X25.p34-2 | nit | The dialog opens with the question and then repeats it: heading "Run a command of a third-party page?" followed by "Run it?". | `video/p34-consent-dialog-390.webm` |
+| X25.p34-3 | nit | "Your settings" sits at the very bottom of My extensions, below 25 extension cards (about 2,000 px down at 1440), so a person who wants to change a setting has to know to scroll to it; there is no link to it from the top. | `shots/p34-04-me-viewer-one-light-1440.jpg` |
+| X25.p34-4 | nit | The read only panel keeps Save changes and Discard changes on screen (disabled) though nothing can change; the reason is in the sentence above. | `shots/p34-04-me-viewer-one-light-1440.jpg` |
+| X25.p34-5 | nit | The provisioned notice tells a viewer to "Change it in the provisioning file and run nebula provision"; a viewer can do neither. "Ask the person who provisions this workspace" would fit them. Share stays offered on a provisioned dashboard. | `shots/p34-03-dash-open-viewer-one-light-1440.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 35
+
+1. A page name is shortened the same way in the dialog and the toast, with an ellipsis (X25.p34-1).
+2. "Your settings" is reachable from the top of My extensions (X25.p34-3).
+3. Walk the three still unseen notice kinds with an operator-configured center.
+4. Zero serious axe, ratchet holds.
