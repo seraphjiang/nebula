@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"mime/multipart"
+	"nebula.dev/nebula/core/server/manifest"
 	"net/http"
 	"net/netip"
 	"net/textproto"
@@ -681,3 +682,44 @@ func TestS3PackageStoreBackend(t *testing.T) {
 }
 
 var _ = time.Second
+
+// R187-04: install, staging, approval and rollback take the surface claim (OnInstallHold) when they write, a dry run takes none, and each releases it when it ends.
+func TestWritingOperationsHoldTheSurfaceClaimAndReleaseIt(t *testing.T) {
+	h := newHarness(t)
+	held, released := 0, 0
+	h.svc.OnInstallHold(func(ctx context.Context, m *manifest.Manifest) (func(), error) {
+		held++
+		return func() { released++ }, nil
+	})
+	a1 := h.pkgFor("1.0.0", []string{"kv"})
+	a2 := h.pkgFor("1.1.0", []string{"kv", "agent:invoke"})
+	for _, x := range []struct {
+		b   []byte
+		ver string
+	}{{a1, "1.0.0"}, {a2, "1.1.0"}} {
+		if r := h.upload("adm-a", "", x.b, h.sigFor(x.b, x.ver), ""); r.Status != 201 {
+			t.Fatal(r.Raw)
+		}
+	}
+	if r := h.do("POST", "/v1/store/extensions/"+ext+"/install?dryRun=true", "adm-a", map[string]any{"version": "1.0.0", "registry": "upload", "grantPermissions": []string{}}); held != 0 {
+		t.Fatalf("a dry run install took a claim: %d %s", held, r.Raw)
+	}
+	if r := installUpload(h, "adm-a", "1.0.0"); r.Status != 201 || held != 1 {
+		t.Fatalf("install: held %d %s", held, r.Raw)
+	}
+	if r := h.do("POST", "/v1/extensions/"+ext+"/update", "adm-a", map[string]any{"version": "1.1.0", "registry": "upload"}); r.Status != 200 || held != 2 {
+		t.Fatalf("stage: held %d %s", held, r.Raw)
+	}
+	if r := h.do("POST", "/v1/extensions/"+ext+"/update/approve?dryRun=true", "adm-a", map[string]any{"version": "1.1.0", "grantPermissions": []string{"kv", "agent:invoke"}}); held != 2 {
+		t.Fatalf("a dry run approval took a claim: %d %s", held, r.Raw)
+	}
+	if r := h.do("POST", "/v1/extensions/"+ext+"/update/approve", "adm-a", map[string]any{"version": "1.1.0", "grantPermissions": []string{"kv", "agent:invoke"}}); r.Status != 200 || held != 3 {
+		t.Fatalf("approve: held %d %s", held, r.Raw)
+	}
+	if r := h.do("POST", "/v1/extensions/"+ext+"/rollback", "adm-a", nil); r.Status != 200 || held != 4 {
+		t.Fatalf("rollback: held %d %s", held, r.Raw)
+	}
+	if released != held {
+		t.Fatalf("claims held %d, released %d", held, released)
+	}
+}

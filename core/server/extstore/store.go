@@ -204,6 +204,15 @@ func (s *Service) OnInstallHold(f func(ctx context.Context, m *manifest.Manifest
 	s.hold = f
 }
 
+// holdSurfaces takes the install claim of OnInstallHold for an operation that writes (not a dry run), or nothing when no hook is registered; call the
+// returned release with defer (R187-04: approval, staging, rollback and a dependency install hold their surfaces like an install does).
+func (s *Service) holdSurfaces(ctx context.Context, m *manifest.Manifest) (func(), error) {
+	if s.hold == nil {
+		return func() {}, nil
+	}
+	return s.hold(ctx, m)
+}
+
 func (s *Service) runChecks(ctx context.Context, m *manifest.Manifest) error {
 	for _, chk := range s.checks {
 		if err := chk(ctx, m); err != nil {
@@ -1295,6 +1304,13 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		if err := s.runChecks(ctx, v.pkg.Manifest); err != nil {
 			return err
 		}
+		if !dry {
+			release, herr := s.holdSurfaces(ctx, v.pkg.Manifest)
+			if herr != nil {
+				return herr
+			}
+			defer release()
+		}
 		if err := s.checkUpdate(ctx, id, v.pkg.Manifest); err != nil {
 			return err
 		}
@@ -1402,6 +1418,13 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		// The graph may have changed since the update was staged (a dependency was updated or removed).
 		if err := s.checkUpdate(ctx, id, pm); err != nil {
 			return err
+		}
+		if !dry {
+			release, herr := s.holdSurfaces(ctx, pm)
+			if herr != nil {
+				return herr
+			}
+			defer release()
 		}
 		if dry {
 			out, err = s.view(ctx, p.TenantID, id)
@@ -1526,6 +1549,13 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 		}
 		if err := s.checkUpdate(ctx, id, pm); err != nil { // going back changes the graph like any update
 			return err
+		}
+		if !dry {
+			release, herr := s.holdSurfaces(ctx, pm)
+			if herr != nil {
+				return herr
+			}
+			defer release()
 		}
 		if dry {
 			out, err = s.view(ctx, p.TenantID, id)
@@ -1694,6 +1724,11 @@ func (s *Service) installDependencies(ctx context.Context, steps []extdeps.Step,
 			if err := s.runChecks(ctx, offers[0].Manifest); err != nil {
 				return err
 			}
+			release, herr := s.holdSurfaces(ctx, offers[0].Manifest) // R187-04: the dependency's own surfaces are held until it is written
+			if herr != nil {
+				return herr
+			}
+			defer release()
 			if err := s.st.PutExt(ctx, store.TenantExt{ID: st.ID, Version: offers[0].Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}); err != nil {
 				return err
 			}

@@ -18,7 +18,7 @@ const mk = (over = {}) => {
   const hc = H.createHostContext({
     extension: { id: "a.b", version: "1.0.0" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: ["admin"] },
     basePath: "/base", headers: () => ({ Authorization: "Bearer x" }), registry, bus, navigate: (p) => calls.push("nav:" + p), notify: () => {},
-    fetchImpl: async (url, init) => ({ url, init }), ...over,
+    fetchImpl: async (url, init) => ({ url, init }), firstParty: true, ...over, // these tests are about the registry; the third-party guards have their own tests (R186-01, R187-01..03)
   });
   return { hc, registry, bus, calls };
 };
@@ -48,7 +48,7 @@ test("dispose removes everything registered and aborts the signal; it is idempot
 test("an extension cannot take over another extension's route", () => {
   const { hc, registry } = mk();
   hc.ctx.ui.registerRoute({ path: "/a", mount() {} });
-  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
+  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], firstParty: true, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
   assert.throws(() => other.ctx.ui.registerRoute({ path: "/a", mount() {} }), /already registered by a\.b/);
 });
 
@@ -56,7 +56,7 @@ test("an extension cannot take over another extension's route", () => {
 test("a route with empty segments cannot dodge another extension's route", () => {
   const { hc, registry } = mk();
   hc.ctx.ui.registerRoute({ path: "/pages/a.b", mount() {} });
-  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
+  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], firstParty: true, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
   for (const p of ["//pages/a.b", "///pages//a.b"]) assert.throws(() => other.ctx.ui.registerRoute({ path: p, mount() {} }), /already registered by a\.b/, p);
   assert.deepEqual([...registry.routes.keys()], ["/pages/a.b"]);
   other.ctx.ui.registerRoute({ path: "//mine//x", mount() {} });
@@ -66,7 +66,7 @@ test("a route with empty segments cannot dodge another extension's route", () =>
 // R170-04: a parameter route registered first cannot answer a path a literal route owns.
 test("a literal route beats a parameter route that registered first; a trailing slash is the same key", () => {
   const { hc, registry } = mk();
-  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
+  const other = H.createHostContext({ ...{ extension: { id: "c.d", version: "1" }, grantedPermissions: [], firstParty: true, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} } });
   other.ctx.ui.registerRoute({ path: "/:a/x.y", mount() {} });
   hc.ctx.ui.registerRoute({ path: "/pages/x.y/", mount() {} });
   assert.ok(registry.routes.has("/pages/x.y"), "trailing slash collapsed");
@@ -810,26 +810,31 @@ test("R185-02d: a third party registers command ids in its own namespace (or one
   } finally { console.warn = warn; }
 });
 
-test("R186-01: a third party cannot register, in code, a page another extension declares, nor a navigation entry or panel id outside its namespace", () => {
+test("R186-01/R187-02: a third party's code registers a page at or under its own declared pages, and below them only where no other extension's page can answer", () => {
   const registry = H.newRegistry(() => {});
   const ctxFor = (id, over = {}) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {}, ...over });
   const warn = console.warn, said = []; console.warn = (m) => said.push(String(m));
-  const taken = ["/reports/:id"], mount = () => ({ dispose() {} });
+  const taken = ["/reports/:id", "/ok/taken"], mount = () => ({ dispose() {} });
   try {
-    for (const p of ["/reports/:id", "/reports/:other/", "//Reports/:x"]) ctxFor("acme.squat", { takenRoutes: taken, extensionIds: ["acme.squat", "acme.reports"] }).ctx.ui.registerRoute({ path: p, mount });
-    assert.equal(registry.routes.size, 0, "the squatter's code registered no page the owner declares");
-    assert.equal(said.length, 3);
-    ctxFor("acme.squat", { takenRoutes: taken }).ctx.ui.registerRoute({ path: "/squat", mount }); // its own page
-    assert.ok(registry.routes.has("/squat"));
-    ctxFor("acme.reports", { takenRoutes: [] }).ctx.ui.registerRoute({ path: "/reports/:id", mount }); // the owner registers later and is not blocked
+    const sq = ctxFor("acme.squat", { ownRoutes: ["/ok"], takenRoutes: taken, extensionIds: ["acme.squat", "acme.reports"] }).ctx.ui;
+    for (const p of ["/reports/:id", "/reports/:other/", "//Reports/:x", "/reports/new", "/reports", "/dashboards/new", "/ok/taken/deeper", "/ok/:any"]) sq.registerRoute({ path: p, mount });
+    assert.equal(registry.routes.size, 0, "nothing it did not declare, nothing another extension's page can answer");
+    assert.equal(said.length, 8);
+    sq.registerRoute({ path: "/ok", mount });
+    sq.registerRoute({ path: "/ok/detail/:id", mount });
+    assert.deepEqual([...registry.routes.keys()].sort(), ["/ok", "/ok/detail/:id"]);
+    // an extension installed before the overlap rule keeps its own declared page even where another page overlaps it
+    ctxFor("acme.old", { ownRoutes: ["/reports"], takenRoutes: ["/reports/:id"] }).ctx.ui.registerRoute({ path: "/reports", mount });
+    assert.ok(registry.routes.has("/reports"));
+    ctxFor("acme.reports", { ownRoutes: ["/reports/:id"], takenRoutes: [] }).ctx.ui.registerRoute({ path: "/reports/:id", mount });
     assert.equal(registry.routes.get("/reports/:id").extensionId, "acme.reports");
-    const sq = ctxFor("acme.squat", { extensionIds: ["acme.squat", "acme.reports"], declaredIds: ["mine"] }).ctx.ui;
-    sq.registerNav({ id: "acme.reports.nav", title: "X", route: "/squat" });
-    sq.registerPanel({ id: "acme.reports.panel", title: "X", slot: "sidebar", mount });
+    const nv = ctxFor("acme.squat", { extensionIds: ["acme.squat", "acme.reports"], declaredIds: ["mine"] }).ctx.ui;
+    nv.registerNav({ id: "acme.reports.nav", title: "X", route: "/squat" });
+    nv.registerPanel({ id: "acme.reports.panel", title: "X", slot: "sidebar", mount });
     assert.equal(registry.nav.size + registry.panels.size, 0, "ids in another extension's namespace are refused");
-    sq.registerNav({ id: "mine", title: "X", route: "/squat" }); // declared in its manifest
-    sq.registerNav({ id: "acme.squat.n", title: "X", route: "/squat" });
-    sq.registerPanel({ id: "acme.squat.p", title: "X", slot: "sidebar", mount });
+    nv.registerNav({ id: "mine", title: "X", route: "/squat" }); // declared in its manifest and by nobody else
+    nv.registerNav({ id: "acme.squat.n", title: "X", route: "/squat" });
+    nv.registerPanel({ id: "acme.squat.p", title: "X", slot: "sidebar", mount });
     assert.equal(registry.nav.size, 2); assert.equal(registry.panels.size, 1);
     ctxFor("nebula.x", { firstParty: true, takenRoutes: taken }).ctx.ui.registerNav({ id: "anything", title: "X", route: "/x" });
     assert.ok(registry.nav.has("anything"), "first-party is exempt");

@@ -9,7 +9,7 @@ import { kindOwner, OBJECT_ID, OBJECT_KIND_ID, type ObjectsApi, type ObjectEntry
 import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
 import type { AlertsApi, AlertRule, RuleGroup, AlertInstance, Silence } from "./alerting";
 import { resolveRange } from "./frames";
-import { canonRoute, ownerOf } from "./surface";
+import { canonRoute, ownerOf, routesOverlap, routeUnder } from "./surface";
 import type { HelpRegistry } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
@@ -138,6 +138,8 @@ export interface HostDeps {
   declaredIds?: readonly string[];
   /** Every enabled extension's id: the longest one that is a dot prefix of an id owns it. */
   extensionIds?: readonly string[];
+  /** This extension's own declared pages (contributes.nav[].route): a third party's code registers a page at or under one of them. */
+  ownRoutes?: readonly string[];
   /** The page routes other enabled extensions declare (contributes.nav[].route): this extension's code may not register one of them. */
   takenRoutes?: readonly string[];
   /** The visualization type ids the manifest declares (contributes.visualizations[].id). */
@@ -373,7 +375,13 @@ export function createHostContext(d: HostDeps): HostContext {
   const mine = (key: string) => d.firstParty === true || (d.declaredIds ?? []).includes(key) || owns(key);
   const refuse = (what: string, key: string, bad: boolean): Disposable | undefined => bad ? (console.warn(`[nebula] ${id} did not register the ${what} "${key}": another extension owns it.`), track({ dispose() { /* nothing registered */ } })) : undefined;
   const ui: UiApi = {
-    registerRoute: (def) => { const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"); return refuse("page", path, d.firstParty !== true && (d.takenRoutes ?? []).some((r) => canonRoute(r) === canonRoute(path))) ?? put(reg.routes, path, { ...def, path, extensionId: id }); }, // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
+    registerRoute: (def) => {
+      const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"), c = canonRoute(path), own = (d.ownRoutes ?? []).map(canonRoute); // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
+      // R187-02: a third party's code registers a page at or under one of its own declared pages (the install rule held those against every other extension), and
+      // below one of its own pages only where no other extension's page can answer the same address.
+      const bad = d.firstParty !== true && (!own.some((r) => routeUnder(c, r)) || (!own.includes(c) && (d.takenRoutes ?? []).some((r) => routesOverlap(canonRoute(r), c))));
+      return refuse("page", path, bad) ?? put(reg.routes, path, { ...def, path, extensionId: id });
+    },
     registerNav: (item) => refuse("navigation entry", item.id, !mine(item.id)) ?? put(reg.nav, item.id, { ...item, extensionId: id }),
     registerCommand: (cmd) => refuse("command", cmd.id, !mine(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
     registerPanel: (def) => refuse("panel", def.id, !mine(def.id)) ?? put(reg.panels, def.id, { ...def, extensionId: id }),

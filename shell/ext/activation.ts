@@ -9,7 +9,7 @@ export type Trigger = { kind: "route"; prefix: string } | { kind: "command"; id:
 export interface Plan { eager: boolean; triggers: Trigger[] }
 
 import { canonRoute, inNamespace, routeUnder } from "../../packages/sdk/src/surface";
-export { canonRoute, inNamespace, routeClean, routeUnder, routesOverlap, ownerOf } from "../../packages/sdk/src/surface";
+export { canonRoute, inNamespace, routeClean, routeUnder, routesOverlap, ownerOf, exclusive } from "../../packages/sdk/src/surface";
 
 export const MAX_EVENTS = 16;
 const ROUTE = /^\/[A-Za-z0-9._~:{}-]+(\/[A-Za-z0-9._~:{}-]+)*$/, CMD = /^[a-z0-9][a-z0-9_.-]{0,63}$/, DS = /^[a-z0-9][a-z0-9_-]{0,63}$/;

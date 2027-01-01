@@ -2,6 +2,7 @@
 import { native } from "./native"; // R38-01: capture the DOM APIs the shell's click-time checks use, before any extension can replace them
 import { markOwnKit } from "./kitmode";
 import { sealPreact as sealPreactInstance } from "./kit/seal";
+import { exclusive } from "../packages/sdk/src/surface";
 import { bestRoute, createHostContext, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
 import { newTimeService } from "../packages/sdk/src/time";
 import type { WhenContext } from "../packages/sdk/src/when";
@@ -744,7 +745,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions, // journey:emit arrives here already (the server treats it as implicit, X33.2)
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, askAgent: (from, prompt) => askHandler?.(from, prompt), declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
-      declaredViz: declaredViz(e.manifest), firstParty: e.firstParty === true, declaredIds: declaredIdsOf(e), extensionIds: boot.extensions.map((x) => x.id), takenRoutes: boot.extensions.flatMap((x) => x === e ? [] : navRoutesOf(x)).filter((r) => !navRoutesOf(e).includes(r)),
+      declaredViz: declaredViz(e.manifest), firstParty: e.firstParty === true || e.id.startsWith("nebula."), declaredIds: exclusive(declaredIdsOf(e), boot.extensions.filter((x) => x !== e).map(declaredIdsOf)), ownRoutes: navRoutesOf(e), extensionIds: boot.extensions.map((x) => x.id), takenRoutes: boot.extensions.flatMap((x) => x === e ? [] : navRoutesOf(x)).filter((r) => !navRoutesOf(e).includes(r)),
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);

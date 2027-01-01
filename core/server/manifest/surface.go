@@ -135,7 +135,7 @@ func (m *Manifest) CheckSurfaceRules() error {
 func slug(s string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(s) {
+	for _, r := range asciiLower(s) { // ASCII fold only, as the shell does: U+0130 and the like are not letters here (R187-04)
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '.' || r == '-' {
 			b.WriteRune(r)
 			dash = false
@@ -172,6 +172,31 @@ func (m *Manifest) AutomationIDs() []string {
 	out := make([]string, 0, len(names))
 	for _, n := range names {
 		out = append(out, "ext."+slug(m.ID)+"."+slug(n))
+	}
+	return out
+}
+
+// Slug is the shell's slug (shell/ext/autoid.ts) for the parts of an automation id: ASCII lower case, a run of anything outside `a-z0-9_.-` becomes one `-`,
+// no `-` at either end. Exported for the shared table test (testdata/surface-canon.json, "slug").
+func Slug(s string) string { return slug(s) }
+
+// NavIDs returns the ids of contributes.nav.
+func (m *Manifest) NavIDs() []string {
+	var c struct {
+		Contributes struct {
+			Nav []struct {
+				ID string `json:"id"`
+			} `json:"nav"`
+		} `json:"contributes"`
+	}
+	if json.Unmarshal(m.Raw, &c) != nil {
+		return nil
+	}
+	var out []string
+	for _, n := range c.Contributes.Nav {
+		if n.ID != "" {
+			out = append(out, n.ID)
+		}
 	}
 	return out
 }
