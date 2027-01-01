@@ -398,6 +398,14 @@ func CompileSettingPattern(pat string) (*regexp.Regexp, error) {
 	if err := walkRepeat(re, false, &variable); err != nil {
 		return nil, err
 	}
+	// R178-03: alternation is counted in the text as written. The parser factors `a|a|a` to `a`, so the tree would see nothing, yet a backtracking
+	// engine (the browser's) takes the alternatives one by one: sixteen `(a|a|a)` in a row took a second, eighteen twelve. Every group that holds a
+	// `|` (the pattern itself counts as a group) is one variable repeat in the same budget, and such a group may not carry a quantifier.
+	alts, err := alternationGroups(pat)
+	if err != nil {
+		return nil, err
+	}
+	variable += alts
 	if variable > MaxSettingRepeats {
 		return nil, fmt.Errorf("at most %d repeats that can match a variable length (*, +, ?, {n,m}) are allowed in a pattern, it has %d; a fixed {n} is free", MaxSettingRepeats, variable)
 	}
@@ -406,6 +414,60 @@ func CompileSettingPattern(pat string) (*regexp.Regexp, error) {
 		return nil, fmt.Errorf("not a valid pattern: %v", err)
 	}
 	return c, nil
+}
+
+// alternationGroups counts the groups of a pattern that contain an alternation (`|` outside a character class and not escaped), the whole pattern included,
+// and refuses a group with an alternation that is followed by a quantifier (* + ? {n,m}). It reads the text, not the parsed tree, because the parser
+// merges equal alternatives.
+func alternationGroups(pat string) (int, error) {
+	has := []bool{false} // one entry per open group; [0] is the pattern itself
+	n := 0
+	rs := []rune(pat)
+	for i := 0; i < len(rs); i++ {
+		switch c := rs[i]; c {
+		case '\\':
+			i++
+		case '[': // a class: up to the closing ], where a ] right after [ or [^ is a member
+			i++
+			if i < len(rs) && rs[i] == '^' {
+				i++
+			}
+			if i < len(rs) && rs[i] == ']' {
+				i++
+			}
+			for i < len(rs) && rs[i] != ']' {
+				if rs[i] == '\\' {
+					i++
+				}
+				i++
+			}
+		case '(':
+			has = append(has, false)
+		case '|':
+			has[len(has)-1] = true
+		case ')':
+			if len(has) == 1 {
+				return 0, fmt.Errorf("not a valid pattern: unbalanced )")
+			}
+			h := has[len(has)-1]
+			has = has[:len(has)-1]
+			if h {
+				n++
+				if i+1 < len(rs) {
+					switch q := rs[i+1]; {
+					case q == '*' || q == '+' || q == '?':
+						return 0, fmt.Errorf("an alternation inside a repeat is not allowed")
+					case q == '{' && i+2 < len(rs) && rs[i+2] >= '0' && rs[i+2] <= '9':
+						return 0, fmt.Errorf("an alternation inside a repeat is not allowed")
+					}
+				}
+			}
+		}
+	}
+	if has[0] {
+		n++
+	}
+	return n, nil
 }
 
 func walkRepeat(re *syntax.Regexp, inRepeat bool, variable *int) error {

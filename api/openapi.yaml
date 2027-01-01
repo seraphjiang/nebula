@@ -5397,7 +5397,7 @@ components:
           type: object
           description: Per kind, how many were erased or handed over. Kinds a module did not report are 0.
           additionalProperties: false
-          required: [sessions, tokens, agentConversations, feedbackItems, personalStorage, privateDashboards, sharedDashboardsHandedOver, otherObjectsHandedOver, serviceIdentitiesRevoked, channelRecipientEntries]
+          required: [sessions, tokens, agentConversations, feedbackItems, personalStorage, privateDashboards, privateObjects, sharedDashboardsHandedOver, otherObjectsHandedOver, serviceIdentitiesRevoked, channelRecipientEntries]
           properties:
             sessions: { type: integer, minimum: 0 }
             tokens: { type: integer, minimum: 0 }
@@ -5405,6 +5405,7 @@ components:
             feedbackItems: { type: integer, minimum: 0 }
             personalStorage: { type: integer, minimum: 0, description: Rows of personal extension storage (saved queries, settings). }
             privateDashboards: { type: integer, minimum: 0, description: Dashboards nobody else can reach, erased. }
+            privateObjects: { type: integer, minimum: 0, description: "Typed objects of extensions (G10.1) that nobody else can reach, erased with their data (R178-07)." }
             sharedDashboardsHandedOver: { type: integer, minimum: 0, description: Shared dashboards handed to the successor. }
             otherObjectsHandedOver: { type: integer, minimum: 0 }
             serviceIdentitiesRevoked: { type: integer, minimum: 0 }

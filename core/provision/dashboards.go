@@ -19,6 +19,7 @@ import (
 
 	"nebula.dev/nebula/core/server/dashformat"
 	"nebula.dev/nebula/core/server/extkv"
+	"nebula.dev/nebula/core/server/redact"
 )
 
 // Dashboards (G7.1). An entry of `dashboards:` is the Nebula dashboard document (schema version 2, docs/adr/0012-dashboard-format.md) written inline, or
@@ -381,6 +382,25 @@ func limitPaths(ps []string) []string {
 // withID adds the dashboard's id to a label when the document has a plain one,
 // so a problem names the dashboard and not only its place in the file. Only an
 // id of the safe id form is echoed; anything else keeps the position alone.
+// echoableID reports whether a dashboard id may be named in an error: the safe id form, and not the shape of a credential (AKIA..., ghp_...,
+// a long hex run), because the text goes to CI logs (R178-02). The id of a dashboard is a name; a file that carries a key there is not echoed.
+func echoableID(id string) bool {
+	if !idPattern.MatchString(id) || redact.Credentials(id) != id {
+		return false
+	}
+	run := 0
+	for _, r := range id {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F') {
+			if run++; run >= 32 {
+				return false
+			}
+		} else {
+			run = 0
+		}
+	}
+	return !regexp.MustCompile(`^(AKIA|ASIA|ghp_|gho_|ghs_|github_pat_|glpat-|xox[abp]-|sk-|eyJ)`).MatchString(id)
+}
+
 func withID(label string, raw []byte) string {
 	var probe struct {
 		ID        any `json:"id"`
@@ -395,7 +415,7 @@ func withID(label string, raw []byte) string {
 	if probe.Dashboard != nil {
 		v = probe.Dashboard.ID
 	}
-	if id, ok := v.(string); ok && idPattern.MatchString(id) {
+	if id, ok := v.(string); ok && echoableID(id) {
 		return label + " id " + id
 	}
 	return label

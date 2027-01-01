@@ -341,8 +341,8 @@ func TestConcurrentCreatesNeverPassTheKindLimit(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	if ok.Load() != 3 { // maxObjects of the kind
-		t.Fatalf("%d creates succeeded, the kind allows 3", ok.Load())
+	if ok.Load() != 2 { // one person's share of a kind with maxObjects 3 (R178-06)
+		t.Fatalf("%d creates succeeded, one person may hold 2", ok.Load())
 	}
 }
 
@@ -661,5 +661,114 @@ func TestAPlainSessionNeedsTheExtensionToReachANonCoreKind(t *testing.T) {
 	}
 	if c, _ := h.do("nobody", "GET", "/v1/ext-objects/kinds", ""); c != http.StatusUnauthorized {
 		t.Errorf("no credentials: %d", c)
+	}
+}
+
+// R178-07: the typed objects of a removed person follow the dashboard rule: a private one is deleted with its data (and counted), a shared one is
+// handed to the successor and stays; nothing of the person's is left readable by the administrator.
+func TestErasingAPersonDeletesTheirPrivateObjectsAndHandsOverSharedOnes(t *testing.T) {
+	e := newMEnv(t, "alice", "bob")
+	e.withKinds("A")
+	for _, id := range []string{"priv1", "shared"} { // (the kind allows 3 objects in the workspace: bob has the third)
+		if _, err := e.putObj(alice, "user", id, json.RawMessage(`{"name":"Hunter2Secret","expr":"up"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.putObj(bob, "user", "bobs", obj("b")); err != nil {
+		t.Fatal(err)
+	}
+	shared := e.storedIn(alice, acmeA, "acme.a.query:shared")
+	priv1 := e.storedIn(alice, acmeA, "acme.a.query:priv1")
+	if _, err := e.eng.Grant(bg, authz.FromTenant(alice), authz.Ref{Tenant: "A", Type: ObjectType, ID: shared}, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Read}); err != nil {
+		t.Fatal(err)
+	}
+	rows := func(like string) int {
+		var n int
+		_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv WHERE tenant='A' AND ext=? AND owner=? AND value LIKE ?`, acmeA, managedOwner, like).Scan(&n)
+		return n
+	}
+	if rows("%Hunter2Secret%") != 2 {
+		t.Fatalf("setup: %d", rows("%Hunter2Secret%"))
+	}
+	counts, err := e.kv.CountUser(bg, "A", "alice")
+	if err != nil || counts["privateObjects"] != 1 || counts["sharedDashboardsHandedOver"] != 1 {
+		t.Fatalf("counts %v %v", counts, err)
+	}
+	if err := e.kv.EraseUser(bg, "A", "alice"); err == nil {
+		t.Fatal("no successor, no erasure")
+	}
+	if rows("%Hunter2Secret%") != 2 {
+		t.Fatal("a refused erasure changed data")
+	}
+	if err := e.kv.EraseUser(tenant.WithSuccessor(bg, "root"), "A", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if rows("%Hunter2Secret%") != 1 {
+		t.Fatalf("the private object must be gone, the shared one kept: %d rows hold the value", rows("%Hunter2Secret%"))
+	}
+	// the successor (an administrator) cannot list the private ones, and the engine no longer knows them
+	if items, _ := e.kv.List(ctxOf(admin), admin, acmeA, "tenant", "acme.a.query:", 50); len(items) > 1 {
+		t.Errorf("the administrator lists %d objects", len(items))
+	}
+	if _, found, _ := e.eng.Exists(bg, authz.Ref{Tenant: "A", Type: ObjectType, ID: priv1}); found {
+		t.Error("the resource of a deleted private object is still in the engine")
+	}
+	if o, found, _ := e.eng.Exists(bg, authz.Ref{Tenant: "A", Type: ObjectType, ID: shared}); !found || o != "root" {
+		t.Errorf("the shared object is handed to the successor: %q %v", o, found)
+	}
+	if it, _ := e.kv.Get(ctxOf(bob), bob, acmeA, "tenant", shared); it == nil {
+		t.Error("the person it was shared with lost it")
+	}
+	if rows("%\"b\"%") != 1 {
+		t.Error("another person's object was touched")
+	}
+	var n int
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_alias WHERE tenant='A' AND ext=? AND internal=?`, acmeA, priv1).Scan(&n)
+	if n != 0 {
+		t.Error("an alias of a deleted object is left")
+	}
+}
+
+// R178-06: one person cannot fill the room of a kind, and ordinary people leave room for workspace objects.
+func TestOnePersonCannotFillAKindAndRoomIsKeptForTheWorkspace(t *testing.T) {
+	e := newMEnv(t, "alice", "bob", "carol", "dave", "erin")
+	e.withKinds("A").kinds[0].MaxObjects = 10 // the share of one person is 2, the reserve for the workspace 2
+	dave, erin := person("A", "dave", nil, "read", "write"), person("A", "erin", nil, "read", "write")
+	for _, id := range []string{"a1", "a2"} {
+		if _, err := e.putObj(alice, "user", id, obj(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.putObj(alice, "user", "a3", obj("a3")); ecode(err) != "too_many_objects" {
+		t.Fatalf("a third object of one person: %v", err)
+	}
+	for _, p := range []tenant.Principal{bob, carol, dave} {
+		for j := 0; j < 2; j++ {
+			if _, err := e.putObj(p, "user", fmt.Sprintf("%s%d", p.UserID, j), obj("x")); err != nil {
+				t.Fatalf("%s: %v", p.UserID, err)
+			}
+		}
+	}
+	// 8 objects held: the next ordinary create would eat the reserve
+	if _, err := e.putObj(erin, "user", "e1", obj("e")); ecode(err) != "too_many_objects" {
+		t.Fatalf("ordinary people leave the reserve: %v", err)
+	}
+	for _, id := range []string{"w1", "w2"} {
+		if _, err := e.kv.Put(ctxOf(admin), admin, acmeA, "tenant", "acme.a.query:"+id, obj(id)); err != nil {
+			t.Fatalf("an administrator may use the reserve: %v", err)
+		}
+	}
+}
+
+// R178-07: only a typed object whose key names a kind of an extension belongs to that extension's storage.
+func TestManagedExtOfATypedObjectComesFromItsKindId(t *testing.T) {
+	ref := func(typ, id string) authz.Ref { return authz.Ref{Tenant: "A", Type: typ, ID: id} }
+	if ext, ok := managedExt(ref(ObjectType, "acme.a.query:x")); !ok || ext != "acme.a" {
+		t.Errorf("%q %v", ext, ok)
+	}
+	for _, r := range []authz.Ref{ref("datasource", "acme.a.query:x"), ref("other", "acme.a.query:x"), ref(ObjectType, "noseparator"), ref(ObjectType, "nodot:x"), ref(ObjectType, ".q:x"), ref(ObjectType, ":x")} {
+		if ext, ok := managedExt(r); ok {
+			t.Errorf("%v gave the extension %q", r, ext)
+		}
 	}
 }
