@@ -391,3 +391,9 @@ test("X25.p18-1, R129-01: identity_use_missing says which identity and who to as
   assert.match(A.said(hint).text, /^This group runs as a service identity, which you may not use yet/);
   assert.match(A.said({ code: "forbidden_resource", status: 403 }).text, /look at this group but not change it/);
 });
+test("X25.p37-2: only the admin's first-group sentence names a word to link, and the word ends it", async () => {
+  const l = F.alertLine(await F.alertState(mk([])), true);
+  assert.equal(l.word, "Alerting"); assert.ok(l.text.endsWith(l.word + "."));
+  assert.equal(F.alertLine(await F.alertState(mk([])), false).word, undefined, "a person without groups gets no link word");
+  assert.equal(F.alertLine(await F.alertState(mk([ok], ["r1"]))).word, undefined);
+});

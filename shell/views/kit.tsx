@@ -173,6 +173,7 @@ export const VIEWS_CSS = `
 .nbh-head .nb-page-desc{margin-top:4px}
 .nbh-chain{margin:0 0 12px;padding:8px 12px;border:1px solid var(--nb-danger);border-radius:6px;color:var(--nb-danger)}
 .nbh-firing{font-weight:600;color:var(--nb-danger)}
+.nbh-firing-word{color:inherit;text-decoration:underline}
 .nbh-firing[data-tone="ok"]{color:var(--nb-muted-fg);font-weight:500}
 .nbh-firing[data-tone="warning"]{color:var(--nb-warning-fg,var(--nb-fg))}
 .nbh-actions{display:flex;gap:8px;flex-wrap:wrap}

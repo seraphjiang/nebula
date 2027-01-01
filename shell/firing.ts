@@ -29,13 +29,13 @@ export async function alertState(get: Get): Promise<AlertState | null> {
 const rl = (n: number) => `${n} rule${n === 1 ? "" : "s"}`;
 const gr = (n: number) => `${n} group${n === 1 ? "" : "s"}`;
 /** The sentence for Home and the badge tooltip; `all` is true only for a real all-clear. */
-export function alertLine(s: AlertState, admin = false): { text: string; tone: "danger" | "warning" | "ok"; link: "approvals" | "alerting" } {
+export function alertLine(s: AlertState, admin = false): { text: string; tone: "danger" | "warning" | "ok"; link: "approvals" | "alerting"; word?: string } {
   const link = s.waiting ? "approvals" : "alerting";
   const unread = s.failed || s.truncated; // part of the answer is missing: never an all-clear
   if (s.firing > 0 && unread) return { text: `At least ${s.firing} ${s.firing === 1 ? "alert is" : "alerts are"} firing; ${s.failed ? "the list could not be read" : "the list was cut short"}`, tone: "danger", link };
   if (s.firing > 0) return { text: `${s.firing} ${s.firing === 1 ? "alert is" : "alerts are"} firing${s.waiting ? `; ${gr(s.waiting)} wait${s.waiting === 1 ? "s" : ""} for approval` : ""}${s.idle ? `; the count of ${gr(s.idle)} is not being updated` : ""}${s.unchecked ? `; ${rl(s.unchecked)} could not be checked` : ""}`, tone: "danger", link };
   const more = s.lines.length > 1 ? ` ${s.lines.length - 1} more group${s.lines.length === 2 ? " is" : "s are"} not checked either.` : "";
-  if (!s.checked) return { text: s.groups ? (s.lines[0] ?? "Nothing is being checked.") + more : (admin ? "Nothing is being checked yet: no alert group exists. Create the first one in Alerting." : "Nothing is known to be checked: no alert group is shared with you yet"), tone: "warning", link };
+  if (!s.checked) return { text: s.groups ? (s.lines[0] ?? "Nothing is being checked.") + more : (admin ? "Nothing is being checked yet: no alert group exists. Create the first one in Alerting." : "Nothing is known to be checked: no alert group is shared with you yet"), tone: "warning", link, ...(!s.groups && admin ? { word: "Alerting" } : {}) }; // X25.p37-2: only this word is the link
   if (s.unchecked) return { text: `${rl(s.unchecked)} could not be checked, so nothing is known to be clear`, tone: "warning", link: "alerting" };
   if (s.failed) return { text: `Could not check what is firing${s.reason ? ": " + s.reason : ""}`, tone: "warning", link };
   if (s.truncated) return { text: "Not all firing alerts could be listed", tone: "warning", link };

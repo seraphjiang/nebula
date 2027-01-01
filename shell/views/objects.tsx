@@ -21,7 +21,9 @@ export interface Totals { created: number; updated: number; skipped: number; inv
 export const FORMAT = "nebula.objects/1";
 export const PAGE_ITEMS = 500; // the server's limit of objects in a page
 export const PAGE_BYTES = 700 * 1024; // under the server's 1 MiB body, with room for the wrapper
-export const MAX_FILE = 64 * 1024 * 1024;
+/** 72 MiB: an extension may hold 64 MiB (ExtTotalBytes) and a full export adds ids, keys and braces, so a file the page wrote must be one it takes back (R183-02). */
+export const MAX_FILE = 72 * 1024 * 1024;
+export const TOO_LARGE = `This file is too large to import (over ${MAX_FILE / (1024 * 1024)} MB).`;
 const MAX_PAGES = 200; // an export that never ends stops here
 const SHOWN = 20;
 const enc = encodeURIComponent;
@@ -112,7 +114,7 @@ export const lineName = (l: { id: string; pos?: number }): string => (l.pos ? `I
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "objects";
 
-/** Compact on purpose: the same page refuses a file over 64 MB, and an extension may hold that much, so the export must not grow it with indentation. */
+/** Compact on purpose: the same page refuses a file over 72 MB, and an extension may hold that much, so the export must not grow it with indentation. */
 function download(name: string, data: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
   const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -153,7 +155,7 @@ export function ObjectsTransfer(p: { api: Api }) {
   const pick = async (f: File | undefined) => {
     reset(); setFile(undefined); setFileErr("");
     if (!f) return;
-    if (f.size > MAX_FILE) { setFileErr("This file is too large to import (over 64 MB)."); return; }
+    if (f.size > MAX_FILE) { setFileErr(TOO_LARGE); return; }
     const r = parseFile(await f.text(), kind);
     if (!r.ok) { setFileErr(r.msg); return; }
     setFile({ name: f.name, items: r.items, version: r.version, pages: pagesOf(r.items) });
