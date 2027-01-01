@@ -8,8 +8,10 @@ import { rateLimited } from "../../../_shared/src/plain";
 
 export interface Channel {
   id: string; name: string; type: string; egressHost?: string; external?: boolean; state: string; version: number; hash: string; approvedHash?: string;
-  config?: Record<string, string>; secretsSet?: string[]; recipients?: { users?: string[]; domains?: string[] }; health?: { lastOk?: string; lastError?: string; lastErrorAt?: string; consecutiveFailures?: number };
+  config?: Record<string, string>; secretsSet?: string[]; recipients?: { users?: string[]; domains?: string[]; external?: External[] }; health?: { lastOk?: string; lastError?: string; lastErrorAt?: string; consecutiveFailures?: number };
 }
+export interface External { address: string; approvedBy?: string; until: string }
+export interface RecipientSet { users: string[]; domains: string[]; external: External[] }
 export interface Receiver { id: string; channel?: string; recipients?: string[]; sendResolved?: boolean; labelsIncluded?: string[] }
 export interface Route { match: { key: string; op: string; value: string }[]; receiver: string; groupBy?: string[]; groupWait?: string; groupInterval?: string; repeatInterval?: string; continue?: boolean }
 export interface Policy { receivers: Receiver[]; routes: Route[]; default: string; escalation?: unknown[]; version?: number; hash?: string; builtin?: boolean }
@@ -76,6 +78,30 @@ export const splitList = (v: string): string[] => v.split(/[,\s]+/).map((x) => x
 export const hostOf = (f: ChannelForm): string => { if (f.type !== "nebula.notify.webhook") return f.host.trim(); try { return new URL(f.secret.trim()).hostname; } catch { return ""; } };
 export const createBody = (f: ChannelForm) => { const t = typeOf(f.type)!; return { name: f.name.trim(), type: f.type, ...(t.id === "nebula.notify.slack" ? {} : { host: hostOf(f) }), ...(t.port ? { config: { port: f.port, from: f.from.trim() } } : {}) }; };
 
+// ---- recipients of an email channel (X25.p51-1) ----
+// The allowlist lives on the channel: people by id (Users), domains, and addresses with an expiry (External). A change replaces the whole set on the server,
+// so every edit starts from the set read and keeps the kinds it does not touch.
+export const recipientsOf = (c: { recipients?: { users?: string[]; domains?: string[]; external?: External[] } }): RecipientSet => ({ users: [...(c.recipients?.users ?? [])], domains: [...(c.recipients?.domains ?? [])], external: (c.recipients?.external ?? []).map((e) => ({ ...e })) });
+export const recipientCount = (c: { recipients?: { users?: string[]; domains?: string[]; external?: External[] } }): number => { const r = recipientsOf(c); return r.users.length + r.domains.length + r.external.length; };
+const DOMAIN = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const ADDRESS = /^[^@\s,;]+@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+export const EXPIRY_DAYS = [30, 90, 365];
+export function addRecipient(set: RecipientSet, kind: "domain" | "address", raw: string, days: number, now: Date = new Date()): { set: RecipientSet; error?: undefined } | { error: string } {
+  const v = raw.trim().toLowerCase();
+  if (set.users.length + set.domains.length + set.external.length >= 200) return { error: "A channel holds at most 200 recipients." };
+  if (kind === "domain") {
+    if (!DOMAIN.test(v)) return { error: "Give a domain name without an @, for example example.com." };
+    if (set.domains.includes(v)) return { error: `${v} is already allowed.` };
+    return { set: { ...set, domains: [...set.domains, v] } };
+  }
+  if (!ADDRESS.test(v)) return { error: "Give one mail address, for example ops@example.com." };
+  if (set.external.some((e) => e.address.toLowerCase() === v) || set.users.some((u) => u.toLowerCase() === v)) return { error: `${v} is already a recipient.` };
+  return { set: { ...set, external: [...set.external, { address: v, until: new Date(now.getTime() + days * 86400000).toISOString() }] } };
+}
+export function removeRecipient(set: RecipientSet, kind: "domain" | "address" | "user", value: string): RecipientSet {
+  return { users: kind === "user" ? set.users.filter((x) => x !== value) : set.users, domains: kind === "domain" ? set.domains.filter((x) => x !== value) : set.domains, external: kind === "address" ? set.external.filter((x) => x.address !== value) : set.external };
+}
+
 // ---- routing ----
 /** The simple editor sets where the default receiver sends; routes it does not touch stay as they are. */
 export function withDefaultChannel(p: Policy | null, channel: string, recipients: string[], sendResolved: boolean): Policy {
@@ -134,6 +160,8 @@ export function createNotifyApi(ctx: ExtensionContext) {
     checkCreate: (b: unknown) => call<Channel>("POST", C + "?dryRun=true", b),
     create: (b: unknown) => call<Channel>("POST", C, b),
     recipients: (id: string, version: number, domains: string[]) => call<Channel>("PATCH", `${C}/${e(id)}`, { recipients: { domains }, version }),
+    /** The whole allowlist: a PATCH replaces it, so callers pass the set they read with one change. The channel goes back to review. */
+    setRecipients: (id: string, version: number, set: RecipientSet) => call<Channel>("PATCH", `${C}/${e(id)}`, { recipients: set, version }),
     /** Write only: the value goes to the vault and nothing comes back but which slots are set. */
     setSecret: (id: string, slot: string, value: string) => call<Channel>("PUT", `${C}/${e(id)}/secrets/${e(slot)}`, { value }),
     approve: (id: string, hash: string) => call<Channel>("POST", `${C}/${e(id)}/review`, { expectHash: hash }),

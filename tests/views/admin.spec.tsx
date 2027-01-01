@@ -287,3 +287,18 @@ test("X25.31: the installed table has a Permissions column on a wide screen: the
   assert.ok(m.qa("th").some((h) => h.textContent === "Permissions"));
   m.unmount();
 });
+
+test("X25.p51-2: a revocation row links its extension to the Installed list, filtered to it", async () => {
+  const other = { ...hello, id: "acme.other", name: "Other" };
+  const api = fakeApi({ "GET /v1/extensions": page([hello, other]), "GET /v1/extensions/nebula.hello/versions": noVersions, "GET /v1/extensions/acme.other/versions": noVersions,
+    "GET /v1/store/revocations": { items: [{ registry: "acme", id: "nebula.hello", version: "0.1.0", reason: "bad" }] } });
+  const m = await mountShadow(<AdminExtensions api={api} initialTab="revocations" />);
+  await settle();
+  const link = m.q('[data-testid="revocation-ext"]') as HTMLElement;
+  assert.equal(link.textContent, "nebula.hello");
+  await click(link); await settle();
+  assert.ok(m.q('tr[data-ext="nebula.hello"]'), "the Installed tab shows the extension");
+  assert.equal(m.qa('tr[data-ext="acme.other"]').length, 0, "filtered to that extension");
+  assert.equal((m.q('[data-testid="installed-search"]') as HTMLInputElement).value, "nebula.hello");
+  m.unmount();
+});

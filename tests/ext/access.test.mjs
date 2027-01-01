@@ -566,3 +566,28 @@ test("X25.p24-7: a server sentence and its hint are two sentences with a stop be
   assert.equal(t, "host: the name could not be resolved. Check the spelling, or try again.");
   assert.equal(M.plainError({ status: 500, code: "x", message: "Broke." }).text, "Broke.");
 });
+
+test("X25.p51-1: the recipients of a channel are counted, added and removed without losing the other kinds, and the whole set is what is sent", async () => {
+  const ch = { id: "nc_1", recipients: { users: ["u_1"], domains: ["example.com"], external: [{ address: "a@x.com", until: "2099-01-01T00:00:00Z" }] } };
+  assert.deepEqual(N.recipientsOf({ id: "x" }), { users: [], domains: [], external: [] });
+  assert.equal(N.recipientCount(ch), 3);
+  assert.equal(N.recipientCount({ recipients: { users: [], domains: [], external: [] } }), 0);
+  const now = new Date("2030-01-01T00:00:00Z");
+  const d = N.addRecipient(N.recipientsOf(ch), "domain", " Corp.Example ", 0, now);
+  assert.deepEqual(d.set.domains, ["example.com", "corp.example"]); assert.deepEqual(d.set.users, ["u_1"]);
+  assert.match(N.addRecipient(N.recipientsOf(ch), "domain", "example.com", 0, now).error, /already/);
+  assert.match(N.addRecipient(N.recipientsOf(ch), "domain", "not a domain", 0, now).error, /domain/i);
+  assert.match(N.addRecipient(N.recipientsOf(ch), "domain", "a@b.com", 0, now).error, /domain/i);
+  const a = N.addRecipient(N.recipientsOf(ch), "address", "New@Example.com", 30, now);
+  assert.equal(a.set.external[1].address, "new@example.com"); assert.equal(a.set.external[1].until, "2030-01-31T00:00:00.000Z");
+  assert.match(N.addRecipient(N.recipientsOf(ch), "address", "nobody", 30, now).error, /address/i);
+  assert.match(N.addRecipient(N.recipientsOf(ch), "address", "a@x.com", 30, now).error, /already/);
+  assert.deepEqual(N.removeRecipient(N.recipientsOf(ch), "domain", "example.com").domains, []);
+  assert.equal(N.removeRecipient(N.recipientsOf(ch), "address", "a@x.com").external.length, 0);
+  assert.deepEqual(N.removeRecipient(N.recipientsOf(ch), "user", "u_1").users, []);
+  const calls = [];
+  const api = N.createNotifyApi({ api: { fetch: async (p, i) => { calls.push({ p, m: i?.method, b: i?.body }); return { ok: true, status: 200, json: async () => ({}) }; } } });
+  await api.setRecipients("nc_1", 4, d.set);
+  assert.equal(calls[0].m, "PATCH"); assert.equal(calls[0].p, "/v1/notify/channels/nc_1");
+  assert.deepEqual(JSON.parse(calls[0].b), { recipients: { users: ["u_1"], domains: ["example.com", "corp.example"], external: ch.recipients.external }, version: 4 });
+});

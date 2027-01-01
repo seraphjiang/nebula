@@ -377,3 +377,27 @@ func TestANoticeNamingALongIdIsWrittenWithTheIdShortened(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// X25.p51-1 and X25.p51-2: the words of a notice name the place the link lands on and what to do there.
+func TestNoticeWordsMatchTheirDestination(t *testing.T) {
+	e := newEnv(t, "open")
+	ctx := context.Background()
+	e.svc.Notice(ctx, "A", "w1", "notify.channel_no_recipients", map[string]any{"channel": "Ops room", "link": "/access/notifications"}, "", true)
+	e.svc.Notice(ctx, "A", "w2", "store.version_blocked", map[string]any{"extension": "acme.reports", "version": "1.2.0", "link": "/admin/extensions?tab=revocations"}, "", true)
+	pg, err := e.svc.Inbox(as(admin("A", "alice")), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range pg.Items {
+		switch it.Kind {
+		case "notify.channel_no_recipients":
+			if !strings.Contains(it.Text, "Recipients") || strings.Contains(it.Text, "notifications page") {
+				t.Errorf("no-recipients text %q must name the Recipients list of the channel on Access, Notifications", it.Text)
+			}
+		case "store.version_blocked":
+			if !strings.Contains(it.Text, "Revocations") || strings.Contains(it.Text, "Open the store") {
+				t.Errorf("blocked text %q must name the Revocations tab", it.Text)
+			}
+		}
+	}
+}

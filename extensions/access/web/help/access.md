@@ -42,6 +42,8 @@ A **channel** is a place alerts and reports can be sent: a webhook, a Slack chan
 
 **Send a test** sends a fixed message with no data and tells you whether it arrived, or why not (a host that cannot be found, a failed secure connection, a rejected login). Tests are limited to 5 an hour per person. **Turn off** stops a channel at once. A changed address, host or allowed domain sends the channel back to **Needs approval**.
 
+**Recipients** (email channels) is the list of who the channel may mail: a domain (anyone at it), or one address for 30 days, 90 days or a year. **Add** and **Remove** change the list; a channel with none says **No recipients** and sends to nobody, which is also what the notice says when the last person on a list was removed. Changing the list sends the channel back to **Needs approval**.
+
 **Where alerts go** shows the routing. Until one is saved nothing leaves Nebula and alerts only show on the Alerting page. **Change** picks the channel for every alert that no other route catches (and, for email, who gets it), shows how many current alerts would be sent somewhere else, and only then saves. Routes with conditions are shown; they are edited through the API for now.
 
 ## When the server says no {#refusals}
