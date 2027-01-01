@@ -50,6 +50,9 @@ func TestEveryKindLandsInTheInboxWithoutAnyChannel(t *testing.T) {
 		if !ok || !strings.Contains(it.Text, c.want) {
 			t.Errorf("%s: %+v", c.kind, it)
 		}
+		if c.kind == "store.source_unreachable" && !strings.Contains(it.Title, c.want) {
+			t.Errorf("the source name belongs in the title: %q", it.Title)
+		}
 		if strings.Contains(it.Text, "{{") || strings.Contains(it.Text, "@") {
 			t.Errorf("%s: text %q", c.kind, it.Text)
 		}

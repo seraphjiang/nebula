@@ -7,7 +7,7 @@
   "coreExtension": true,
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
-    "nav": [{ "id": "workflows", "title": "Workflows", "route": "/workflows", "icon": "bolt", "order": 17, "pageDensity": "dense" }],
+    "nav": [{ "id": "workflows", "title": "Workflows", "route": "/workflows", "icon": "workflow", "order": 17, "pageDensity": "dense" }],
     "help": [{ "id": "workflows", "title": "Workflows: build, run and share", "summary": "Chain queries, reshaping, writes and refreshes into a workflow, run it, follow each step, and choose who may run it.", "order": 23, "routes": ["/workflows"], "keywords": ["automation", "steps", "run", "schedule", "parameters", "validate", "delegation", "execute", "history", "cancel"], "content": "web/help/workflows.md", "sections": [{ "id": "list", "title": "The list" }, { "id": "editor", "title": "Edit a workflow" }, { "id": "run", "title": "Run it" }, { "id": "history", "title": "Run history" }, { "id": "who", "title": "Who can run it" }] }]
   },
   "permissions": ["access:share", "help:viewer"]

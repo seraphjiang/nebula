@@ -240,9 +240,10 @@
 /* Tabs */
 .nb-tablist { display: flex; gap: 4px; border-bottom: 1px solid var(--nb-border); overflow-x: auto; scrollbar-width: none; }
 .nb-tablist::-webkit-scrollbar { display: none; }
-/* X25.23: a tab bar wider than the screen scrolls, and fades at the edge that has more tabs behind it (local gradients hide when that end is reached) */
-.nb-tablist { --nb-tabs-bg: var(--nb-bg); background: linear-gradient(to right, var(--nb-tabs-bg) 30%, transparent) 0 0 / 28px 100% no-repeat local, linear-gradient(to left, var(--nb-tabs-bg) 30%, transparent) 100% 0 / 28px 100% no-repeat local, linear-gradient(to right, color-mix(in srgb, var(--nb-fg) 22%, transparent), transparent) 0 0 / 14px 100% no-repeat scroll, linear-gradient(to left, color-mix(in srgb, var(--nb-fg) 22%, transparent), transparent) 100% 0 / 14px 100% no-repeat scroll; }
-.nb-tablist-pill { --nb-tabs-bg: var(--nb-muted); }
+/* X25.23, X25.p48-1: a tab bar wider than the screen scrolls, and its content fades out at each end that has more tabs behind it (the Tabs component sets data-fade-start / data-fade-end; a mask works on any background in both themes) */
+.nb-tablist[data-fade-end] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+.nb-tablist[data-fade-start] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+.nb-tablist[data-fade-start][data-fade-end] { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
 .nb-tab { font: inherit; font-size: var(--nb-text-md); font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 12px; color: var(--nb-muted-fg); cursor: pointer; white-space: nowrap; border-radius: var(--nb-radius-sm) var(--nb-radius-sm) 0 0; }
 .nb-tab:hover { color: var(--nb-fg); }
 .nb-tab[aria-selected="true"] { color: var(--nb-fg); border-bottom-color: var(--nb-primary); font-weight: 600; }

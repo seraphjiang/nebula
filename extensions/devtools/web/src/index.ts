@@ -33,7 +33,7 @@ export default defineExtension({
 function register(ctx: ExtensionContext): { dispose(): void }[] {
   {
     const lt = watchLongTasks();
-    const navD = ctx.ui.registerNav({ id: "nebula.devtools.nav", title: "Developer tools", route: "/devtools", icon: "settings", order: 90, section: "Developer" });
+    const navD = ctx.ui.registerNav({ id: "nebula.devtools.nav", title: "Developer tools", route: "/devtools", icon: "terminal", order: 90, section: "Developer" });
     const cmdD = ctx.ui.registerCommand({ id: "nebula.devtools.open", title: "Developer tools: open", keywords: ["debug", "requests", "commands", "config", "performance"], run: () => ctx.ui.navigate("/devtools") });
 
     // Read-only commands (ext.nebula.devtools.*) so a script or the agent can inspect Nebula without clicking: same data as the panels.

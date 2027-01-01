@@ -6,7 +6,7 @@
   "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
-    "nav": [{ "id": "traces", "title": "Traces", "route": "/traces", "icon": "clock", "order": 16, "pageDensity": "dense" }],
+    "nav": [{ "id": "traces", "title": "Traces", "route": "/traces", "icon": "activity", "order": 16, "pageDensity": "dense" }],
     "agentContext": ["trace"],
     "agent": {
       "safeActions": ["set-datasource", "set-range-link", "set-range", "search", "open-trace", "select-span", "toggle-span", "expand-all", "collapse-all", "load-logs", "load-services", "load-dependencies", "get-state"],
