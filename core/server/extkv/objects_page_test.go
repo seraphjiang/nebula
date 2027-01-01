@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/manifest"
 )
 
 // G10.3 (server part): an export comes in pages with a `next` token, in a stable order, each page a new access decision; a bundle too large for one
@@ -206,7 +208,7 @@ func TestPageTokensAreCheckedAndLimitsClamped(t *testing.T) {
 	ta := h.mint("alice", acmeA)
 	h.put(ta, "a1", "a")
 	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	for name, tok := range map[string]string{"not base64": "!!!", "empty payload": enc(""), "no colon": enc("uabc"), "unknown scope": enc("x:a1"), "empty id": enc("u:"), "bad id": enc("u:../x"), "long id": enc("u:" + strings.Repeat("a", 90)), "spaces": enc("u:a b")} {
+	for name, tok := range map[string]string{"not base64": "!!!", "empty payload": enc(""), "no colon": enc("uabc"), "unknown scope": enc("x:a1"), "empty id": enc("u:"), "long id": enc("u:" + strings.Repeat("a", MaxObjectKey+1))} {
 		if c, _, _ := h.page(ta, "?after="+tok); c != 422 && c != 400 {
 			t.Errorf("%s: %d", name, c)
 		}
@@ -351,5 +353,94 @@ func TestPagedCallsCheckTheirOwnArguments(t *testing.T) {
 	}
 	if _, err := e.kv.objectImport(ctx, alice, "acme.a.query", mk(0, 1000), true); err != nil {
 		t.Errorf("carried bytes within it: %v", err)
+	}
+}
+
+// R181-03: the longest id a put accepts is one an export pages over and an import takes back; an id that the bundle rule refuses is refused at the put.
+func TestEveryIdThatCanBePutCanBeExportedPagedAndImportedBack(t *testing.T) {
+	h := newObjHTTP(t)
+	h.e.withKinds("A").kinds[0].MaxObjects = 1000
+	ta := h.mint("alice", acmeA)
+	long := "m" + strings.Repeat("x", 79) // 80 characters, the longest the rule allows
+	h.put(ta, "a1", "a")
+	h.put(ta, long, "long")
+	h.put(ta, "z9", "z")
+	for _, scope := range []string{"", "&scope=user"} {
+		ids, _ := h.walk(ta, "?limit=1"+scope, 6)
+		if strings.Join(ids, ",") != "a1,"+long+",z9" {
+			t.Fatalf("%q: %v", scope, ids)
+		}
+	}
+	c, r := h.do(ta, "GET", expURL, "")
+	if c != 200 {
+		t.Fatal(c, r)
+	}
+	var b json.RawMessage = json.RawMessage(r)
+	c, r = h.do(ta, "POST", impURL, `{"bundle":`+string(b)+`,"replace":true}`)
+	if c != 200 || !strings.Contains(r, `"updated":3`) {
+		t.Fatalf("round trip: %d %s", c, cut(r))
+	}
+	for _, id := range []string{"m" + strings.Repeat("x", 80), "a%3Ab", "bad%20id", ".dot", strings.Repeat("y", 100)} {
+		if c, r := h.do(ta, "PUT", sQuery+id, `{"value":{"name":"n","expr":"up"}}`); c != 422 {
+			t.Errorf("id %q: %d %s", cut(id), c, cut(r))
+		}
+	}
+}
+
+// An object that an older build stored under an id the rule refuses still lets the export go on after it.
+func TestACursorCarriesAnyIdUpToTheKeyLimit(t *testing.T) {
+	for _, id := range []string{"a", strings.Repeat("x", 100), strings.Repeat("y", MaxObjectKey-len("acme.a.query:")), "has:colon and space"} {
+		tok := encodeCursor("user", id)
+		if len(tok) > 200 {
+			t.Errorf("a token of %d characters is over the limit of the spec", len(tok))
+		}
+		ph, got, err := decodeCursor(tok, []string{"user", "tenant"})
+		if err != nil || ph != 0 || got != id {
+			t.Errorf("%q: %d %q %v", cut(id), ph, cut(got), err)
+		}
+	}
+	h := newObjHTTP(t)
+	ta := h.mint("alice", acmeA)
+	if c, _, r := h.page(ta, "?after="+encodeCursor("user", strings.Repeat("y", MaxObjectKey-1))); c != 200 { // the longest position over the wire
+		t.Errorf("a long position: %d %s", c, cut(r))
+	}
+	if len(encodeCursor("user", strings.Repeat("y", MaxObjectKey))) > 200 {
+		t.Error("the longest position is over the spec limit")
+	}
+}
+
+// R181-04: two imports at the same time into two kinds of one extension share the extension's total: together they never pass it.
+func TestTwoImportsIntoTwoKindsOfOneExtensionShareTheKeyLimit(t *testing.T) {
+	ks, err := manifest.ParseObjects(json.RawMessage(`[{"id":"acme.a.one","version":1,"title":"One","schema":{"type":"object","properties":{"n":{"type":"string","maxLength":8}}}},{"id":"acme.a.two","version":1,"title":"Two","schema":{"type":"object","properties":{"n":{"type":"string","maxLength":8}}}}]`), "acme.a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks[0].MaxObjects, ks[1].MaxObjects = 100, 100
+	for round := 0; round < 12; round++ {
+		h := newObjHTTP(t)
+		h.e.kv.SetKinds(&stubKinds{kinds: ks, tenants: map[string]bool{"A": true}})
+		h.e.kv.limits = func() (int, int) { return 262144, 1 } // the extension holds at most 10 keys
+		ta := "adam"
+		var wg sync.WaitGroup
+		for _, kind := range []string{"acme.a.one", "acme.a.two"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				items := `{"id":"a","value":{"n":"v"}},{"id":"b","value":{"n":"v"}},{"id":"c","value":{"n":"v"}},{"id":"d","value":{"n":"v"}},{"id":"e","value":{"n":"v"}},{"id":"f","value":{"n":"v"}}`
+				h.do(ta, "POST", "/v1/ext-objects/"+kind+"/import", `{"bundle":{"format":"nebula.objects/1","kind":{"id":"`+kind+`","version":1},"items":[`+items+`]},"scope":"tenant"}`)
+			}()
+		}
+		wg.Wait()
+		total := 0
+		for _, kind := range []string{"acme.a.one", "acme.a.two"} {
+			c, r := h.do(ta, "GET", "/v1/ext-objects/"+kind+"/export?scope=tenant", "")
+			if c != 200 {
+				t.Fatalf("%d %s", c, cut(r))
+			}
+			total += strings.Count(r, `"value"`)
+		}
+		if total > 10 {
+			t.Fatalf("round %d: %d objects held with room for 10", round, total)
+		}
 	}
 }

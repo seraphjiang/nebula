@@ -27,7 +27,7 @@ const (
 	MaxTemplate      = 500
 	MaxSubstitutions = 12 // per template
 	MaxMatchValue    = 200
-	MaxValue         = 1024 // one substituted value (a row value handed to Expand)
+	MaxValue         = 256  // one substituted value (a row value handed to Expand); R181-01: the check of a value costs about 250 us per KB
 	MaxLink          = 2048 // the whole link (page and encoded query) Expand may produce
 	MaxRowFields     = 64
 )
@@ -221,8 +221,9 @@ func plainText(s string) error {
 }
 
 type piece struct {
-	lit  string // literal text, when name is empty
-	name string // a substitution name
+	lit   string // literal text, when name is empty
+	name  string // a substitution name
+	quote bool   // {{name|q}}: escape \ and " (R181-02)
 }
 
 // parseTemplate splits a template into literal text and named substitutions. Only {{name}} with a known name is a substitution; a stray {{ or }} is an
@@ -262,10 +263,14 @@ func parseTemplate(t string) ([]piece, []string) {
 			probs = append(probs, fmt.Sprintf("has more than %d substitutions", MaxSubstitutions))
 			break
 		}
-		if !knownName(name) {
-			probs = append(probs, "uses the unknown name {{"+shown(name)+"}}; the names are value, field, datasource, from, to and row.<field>")
+		quote := false
+		if n, ok := strings.CutSuffix(name, "|q"); ok { // R181-02: {{value|q}} puts the value inside a quoted string: \ and " are escaped
+			name, quote = n, true
 		}
-		out = append(out, piece{name: name})
+		if !knownName(name) {
+			probs = append(probs, "uses the unknown name {{"+shown(name)+"}}; the names are value, field, datasource, from, to and row.<field>, each with an optional |q")
+		}
+		out = append(out, piece{name: name, quote: quote})
 		rest = after[end+2:]
 	}
 	return out, probs
@@ -373,13 +378,36 @@ func (r *Input) Matches(datasource, field, value string) bool {
 // invisible characters, and a row field the template names must be present. The result is a map, so a value cannot add or change a parameter; Link
 // encodes it.
 func (r *Input) Expand(v Values) (map[string]string, error) {
+	return r.ExpandMemo(v, nil)
+}
+
+// SecretMemo remembers, for one request, which (field, value) pairs were already checked for the look of a credential (R181-01): the check costs
+// about 250 microseconds per KB and the same value is substituted many times (every record, parameter and substitution of a row).
+type SecretMemo map[string]bool
+
+// ExpandMemo is Expand with a memo shared by the calls of one request (nil: no memo).
+func (r *Input) ExpandMemo(v Values, memo SecretMemo) (map[string]string, error) {
 	if !r.Matches(v.Datasource, v.Field, v.Value) {
 		return nil, fmt.Errorf("the record does not apply to this row")
 	}
 	if len(v.Row) > MaxRowFields {
 		return nil, fmt.Errorf("the row has more than %d fields", MaxRowFields)
 	}
+	type got struct {
+		s   string
+		err error
+	}
+	seen := map[string]got{} // one name is checked once per link, however many times a template uses it (R181-01)
+	var get1 func(name string) (string, error)
 	get := func(name string) (string, error) {
+		if g, ok := seen[name]; ok {
+			return g.s, g.err
+		}
+		s, err := get1(name)
+		seen[name] = got{s, err}
+		return s, err
+	}
+	get1 = func(name string) (string, error) {
 		var s string
 		switch name {
 		case "value":
@@ -404,7 +432,15 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 		if len(s) > MaxValue {
 			return "", fmt.Errorf("the value of %s is longer than %d bytes", name, MaxValue)
 		}
-		if plainText(s) != nil {
+		if bad, ok := memo["\x01"+s]; !ok {
+			bad = plainText(s) != nil
+			if memo != nil {
+				memo["\x01"+s] = bad
+			}
+			if bad {
+				return "", fmt.Errorf("the value of %s holds a control or invisible character", name)
+			}
+		} else if bad {
 			return "", fmt.Errorf("the value of %s holds a control or invisible character", name)
 		}
 		// R175-01: a row holds whatever a log line or a document holds. The link goes to browser history, the address bar, the Referer and access logs,
@@ -425,7 +461,19 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 				from = f
 			}
 			okShape := (uuidShape.MatchString(s) && identifierField(from) && !keyLikeField(from)) || (idShape.MatchString(s) && idField(from))
-			if !okShape && (redact.LooksSecret(s) || redact.Credentials(s) != s) {
+			secret := false
+			if !okShape {
+				k := from + "\x00" + s
+				hit, seen := memo[k]
+				if !seen {
+					hit = redact.LooksSecret(s) || redact.Credentials(s) != s
+					if memo != nil {
+						memo[k] = hit
+					}
+				}
+				secret = hit
+			}
+			if secret {
 				return "", fmt.Errorf("the value of %s looks like a credential, a key or an address and is not put into a link", shown(name))
 			}
 		}
@@ -447,6 +495,9 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 			if err != nil {
 				return nil, err
 			}
+			if p.quote {
+				s = quoteEscaper.Replace(s)
+			}
 			b.WriteString(s)
 		}
 		out[n] = b.String()
@@ -456,6 +507,8 @@ func (r *Input) Expand(v Values) (map[string]string, error) {
 	}
 	return out, nil
 }
+
+var quoteEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 // nameWords splits a field name into lower case words at _ - . and spaces and at camel case (requestId is request, id).
 func nameWords(n string) []string {

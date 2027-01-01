@@ -107,9 +107,9 @@ func TestFromToAndDatasourceAreCheckedByShape(t *testing.T) {
 func TestTheWholeLinkIsCapped(t *testing.T) {
 	in := Input{Title: "t", Source: Source{Field: "f", Match: Match{Type: "any"}}, Target: Target{Page: "/explorer", Params: map[string]string{}}}
 	for _, n := range []string{"a", "b", "c"} {
-		in.Target.Params[n] = "{{row.x}}"
+		in.Target.Params[n] = "{{row.x}}{{row.x}}{{row.x}}"
 	}
-	v := Values{Field: "f", Value: "v", Row: map[string]string{"x": strings.Repeat("ab cd ", 160)}} // 960 bytes each, 3 of them
+	v := Values{Field: "f", Value: "v", Row: map[string]string{"x": strings.Repeat("ab cd ", 40)}} // 240 bytes each (MaxValue is 256), 9 of them
 	if _, err := in.Expand(v); err == nil || !strings.Contains(err.Error(), "link would be") {
 		t.Fatalf("a link over %d bytes was produced: %v", MaxLink, err)
 	}

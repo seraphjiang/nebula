@@ -2273,7 +2273,7 @@ paths:
       summary: The objects of one kind the caller may read as one JSON bundle (G10.2), a page of at most 500 objects and 768 KiB of values; when there are more, next is the token for the next page (after), G10.3. Each object is included only when the authorization engine allows the caller to read it, as for the list. The bundle holds ids and values only. Audited (extobjects.export); another extension needs kv:read:<owner>.
       parameters:
         - { name: scope, in: query, schema: { enum: [user, tenant] } }
-        - { name: after, in: query, description: "The next token of the previous page; leave it out for the first page. Objects come in key order (the caller's own first, then the workspace's); each page is a new access decision.", schema: { type: string, maxLength: 120, pattern: "^[A-Za-z0-9_-]+$" } }
+        - { name: after, in: query, description: "The next token of the previous page; leave it out for the first page. Objects come in key order (the caller's own first, then the workspace's); each page is a new access decision.", schema: { type: string, maxLength: 200, pattern: "^[A-Za-z0-9_-]+$" } }
         - { name: limit, in: query, description: Most objects in this page, schema: { type: integer, minimum: 1, maximum: 500, default: 500 } }
       responses:
         "200": { description: "One page of the bundle; next asks for the following one", content: { application/json: { schema: { $ref: "#/components/schemas/ObjectBundle" } } } }
@@ -5731,7 +5731,7 @@ components:
             params:
               type: object
               maxProperties: 8
-              additionalProperties: { type: string, maxLength: 500, description: "A template. {{value}}, {{field}}, {{datasource}}, {{from}}, {{to}} and {{row.<field>}} are replaced once; nothing else is dynamic" }
+              additionalProperties: { type: string, maxLength: 500, description: "A template. {{value}}, {{field}}, {{datasource}}, {{from}}, {{to}} and {{row.<field>}} are replaced once (write {{value|q}} to escape a backslash and a quote for a quoted string); nothing else is dynamic" }
     ExtSettings:
       type: object
       required: [extId, schema, values, set, stale]

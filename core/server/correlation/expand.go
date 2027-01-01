@@ -15,6 +15,10 @@ import (
 const (
 	MaxExpandRows      = 100
 	MaxExpandRowFields = 64
+	// R181-01: the work of one request is rows x records x parameters x substitutions, so the product is bounded, not only each factor: at most this
+	// many (row, record, field) matches are expanded, and the answer is at most this many bytes. The page sends at most 50 rows with a handful of links.
+	MaxExpandLinks       = 2000
+	MaxExpandAnswerBytes = 2 << 20
 )
 
 // ExpandRequest is what a page sends.
@@ -90,7 +94,15 @@ func (s *Service) Expand(ctx context.Context, body []byte) ([]ExpandedRow, error
 		return nil, err
 	}
 	out := make([]ExpandedRow, len(req.Rows))
+	memo := SecretMemo{}
+	work, size := 0, 0
+	tooMuch := func(what string) error {
+		return apierr.Validation("this request would do too much work: "+what, "Send fewer rows, or ask an administrator to make the records more specific.", apierr.Detail{Path: "rows", Issue: what})
+	}
 	for i, row := range req.Rows {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		out[i].Links = []ExpandedLink{}
 		if len(row) > MaxExpandRowFields {
 			continue // the page sends at most the fields it shows; a row beyond the limit simply gets no links
@@ -105,13 +117,31 @@ func (s *Service) Expand(ctx context.Context, body []byte) ([]ExpandedRow, error
 				if !r.Input.Matches(req.Datasource, f, row[f]) {
 					continue
 				}
+				if work++; work > MaxExpandLinks {
+					return nil, tooMuch(fmt.Sprintf("more than %d links to build (rows x matching records)", MaxExpandLinks))
+				}
+				if work%64 == 0 {
+					if err := ctx.Err(); err != nil {
+						return nil, err
+					}
+				}
 				in := r.Input
-				params, err := in.Expand(Values{Datasource: req.Datasource, Field: f, Value: row[f], From: req.From, To: req.To, Row: row})
+				params, err := in.ExpandMemo(Values{Datasource: req.Datasource, Field: f, Value: row[f], From: req.From, To: req.To, Row: row}, memo)
 				if err != nil {
 					out[i].Refused = append(out[i].Refused, Refusal{Name: r.Name, Title: r.Title, Field: f, Reason: err.Error()})
+					if size += len(r.Name) + len(r.Title) + len(f) + len(err.Error()) + 64; size > MaxExpandAnswerBytes {
+						return nil, tooMuch("the answer would be over 2 MB")
+					}
 					continue
 				}
 				out[i].Links = append(out[i].Links, ExpandedLink{Name: r.Name, Title: r.Title, Default: isDefault(r.Name) && r.UpdatedAt == "", Field: f, Page: r.Target.Page, Params: params, Href: in.Link(params)})
+				sz := len(r.Name) + len(r.Title) + len(f) + len(r.Target.Page) + len(params[""]) + 96
+				for pk, pv := range params {
+					sz += 2*len(pv) + len(pk) // the params and the href that holds them again
+				}
+				if size += sz; size > MaxExpandAnswerBytes {
+					return nil, tooMuch("the answer would be over 2 MB")
+				}
 			}
 		}
 	}
