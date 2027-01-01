@@ -582,13 +582,3 @@
   .nb-cmd-item { min-height: 40px; box-sizing: border-box; }
 }
 .nb-iconbtn:hover,.nb-tab:hover,.nb-nav-item:hover,.nb-link-quiet:hover{ transition: background var(--nb-dur-1), color var(--nb-dur-1), border-color var(--nb-dur-1); }
-
-/* X25.p39-4: print. A printed page is the page: no sidebar, top bar, skip link, toasts, agent panel or dialog backdrop, the content on the full width of the sheet. */
-@media print {
-  .nb-skip, .nb-sidebar, .nb-topbar, .nb-toasts, #nb-agent, .nb-navtoggle { display: none !important; }
-  .nb-app { display: block; min-height: 0; background: #fff; color: #000; }
-  .nb-app-main { display: block; }
-  .nb-main, .nb-main[data-page="dense"] { max-width: none; width: auto; margin: 0; padding: 0; }
-  html, body { background: #fff; }
-  .nb-panel, .nb-card { break-inside: avoid; }
-}
