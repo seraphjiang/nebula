@@ -1,6 +1,6 @@
 # ADR 0012: dashboard format (own v2, Perses, Grafana JSON)
 
-Status: proposed (backlog G11.1), 2026-12-31. Decision record only; no code changes in this lane. Closes the M7.3 note (the saved-object import question). Related: ADR 0002 (visualizations as extensions, section 5 is where the v2 panel was decided), ADR 0004 (sharing: who may open a dashboard is not part of the document), ADR 0007 (query engine: panels run through `POST /v1/query`), `docs/MIGRATION.md` (importers), `docs/PROVISIONING.md` (G7.1 will write dashboards), `docs/REFERENCES.md` (reference notes on Perses and Grafana).
+Status: accepted, option A (own v2 document) chosen by the project owner on 2027-01-01 (backlog G11.1; was proposed 2026-12-31). A Perses importer (option D) waits for real demand. Decision record only; no code changes in this lane. Closes the M7.3 note (the saved-object import question). Related: ADR 0002 (visualizations as extensions, section 5 is where the v2 panel was decided), ADR 0004 (sharing: who may open a dashboard is not part of the document), ADR 0007 (query engine: panels run through `POST /v1/query`), `docs/MIGRATION.md` (importers), `docs/PROVISIONING.md` (G7.1 will write dashboards), `docs/REFERENCES.md` (reference notes on Perses and Grafana).
 
 ## 1. Context
 
