@@ -2425,3 +2425,53 @@ None.
 1. Full feature-by-feature walk light, dark and 390, with a fresh person's tasks.
 2. Walk the three unseen notice kinds once an operator-configured center is available.
 3. Zero serious axe, ratchet holds, the viz-controls flake stays a timing flake.
+
+## Pass 38 (2027-01-01)
+
+### Method and limits
+
+Own server built from main e9871d24 (bundles rebuilt), real-auth mode, never port 8210. Re-ran `scripts/ux-metrics.mjs --out` and the axe sweep (100 views). New surfaces were walked with reviewer fixtures kept outside the repo: a provisioned schemaVersion 3 dashboard ("Fleet by service": datasource variable "Cluster", multi value "Service" with 14 options, a panel that repeats by it, at most 4 copies), a page extension with `activationEvents` whose code takes 3 s to load (to make the loading state visible), and an extension that clashes with an installed one. Limits: the 390 walk covered the new top bar on Home, Explorer, Dashboards, a dashboard, Settings and a framed page, not every route in dark; export/import of a v3 dashboard was not walked (only Export is offered on the provisioned one and I did not download it); surface_clash was seen through the API only, because the install dialog needs an operator registry this harness does not have.
+
+### Scorecard vs pass 37
+
+| measure | pass 37 | pass 38 |
+|---|---|---|
+| screens / task runs | 74 / 74 | 74 / 74 |
+| median content 1440 / 390 | 0.25 / 0.55 | 0.25 / 0.55 |
+| task steps median | 2 | 2 |
+| min target 1440 / 390 | 18 / 40 px | 18 / 40 px |
+| clipped titles | 0 | 0 |
+| axe serious, sideways | 0, 0 | 0, 0 |
+| failed task runs | 1 (flake) | 1 (same flake: `add-panel:controls (viz-controls)` Apply wait; passes alone, 0 failed) |
+
+The same flow failed in the full run on three passes in a row (35 was `add-panel` too in earlier passes); it is timing under load, but it is now the only red line in the report and worth a longer wait in the harness.
+
+### Closed (verified)
+
+- X25.p37-2: on Home only "Alerting" is underlined now.
+- X25.p37-1: at 390 the bar shows no title on ordinary pages; the page heading names the page. A framed third-party page keeps its name and "(third-party)" in the bar, which is right.
+- Repeat cap: the note reads "Rate of $svc shows 4 of 6 values of $svc: a repeat draws at most 4. Pick fewer values to see the rest." Good.
+- Palette: Ctrl K opens with the first row selected, arrows move (`aria-activedescendant`), the first row does not wrap upward, a query with no match offers "Ask the agent".
+- surface_clash (API): "the command when.plain is already declared by acme.when-demo. Command ids are unique per workspace. Remove that extension or pick an id in your own namespace." Plain and it says what to do; it names the extension by id, not by its display name.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p38-1 | minor | The multi value variable "Service" is a plain text box holding "svc-1,svc-2,svc-3" (placeholder "a,b,c"), although the variable declares its options. A person must know the values and type commas; a picker with checkboxes over the declared options would be the expected control. The datasource variable is a proper select. | `shots/p38-1-multi-variable-plain-text.jpg` |
+| X25.p38-2 | minor | In edit mode the repeat panel shows a red error that is wrong for it: "variable svc selects several values and is inside a quoted string; use it outside quotes Variable values are data: ...". A repeat draws one value per copy, and the view mode draws it fine. The text also runs two sentences together with no full stop. | `shots/p38-2-repeat-quote-warning-edit.jpg` |
+| X25.p38-3 | minor | First open of a page whose code loads on demand has no loading state. From a nav click the old page (Home) stays on screen for the whole load with no sign anything happened; from a deep link the page is blank under the right title. No flash of "Not found", good. With a 3 s load it feels broken; a skeleton or the nav item showing busy would fix it. | `shots/p38-3-deferred-page-blank-3s.jpg`, `video/p38-deferred-nav-click.webm`, `video/p38-deferred-deep-link.webm` |
+| X25.p38-4 | nit | At 390 on Explorer with no data source (same on Traces) nothing on screen says "Explorer": the bar title is gone and the empty state headline is "No data source to explore". Fine for a person who tapped it, but a deep link or a screenshot has no name. A page heading on the empty state would close it. | `shots/p38-4-phone-bar-no-page-name.jpg` |
+| X25.p38-5 | nit | Palette for "dash": two of five rows are not things a person would look for: "Delete a data source. Destructive: dashboards and saved queries..." (an agent tool description) and "What the install dialog shows for a versi..." (a command whose title is a sentence), the second matched on scattered letters (d-i-a-l-o-g s-h). Ranking lets loose subsequence matches in, and a destructive action shows up in the first five. Also Escape leaves focus on the page body, not on the search button that opened it. | `shots/p38-5-palette-sentence-results.jpg`, `video/p38-palette-keys.webm` |
+| X25.p38-6 | nit | An extension with an invalid manifest dropped into the extensions folder is answered "extension ... is not in any registry. Use searchStore" instead of the manifest problem ("the command ... must start with the extension's own id"), which `nebula ext validate` gives at once. For an author this sends them the wrong way. API text only, no UI shot. | none (API) |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 39
+
+1. A loading state for the first open of a deferred page (p38-3).
+2. A picker for a multi value variable with options (p38-1); no false quote warning on a repeat variable (p38-2).
+3. Walk import of a version 3 dashboard and a capped repeat at 390.
+4. Walk the three unseen notice kinds once an operator center exists.
