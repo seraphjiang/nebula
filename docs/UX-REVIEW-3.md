@@ -2916,3 +2916,7 @@ None.
 
 1. Agent approvals with a model provider, Developer tools on a real-auth server, and the two unseen notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) with an operator email relay and center.
 2. Keep dock, Panels, confirm, approval and sign-in checks on closed roots only.
+
+### Harness note for pass 50 (X25.p47-3)
+
+The two unseen notice kinds can be looked at without a cloud: `node scripts/ux-fixtures.mjs` (docs/TESTING.md, "UX fixtures") starts a server from the current build on a loopback port with real sign-in, a loopback https center (throwaway certificate) and a loopback SMTP relay, and prints the URL and the sign-in. `/notices` then lists `notify.channel_no_recipients` ("Ops mail") and `store.version_blocked` (`acme.reports` 1.1.0); `/store` shows the blocked version. Stop it with Ctrl-C. The server holds no forced-open roots; attach the browser the way pass 49 did for closed-root checks.

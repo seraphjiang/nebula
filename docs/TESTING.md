@@ -91,6 +91,22 @@ From the command line: `nebula ext test <dir> [--skip a11y,isolation] [--js-budg
 
 Today the registry is read when the server starts, so an extension has to be in the extension directory before `startServer` returns; installing from a source at runtime is X16.
 
+## UX fixtures (`scripts/ux-fixtures.mjs`)
+
+For the UX review (docs/UX-REVIEW-3.md): a real Nebula server from the current build (real sign-in, nothing forced open), a loopback SMTP relay and a loopback https extension center, so the two notice kinds that need an operator setup can be seen in a browser: `notify.channel_no_recipients` (an email channel whose last recipient was removed) and `store.version_blocked` (a newer version of an installed extension that a subscribed center blocked).
+
+```
+npm run build                      # or set NEBULA_BIN; without either the script builds a binary into a temp directory
+node scripts/ux-fixtures.mjs       # prints the URL, the sign-in, the relay and center ports and the notices now raised; Ctrl-C stops everything
+node scripts/ux-fixtures.mjs --json | --plain | --smtp-port=<port>
+```
+
+- Sign in at the printed URL as `root` with the printed password (made at start, throwaway). Open `/notices` (or the bell) for both notices and `/store` for `acme.reports` 1.1.0. `--plain` starts the same things and raises nothing (subscribe, install, empty a channel yourself).
+- Both fixtures bind 127.0.0.1 on random ports (`tests/harness/uxfixtures`, a Go program). The center's certificate is generated at start (an ECDSA key that lives in that process), written to a temp directory and handed to the one server process through `SSL_CERT_FILE`; it is never committed and never put in a system or browser store. The center subscription is the server's own feature (https required, pinned index key, granted namespace `acme.`); the fixture only publishes a signed index where `acme.reports` 1.1.0 is revoked.
+- Stopping: only the pids the script spawned (server, fixture program), by exact pid; the temp directory goes with them. Port 8210 is never touched.
+- The relay accepts any login and keeps the messages (plain or STARTTLS); it never forwards mail. Limit: a Nebula server dials relays only on ports 465 and 587 and refuses local names and loopback-only hosts for a channel, so the seeded email channel names the reserved public name `example.com` (only looked up, never sent to) and cannot deliver to the relay. The relay is there for a client or an operator drill that can reach it; `--smtp-port=587` binds 587 when the box allows it. Creating the channel needs DNS for that name: with no DNS the script stops with the server's message.
+- Test: `tests/e2e/ux-fixtures.test.mjs` (group `e2e-kit`: `npm run test:group -- e2e-kit`).
+
 ## UI harness (`tests/harness/`)
 
 Playwright (`@playwright/test`, a devDependency) with Chromium, headless by default. Specs live in `tests/ui/*.spec.mjs` and import everything from one place:

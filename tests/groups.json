@@ -825,8 +825,8 @@
   },
   {
    "id": "e2e-kit",
-   "title": "Browser e2e (node:test): testkit.test.mjs, conformance.test.mjs",
-   "command": "node --test --test-concurrency=1 tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs",
+   "title": "Browser e2e (node:test): testkit.test.mjs, conformance.test.mjs, ux-fixtures.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs tests/e2e/ux-fixtures.test.mjs",
    "weight": 45,
    "needs": [
     "build-bin",
