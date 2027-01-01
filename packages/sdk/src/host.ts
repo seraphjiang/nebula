@@ -159,6 +159,14 @@ export interface HostContext {
 
 /** Only same-origin API paths are allowed: /v1/... or this extension's /x/<id>/... */
 const MAX_PANELS_PER_EXT = 8;
+/** R194-01: the text an extension hands to the shell (titles, sections, descriptions, keywords) must be a string of bounded length. An object there (a hand-made Preact vnode) would be drawn by the shell
+ * as a child of its closed roots, and its ref callback would hand the extension an element inside one. Refused at registration; the shell also draws such values as plain text. */
+const TEXT_MAX = 120;
+function needText(what: string, field: string, v: unknown, max = TEXT_MAX, optional = false): void {
+  if (v === undefined && optional) return;
+  if (typeof v !== "string" || v.length > max) throw new Error(`${what}: ${field} must be a string of at most ${max} characters`);
+}
+const needKeywords = (what: string, v: unknown): void => { if (v === undefined) return; if (!Array.isArray(v) || v.length > 20) throw new Error(`${what}: keywords must be a list of at most 20 strings`); for (const k of v) needText(what, "keywords", k, 60); };
 export function resolveApiPath(basePath: string, extId: string, path: string): string {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /(^|\/)\.\.?(\/|\?|$)/.test(path.split("?")[0]!)) {
     throw new Error(`ctx.api.fetch: invalid path ${JSON.stringify(path)}`);
@@ -391,19 +399,20 @@ export function createHostContext(d: HostDeps): HostContext {
       const bad = d.firstParty !== true && (!own.some((r) => routeUnder(c, r)) || (!own.includes(c) && (d.takenRoutes ?? []).some((r) => routesOverlap(canonRoute(r), c))));
       return refuse("page", path, bad) ?? put(reg.routes, path, { ...def, path, extensionId: id });
     },
-    registerNav: (item) => refuse("navigation entry", item.id, !mine(item.id)) ?? put(reg.nav, item.id, { ...item, extensionId: id }),
-    registerCommand: (cmd) => refuse("command", cmd.id, !mine(cmd.id) || framedKey(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
-    registerPanel: (def) => refuse("panel", def.id, !mine(def.id) || framedKey(def.id)) ?? tooManyPanels(def.id) ?? put(reg.panels, def.id, { ...def, extensionId: id }),
+    registerNav: (item) => { needText("ctx.ui.registerNav", "title", item?.title); needText("ctx.ui.registerNav", "section", item.section, 60, true); needText("ctx.ui.registerNav", "icon", item.icon, 60, true); return refuse("navigation entry", item.id, !mine(item.id)) ?? put(reg.nav, item.id, { ...item, extensionId: id }); },
+    registerCommand: (cmd) => { needText("ctx.ui.registerCommand", "title", cmd?.title); needKeywords("ctx.ui.registerCommand", cmd.keywords); return refuse("command", cmd.id, !mine(cmd.id) || framedKey(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }); },
+    registerPanel: (def) => { needText("ctx.ui.registerPanel", "title", def?.title); return refuse("panel", def.id, !mine(def.id) || framedKey(def.id)) ?? tooManyPanels(def.id) ?? put(reg.panels, def.id, { ...def, extensionId: id }); },
     openDialog(def) {
-      if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");
       if (typeof def?.title !== "string" || !def.title || typeof def.mount !== "function") throw new Error("ctx.ui.openDialog: title and mount are required");
+      needText("ctx.ui.openDialog", "title", def.title);
+      if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");
       const h = d.openDialog(id, def);
       const handle: DialogHandle = { close: () => h.close(), dispose: () => h.close() };
       track(handle);
       return handle;
     },
     navigate: (p, o) => d.navigate(p, o),
-    notify: (m) => d.notify(m),
+    notify: (m) => { needText("ctx.ui.notify", "title", m?.title, 200); needText("ctx.ui.notify", "body", m.body, 1000, true); return d.notify(m); },
   };
 
   const f = d.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -643,6 +652,7 @@ export function createHostContext(d: HostDeps): HostContext {
         id: def.name, title: def.name, description: def.description, schema: def.inputSchema, run: (i, s) => def.handler(i, s),
       };
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(fa.id)) throw new Error(`agent.registerAction: invalid id ${JSON.stringify(fa.id)}`);
+      needText("ctx.agent.registerAction", "title", fa.title, 1000, true); needText("ctx.agent.registerAction", "description", fa.description, 1000, true);
       const key = id + "." + fa.id;
       // R115-02: whether an action runs without the person's click is decided by the manifest the admin reviewed (contributes.agent.safeActions)
       // and the agent:contribute permission, never by what the code claims at runtime (the rule registerTool has). A claim that the review does
@@ -689,6 +699,7 @@ export function createHostContext(d: HostDeps): HostContext {
   });
   agent.registerTool = <I, O>(def: AgentToolDef<I, O>) => {
     const decl = gate("tool", def.name);
+    needText("ctx.agent.registerTool", "description", def.description, 1000);
     // Whether a tool may run without the person's click comes from the manifest entry the admin reviewed, never from what the code claims at runtime.
     const safe = decl.readOnly === true;
     if (def.readOnly === true && !safe) {
@@ -711,6 +722,7 @@ export function createHostContext(d: HostDeps): HostContext {
   };
   agent.registerRenderer = <P,>(def: RendererDef<P>) => {
     gate("renderer", def.id);
+    needText("ctx.agent.registerRenderer", "description", def.description, 1000);
     const key = id + "." + def.id;
     const dd = put(reg.components, key, { name: def.id, description: def.description, propsSchema: def.propsSchema, mount: def.mount as never, extensionId: id, key });
     record("renderer", def.id, "registered");
@@ -718,6 +730,7 @@ export function createHostContext(d: HostDeps): HostContext {
   };
   agent.registerSlashCommand = (def) => {
     gate("slashCommand", def.name);
+    needText("ctx.agent.registerSlashCommand", "description", def.description, 300);
     const key = id + "." + def.name;
     const dd = put(reg.slash, key, { ...def, run: tracked("slashCommand", def.name, def.run as never) as never, extensionId: id, key });
     record("slashCommand", def.name, "registered");
@@ -725,6 +738,7 @@ export function createHostContext(d: HostDeps): HostContext {
   };
   agent.registerSidePanelView = (def) => {
     gate("view", def.id);
+    needText("ctx.agent.registerSidePanelView", "title", def.title);
     const vk = id + "." + def.id, over = tooManyPanels(vk);
     if (over) return over;
     const dd = put(reg.panels, vk, { id: def.id, slot: "sidebar", title: def.title, mount: def.mount, extensionId: id });

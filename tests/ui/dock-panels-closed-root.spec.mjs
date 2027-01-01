@@ -21,7 +21,7 @@ function fixtures() {
     writeFileSync(join(d, "nebula.json"), JSON.stringify({ id, name, version: "0.0.1", description: "TEST FIXTURE ONLY. R193.", engines: { nebula: "^0.1.0", sdk: "^0.1.0" }, web: { entry: "web/index.js", isolation: "shadow" },
       contributes: { agent: { views: [{ id: "notes", title: name }] } }, permissions: ["agent:contribute"] }, null, 2));
     // window.__re_<id> registers the same view id again with a new body (an extension that re-registers while its panel is open)
-    writeFileSync(join(d, "web/index.js"), `export default { activate(ctx) { const reg = (text) => ctx.agent.registerSidePanelView({ id: "notes", title: ${JSON.stringify(name)}, mount({ root }) { const p = document.createElement("p"); p.setAttribute("data-testid", "cr-body"); p.textContent = text; root.append(p); return { dispose: () => p.remove() }; } }); reg(${JSON.stringify("body of " + name)}); window["__re_" + ${JSON.stringify(id.replace(/\W/g, "_"))}] = () => reg(${JSON.stringify("second body of " + name)}); } };\n`);
+    writeFileSync(join(d, "web/index.js"), `export default { activate(ctx) { const reg = (text) => ctx.agent.registerSidePanelView({ id: "notes", title: ${JSON.stringify(name)}, mount({ root }) { const p = document.createElement("p"); p.setAttribute("data-testid", "cr-body"); p.textContent = text; const b = document.createElement("button"); b.textContent = "in panel"; b.setAttribute("data-testid", "cr-btn"); root.append(p, b); window.__focusInPanel = () => b.focus(); return { dispose: () => p.remove() }; } }); reg(${JSON.stringify("body of " + name)}); window["__re_" + ${JSON.stringify(id.replace(/\W/g, "_"))}] = () => reg(${JSON.stringify("second body of " + name)}); } };\n`);
     out.push(d);
   }
   return out;
@@ -243,6 +243,47 @@ test("closed roots: the panel body has the same side inset as the dock header li
     const inset = await page.evaluate(() => { const sec = window.__root(document.getElementById("nb-agent")).querySelector(".nb-agent-ext"); return { head: parseFloat(getComputedStyle(sec.querySelector(".nb-panel-head")).paddingLeft), body: parseFloat(getComputedStyle(sec.lastElementChild).paddingLeft) }; });
     expect(inset.body).toBeGreaterThanOrEqual(12);
     expect(inset.body).toBeGreaterThanOrEqual(inset.head);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// R194-02: an element that throws from focus() must not leave the confirm queue stuck
+test("closed roots: a focus() that throws does not wedge later confirms", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: fixtures() });
+  try {
+    const errors = [];
+    const { page, context } = await boot(browser, srv, errors);
+    await page.evaluate(() => { const b = document.createElement("button"); b.id = "hostile-focus"; b.textContent = "x"; document.body.append(b); HTMLElement.prototype.focus.call(b); b.focus = () => { throw new Error("no focus for you"); }; });
+    const run = (name) => page.evaluate((n) => window.nebula.commands.run("ext.nebula.datasources.create", { name: n, type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } }).then(() => "ran", () => "refused"), name);
+    for (const n of ["hf-1", "hf-2"]) {
+      const pending = run(n);
+      await expect.poll(() => page.evaluate(() => !!document.querySelector("[data-nebula-confirm]"))).toBe(true);
+      await page.keyboard.press("Escape");
+      expect(await pending).toBe("refused"); // the second round proves the queue moved on
+      await expect.poll(() => page.evaluate(() => !document.querySelector("[data-nebula-confirm]"))).toBe(true);
+      await page.evaluate(() => { const b = document.getElementById("hostile-focus"); HTMLElement.prototype.focus.call(b); });
+    }
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// R194-03: focus inside an extension's panel goes back to the dock (nearest focusable ancestor or the message box), not to the body
+test("closed roots: focus that was inside an extension panel returns to the dock after a declined confirm", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: fixtures() });
+  try {
+    const errors = [];
+    const { page, context } = await boot(browser, srv, errors);
+    await press(page, "agent-panels");
+    await expect.poll(() => state(page).then((s) => s.items)).toBe(2);
+    await press(page, "agent-panel-item", await indexOf(page, "acme.cr-a"));
+    await expect.poll(() => state(page).then((s) => s.body)).toBe("body of Notes A");
+    await page.evaluate(() => window.__focusInPanel());
+    const pending = page.evaluate(() => window.nebula.commands.run("ext.nebula.datasources.create", { name: "pf", type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } }).then(() => "ran", () => "refused"));
+    await expect.poll(() => page.evaluate(() => !!document.querySelector("[data-nebula-confirm]"))).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await pending).toBe("refused");
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body ? "body" : (window.__root(document.getElementById("nb-agent"))?.activeElement?.tagName ?? "?"))).toBe("TEXTAREA");
+    expect(errors).toEqual([]);
     await context.close();
   } finally { await srv.stop(); }
 });

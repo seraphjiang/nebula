@@ -1,6 +1,7 @@
 // Frontend actions: browser-side things the agent may ask for. The allowlist is exactly: three built-ins plus the
 // actions extensions registered through ctx.agent.registerAction. Nothing else can be named by the agent, input is
 // validated against the declared schema, and everything not declared `safe` needs the user's click every time.
+import { plain } from "./plain";
 import type { HostRegistry } from "../../packages/sdk/src/host";
 import { validate } from "./schema";
 
@@ -88,7 +89,7 @@ export function createActionHost(d: ActionDeps) {
   const list = (): ActionSpec[] => [
     ...builtins,
     ...[...d.registry.actions.values()].map((a): ActionSpec => ({
-      id: a.key, title: a.title ?? a.id, description: a.description ?? "", schema: (a.schema ?? {}) as Record<string, unknown>,
+      id: a.key, title: plain(a.title ?? a.id, 1000) || plain(a.id), description: plain(a.description ?? "", 1000), schema: (a.schema ?? {}) as Record<string, unknown>,
       safe: a.safe === true, source: a.extensionId, run: (i, s) => a.run(i, s),
     })),
   ];

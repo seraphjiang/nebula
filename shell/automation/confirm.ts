@@ -58,7 +58,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     const timer = setTimeout(() => done(false), deps.timeoutMs ?? 60_000);
     const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && native.trusted(ev)) { ev.preventDefault(); done(false); } }; // preventDefault: the dock (another document listener) sees defaultPrevented and keeps itself open
     let surface: Surface;
-    const done = (ok: boolean) => { clearTimeout(timer); surface?.stop(); document.removeEventListener("keydown", onKey, true); host.remove(); giveBack(); resolve(ok); };
+    const done = (ok: boolean) => { clearTimeout(timer); surface?.stop(); document.removeEventListener("keydown", onKey, true); host.remove(); resolve(ok); try { giveBack(); } catch { /* an element that refuses focus must not wedge the queue (R194-02) */ } };
     document.addEventListener("keydown", onKey, true);
     scrim.addEventListener("cancel", (ev) => { ev.preventDefault(); done(false); });
     document.body.append(host);

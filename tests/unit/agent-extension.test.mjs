@@ -21,7 +21,7 @@ process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 async function load(entry) {
   const outfile = join(out, entry.replace(/[\\/.]/g, "_") + ".mjs");
   await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
-    alias: { "@nebula/ui": join(root, "packages/ui/src/index.ts"), "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"] });
+    alias: { "@nebula/ui/palette": join(root, "packages/ui/src/palette.tsx"), "@nebula/ui": join(root, "packages/ui/src/index.ts"), "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"] });
   return import(pathToFileURL(outfile).href);
 }
 const HOST = await load("packages/sdk/src/host.ts");
@@ -309,4 +309,45 @@ test("a realm extension cannot register more than 8 panels; another extension is
     b.h.ctx.agent.registerSidePanelView({ id: "v0", title: "B", mount() {} });
     assert.ok(reg.panels.has("ext.b.v0"));
   } finally { console.warn = warn; }
+});
+
+// R194-01: a realm extension must not get its own markup into the shell's tree. A hand-made Preact vnode as a title would render as a child of the closed dock root and its
+// `ref` would hand the extension an element whose getRootNode() is that root. The host refuses a non-string title; the render points show plain text even if one is forced past it.
+const PANEL = await load("shell/agent/panel.tsx");
+const { h } = await import("preact");
+globalThis.location ??= win.location; globalThis.matchMedia ??= win.matchMedia.bind(win);
+const forged = (spy) => { const v = h("img", { ref: (el) => spy.push(el) }); v.__b = 1; return v; }; // what the extension's own Preact copy makes
+
+test("R194-01 the host refuses a title that is not a short string (panel, view, command, nav, dialog)", () => {
+  const spy = []; const ws = console.warn; console.warn = () => {};
+  try {
+    const a = mount("ext.a", { declared: { views: [{ id: "v", title: "V" }] } });
+    const t = forged(spy);
+    assert.throws(() => a.h.ctx.ui.registerPanel({ id: "ext.a.p", slot: "sidebar", title: t, mount() {} }), /title/);
+    assert.throws(() => a.h.ctx.agent.registerSidePanelView({ id: "v", title: t, mount() {} }), /title/);
+    assert.throws(() => a.h.ctx.ui.registerCommand({ id: "ext.a.c", title: t, run() {} }), /title/);
+    assert.throws(() => a.h.ctx.ui.registerNav({ id: "ext.a.n", title: t, route: "/x" }), /title/);
+    assert.throws(() => a.h.ctx.ui.registerNav({ id: "ext.a.n2", title: "ok", route: "/x", section: t }), /section/);
+    assert.throws(() => a.h.ctx.ui.registerCommand({ id: "ext.a.c2", title: "x".repeat(500), run() {} }), /title/);
+    assert.throws(() => a.h.ctx.ui.registerCommand({ id: "ext.a.c3", title: "ok", keywords: [t], run() {} }), /keywords/);
+    assert.throws(() => a.h.ctx.ui.openDialog({ title: "x".repeat(500), mount() {} }), /title/);
+    assert.equal(a.reg.panels.size + a.reg.commands.size + a.reg.nav.size, 0, "nothing was registered");
+    assert.deepEqual(spy, []);
+    a.h.ctx.ui.registerPanel({ id: "ext.a.ok", slot: "sidebar", title: "Fine", mount() {} }); // a normal registration still works
+    assert.equal(a.reg.panels.get("ext.a.ok").title, "Fine");
+  } finally { console.warn = ws; }
+});
+
+test("R194-01 a title forced past the host renders as plain text and no ref callback runs (Panels menu, panel heading)", async () => {
+  const spy = [];
+  const menu = await mountBlock(h(PANEL.PanelsMenu, { panels: [{ key: "ext.a.p", title: forged(spy) }], current: null, onOpen() {} }));
+  await act(() => { menu.querySelector("button").click(); });
+  const item = menu.querySelector(".nb-agent-panels-item");
+  assert.ok(item, "the menu lists the entry");
+  assert.equal(item.children.length, 0, "no element inside the entry");
+  const def = { id: "ext.a.p", slot: "sidebar", title: forged(spy), extensionId: "ext.a", mount() {} };
+  const host = await mountBlock(h(PANEL.ExtPanelHost, { def, onClose() {} }));
+  assert.equal(host.querySelector(".nb-panel-title").children.length, 0, "the heading is text");
+  assert.equal(host.querySelector("section").getAttribute("aria-label") ?? "", "", "the accessible name is not an object");
+  assert.deepEqual(spy, [], "no ref callback ran");
 });

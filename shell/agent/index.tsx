@@ -1,5 +1,6 @@
 import "../kit/private"; // first: seals the shell's private Preact (R31-01)
 import { focusBack } from "../focus-return";
+import { plain } from "./plain";
 // Agent experience for the shell: docked chat panel, command palette (Ctrl/Cmd+K), view context, frontend actions.
 // Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
 // shadow root appended to <body>, so it cannot be styled or scripted by extension DOM.
@@ -52,7 +53,12 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   // X25.p45-2: remember the element with focus inside the dock, so a shell dialog that closes can give it back (the closed root reads as the host to the page)
   let lastFocus: HTMLElement | null = null;
   shadow.addEventListener("focusin", (e) => { lastFocus = e.target as HTMLElement; });
-  focusBack.set(host, () => { if (lastFocus?.isConnected) lastFocus.focus(); });
+  // Focus inside an extension's panel is seen here as the panel's plain host div, which cannot take focus: go to the nearest ancestor that can, else the message box (R194-03).
+  focusBack.set(host, () => {
+    let el: HTMLElement | null = lastFocus;
+    while (el && el.isConnected && el.tabIndex < 0) el = el.parentElement;
+    (el && el.isConnected && el.tabIndex >= 0 ? el : shadow.querySelector<HTMLElement>("textarea.nb-chat-input"))?.focus();
+  });
   const releaseUi = adoptStyles(shadow);
   const own = document.createElement("style");
   own.textContent = css;
@@ -145,9 +151,9 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const short = (s: string) => { const t = s.replace(/\s*\([^)]*\)/g, "").split(/[.:;] /)[0].replace(/\.$/, ""); return t.length > 44 ? t.slice(0, 41).trimEnd() + "..." : t; };
   const commands = (): Command[] => {
     const entries = d.navEntries?.() ?? nav().map((n) => ({ ...n, icon: undefined as string | undefined, section: undefined as string | undefined }));
-    const cmds: Command[] = entries.map((n) => ({ id: "nav:" + n.route, label: n.title, hint: n.section && n.section !== "Apps" ? n.section : undefined, tip: n.route === "/" ? undefined : n.route, group: "Go to", icon: n.icon ?? (n.route === "/" ? "home" : "layers"), keywords: "go open navigate " + n.route, run: guard(() => d.navigate(n.route)) }));
+    const cmds: Command[] = entries.map((n) => ({ id: "nav:" + n.route, label: plain(n.title), hint: typeof n.section === "string" && n.section !== "Apps" ? plain(n.section, 60) : undefined, tip: n.route === "/" ? undefined : n.route, group: "Go to", icon: n.icon ?? (n.route === "/" ? "home" : "layers"), keywords: "go open navigate " + n.route, run: guard(() => d.navigate(n.route)) }));
     const have = new Set<string>();
-    for (const c of d.registry.commands.values()) { have.add(c.id); if (d.extCommandShown && !d.extCommandShown(c.extensionId, c.id)) continue; cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, tip: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
+    for (const c of d.registry.commands.values()) { have.add(c.id); if (d.extCommandShown && !d.extCommandShown(c.extensionId, c.id)) continue; cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: plain(c.title), tip: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
     for (const c of d.commands?.runnable() ?? []) {
       if (c.id === "session.signOut") { cmds.push({ id: "shell:session.signOut", label: "Sign out", tip: c.id, group: "Commands", icon: "log-out", keywords: "log out logout sign off", run: () => d.commands!.ui(c.id, {}).catch(() => { /* the button path reports the same refusal */ }) }); continue; }
       if (HIDDEN.has(c.id) || c.destructive || c.id.startsWith("ext.")) continue;
@@ -155,14 +161,14 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
       cmds.push({ id: "shell:" + c.id, label, tip: c.id, group: "Commands", icon, shortcut, keywords: c.id + " " + c.description, fields: fieldsFromSchema(c.input),
         run: (input) => d.commands!.ui(c.id, input ?? {}).catch((e) => { if (input) throw e; d.notify({ level: "error", title: "Could not do that", body: String((e as Error)?.message ?? e) }); }) });
     }
-    for (const [id, v] of d.registry.panels) if (v.slot === "sidebar") cmds.push({ id: "view:" + id, label: v.title, tip: id, group: "Agent", icon: "panel", run: () => setUi({ open: true, extPanel: id }) });
-    for (const c of listSlash(d.registry)) if (c.source !== "core") cmds.push({ id: "slash:" + c.name, label: "/" + c.name, hint: c.description.length > 70 ? c.description.slice(0, 67) + "..." : c.description, group: "Agent", icon: "command", run: () => setUi({ open: true, suggestion: "/" + c.name + " " }) });
+    for (const [id, v] of d.registry.panels) if (v.slot === "sidebar") cmds.push({ id: "view:" + id, label: plain(v.title), tip: id, group: "Agent", icon: "panel", run: () => setUi({ open: true, extPanel: id }) });
+    for (const c of listSlash(d.registry)) if (c.source !== "core") cmds.push({ id: "slash:" + c.name, label: "/" + c.name, hint: plain(c.description, 300).length > 70 ? plain(c.description, 67) + "..." : plain(c.description, 300), group: "Agent", icon: "command", run: () => setUi({ open: true, suggestion: "/" + c.name + " " }) });
     cmds.push({ id: "agent:new", label: "New agent conversation", group: "Agent", icon: "plus", run: () => { controller.reset(); setUi({ open: true }); } });
     for (const a of actions.list()) {
       if (a.source === "core") continue; // built-ins need an input; the agent proposes those
       const required = Array.isArray(a.schema.required) && a.schema.required.length > 0;
       cmds.push({
-        id: "action:" + a.id, label: shortTitle(a.title), tip: a.source, // X25.p38-5: a short title; the description is not searched group: "Actions", icon: "sparkles",
+        id: "action:" + a.id, label: shortTitle(plain(a.title, 1000)), tip: a.source, // X25.p38-5: a short title; the description is not searched group: "Actions", icon: "sparkles",
         // Actions that need input go through the agent. The rest run on a click, but only after the shell confirm dialog unless the action is declared safe (R27-02).
         run: required ? () => { setUi({ open: true, suggestion: `Run the action ${a.id}` }); } : guard(() => runPaletteAction(a, d.confirm, new AbortController().signal)),
       });
