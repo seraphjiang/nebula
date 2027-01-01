@@ -185,6 +185,15 @@ function ExtSettingsTab(p: Props) {
   return <E api={p.api} isAdmin emit={p.emit} />;
 }
 
+/** Export and import of the objects of a kind (G10.3b) is its own lazy chunk (objects.tsx), loaded only when the tab is opened. */
+function ObjectsTab(p: Props) {
+  const m = useAsync(() => import("./objects"), []);
+  if (m.error) return <LoadError a={m} />;
+  if (!m.data) return <Loading rows={2} />;
+  const O = m.data.ObjectsTransfer;
+  return <O api={p.api} />;
+}
+
 interface Section { id: string; group: string; label: string; title: string; hint: string; render(p: Props): preact.ComponentChildren }
 export const SECTIONS: Section[] = [
   { id: "account", group: "You", label: "Account", title: "Your account", hint: "Who you are signed in as and what you can do.", render: (p) => <Account {...p} /> },
@@ -193,6 +202,7 @@ export const SECTIONS: Section[] = [
   { id: "agent", group: "Workspace", label: "Agent provider", title: "Agent provider", hint: "The model provider the assistant uses in this workspace.", render: (p) => <AgentProvider {...p} /> },
   { id: "workspace", group: "Workspace", label: "Workspace", title: "Workspace", hint: "A summary, with links to where each part is managed.", render: (p) => <Overview {...p} /> },
   { id: "extsettings", group: "Workspace", label: "Extension settings", title: "Extension settings", hint: "The settings installed extensions declare: defaults, and who can change each.", render: (p) => <ExtSettingsTab {...p} /> },
+  { id: "objects", group: "Workspace", label: "Export and import", title: "Export and import", hint: "Save the objects of an extension to a file, or bring a file back in, in pages.", render: (p) => <ObjectsTab {...p} /> },
   { id: "more", group: "Workspace", label: "From extensions", title: "From extensions", hint: "Settings pages that installed extensions add.", render: (p) => <FromExtensions {...p} /> },
 ];
 const LEGACY: Record<string, string> = { datasources: "workspace" }; // the old Data sources tab is gone (its own page is in the navigation)

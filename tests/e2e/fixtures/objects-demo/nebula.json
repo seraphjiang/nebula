@@ -1,0 +1,15 @@
+{
+  "id": "acme.objects-demo",
+  "name": "Notes demo",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. Declares one kind of stored object (G10.1) so the export and import page (G10.3b) can be tested; used by tests/ui/ext-objects.spec.mjs.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "shadow" },
+  "permissions": ["kv"],
+  "contributes": {
+    "objects": [
+      { "id": "acme.objects-demo.note", "version": 1, "title": "Saved notes", "description": "Short notes people keep.", "maxObjects": 10000,
+        "schema": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 40 } }, "required": ["name"] } }
+    ]
+  }
+}
