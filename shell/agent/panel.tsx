@@ -88,7 +88,7 @@ export function PanelsMenu(p: { panels: { key: string; title: string }[]; curren
     else go(key === "ArrowDown" ? (cur + 1) % n : (cur - 1 + n) % n);
   };
   // keys that arrive after the opening key but before the list is rendered are replayed once it is, in order
-  useEffect(() => { if (open && pend.current) { const k = pend.current; pend.current = null; k.forEach(nav); } else if (!open) at.current = -1; }, [open]);
+  useEffect(() => { if (open && pend.current) { const k = pend.current; pend.current = null; k.forEach(nav); } else if (!open) { at.current = -1; pend.current = null; } }, [open]);
   // aria-expanded menu: Arrow Down on the button opens the list and lands on the first entry; Arrow Up/Down, Home and End move between entries; Escape closes and returns to the button
   const onKey = (e: KeyboardEvent) => {
     const btn = wrap.current?.querySelector("button") as HTMLElement | null;

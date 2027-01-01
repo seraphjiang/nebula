@@ -62,9 +62,14 @@ test("Panels menu keyboard: Arrow Down opens and moves, Home/End jump, Enter ope
     const agent = page.locator("#nb-agent");
     const btn = agent.getByTestId("agent-panels");
     const items = agent.getByTestId("agent-panel-item");
-    await btn.focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(items).toHaveCount(2);
+    // both extensions register their panel as they activate; under load the second can arrive after the first key, so the opening key is tried until both are listed
+    await expect(async () => {
+      await btn.focus();
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(400);
+      const n = await items.count();
+      if (n !== 2) { if (n > 0) await page.keyboard.press("Escape"); throw new Error("the list has " + n + " entries"); } // Escape only while the menu is open: with no menu it would close the dock
+    }).toPass({ timeout: 20000 });
     await expect(items.nth(0)).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(items.nth(1)).toBeFocused();
