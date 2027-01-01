@@ -2802,3 +2802,43 @@ None.
 1. Focus lands in the dock message box (or the element focused before the palette) after a confirm is declined (p45-2), checked with closed roots.
 2. The third-party line and the panel body share one left edge (p46-1).
 3. Agent approvals with a model provider, Developer tools on a real-auth server, and the three unseen notice kinds with an operator center; keep running dock, Panels, approval and sign-in checks on closed roots only.
+
+## Pass 47 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 41e906bc (batch 205), bundles rebuilt, real-auth mode with UI automation on, never port 8210.
+
+**Which checks ran with closed roots:** the confirm-decline focus check (p45-2) and the third-party line alignment check (p46-1), both with the closed-root harness (CDP pierce, real mouse coordinates, dock opened by its toggle), light 1440 and dark 390. **Which still used forced-open roots:** `scripts/ux-metrics.mjs`, the axe sweep (96 views: every nav route, light and dark, 1440 and 390) and the screenshot walk of Home, Dashboards, Explorer, Metrics, Traces, Alerting, Settings, Extensions (Store), Access, Jobs and Notices in light 1440, dark 1440 and light 390. The walk was a visual read of screenshots, not task runs.
+
+### Scorecard vs pass 46 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 px at 1440 and 40 px at 390; clipped titles 0. Axe 0 serious, 0 sideways across 96 views; no failed responses or console errors outside the hostile fixture's expected ones.
+
+### Closed (verified with closed roots)
+
+- X25.p45-2: after Escape, and after a real click on Cancel, the third-party command's confirm closes, the dock stays open and focus is in the dock message box (`document.activeElement` is the dock host, the textarea is focused inside it, not body). Light 1440 and dark 390.
+- X25.p46-1: the "Third-party panel from ..." line, the panel heading and the panel body share one left edge (1075 px at 1440, 15 px at 390; evidence `docs/ux/review3/shots/p47-2-panel-line-aligned-dark-390.jpg`).
+
+### Notice kinds
+
+- `store.source_unreachable`: seen. Two tenant registries pointing at unreachable https addresses, refreshed three times (POST /v1/store/revocations/refresh), gave two notices on Home and on the Notices page, light, dark and 390. They read clearly and have See details and Mark as read (`docs/ux/review3/shots/p47-3-home-source-notices.jpg`).
+- `notify.channel_no_recipients`: not reachable here. It needs an email channel with a person on its recipient allowlist, an operator-allowlisted SMTP relay, then removal of that person. The webhook channel has no recipients and there is no relay.
+- `store.version_blocked`: not reachable here. It needs a tenant source (https, valid certificate) that publishes a revocation for an installed version; I have no trusted https host without a cloud.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p47-1 | nit | On Explorer the navigation collapses to an icon rail of about 20 icons and several are identical (three "layers" icons, two clocks, two inboxes), so the entries cannot be told apart without hovering. | `docs/ux/review3/shots/p47-1-collapsed-rail-duplicate-icons.jpg` |
+
+Other observations, not ranked: at 390 the Extensions tab bar scrolls sideways and "Audit log" is clipped at the edge (it is a scroller, no sideways page scroll). The two source notices have the same title; the source name is only in the body text.
+
+### Regressions
+
+None.
+
+### Raised bar for pass 48
+
+1. Distinct icons (or labels) for every entry in the collapsed rail (p47-1).
+2. Agent approvals with a model provider, Developer tools on a real-auth server, and the two unseen notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) with an operator email relay and a center; keep dock, Panels, confirm, approval and sign-in checks on closed roots.

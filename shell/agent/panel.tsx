@@ -78,7 +78,7 @@ export function PanelsMenu(p: { panels: { key: string; title: string }[]; curren
   const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>(".nb-agent-panels-item") ?? [])];
   // X25.p45-1: the entry index lives in a ref and focus moves synchronously, so keys pressed faster than a frame each act on the entry the last key chose
   // (reading the focused element, or moving focus in a frame callback, dropped fast keys). Opening by key waits for the list to render, then focuses `want`.
-  const at = useRef(-1), pend = useRef<string[] | null>(null);
+  const at = useRef(-1), pend = useRef<{ keys: string[]; t: number } | null>(null);
   const go = (i: number) => { const l = items(); if (!l.length) return; at.current = Math.max(0, Math.min(l.length - 1, i)); l[at.current]?.focus(); };
   const nav = (key: string) => {
     const n = items().length, cur = at.current;
@@ -88,14 +88,16 @@ export function PanelsMenu(p: { panels: { key: string; title: string }[]; curren
     else go(key === "ArrowDown" ? (cur + 1) % n : (cur - 1 + n) % n);
   };
   // keys that arrive after the opening key but before the list is rendered are replayed once it is, in order
-  useEffect(() => { if (open && pend.current) { const k = pend.current; pend.current = null; k.forEach(nav); } else if (!open) { at.current = -1; pend.current = null; } }, [open]);
+  useEffect(() => { if (open && pend.current) { const k = pend.current.keys; pend.current = null; k.forEach(nav); } else if (!open) at.current = -1; }, [open]);
   // aria-expanded menu: Arrow Down on the button opens the list and lands on the first entry; Arrow Up/Down, Home and End move between entries; Escape closes and returns to the button
   const onKey = (e: KeyboardEvent) => {
     const btn = wrap.current?.querySelector("button") as HTMLElement | null;
     if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); btn?.focus(); return; }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    if (pend.current) { e.preventDefault(); pend.current.push(e.key); return; }
-    if (!open) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pend.current = [e.key]; setOpen(true); } return; }
+    // a key that arrives while the list is still opening joins the queue; an entry older than a moment is left over from an opening that never rendered and is dropped
+    if (pend.current && Date.now() - pend.current.t < 400) { e.preventDefault(); pend.current.keys.push(e.key); return; }
+    pend.current = null;
+    if (!open) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pend.current = { keys: [e.key], t: Date.now() }; setOpen(true); } return; }
     e.preventDefault(); nav(e.key);
   };
   if (!p.panels.length) return null;
