@@ -94,6 +94,18 @@ func Owner(key string, ids []string) string {
 	return best
 }
 
+// ReservedNamespace reports whether an id lies in a reserved namespace (`nebula`, `core`, or under `nebula.` / `core.`), on the same normalised form IsReservedID
+// uses. Unlike IsReservedID it does not treat a non-ASCII or blank id as reserved: it answers only "is this a name the platform keeps" (R188-01).
+func ReservedNamespace(id string) bool {
+	n := strings.ToLower(strings.TrimRight(strings.TrimSpace(id), "."))
+	for _, p := range ReservedPrefixes {
+		if n == strings.TrimSuffix(p, ".") || strings.HasPrefix(n, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckSurfaceRules is what an install (not a scan of an extension that is already installed, which stays lenient: the shell drops what breaks a rule and
 // the extension keeps loading) requires of the surfaces a manifest declares: plain nav routes; for a third party (not IsReservedID) every command id in the
 // extension's own namespace; every `onRoute:` event at or under one of the extension's own nav routes.
@@ -107,6 +119,11 @@ func (m *Manifest) CheckSurfaceRules() error {
 	}
 	if IsReservedID(m.ID) {
 		return nil
+	}
+	for _, id := range append(append([]string{}, cmds...), m.NavIDs()...) { // R188-01: a name the platform keeps for itself, whether or not an extension uses it yet
+		if ReservedNamespace(id) {
+			return fmt.Errorf("the id %q is in a reserved namespace (nebula. and core. belong to the platform)", id)
+		}
 	}
 	for _, c := range cmds {
 		if !InNamespace(m.ID, c) {

@@ -24,7 +24,7 @@ import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedComma
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
-  id: string; firstParty?: boolean; vizOnly?: boolean; pageFrame?: boolean; version: string; name?: string; grantedPermissions: string[];
+  id: string; firstParty?: boolean; reserved?: boolean; vizOnly?: boolean; pageFrame?: boolean; version: string; name?: string; grantedPermissions: string[];
   manifest?: { activationEvents?: unknown; engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
@@ -745,7 +745,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions, // journey:emit arrives here already (the server treats it as implicit, X33.2)
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, askAgent: (from, prompt) => askHandler?.(from, prompt), declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
-      declaredViz: declaredViz(e.manifest), firstParty: e.firstParty === true || e.id.startsWith("nebula."), declaredIds: exclusive(declaredIdsOf(e), boot.extensions.filter((x) => x !== e).map(declaredIdsOf)), ownRoutes: navRoutesOf(e), extensionIds: boot.extensions.map((x) => x.id), takenRoutes: boot.extensions.flatMap((x) => x === e ? [] : navRoutesOf(x)).filter((r) => !navRoutesOf(e).includes(r)),
+      declaredViz: declaredViz(e.manifest), firstParty: e.firstParty === true, reserved: e.reserved === true, declaredIds: exclusive(declaredIdsOf(e), boot.extensions.filter((x) => x !== e).map(declaredIdsOf)), ownRoutes: navRoutesOf(e), extensionIds: boot.extensions.map((x) => x.id), takenRoutes: boot.extensions.flatMap((x) => x === e ? [] : navRoutesOf(x)).filter((r) => !navRoutesOf(e).includes(r)),
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);
@@ -783,7 +783,7 @@ const declaresViz = (e: BootExt) => (e.manifest?.contributes?.visualizations ?? 
 const vizOnly = (e: BootExt) => declaresViz(e) && e.vizOnly === true;
 let vizLoader: import("./viz/loader").VizLoader | undefined;
 let vizBind: ((facade: never, host: never) => void) | undefined;
-const navRoutesOf = (e: BootExt): string[] => (e.manifest?.contributes?.nav ?? []).map((n) => n.route).filter((r): r is string => typeof r === "string");
+const navRoutesOf = (e: BootExt): string[] => [...(e.manifest?.contributes?.nav ?? []).map((n) => n.route), ...((e.manifest?.contributes as { routes?: unknown[] } | undefined)?.routes ?? [])].filter((r): r is string => typeof r === "string"); // the pages the manifest declares: nav entries and contributes.routes (R188-02)
 const declaredIdsOf = (e: BootExt): string[] => [...((e.manifest?.contributes as { commands?: { id?: unknown }[] } | undefined)?.commands ?? []), ...(e.manifest?.contributes?.nav ?? [])].map((c) => c?.id).filter((x): x is string => typeof x === "string");
 const declaredViz = (m: BootExt["manifest"]): string[] => (m?.contributes?.visualizations ?? []).map((v) => v.id).filter((x) => typeof x === "string");
 const activating = new Map<string, Promise<void>>();

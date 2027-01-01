@@ -9,7 +9,7 @@ import { kindOwner, OBJECT_ID, OBJECT_KIND_ID, type ObjectsApi, type ObjectEntry
 import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
 import type { AlertsApi, AlertRule, RuleGroup, AlertInstance, Silence } from "./alerting";
 import { resolveRange } from "./frames";
-import { canonRoute, ownerOf, routesOverlap, routeUnder } from "./surface";
+import { canonRoute, ownerOf, reservedNamespace, routesOverlap, routeUnder } from "./surface";
 import type { HelpRegistry } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
@@ -134,6 +134,8 @@ export interface HostDeps {
   declaredPoints?: DeclaredPoints;
   /** R185-02d: a first-party extension (provenance decided by the server) may register any command id; everyone else only its own namespace or an id its manifest declares. */
   firstParty?: boolean;
+  /** The server's verdict that the extension's id is reserved (nebula. or core.) and came in by an operator or first-party route (boot payload `reserved`); the shell tests no id prefix itself. */
+  reserved?: boolean;
   /** The command and navigation ids the manifest declares (contributes.commands[].id, contributes.nav[].id). */
   declaredIds?: readonly string[];
   /** Every enabled extension's id: the longest one that is a dot prefix of an id owns it. */
@@ -372,7 +374,8 @@ export function createHostContext(d: HostDeps): HostContext {
   // R185-02d, R186-01/03: a third party registers a command, navigation entry or panel id in a namespace it owns (the longest extension id that is a dot prefix
   // of the id owns it) or one its manifest declares (an extension installed before the rules keeps loading), and a page no other extension declares.
   // Anything else is not registered, with a warning; first-party extensions are exempt.
-  const mine = (key: string) => d.firstParty === true || (d.declaredIds ?? []).includes(key) || owns(key);
+  // An extension the server did not mark reserved never registers an id in a namespace the platform keeps (R188-01), declared or not.
+  const mine = (key: string) => d.firstParty === true || (!d.reserved && reservedNamespace(key) ? false : (d.declaredIds ?? []).includes(key) || owns(key));
   const refuse = (what: string, key: string, bad: boolean): Disposable | undefined => bad ? (console.warn(`[nebula] ${id} did not register the ${what} "${key}": another extension owns it.`), track({ dispose() { /* nothing registered */ } })) : undefined;
   const ui: UiApi = {
     registerRoute: (def) => {

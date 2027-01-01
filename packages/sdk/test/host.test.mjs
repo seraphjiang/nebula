@@ -858,3 +858,34 @@ test("R186-03: the longest extension id owns a key: an ancestor id cannot regist
     assert.ok(registry.commands.has("acme.reports.own"));
   } finally { console.warn = warn; }
 });
+
+test("R188-01/02: a name the platform keeps is registered only by an extension the server marked reserved, and then only its own or declared ids; pages have no exemption", () => {
+  const registry = H.newRegistry(() => {});
+  const ctxFor = (id, over = {}) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {}, ...over });
+  const warn = console.warn; console.warn = () => {};
+  const mount = () => ({ dispose() {} });
+  try {
+    // a third party whose manifest (old, installed before the rule) declares ids in the reserved namespaces: still not registered
+    const t = ctxFor("acme.t", { declaredIds: ["nebula.future.nav", "core.x"] }).ctx.ui;
+    t.registerNav({ id: "nebula.future.nav", title: "X", route: "/t" });
+    t.registerCommand({ id: "core.x", title: "X", run() {} });
+    t.registerNav({ id: "nebulax.a", title: "X", route: "/t" }); // not a reserved namespace, and not declared, not its own: refused by the ordinary rule
+    assert.equal(registry.nav.size + registry.commands.size, 0);
+    const t2 = ctxFor("acme.t2", { declaredIds: ["nebulax.a"] }).ctx.ui;
+    t2.registerNav({ id: "nebulax.a", title: "X", route: "/t2" });
+    assert.ok(registry.nav.has("nebulax.a"), "an id that only looks like the prefix is an ordinary id");
+    // a reserved extension: its own namespace and its declared ids, nothing foreign
+    const r = ctxFor("nebula.x", { reserved: true, declaredIds: ["decl"], extensionIds: ["nebula.x"] }).ctx.ui;
+    r.registerNav({ id: "nebula.x.nav", title: "X", route: "/x" });
+    r.registerCommand({ id: "decl", title: "X", run() {} });
+    r.registerCommand({ id: "acme.other.cmd", title: "X", run() {} });
+    r.registerCommand({ id: "nebula.dashboards.new", title: "X", run() {} });
+    assert.deepEqual([...registry.commands.keys()], ["decl"]);
+    assert.ok(registry.nav.has("nebula.x.nav"));
+    // pages: the server's reserved verdict does not exempt a page the manifest does not declare
+    r.registerRoute({ path: "/undeclared", mount });
+    assert.equal(registry.routes.size, 0);
+    ctxFor("nebula.x", { reserved: true, ownRoutes: ["/x"] }).ctx.ui.registerRoute({ path: "/x/y", mount });
+    assert.ok(registry.routes.has("/x/y"));
+  } finally { console.warn = warn; }
+});

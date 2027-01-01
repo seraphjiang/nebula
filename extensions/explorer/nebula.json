@@ -6,6 +6,7 @@
   "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
+    "routes": ["/explore"],
     "agent": { "safeActions": ["set-query", "set-mode", "set-view", "set-range-link", "add-column", "set-range", "set-time-field", "run", "get-state", "toggle-row", "add-filter", "share-link", "open-saved"] },
     "nav": [{ "id": "explorer", "title": "Explorer", "route": "/explorer", "icon": "compass", "order": 15, "pageDensity": "dense", "navMode": "rail" }],
     "agentContext": ["explorer"]

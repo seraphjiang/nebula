@@ -242,6 +242,10 @@ type Boot struct {
 type BootExtension struct {
 	Extension
 	FirstParty bool `json:"firstParty,omitempty"`
+	// Reserved is the server's verdict that the extension's id is in a reserved namespace (manifest.IsReservedID) and that it got there by the only ways
+	// that are allowed (the operator's own catalog, a first-party key signature or an operator registry: guardIdentity at install). The shell uses it for
+	// the one registration exemption a bundled first-party page needs (R188-02) and nowhere tests an id prefix itself.
+	Reserved bool `json:"reserved,omitempty"`
 }
 
 // BootUI is the look and automation policy the shell applies (config keys ui.theme and ui.automation.enabled, per tenant).
@@ -420,6 +424,14 @@ func (s *Service) firstPartyEntry(ctx context.Context, te store.TenantExt, entry
 	}
 	m := entry.Manifest
 	if !m.CoreExtension || !strings.HasPrefix(m.ID, "nebula.") {
+		return false
+	}
+	return s.cat.IsLocal(entry) || (s.firstParty != nil && s.firstParty(ctx, te.ID, te.Version))
+}
+
+// reservedEntry: the id is reserved and the content is the operator's or first-party signed (no coreExtension claim needed, unlike firstPartyEntry).
+func (s *Service) reservedEntry(ctx context.Context, te store.TenantExt, entry *manifest.Entry) bool {
+	if entry == nil || entry.Manifest == nil || !manifest.IsReservedID(entry.Manifest.ID) {
 		return false
 	}
 	return s.cat.IsLocal(entry) || (s.firstParty != nil && s.firstParty(ctx, te.ID, te.Version))
@@ -1206,7 +1218,7 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 		if err != nil {
 			return Boot{}, err
 		}
-		b.Extensions = append(b.Extensions, BootExtension{Extension: v, FirstParty: v.FirstParty})
+		b.Extensions = append(b.Extensions, BootExtension{Extension: v, FirstParty: v.FirstParty, Reserved: s.reservedEntry(ctx, te, entry)})
 		if u := s.entryURL(entry); u != "" {
 			b.ImportMap.Imports["@ext/"+te.ID] = u
 		}

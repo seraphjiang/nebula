@@ -7,6 +7,7 @@
   "coreExtension": true,
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
+    "routes": ["/admin/datasources"],
     "agent": { "safeActions": ["test"] },
     "help": [{ "id": "datasources", "title": "Data sources: connect your systems", "summary": "Add OpenSearch, Prometheus or ClickHouse, check its health and set the default.", "order": 20, "routes": ["/settings/datasources"], "keywords": ["connect", "opensearch", "prometheus", "clickhouse", "credential", "health", "default"], "content": "web/help/datasources.md", "sections": [{ "id": "add", "title": "Add a data source" },{ "id": "health", "title": "Check its health" },{ "id": "defaults", "title": "Defaults and access" }] }],
     "nav": [{ "id": "datasources", "title": "Data sources", "route": "/settings/datasources", "icon": "database", "order": 905, "section": "Settings" }]
