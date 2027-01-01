@@ -31,7 +31,7 @@ export default defineExtension({
     };
     const routes = [ctx.ui.registerRoute({ path: "/help", mount: page }), ctx.ui.registerRoute({ path: "/help/:topic", mount: page })];
 
-    const nav = ctx.ui.registerNav({ id: "help", title: "Help", route: "/help", icon: "help", order: 95, section: "Workspace" });
+    const nav = ctx.ui.registerNav({ id: "nebula.help.nav", title: "Help", route: "/help", icon: "help", order: 95, section: "Workspace" });
 
     // Help for the page the person is on: the topic whose routes match it, else the index.
     const openHere = () => { const t = help.forRoute(); help.open(t?.id); };

@@ -16,6 +16,7 @@ const fixtures = [
   ["acme.slowpage", base("acme.slowpage", "/slowpage", "Slow page"), `await new Promise((r) => setTimeout(r, 2500));\n` + page("/slowpage", "Slow page ready")],
   ["acme.slowdeep", base("acme.slowdeep", "/slowdeep", "Slow deep"), `await new Promise((r) => setTimeout(r, 2500));\n` + page("/slowdeep", "Slow deep ready")],
   // the first activate() throws; with localStorage "p38ok" set it works (the module is already loaded, so Try again runs activate once more)
+  ["acme.broken", base("acme.broken", "/broken", "Broken page"), page("/broken", "never", `throw new Error("always broken");`)],
   ["acme.flaky", base("acme.flaky", "/flaky", "Flaky page"), page("/flaky", "Flaky ready", `if (!localStorage.getItem("p38ok")) throw new Error("not this time");`)],
 ];
 let srv, dir;
@@ -31,7 +32,7 @@ test.beforeAll(async () => {
   for (const [id] of fixtures) await installExtension(srv.url, token, id, []);
 });
 test.afterAll(async () => { await srv?.stop(); if (dir) rmSync(dir, { recursive: true, force: true }); });
-test.use({ allowedErrors: { any: [/not this time/, /Failed to load resource/, /failed to load/i] } });
+test.use({ allowedErrors: { any: [/not this time/, /always broken/, /Failed to load resource/, /failed to load/i] } });
 
 /** Samples the page while `ready` is not yet true: the loading state is there, the old page and "Not found" are not. */
 async function whileLoading(pg, ready, oldText) {
@@ -83,10 +84,30 @@ test("a load that fails says so plainly with Try again, not Not found; Try again
   await expect(failed).toBeVisible({ timeout: 15000 });
   await expect(failed).toContainText("Flaky page could not be loaded");
   await expect(pg.getByText("Not found")).toHaveCount(0);
+  await expect(failed).toContainText("failed to start"); // X25.p39-3: a code error is said as what it is
+  await expect(failed).not.toContainText("connection");
   await expect(pg.getByRole("button", { name: "Try again" })).toBeVisible();
   await pg.evaluate(() => localStorage.setItem("p38ok", "1"));
   await pg.getByRole("button", { name: "Try again" }).click();
   await expect(pg.getByTestId("lazy-title")).toHaveText("Flaky ready", { timeout: 15000 });
   await expect(failed).toHaveCount(0);
+  await context.close();
+});
+
+// X25.p39-2: after a failed load every way to the page ends in the failed block: a deep link, and a nav click again; never "Page not found" whatever the timing.
+test("a deep link to an extension that always fails, and a nav click on it again, show the failed block and never Not found", async ({ browser }) => {
+  const { page: pg, context } = await openOn(browser, srv.url, "admin", "acme", "/broken");
+  const failed = pg.getByTestId("deferred-failed");
+  await expect(failed).toBeVisible({ timeout: 15000 });
+  await expect(failed).toContainText("Broken page could not be loaded");
+  await expect(pg.getByText("Not found")).toHaveCount(0);
+  await pg.locator("nav a[href='/']").first().click();
+  await expect(failed).toHaveCount(0);
+  for (let i = 0; i < 3; i++) {
+    await pg.locator("nav a[href='/broken']").first().click();
+    await expect(failed).toBeVisible({ timeout: 15000 });
+    await expect(pg.getByText("Not found")).toHaveCount(0);
+    await pg.locator("nav a[href='/']").first().click();
+  }
   await context.close();
 });

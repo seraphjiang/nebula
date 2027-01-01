@@ -46,6 +46,11 @@ test("a multi-value variable with options is a checkbox picker, with a search bo
     await expect(page.getByTestId("var-region-chosen")).toHaveText("2 chosen: eu-west, us-east");
     await region.getByRole("searchbox").fill("zzz");
     await expect(region.getByRole("checkbox")).toHaveCount(2); // nothing matches, the two chosen stay in sight
+    // X25.p39-5: with the tall pickers in the bar, the time range and the other controls start at the top of the row, not in the middle of the picker's height
+    const top = async (l) => (await l.first().boundingBox()).y;
+    const range = page.locator(".nbd-group", { has: page.getByRole("button", { name: "1h" }) }).first();
+    const tall = page.locator(".nbd-group", { has: page.getByTestId("var-region") }).first();
+    expect(Math.abs((await top(range)) - (await top(tall))), "the time range starts where the tall picker starts").toBeLessThanOrEqual(3);
     await checkA11y(page, info);
     await context.close();
   } finally { await srv.stop(); }

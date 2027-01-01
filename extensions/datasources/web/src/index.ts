@@ -25,7 +25,7 @@ export default defineExtension({
     });
     ctx.ui.registerRoute({ path: OLD_PAGE, mount: () => { ctx.ui.navigate(PAGE + location.search, { replace: true }); } });
     ctx.ui.registerNav({ id: "datasources", title: "Data sources", route: PAGE, icon: "database", order: 905, section: "Settings" });
-    ctx.ui.registerCommand({ id: "open", title: "Data sources: open", keywords: ["connections", "opensearch", "prometheus", "clickhouse"], run: () => ctx.ui.navigate(PAGE) });
+    ctx.ui.registerCommand({ id: "nebula.datasources.open", title: "Data sources: open", keywords: ["connections", "opensearch", "prometheus", "clickhouse"], run: () => ctx.ui.navigate(PAGE) });
 
     // The page's operations as actions, so they appear as ext.nebula.datasources.* commands (docs/AUTOMATION.md). Only the read-only test is
     // `safe`; everything else is confirmed by a person. No input has a field for a credential: a person types them into the redacted form.

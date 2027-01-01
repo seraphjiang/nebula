@@ -64,3 +64,13 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 
 .nb-route-failed { display: grid; gap: 12px; max-width: 40rem; justify-items: start; padding-top: 6px; } /* X25.p38-3 */
 .nb-route-failed p { margin: 0; }
+
+/* X25.p39-4: print. A printed page is the page: no sidebar, top bar, skip link, toasts, agent panel or dialog backdrop, the content on the full width of the sheet. */
+@media print {
+  .nb-skip, .nb-sidebar, .nb-topbar, .nb-toasts, #nb-agent, .nb-navtoggle { display: none !important; }
+  .nb-app { display: block; min-height: 0; background: #fff; color: #000; }
+  .nb-app-main { display: block; }
+  .nb-main, .nb-main[data-page="dense"] { max-width: none; width: auto; margin: 0; padding: 0; }
+  html, body { background: #fff; }
+  .nb-panel, .nb-card { break-inside: avoid; }
+}
