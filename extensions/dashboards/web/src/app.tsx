@@ -272,8 +272,8 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         if (!live) return;
         if (shared) {
           setDash(upgradeDashboard(shared)); setScope("tenant");
-          // X25.p33-7: only the list says whether `nebula provision` manages a document; ask for this one (an exact key) and show it read only when it does
-          const l = await ctx.storage.list("tenant", DASH_PREFIX + id, 5).catch(() => []);
+          // X25.p33-7: only the list says whether `nebula provision` manages a document; ask for this one (an exact key; the page holds up to 500 keys of one prefix, R178-08) and show it read only when it does
+          const l = await ctx.storage.list("tenant", DASH_PREFIX + id, 500).catch(() => []);
           if (live) setProvisioned(l.some((e) => e.key === DASH_PREFIX + id && e.provisioned === true));
         } else setMissing(true);
       } catch (e) { if (live) setErr(errText(e)); }

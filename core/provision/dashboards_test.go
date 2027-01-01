@@ -318,4 +318,10 @@ func TestAProblemNamesTheDashboardByIdAndTheRange(t *testing.T) {
 	if got := withID("dashboards[2]", []byte(`{"dashboard":{"id":"env"}}`)); got != "dashboards[2] id env" {
 		t.Fatal(got)
 	}
+	// R178-02: an id in the shape of a credential is not echoed into an error (CI logs)
+	for _, id := range []string{"AKIAIOSFODNN7EXAMPLE", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef", "xoxb-1234-abcd", "eyJhbGciOiJIUzI1NiJ9"} {
+		if got := withID("dashboards[2]", []byte(`{"id":"`+id+`"}`)); got != "dashboards[2]" {
+			t.Errorf("the id %s was echoed: %s", id, got)
+		}
+	}
 }

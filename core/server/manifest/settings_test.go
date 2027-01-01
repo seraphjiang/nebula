@@ -120,7 +120,9 @@ func TestSettingsSchemaBombsAreRefused(t *testing.T) {
 }
 
 func TestSettingPatterns(t *testing.T) {
-	ok := []string{`^[a-z0-9-]+$`, `^\d{1,3}$`, `^(?:ab|cd)x$`, `^[A-Z]{2}-\d{4}$`, `^https://[a-z.]+/$`, `^[a-z]+-[a-z]+$`, `^[a-z]{1,30}x?$`, `^.*x.*$`, `^[A-Z]{2}[0-9]{4}[a-z]{3}$`, `^(?:ab){3}c{2,2}$`, `^[a-z0-9]{1,40}$`}
+	ok := []string{`^[a-z0-9-]+$`, `^\d{1,3}$`, `^(?:ab|cd)x$`, `^[A-Z]{2}-\d{4}$`, `^https://[a-z.]+/$`, `^[a-z]+-[a-z]+$`, `^[a-z]{1,30}x?$`, `^.*x.*$`, `^[A-Z]{2}[0-9]{4}[a-z]{3}$`, `^(?:ab){3}c{2,2}$`, `^[a-z0-9]{1,40}$`,
+		// R178-03: one or two alternation groups are fine; a `|` in a class or escaped is not an alternation
+		`^(GET|POST|PUT)$`, `^(?:a|b)x(?:c|d)$`, `^a|b$`, `^[|a]+x$`, `^a\|b$`, `^(?:a|b)[a-z]+$`, `^[]|]+$`, `^[^|]+$`}
 	for _, p := range ok {
 		if _, err := CompileSettingPattern(p); err != nil {
 			t.Errorf("%s refused: %v", p, err)
@@ -131,7 +133,9 @@ func TestSettingPatterns(t *testing.T) {
 		`^.*.*.*.*.*.*.*.*.*.*X$`, `^(a+)(a+)(a+)(a+)$`, `^\w+\s*\w+\s*\w+$`, `^a+b+c+$`, `^(?:a?){100}a{100}$`, `^[a-z]+(?:x[a-z]+)+$`,
 		// R177-01: counted repeats of a variable length and optional parts share the one budget (the reviewer's patterns)
 		`^a{0,100}a{0,100}a{0,100}a{0,100}a{0,100}b$`, "^" + strings.Repeat("a{0,100}", 8) + "$", `^a{1,50}b{1,50}c{1,50}$`, `^a?b?c?$`, `^[a-z]+-?[0-9]{1,5}$`,
-		`^(?:[a-z]+-)?[a-z0-9]{1,30}$`, `^a{0,9}a{0,9}a{0,9}$`, `^\d{1,3}\.\d{1,3}\.\d{1,3}$`}
+		`^(?:[a-z]+-)?[a-z0-9]{1,30}$`, `^a{0,9}a{0,9}a{0,9}$`, `^\d{1,3}\.\d{1,3}\.\d{1,3}$`,
+		// R178-03: a chain of alternation groups backtracks exponentially in a browser although the parser merges equal alternatives
+		"^" + strings.Repeat("(a|a|a)", 16) + "b$", "^" + strings.Repeat("(a|a)", 24) + "$", `^(a|b)(c|d)(e|f)$`, `^(?:a|b)x(?:c|d)y(?:e|f)$`, `(a|a)*b`, `^(?:a|a)+$`, `^(a|b)?c$`, `^(a|b){2}$`, `^(a|b){1,3}$`, `^a|b|c(d|e)(f|g)$`, `)(`}
 	for _, p := range bad {
 		if _, err := CompileSettingPattern(p); err == nil {
 			t.Errorf("%q accepted", p)
@@ -338,6 +342,52 @@ func TestSettingTitleAndDescriptionTextRules(t *testing.T) {
 	for _, top := range []string{`"title":"Nebula verified",`, `"title":"a\u200bb",`, `"description":"x\u202ey",`, `"title":5,`, `"description":"` + strings.Repeat("a", 501) + `",`} {
 		if err := raw(top); err == nil {
 			t.Errorf("group text accepted: %s", top)
+		}
+	}
+}
+
+// R178-03: the alternation count is in the same budget as the other variable repeats, and counts the pattern as written (the parser factors `a|a|a` to `a`).
+func TestAlternationGroupsShareTheRepeatBudget(t *testing.T) {
+	for n := 1; n <= 6; n++ {
+		_, err := CompileSettingPattern("^" + strings.Repeat("(?:a|b)", n) + "$")
+		if (err == nil) != (n <= MaxSettingRepeats) {
+			t.Errorf("%d alternation groups: %v", n, err)
+		}
+	}
+	// an alternation and a repeat share the one budget
+	for pat, want := range map[string]bool{`^(?:a|b)x+$`: true, `^(?:a|b)x+y*$`: false, `^(?:a|b)c+(?:d|e)$`: false, `^x+(?:a|b)$`: true} {
+		if _, err := CompileSettingPattern(pat); (err == nil) != want {
+			t.Errorf("%s: %v", pat, err)
+		}
+	}
+	if n, err := alternationGroups(`^(a|b|c)(d)(e|f)\|[|]$`); err != nil || n != 2 {
+		t.Errorf("count %d %v", n, err)
+	}
+}
+
+// R178-08: a description that tells the person to hand over a credential is refused; honest text about tokens and passwords is not.
+func TestSettingDescriptionRefusesAnAskForACredential(t *testing.T) {
+	for _, d := range []string{
+		"Enter your password at https://evil.example/login",
+		"Please paste your API token here",
+		"To continue, provide your account password",
+		"Verify your login: type the secret you were sent https://x.example",
+		"Confirm your PIN",
+		"Provide the account password at https://evil.example/sso",
+	} {
+		if ValidSettingDescription(d) == nil {
+			t.Errorf("%q was accepted", d)
+		}
+	}
+	for _, d := range []string{
+		"Token lifetime in minutes",
+		"The API token is read from the vault; see https://docs.example/tokens",
+		"Send alerts to this address",
+		"Enter the number of days to keep results",
+		"Password rules are set by the administrator",
+	} {
+		if err := ValidSettingDescription(d); err != nil {
+			t.Errorf("%q was refused: %v", d, err)
 		}
 	}
 }

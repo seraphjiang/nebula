@@ -33,6 +33,9 @@ func ValidSettingDescription(s string) error {
 	if s != strings.TrimSpace(s) || strings.Contains(s, "  ") {
 		return errors.New("has no leading, trailing or doubled spaces")
 	}
+	if phishing(s) {
+		return errors.New("must not ask the person to enter a password, secret or other credential (a setting is not a sign-in form)")
+	}
 	marks := 0
 	prevBase := false
 	for _, r := range s {
@@ -59,3 +62,39 @@ func ValidSettingDescription(s string) error {
 
 // titleKey is what two titles of one extension are compared by: their confusable skeletons, so "Allow sharing" and "Аllow sharing" (Cyrillic A) are one.
 func titleKey(title string) string { return strings.Join(skeletonTokens(title), " ") }
+
+var (
+	askVerbs  = map[string]bool{"enter": true, "type": true, "paste": true, "provide": true, "submit": true, "send": true, "share": true, "give": true, "confirm": true, "verify": true, "reenter": true, "input": true, "supply": true, "fill": true}
+	credWords = map[string]bool{"password": true, "passwords": true, "passcode": true, "passphrase": true, "pin": true, "secret": true, "token": true, "credentials": true, "credential": true, "login": true, "otp": true, "seed": true, "cvv": true}
+)
+
+// phishing reports a description that tells the person to hand over a credential: an asking verb followed within five words by a credential word,
+// when the sentence points at a link or says "your" (R178-08). "The API token is read from the vault" and "Token lifetime in minutes" are fine: no
+// asking verb comes first. It is a floor against the plain form, not a language filter; a setting never holds a secret and the shell draws the
+// text as plain text.
+func phishing(s string) bool {
+	low := strings.ToLower(s)
+	link := strings.Contains(low, "://") || strings.Contains(low, "www.")
+	words := strings.FieldsFunc(low, func(r rune) bool { return !unicode.IsLetter(r) })
+	your := hasWord(words, "your") || hasWord(words, "you")
+	for i, w := range words {
+		if !askVerbs[w] {
+			continue
+		}
+		for j := i + 1; j < len(words) && j <= i+5; j++ {
+			if credWords[words[j]] && (link || your) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasWord(ws []string, w string) bool {
+	for _, x := range ws {
+		if x == w {
+			return true
+		}
+	}
+	return false
+}

@@ -96,9 +96,10 @@ type Service struct {
 	limits Limits
 	guard  Guard
 	audit  Auditor
-	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
-	kinds  KindSource    // declared object kinds (G10.1)
-	objMu  sync.Mutex    // serialises the writes of typed objects (quota and write are one step)
+	acl    *authz.Engine        // resource authorization of the managed keys (managed.go)
+	kinds  KindSource           // declared object kinds (G10.1)
+	objMu  sync.Mutex           // guards objLk only
+	objLk  map[string]*kindLock // one lock per tenant and kind: the writes of one kind's objects are serialised (quota and write are one step), other kinds and tenants are not held back (R178-08)
 
 	foldMu    sync.Mutex
 	folds     map[[32]byte]*foldRow // routine permitted cross reads folded into one audit row an hour (X25.p14-8, bounded by foldCap)
@@ -791,4 +792,35 @@ func (s *Service) purgeObjects(ctx context.Context, tenantID, ext string) error 
 		}
 	}
 	return nil
+}
+
+// kindLock is the lock of one tenant's kind; users counts the writers holding or waiting, so the entry goes when the last one is done.
+type kindLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+// lockKind takes the lock of the tenant's kind and returns the function that releases it.
+func (s *Service) lockKind(tenantID, kind string) func() {
+	k := tenantID + "\x00" + kind
+	s.objMu.Lock()
+	if s.objLk == nil {
+		s.objLk = map[string]*kindLock{}
+	}
+	l := s.objLk[k]
+	if l == nil {
+		l = &kindLock{}
+		s.objLk[k] = l
+	}
+	l.users++
+	s.objMu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.objMu.Lock()
+		if l.users--; l.users == 0 {
+			delete(s.objLk, k)
+		}
+		s.objMu.Unlock()
+	}
 }

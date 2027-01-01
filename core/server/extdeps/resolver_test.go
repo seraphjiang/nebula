@@ -587,13 +587,14 @@ func TestHostileRegistryChainIsBounded(t *testing.T) {
 }
 
 func TestHostileRegistryFanOutIsBounded(t *testing.T) {
-	lookups := 0
+	lookups, next := 0, 0
 	u := Universe{Installed: map[string]Installed{}, Offers: func(id string) []Offer {
 		lookups++
 		var ds []string
 		if id == "f.root" || strings.HasPrefix(id, "f.mid") {
 			for i := 0; i < 64; i++ { // the schema caps dependencies at 64 per manifest
-				ds = append(ds, dep(fmt.Sprintf("f.mid%s-%d", strings.TrimPrefix(id, "f."), i), "", false))
+				next++ // a short, new id each time: an id is capped at 80 characters (R177-02b)
+				ds = append(ds, dep(fmt.Sprintf("f.mid%d", next), "", false))
 			}
 		}
 		extra := ""

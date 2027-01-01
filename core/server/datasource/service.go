@@ -619,6 +619,12 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 		return nil, apierr.Validation("the datasource is invalid", "Fix the listed fields. GET /v1/datasource-types/"+req.Type+" has the schemas.", det...)
 	}
 	ds := &Datasource{ID: newID(), Name: name, Type: req.Type, Config: json.RawMessage(cfg), CreatedAt: time.Now().UTC().Truncate(time.Second), Provisioned: tenant.Provisioning(ctx)}
+	if !ds.Provisioned && req.Default { // R178-01: taking the default flag from a provisioned datasource is a change of it, as in Update (also as a dry run)
+		var held string
+		if err := s.db.QueryRowContext(ctx, `SELECT name FROM datasources WHERE tenant = ? AND type = ? AND is_default = 1 AND provisioned = 1`, p.TenantID, req.Type).Scan(&held); err == nil {
+			return nil, errProvisioned(held)
+		}
+	}
 	s.decorate(ds)
 	if dryRun {
 		ds.ID = "dry-run"
