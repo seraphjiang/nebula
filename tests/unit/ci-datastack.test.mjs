@@ -60,4 +60,5 @@ test("G12.1: the live alerting test runs in the job and a skip of it fails the j
   assert.match(job, /\.\/core\/server\/alerting\/\.\.\./, "the alerting package is in the go test list");
   const req = job.slice(job.indexOf("require-ran.mjs"), job.indexOf("|| status=1"));
   assert.match(req, /core\/server\/alerting:TestLiveAlertPromQLRuleFiresToWebhookSink/);
+  assert.match(req, /core\/server\/alerting:TestLiveAlertPromQLRuleDeliversThroughRealNotifyWebhook/, "G12.1b: the real notify service path");
 });

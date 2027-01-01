@@ -213,7 +213,7 @@ jobs:
           node scripts/ci/gotest2junit.mjs reports/devdata.xml reports/devdata.json
           node scripts/ci/require-ran.mjs reports/devdata.json \
             core/server/connector/devdata:TestOpenSearch core/server/connector/devdata:TestPrometheus core/server/connector/devdata:TestClickHouse \
-            core/server/sampledata:TestLiveDevStack core/server/alerting:TestLiveAlertPromQLRuleFiresToWebhookSink \
+            core/server/sampledata:TestLiveDevStack core/server/alerting:TestLiveAlertPromQLRuleFiresToWebhookSink core/server/alerting:TestLiveAlertPromQLRuleDeliversThroughRealNotifyWebhook \
             core/server/datasource:TestDevDataPPLAndTraceShapeAgainstOpenSearch core/server/datasource:TestDevDataPromQLAgainstPrometheus \
             core/server/datasource:TestDevDataSQLAgainstClickHouse core/server/datasource:TestDevDataClickHouseStringParametersRoundTrip \
             core/server/datasource:TestDevDataCorrelationsTraceIdAndSpanLeadToTraceAndLogsOnOpenSearch \
