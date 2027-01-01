@@ -110,7 +110,7 @@ func (m *Manifest) CheckSurfaceRules() error {
 	}
 	for _, c := range cmds {
 		if !InNamespace(m.ID, c) {
-			return fmt.Errorf("contributes.commands: the command id %q must be %q or start with %q", c, m.ID, m.ID+".")
+			return fmt.Errorf("contributes.commands: the command id %q must be %q, or start with %q followed by a name", c, m.ID, m.ID+".")
 		}
 	}
 	_, routes := m.Surfaces()

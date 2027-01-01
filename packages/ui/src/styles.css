@@ -582,3 +582,8 @@
   .nb-cmd-item { min-height: 40px; box-sizing: border-box; }
 }
 .nb-iconbtn:hover,.nb-tab:hover,.nb-nav-item:hover,.nb-link-quiet:hover{ transition: background var(--nb-dur-1), color var(--nb-dur-1), border-color var(--nb-dur-1); }
+
+/* X25.p40-1: print. A sheet carries titles and data, not the controls that act on them: buttons, inputs, selects, switches and toolbars are left off. */
+@media print {
+  .nb-btn, .nb-input, .nb-select, .nb-switch, .nb-toolbar, .nb-page-actions { display: none !important; }
+}

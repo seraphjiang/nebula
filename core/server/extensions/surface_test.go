@@ -1,10 +1,12 @@
 package extensions
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/store"
 )
@@ -301,5 +303,16 @@ func TestSurfaceRefusalsNameTheOtherExtensionAndLeadPlainly(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(err.Error()), "contributes.") || !strings.HasSuffix(err.Error(), ".") && !strings.Contains(err.Error(), ". ") {
 		t.Errorf("must lead with a plain sentence, not a manifest path: %q", err.Error())
+	}
+	// X25.p40-2: no doubled full stop after a quoted id that itself ends in one, and a hint written for a command author.
+	var ae *apierr.Error
+	if !errors.As(err, &ae) {
+		t.Fatalf("want an api error: %T", err)
+	}
+	if strings.Contains(ae.Message, `.".`) || strings.Contains(ae.Message, "..") || !strings.HasSuffix(ae.Message, ".") {
+		t.Errorf("one closing full stop, none after a quoted id: %q", ae.Message)
+	}
+	if !strings.Contains(ae.Hint, "command ids") || !strings.Contains(ae.Hint, "<extension id>.<name>") {
+		t.Errorf("the hint names commands: %q", ae.Hint)
 	}
 }
