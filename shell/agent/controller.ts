@@ -28,7 +28,8 @@ export function createController(d: ControllerDeps) {
   const subs = new Set<() => void>();
   const dispatch = (a: Action) => { const n = reduce(state, a); if (n !== state) { state = n; subs.forEach((f) => f()); } };
 
-  async function send(text: string): Promise<void> {
+  /** `context`: the already built and frozen object the panel described (R197-02); without it the context is built at send time. */
+  async function send(text: string, context?: Record<string, unknown>): Promise<void> {
     text = text.trim();
     if (!text || state.status !== "idle") return;
     lastText = text;
@@ -37,7 +38,7 @@ export function createController(d: ControllerDeps) {
     try {
       if (!sessionId) { sessionId = (await d.client.createSession()).id; dispatch({ type: "session", id: sessionId }); }
       const sid = sessionId;
-      const r = await d.client.send(sid, text, d.getContext(), (e) => dispatch({ type: "event", event: e as WireEvent }), run.signal);
+      const r = await d.client.send(sid, text, context ?? d.getContext(), (e) => dispatch({ type: "event", event: e as WireEvent }), run.signal);
       if (r === "dropped") {
         dispatch({ type: "status", status: "reconnecting" });
         const last = await d.client.resume(sid, (s) => dispatch({ type: "snapshot", detail: s }), { signal: run.signal, ...d.resumeOpts });

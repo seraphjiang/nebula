@@ -93,3 +93,14 @@ function describeSent(sent: Record<string, unknown>, withheld: { id: string; lab
 }
 
 export function buildContext(i: ContextInput): Record<string, unknown> { return buildContextParts(i).sent; }
+
+/** What went with a message, for the line under the chips: derived from the entries of ONE build (the one that is sent). */
+export interface SentSummary { sent: string[]; withheld: string[]; bytes: number; pageData: boolean }
+
+/** R197-02: build the context of one message once. `sent` goes on the wire, `entries` and `summary` describe that same object, so a provider or toJSON that answers
+ * differently per call cannot make the panel differ from the wire. The live chips are a separate preview build (providers run again when the message is sent). */
+export function prepareMessage(i: ContextInput, labels: { page?: string } = {}): { sent: Record<string, unknown>; entries: ContextEntry[]; summary: SentSummary } {
+  const { sent, entries } = buildContextParts(i, labels);
+  const es = entries.filter((e) => !["uiComponents", "frontendActions", "howToUse"].includes(e.id));
+  return { sent, entries, summary: { sent: es.filter((e) => e.sent).map((e) => e.label), withheld: es.filter((e) => !e.sent).map((e) => e.label), bytes: es.reduce((n, e) => n + e.bytes, 0), pageData: i.sendPageData === true } };
+}

@@ -66,6 +66,22 @@ test("Tabs: roving tabindex, arrow keys, panel switches", async () => {
   m.unmount();
 });
 
+test("Tabs: an id with quotes and brackets does not break the selector (R197-04)", async () => {
+  const odd = 'a"] [x=\'y\'] b\\';
+  const errs: unknown[] = [];
+  const onErr = (e: unknown) => errs.push(e);
+  process.on("uncaughtException", onErr);
+  const m = await mountShadow(<Tabs label="t" tabs={[{ id: odd, label: "Odd", content: "po" }, { id: "b", label: "B", content: "pb" }]} />);
+  await new Promise((r) => setTimeout(r, 10));
+  await key(m.q('[role="tablist"]'), "ArrowRight");
+  await key(m.q('[role="tablist"]'), "ArrowLeft"); // back onto the odd id: the arrow path looks it up as well
+  await new Promise((r) => setTimeout(r, 10));
+  process.off("uncaughtException", onErr);
+  assert.deepEqual(errs, [], "no SyntaxError from the selector");
+  assert.equal(m.q('[role="tabpanel"]').textContent, "po");
+  m.unmount();
+});
+
 test("Badge and Card render content", async () => {
   const m = await mountShadow(<Card title="T" actions={<Badge tone="success">ok</Badge>}>body</Card>);
   assert.ok(m.q(".nb-badge-success"));

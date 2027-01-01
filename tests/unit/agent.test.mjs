@@ -623,3 +623,42 @@ test("context: a provider result with toJSON is frozen and masked the same way; 
   assert.equal(typeof sent.extensions["e:c"], "string");
   assert.equal(entries.find((e) => e.id === "extensions.e:p").json, JSON.stringify(sent.extensions["e:p"], null, 2));
 });
+
+// ---------- R197-02: the message, the "went with it" summary and the chips are one build ----------
+test("context: prepareMessage builds once; the summary is derived from the object that is sent, and the controller sends that very object (R197-02)", async () => {
+  let calls = 0;
+  const reg = { contexts: new Map(), providers: new Map([["e:p", { extensionId: "e", id: "p", sensitive: false, provide: () => ({ n: ++calls }) }]]) };
+  const input = { path: "/", query: "", registry: reg, actions: [], components: [], sendPageData: true };
+  const msg = CX.prepareMessage(input, { page: "Home" });
+  assert.equal(calls, 1, "one provider run per message");
+  assert.equal(msg.sent.extensions["e:p"].n, 1);
+  const shown = msg.entries.find((e) => e.id === "extensions.e:p");
+  assert.equal(shown.json, JSON.stringify(msg.sent.extensions["e:p"], null, 2));
+  assert.ok(msg.summary.sent.includes(shown.label));
+  assert.equal(msg.summary.pageData, true);
+  let wire;
+  const fc = fakeClient({ send: async (_i, _t, c, on) => { wire = c; on({ type: "done" }); return "done"; } });
+  let getContextCalls = 0;
+  const c = CT.createController({ client: fc, getContext: () => (getContextCalls++, { other: true }) });
+  await c.send("hi", msg.sent);
+  assert.equal(wire, msg.sent, "the wire body is the object the summary was made from");
+  assert.equal(getContextCalls, 0);
+  assert.equal(calls, 1);
+  await c.send("again"); // no prepared object: built at send time
+  assert.equal(getContextCalls, 1);
+});
+
+// R197-01: the second line of defence in the shell; a manifest that got past the server caps cannot fill the sidebar.
+test("usableNav: at most 24 entries per extension and long strings are clipped or skipped (R197-01)", async () => {
+  const NS = await load("shell/nav-safe.ts");
+  NS._resetReported();
+  const logs = [];
+  const mk = (ext, n) => Array.from({ length: n }, (_, i) => ({ id: "n" + i, title: "T" + i, route: "/" + ext + i, ext }));
+  const out = NS.usableNav([...mk("a.b", 100), ...mk("c.d", 3)], (m) => logs.push(m));
+  assert.equal(out.filter((n) => n.ext === "a.b").length, 24);
+  assert.equal(out.filter((n) => n.ext === "c.d").length, 3, "another extension keeps its own entries");
+  assert.equal(logs.length, 1, "the overflow is logged once: " + logs.join("|"));
+  const long = NS.usableNav([{ id: "x", title: "t".repeat(2000), route: "/x", ext: "e.f" }, { id: "y", title: "ok", route: "/" + "r".repeat(500), ext: "e.f" }], () => {});
+  assert.equal(long.length, 1, "a route over 200 is skipped");
+  assert.ok(long[0].title.length <= 120, "a long title is clipped");
+});

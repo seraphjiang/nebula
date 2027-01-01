@@ -184,6 +184,13 @@ func Parse(raw []byte) (*Manifest, error) { return parse(raw, true) }
 // parse is Parse; checkName false skips the name-authority check, which is how a server restarting over an extension that was valid when installed
 // loads it (R171-01).
 func parse(raw []byte, checkName bool) (*Manifest, error) {
+	// R197-01: every manifest has a size limit. An installed one over it (or over the nav caps) still loads: the nav is clamped and the event is logged once.
+	if checkName && len(raw) > MaxManifestBytes {
+		return nil, fmt.Errorf("manifest invalid: a manifest is at most %d KB (this one is %d KB)", MaxManifestBytes>>10, len(raw)>>10)
+	}
+	if !checkName {
+		raw = clampNav(raw)
+	}
 	m, err := parseJSON(raw, checkName)
 	if err != nil {
 		return nil, err
