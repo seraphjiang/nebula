@@ -11,6 +11,7 @@
 .nbv-btn[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); border-color: var(--nb-primary); }
 .nbv-btn:disabled { color: var(--nb-muted-fg); cursor: not-allowed; }
 .nbv-menu { position: static; }
+@media print { .nbv-tools { display: none !important; } } /* X25.p42-2: the per-panel "..." menu is a control */
 /* X25.48: the panel tools are one overlay button in the top right corner of the panel; the stage keeps the whole body */
 .nbv-tools { position: absolute; top: 2px; right: 2px; z-index: 4; }
 .nbv-tools-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 0 6px; background: color-mix(in srgb, var(--nb-card) 88%, transparent); }

@@ -137,6 +137,25 @@ export function Dock(p: {
     return a.dispose;
   }, [ui.open, ui.maximized]);
   useEffect(() => { bar.current?.setAttribute("aria-valuenow", String(ui.width)); }, [ui.width]);
+  // X25.p43-1: opening puts focus in the message box (the opener is remembered), Escape closes the dock and gives focus back, so the keyboard never gets stuck behind a full-screen overlay.
+  const opener = useRef<HTMLElement | null>(null), dockEl = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!ui.open) return;
+    const a = document.activeElement as HTMLElement | null; // the shell's own opener (top bar button, palette input, shortcut); the dock is not in the page yet
+    opener.current = a && a !== document.body ? a : document.querySelector<HTMLElement>('[data-nebula-command="agent.open"], [data-nebula-command="agent.close"]');
+    const raf = requestAnimationFrame(() => { if (!live.current.ui.palette) dockEl.current?.querySelector<HTMLElement>("textarea.nb-chat-input")?.focus(); });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || live.current.ui.palette || !e.isTrusted) return;
+      if (document.querySelector("[data-nb-confirm], dialog[open]")) return; // a shell dialog owns Escape
+      e.preventDefault(); live.current.setUi({ open: false });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(raf); document.removeEventListener("keydown", onKey);
+      const o = opener.current; opener.current = null;
+      queueMicrotask(() => { if (o?.isConnected && !live.current.ui.open) o.focus(); });
+    };
+  }, [ui.open]);
   const s = c.state;
   const streaming = s.status !== "idle";
   const blocks = makeBlockRenderers(p.registry, p.actions);
@@ -144,7 +163,7 @@ export function Dock(p: {
   return (
     <>
       {ui.open && (
-        <aside class="nb-agent-dock" id="nb-agent-dock" aria-label="Agent" data-status={s.status} data-maximized={ui.maximized ? "true" : undefined} style={{ "--nb-agent-w": ui.width + "px" } as never}>
+        <aside ref={dockEl} class="nb-agent-dock" id="nb-agent-dock" aria-label="Agent" data-status={s.status} data-maximized={ui.maximized ? "true" : undefined} style={{ "--nb-agent-w": ui.width + "px" } as never}>
           {!ui.maximized && <div ref={bar} class="nb-agent-bar" data-testid="agent-resize" aria-label="Resize agent sidebar" aria-controls="nb-agent-dock" title="Drag to resize, double-click to reset, Enter to maximize" />}
           <div class="nb-panel-head">
             <span class="nb-agent-mark"><Icon name="sparkles" size={15} /></span>

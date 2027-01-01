@@ -3,6 +3,7 @@ import { test, expect } from "../harness/fixtures.mjs";
 import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { root } from "../harness/env.mjs";
 import { openOn } from "../harness/agent.mjs";
 
@@ -58,6 +59,9 @@ test("print: no row/panel menus on a dashboard and no tab list on Settings", asy
     const { token } = await httpLogin(srv.url, "admin", "acme");
     await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
     await installCoreExtensions(srv.url, token);
+    const r = await fetch(srv.url + "/v1/ext-storage/nebula.dashboards/user/dashboards:pr", { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() },
+      body: JSON.stringify({ value: { id: "pr", name: "Printed", timeRange: { from: "now-6h", to: "now" }, updatedAt: "2026-01-01T00:00:00Z", requires: [], schemaVersion: 2, variables: [], panels: [] } }) });
+    expect(r.ok).toBeTruthy();
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/dashboards");
     const more = page.locator(".nbd-menu-wrap").first();
     await expect(more).toBeVisible();
@@ -72,4 +76,9 @@ test("print: no row/panel menus on a dashboard and no tab list on Settings", asy
     await expect(page.locator("#settings-panel")).toBeVisible();
     await context.close();
   } finally { await srv.stop(); }
+});
+
+test("print: the per-panel tools menu of the viz kit is hidden in print media (X25.p42-2)", () => {
+  const css = readFileSync(join(root, "packages/ui/src/viz/viz.css"), "utf8");
+  expect(css).toMatch(/@media print\s*\{\s*\.nbv-tools\s*\{\s*display:\s*none\s*!important/);
 });

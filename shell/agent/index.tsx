@@ -191,7 +191,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const mq = matchMedia("(min-width:701px)");
   mq.addEventListener("change", syncPad);
   const rerender = () => render(
-    <Root><Dock lastSent={lastSent} onSend={onSend} entries={contextEntries()} sendPageData={sendPageData} onSendPageData={(v) => { sendPageData = v; uiSubs.forEach((f) => f()); }} suggestions={annotateStarters(suggestions(), sendPageData)} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
+    <Root><Dock lastSent={lastSent} onSend={onSend} entries={contextEntries()} sendPageData={sendPageData} onSendPageData={(v) => { sendPageData = v; uiSubs.forEach((f) => f()); }} suggestions={annotateStarters(suggestions(), sendPageData)} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={(c: Command) => { remember(c); if (c.id.startsWith("nav:") && ui.open && matchMedia("(max-width:700px)").matches) setUi({ open: false }); }} fallback={fallback} /></Root>, mountEl);
   uiSubs.add(rerender);
   rerender();
   d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width });
