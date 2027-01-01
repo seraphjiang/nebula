@@ -293,3 +293,20 @@ test("an extension with the id core.agent cannot listen to core.agent.layout, to
   const got = []; h.ctx.events.on("core.agent.state", () => got.push(1)); // the short list still works
   bus.emit("core.agent.state", {}); assert.equal(got.length, 1);
 });
+
+// R193-03: one extension lists at most 8 panels (ui.registerPanel and agent.registerSidePanelView together), so it cannot push others out of the dock's Panels menu; a key it already holds can be replaced.
+test("a realm extension cannot register more than 8 panels; another extension is not affected", () => {
+  const reg = HOST.newRegistry();
+  const a = mount("ext.a", { reg, declared: { views: Array.from({ length: 12 }, (_, i) => ({ id: "v" + i, title: "V" + i })) } });
+  const warn = console.warn; console.warn = () => {};
+  try {
+    for (let i = 0; i < 6; i++) a.h.ctx.ui.registerPanel({ id: "ext.a.p" + i, slot: "sidebar", title: "P" + i, mount() {} });
+    for (let i = 0; i < 6; i++) a.h.ctx.agent.registerSidePanelView({ id: "v" + i, title: "V" + i, mount() {} });
+    assert.equal([...reg.panels.values()].filter((v) => v.extensionId === "ext.a").length, 8);
+    a.h.ctx.ui.registerPanel({ id: "ext.a.p0", slot: "sidebar", title: "P0 again", mount() {} }); // replacing a held key is not a new panel
+    assert.equal(reg.panels.get("ext.a.p0").title, "P0 again");
+    const b = mount("ext.b", { reg, declared: { views: [{ id: "v0", title: "B" }] } });
+    b.h.ctx.agent.registerSidePanelView({ id: "v0", title: "B", mount() {} });
+    assert.ok(reg.panels.has("ext.b.v0"));
+  } finally { console.warn = warn; }
+});

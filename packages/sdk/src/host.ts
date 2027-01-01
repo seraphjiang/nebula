@@ -158,6 +158,7 @@ export interface HostContext {
 }
 
 /** Only same-origin API paths are allowed: /v1/... or this extension's /x/<id>/... */
+const MAX_PANELS_PER_EXT = 8;
 export function resolveApiPath(basePath: string, extId: string, path: string): string {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /(^|\/)\.\.?(\/|\?|$)/.test(path.split("?")[0]!)) {
     throw new Error(`ctx.api.fetch: invalid path ${JSON.stringify(path)}`);
@@ -380,6 +381,8 @@ export function createHostContext(d: HostDeps): HostContext {
   // takes one, even one its manifest declares as a nav id, so it cannot pre-empt a framed extension's command or panel by registering first.
   const framedKey = (key: string) => d.firstParty !== true && typeof key === "string" && key.includes("/");
   const refuse = (what: string, key: string, bad: boolean): Disposable | undefined => bad ? (console.warn(`[nebula] ${id} did not register the ${what} "${key}": another extension owns it.`), track({ dispose() { /* nothing registered */ } })) : undefined;
+  // R193-03: one extension lists at most MAX_PANELS_PER_EXT panels, so it cannot push other extensions' entries out of the dock's Panels menu (a key it already holds may be replaced)
+  const tooManyPanels = (key: string): Disposable | undefined => { if (d.firstParty === true || reg.panels.has(key)) return undefined; let n = 0; for (const v of reg.panels.values()) if (v.extensionId === id) n++; return n >= MAX_PANELS_PER_EXT ? (console.warn(`[nebula] ${id} did not register the panel "${key}": at most ${MAX_PANELS_PER_EXT} panels per extension.`), track({ dispose() { /* nothing registered */ } })) : undefined; };
   const ui: UiApi = {
     registerRoute: (def) => {
       const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"), c = canonRoute(path), own = (d.ownRoutes ?? []).map(canonRoute); // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
@@ -390,7 +393,7 @@ export function createHostContext(d: HostDeps): HostContext {
     },
     registerNav: (item) => refuse("navigation entry", item.id, !mine(item.id)) ?? put(reg.nav, item.id, { ...item, extensionId: id }),
     registerCommand: (cmd) => refuse("command", cmd.id, !mine(cmd.id) || framedKey(cmd.id)) ?? put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
-    registerPanel: (def) => refuse("panel", def.id, !mine(def.id) || framedKey(def.id)) ?? put(reg.panels, def.id, { ...def, extensionId: id }),
+    registerPanel: (def) => refuse("panel", def.id, !mine(def.id) || framedKey(def.id)) ?? tooManyPanels(def.id) ?? put(reg.panels, def.id, { ...def, extensionId: id }),
     openDialog(def) {
       if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");
       if (typeof def?.title !== "string" || !def.title || typeof def.mount !== "function") throw new Error("ctx.ui.openDialog: title and mount are required");
@@ -722,7 +725,9 @@ export function createHostContext(d: HostDeps): HostContext {
   };
   agent.registerSidePanelView = (def) => {
     gate("view", def.id);
-    const dd = put(reg.panels, id + "." + def.id, { id: def.id, slot: "sidebar", title: def.title, mount: def.mount, extensionId: id });
+    const vk = id + "." + def.id, over = tooManyPanels(vk);
+    if (over) return over;
+    const dd = put(reg.panels, vk, { id: def.id, slot: "sidebar", title: def.title, mount: def.mount, extensionId: id });
     record("view", def.id, "registered");
     return dd;
   };

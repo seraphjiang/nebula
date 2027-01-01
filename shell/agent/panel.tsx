@@ -42,13 +42,14 @@ function useStore(sub: (fn: () => void) => () => void) {
 function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer V> ? V : never; onClose(): void }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const host = el.current; if (!host) return;
+    const outer = el.current; if (!outer) return;
+    const host = document.createElement("div"); outer.append(host); // a fresh child per run: a shadow root can be attached to an element once (R193-02)
     const root = host.attachShadow({ mode: "closed" });
     const ac = new AbortController();
     let d: { dispose(): void } | void;
     Promise.resolve(p.def.mount({ root, route: { path: location.pathname, params: {}, query: new URLSearchParams(location.search) }, theme: { mode: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light", subscribe: () => ({ dispose() {} }) }, signal: ac.signal }))
       .then((x) => { if (ac.signal.aborted) x?.dispose(); else d = x; }).catch((e) => { root.textContent = "Panel failed: " + String(e?.message ?? e); });
-    return () => { ac.abort(); try { d?.dispose(); } catch { /* ignore */ } };
+    return () => { ac.abort(); try { d?.dispose(); } catch { /* ignore */ } host.remove(); };
   }, [p.def]);
   return (
     <section class="nb-agent-ext" aria-label={p.def.title}>
@@ -64,10 +65,14 @@ function PanelsMenu(p: { panels: { key: string; title: string }[]; current: stri
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    // the dock is a closed root: e.target is its host, so test the composed path
-    const off = (e: Event) => { if (!(wrap.current && e.composedPath().includes(wrap.current))) setOpen(false); };
-    document.addEventListener("pointerdown", off);
-    return () => document.removeEventListener("pointerdown", off);
+    // The dock is a closed root: a listener on `document` sees the dock host as the target, and composedPath() leaves out nodes inside a closed root (R193-01).
+    // So a press inside the dock is judged by a listener on the root itself (the target is real there), and the document listener handles presses outside the dock only.
+    const w = wrap.current, rootNode = w?.getRootNode() as ShadowRoot | Document | undefined, dockHost = rootNode && "host" in rootNode ? rootNode.host : null;
+    const inDock = (e: Event) => { if (!w?.contains(e.target as Node)) setOpen(false); };
+    const outside = (e: Event) => { if (dockHost && e.target === dockHost) return; setOpen(false); };
+    rootNode?.addEventListener("pointerdown", inDock);
+    document.addEventListener("pointerdown", outside);
+    return () => { rootNode?.removeEventListener("pointerdown", inDock); document.removeEventListener("pointerdown", outside); };
   }, [open]);
   const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>(".nb-agent-panels-item") ?? [])];
   const focusItem = (i: number) => requestAnimationFrame(() => { const l = items(); l[Math.max(0, Math.min(l.length - 1, i))]?.focus(); });
