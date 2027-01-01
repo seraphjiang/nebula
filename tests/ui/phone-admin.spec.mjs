@@ -56,7 +56,7 @@ test.describe("phones: extension admin", () => {
     expect(box.height).toBeGreaterThanOrEqual(40);
     // the tab bar scrolls and says so
     const bar = page.getByRole("tablist").first();
-    const m = await bar.evaluate((el) => ({ scroll: el.scrollWidth > el.clientWidth + 4, bg: getComputedStyle(el).backgroundImage, ox: getComputedStyle(el).overflowX }));
+    const m = await bar.evaluate((el) => ({ scroll: el.scrollWidth > el.clientWidth + 4, bg: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage, ox: getComputedStyle(el).overflowX }));
     expect(m.scroll, "the tabs do not fit at 390").toBe(true);
     expect(m.ox).toBe("auto");
     expect(m.bg, "a fade marks the edge that has more tabs").toContain("linear-gradient");
