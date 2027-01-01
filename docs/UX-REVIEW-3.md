@@ -2763,3 +2763,42 @@ None.
 1. Focus returns to a sensible element after the confirm dialog closes (p45-2); menu keys do not drop under fast repeat (p45-1); panel body inset (p45-3).
 2. Walk a panel that calls the API, agent approvals with a model provider, Developer tools on a real-auth server, and the three unseen notice kinds with an operator center.
 3. Zero serious axe, ratchet holds.
+
+## Pass 46 (2027-01-01)
+
+### Method and limits
+
+Own server built from main bb36618c (bundles rebuilt), real-auth mode with UI automation on, never port 8210.
+
+**Harness change, and what ran with closed roots.** In pass 45 my browser harness forced every shadow root open (`captureRoots` with `forceOpen`), which is not what production does: the dock, the palette and the sign-in are closed roots. Pass 45's statement that a real click on a Panels entry worked was therefore not proof. For this pass I wrote a second harness with no `captureRoots` at all: the page is a plain Chromium context, I signed in by keyboard (Tab, Enter), confirmed `document.getElementById("nb-agent").shadowRoot === null` (closed) at the start of every run, found the dock's elements with the CDP DOM domain (`DOM.getDocument` with `pierce: true`, `DOM.getBoxModel`), pressed them with real mouse move, down and up at those coordinates, and read focus through `getRootNode().activeElement`. Checks that ran with CLOSED roots: sign-in by keyboard, opening the dock by a real click, the Panels button and its entries by real click (three panels, three rounds, light 1440, dark 1440, dark 390), the menu keys, Escape in the menu, opening a panel by keyboard, the panel body inset, the confirm dialog opened from the palette and declined by Escape and by a Cancel click (light 1440, dark 390). Checks that still used the forced-open harness, and so say nothing about closed roots: `scripts/ux-metrics.mjs` and the axe sweep (the product's own tools), and the print and Settings checks of earlier passes. Limits: agent approvals need a model provider this harness lacks; the three notice kinds that need an operator center are still unseen.
+
+### Scorecard vs pass 45 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 px at 1440 and 40 px at 390 (the Panels button is 40 by 40 at 390); clipped titles 0. Axe 0 serious, 0 sideways over 96 views; the only bad responses and console errors are the hostile page fixture being refused.
+
+### Closed (verified with closed roots)
+
+- X25.p44-1: a real mouse press at the coordinates of each Panels entry opens that panel: "Notes panel", "Status panel", "Hostile panel" in turn, light 1440, dark 1440 and dark 390 (9 of 9).
+- X25.p45-1: keys typed with no pause in the menu land in order. From no focus: Down x4 wraps to the first entry, End goes to the last, Home to the first, Down then End to the last, Down Down Home to the first, End Up Up to the first. Escape closes the menu and focuses the Panels button.
+- X25.p45-3: the panel body now has an inset of about 15 px on both sides; the heading, text and button no longer touch the dock border. Light, dark, 1440 and 390.
+- Sign-in by keyboard with the closed root: first field focused on load, Tab to the password, Enter lands on Home.
+
+### Still open
+
+- X25.p45-2 (minor): after Escape declines a third-party command's confirm dialog (command chosen from the palette while the dock is open, message box clicked first), the dialog closes and the dock stays open, but focus is on the document body, not the dock message box ("message box focused: false", `document.activeElement` is BODY). Declining with a click on Cancel ends the same way. Same result in light at 1440 and dark at 390. If the fix restores focus to the element that was focused when the dialog opened, that element is the palette input, which is gone by then; the dock message box (or the element focused before the palette opened) is what a person expects. `shots/p46-1-panel-inset-and-focus-after-esc.jpg` (right side: the page after Escape, nothing focused), `video/p46-escape-confirm-focus-closed-root.webm`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p46-1 | nit | In a working panel the line "Third-party panel from <name> (<id>), sandboxed" is inset about 12 px further than the panel's own heading and text below it, so the two left edges do not line up. | `shots/p46-2-panel-dark-closed-root-390-and-1440.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 47
+
+1. Focus lands in the dock message box (or the element focused before the palette) after a confirm is declined (p45-2), checked with closed roots.
+2. The third-party line and the panel body share one left edge (p46-1).
+3. Agent approvals with a model provider, Developer tools on a real-auth server, and the three unseen notice kinds with an operator center; keep running dock, Panels, approval and sign-in checks on closed roots only.
