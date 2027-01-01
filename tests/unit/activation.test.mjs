@@ -40,3 +40,20 @@ test("a route prefix matches itself and what is under it, by whole segments", ()
   assert.equal(A.routeMatches("/r/:id", "/r/7/edit"), true);
   assert.equal(A.routeMatches("/r/:id", "/r"), false);
 });
+
+test("R184-03: empty segments are dropped like the router does", () => {
+  assert.equal(A.routeMatches("/reports", "//reports"), true);
+  assert.equal(A.routeMatches("/reports", "/reports//x"), true);
+  assert.equal(A.routeMatches("/reports//x", "/reports/x"), true);
+  assert.equal(A.routeMatches("/reports", "//"), false);
+  assert.equal(A.routeMatches("/r/:id", "/r//"), false);
+});
+
+test("R184-01: a deferred extension is listed only under a command it declares itself, in its own namespace, unless it is first-party", () => {
+  assert.equal(A.mayStub("acme.a", false, "acme.a.run", ["acme.a.run"]), true);
+  assert.equal(A.mayStub("acme.a", false, "acme.b.run", ["acme.b.run"]), false, "declared but not its own namespace");
+  assert.equal(A.mayStub("acme.a", false, "acme.a.run", []), false, "in its namespace but not declared");
+  assert.equal(A.mayStub("acme.a", false, "nebula.dashboards.new", []), false);
+  assert.equal(A.mayStub("nebula.x", true, "dash.new", ["dash.new"]), true, "first-party may name its declared command");
+  assert.equal(A.mayStub("nebula.x", true, "dash.new", []), false, "but not an undeclared one");
+});

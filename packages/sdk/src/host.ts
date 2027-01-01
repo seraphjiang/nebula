@@ -349,7 +349,9 @@ export function createHostContext(d: HostDeps): HostContext {
   const reg = d.registry;
   const put = <T extends { extensionId: string }>(m: Map<string, T>, key: string, v: T): Disposable => {
     const prev = m.get(key);
-    if (prev && prev.extensionId !== id) throw new Error(`${key} is already registered by ${prev.extensionId}`);
+    // R184-01: a placeholder the shell listed for a deferred extension (stub: true, no code behind it) gives way to the real registration of the extension whose
+    // namespace the key is in; it never makes that extension's load fail. Any other clash is still first come, first served.
+    if (prev && prev.extensionId !== id && !((prev as { stub?: boolean }).stub === true && key.startsWith(id))) throw new Error(`${key} is already registered by ${prev.extensionId}`);
     m.set(key, v);
     reg.onChange();
     return track({ dispose() { if (m.get(key) === v) { m.delete(key); reg.onChange(); } } });

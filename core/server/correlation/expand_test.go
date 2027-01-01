@@ -413,6 +413,11 @@ func TestACanceledRequestIsNotAnInternalError(t *testing.T) {
 	if !errors.As(mapErr(context.Canceled), &ae) || ae.Status != 499 {
 		t.Fatalf("got %v", mapErr(context.Canceled))
 	}
+	for _, e := range []error{context.DeadlineExceeded, fmt.Errorf("reading the records: %w", context.DeadlineExceeded)} { // R184-02
+		if !errors.As(mapErr(e), &ae) || ae.Status != 504 || ae.Message != "the request took too long" {
+			t.Fatalf("a deadline must be a plain 504: %v", mapErr(e))
+		}
+	}
 	if !errors.As(mapErr(errors.New("boom")), &ae) || ae.Status != 500 {
 		t.Fatalf("an unknown error must stay internal: %v", ae)
 	}

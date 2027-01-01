@@ -547,11 +547,10 @@ function whenGate(path: string): "show" | "hide" | "wait" {
 async function route() {
   const path = currentPath();
   let hit = bestRoute(registry.routes.values(), path);
-  if (!hit && extsLoaded && deferred.size) { // G5.1: no route answers this path; an extension that said `onRoute:` for it is loaded now, then the path is tried again
-    const id = [...deferred].find(([, ts]) => ts.some((t) => t.kind === "route" && activation!.routeMatches(t.prefix, path)))?.[0];
-    if (id) {
-      deferred.delete(id); // one attempt: a failure is reported by loadExtension and the path then reads as not found
-      try { await activateOnDemand(id); } catch { /* reported */ }
+  if (!hit && extsLoaded && deferred.size) { // G5.1: no route answers this path; every extension that said `onRoute:` for it is loaded now (all of them: which one owns the page is for their own registrations to say), then the path is tried again
+    const ids = [...deferred].filter(([, ts]) => ts.some((t) => t.kind === "route" && activation!.routeMatches(t.prefix, path))).map(([id]) => id);
+    if (ids.length) {
+      await Promise.all(ids.map(loadDeferred)); // a failure is reported by loadExtension and the path then reads as not found
       if (currentPath() !== path) return route(); // the person went elsewhere while it loaded
       hit = bestRoute(registry.routes.values(), path);
     }
@@ -853,14 +852,16 @@ async function loadFramePages() {
 /** G5.1: a deferred extension with `onCommand:` events is listed from its manifest (contributes.commands gives the title); choosing it loads the code, which registers the real command over this one. */
 function deferExtension(e: BootExt, triggers: Trigger[]) {
   deferred.set(e.id, triggers);
-  const declared = ((e.manifest?.contributes as { commands?: { id?: unknown; title?: unknown }[] } | undefined)?.commands ?? []).filter((c) => c && typeof c === "object");
+  const declared = ((e.manifest?.contributes as { commands?: { id?: unknown; title?: unknown }[] } | undefined)?.commands ?? []).filter((c) => c && typeof c === "object" && typeof c.id === "string");
+  const ids = declared.map((c) => c.id as string);
   for (const t of triggers) {
-    if (t.kind !== "command" || registry.commands.has(t.id)) continue;
+    // R184-01: only an id the extension declares itself, in its own namespace (or a first-party one), is listed before its code runs; never one already taken
+    if (t.kind !== "command" || registry.commands.has(t.id) || !activation!.mayStub(e.id, e.firstParty === true, t.id, ids)) continue;
     const title = declared.find((c) => c.id === t.id && typeof c.title === "string" && c.title.trim())?.title as string | undefined;
-    const stub = { id: t.id, title: (title ?? t.id).trim().slice(0, 80), extensionId: e.id,
+    const stub = { id: t.id, title: (title ?? t.id).trim().slice(0, 80), extensionId: e.id, stub: true,
       run: async () => {
-        deferred.delete(e.id);
         await activateOnDemand(e.id);
+        deferred.delete(e.id);
         const real = registry.commands.get(t.id);
         if (!real || real === (stub as unknown)) throw new Error(`${e.name ?? e.id} did not provide "${stub.title}".`);
         await real.run();
@@ -868,9 +869,11 @@ function deferExtension(e: BootExt, triggers: Trigger[]) {
     registry.commands.set(t.id, stub as never);
   }
 }
+/** G5.1: loads a deferred extension once however many events ask at the same time (activateOnDemand shares the load); it stays listed as deferred until the load is over, so a second route() during it waits for it instead of reading "not found" (R184-03). */
+const loadDeferred = (id: string): Promise<void> => activateOnDemand(id).catch(() => undefined).finally(() => { deferred.delete(id); });
 /** G5.1: the first event of a kind that names a deferred extension loads it (once; a failure is reported by loadExtension). */
 function fireActivation(match: (t: Trigger) => boolean) {
-  for (const [id, ts] of [...deferred]) if (ts.some(match)) { deferred.delete(id); void activateOnDemand(id).catch(() => undefined); }
+  for (const [id, ts] of [...deferred]) if (ts.some(match)) void loadDeferred(id);
 }
 const loadExtensions = async () => {
   if (boot.extensions.some((e) => e.manifest?.activationEvents !== undefined)) activation = await import("./ext/activation"); // a deployment where nobody lists activation events pays nothing

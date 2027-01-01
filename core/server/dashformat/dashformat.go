@@ -501,3 +501,34 @@ func ratText(r *big.Rat) string {
 	}
 	return r.FloatString(4)
 }
+
+// NeededVersion is the lowest schemaVersion that can say this dashboard (ADR 0012, R184-03): 3 when it has a datasource variable, a repeating panel
+// or a query that names a variable as its data source ("$name"), else 2. A document that once used those and no longer does goes back to 2, so an older
+// build still reads it. The TypeScript twin is neededVersion in extensions/_shared/src/panel-model.ts; both read testdata/needed-version.json.
+func NeededVersion(d map[string]any) int {
+	vars, _ := d["variables"].([]any)
+	for _, v := range vars {
+		if vm, _ := v.(map[string]any); vm != nil && vm["kind"] == "datasource" {
+			return 3
+		}
+	}
+	panels, _ := d["panels"].([]any)
+	for _, p := range panels {
+		pm, _ := p.(map[string]any)
+		if pm == nil {
+			continue
+		}
+		if _, ok := pm["repeat"].(map[string]any); ok {
+			return 3
+		}
+		qs, _ := pm["queries"].([]any)
+		for _, q := range qs {
+			if qm, _ := q.(map[string]any); qm != nil {
+				if ref, _ := qm["datasourceId"].(string); strings.HasPrefix(ref, "$") {
+					return 3
+				}
+			}
+		}
+	}
+	return 2
+}

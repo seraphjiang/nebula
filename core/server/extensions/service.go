@@ -752,6 +752,9 @@ func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest) error 
 	if why, r := s.revokedWhy(ctx, m.ID, m.Version); r {
 		return apierr.Forbidden("revoked", m.ID+"@"+m.Version+" is revoked: "+why, "Choose another version.")
 	}
+	if err := s.CheckSurfaceClash(ctx, m); err != nil { // R184-01
+		return err
+	}
 	for _, chk := range s.installCheck {
 		if err := chk(ctx, m); err != nil {
 			return err

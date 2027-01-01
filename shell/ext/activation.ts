@@ -29,9 +29,20 @@ export function planOf(events: unknown, provides = false): Plan {
   return { eager: false, triggers: out };
 }
 
-/** Whether an opened path is the prefix itself or below it (segment wise: /reports does not match /reports2). `:param` segments match any one segment. */
+/** Whether an opened path is the prefix itself or below it (segment wise: /reports does not match /reports2). `:param` segments match any one segment.
+ * Empty segments are dropped on both sides, as the router does (matchRoute), so `//reports` and `/reports//x` open what `/reports` opens (R184-03). */
 export function routeMatches(prefix: string, path: string): boolean {
-  const p = prefix.split("/"), q = path.split("?")[0]!.split("#")[0]!.replace(/\/+$/, "").split("/");
+  const seg = (t: string) => t.split("/").filter(Boolean);
+  const p = seg(prefix), q = seg(path.split("?")[0]!.split("#")[0]!);
   if (q.length < p.length) return false;
-  return p.every((seg, i) => (seg.startsWith(":") && seg.length > 1 ? q[i] !== "" : seg === q[i]));
+  return p.every((s, i) => (s.startsWith(":") && s.length > 1 ? true : s === q[i]));
+}
+
+/**
+ * R184-01: whether a deferred extension may be listed (stubbed) under a command id before its code runs. Only an id it declares itself in
+ * `contributes.commands` (that gives the palette a title), and only one in its own namespace (starting with its own id) unless it is first-party.
+ * Anything else is left to the extension's own registration when it loads, so a manifest string cannot take another extension's command.
+ */
+export function mayStub(extId: string, firstParty: boolean, cmdId: string, declared: readonly string[]): boolean {
+  return declared.includes(cmdId) && (firstParty || cmdId.startsWith(extId));
 }

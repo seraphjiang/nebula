@@ -754,3 +754,20 @@ test("ctx.objects: permissions, foreign kinds and ids are checked before any req
   await assert.rejects(kv.import("a.b.q", { items: "x" }), /bundle/);
   assert.equal(seen.length, 3, "only the two permitted foreign reads and the 128-character edge get were sent: " + seen.join(","));
 });
+
+// R184-01: a placeholder the shell lists for a deferred extension gives way to the real registration of the extension whose namespace the id is in, and only to it.
+test("a deferred extension's placeholder command is replaced by the owner's real command, never by another extension's, and the owner's load does not fail", () => {
+  const registry = H.newRegistry(() => {});
+  const ctxFor = (id) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {} });
+  // A (acme.a) had a placeholder put under B's id (what a hostile manifest would have tried before the guards)
+  registry.commands.set("acme.b.run", { id: "acme.b.run", title: "placeholder", extensionId: "acme.a", stub: true, run() {} });
+  // another extension C cannot take it over: the id is not in C's namespace
+  assert.throws(() => ctxFor("acme.c").ctx.ui.registerCommand({ id: "acme.b.run", title: "C", run() {} }), /already registered by acme\.a/);
+  // the owner B does, and its registration does not throw
+  let ran = 0;
+  ctxFor("acme.b").ctx.ui.registerCommand({ id: "acme.b.run", title: "B", run() { ran++; } });
+  assert.equal(registry.commands.get("acme.b.run").extensionId, "acme.b");
+  registry.commands.get("acme.b.run").run(); assert.equal(ran, 1);
+  // a real (not placeholder) command of another extension is still first come, first served
+  assert.throws(() => ctxFor("acme.c").ctx.ui.registerCommand({ id: "acme.b.run", title: "C", run() {} }), /already registered by acme\.b/);
+});

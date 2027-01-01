@@ -371,8 +371,8 @@ test("G11.3: a version 2 dashboard loads unchanged and is written as version 2 u
   const f = JSON.parse(P.exportDashboardV2(withRepeat));
   assert.equal(f.schemaVersion, 3);
   assert.ok(validateDash(f), JSON.stringify(validateDash.errors));
-  // a version 3 document that uses nothing new is still read, and stays 3 (it said so)
-  assert.equal(P.upgradeDashboard({ ...up, schemaVersion: 3 }).schemaVersion, 3);
+  // R184-03: a version 3 document that uses nothing new goes back to the lowest version that can say it
+  assert.equal(P.upgradeDashboard({ ...up, schemaVersion: 3 }).schemaVersion, 2);
 });
 
 test("G11.3: what only version 3 may use is refused in a version 2 file, and the references must name the right variable", () => {
@@ -451,4 +451,23 @@ test("G11.3: a repeat is bounded: its own cap, the largest cap, the dashboard's 
   assert.equal(none.notes[0].reason, "none");
   // the same value twice is one copy
   assert.equal(P.expandRepeats(d.panels, d.variables, { ds: ["a", "a", "b"] }).panels.filter((p) => p.id.startsWith("p1~")).length, 2);
+});
+
+// R184-03: the lowest version that can say a dashboard; the same table is read by the Go twin (core/server/dashformat/dashformat_test.go).
+test("R184-03: neededVersion is the lowest version that can say the document, by the table Go shares", async () => {
+  const { readFileSync } = await import("node:fs");
+  const cases = JSON.parse(readFileSync(join(root, "core/server/dashformat/testdata/needed-version.json"), "utf8"));
+  assert.ok(cases.length >= 8);
+  for (const c of cases) assert.equal(P.neededVersion({ schemaVersion: c.doc.schemaVersion, panels: c.doc.panels, variables: c.doc.variables }), c.want, c.name);
+});
+
+test("R184-03: with 100 or more plain panels a repeating panel is still drawn once, and the note says so", () => {
+  const plain = Array.from({ length: 100 }, (_, i) => ({ id: "p" + i, title: "P" + i, x: 0, y: i, w: 6, h: 1, viz: { type: "timeseries" }, queries: [] }));
+  const rep = { id: "r", title: "R", x: 6, y: 0, w: 6, h: 1, viz: { type: "timeseries" }, queries: [], repeat: { variable: "env" } };
+  const vars = [{ name: "env", kind: "custom", options: ["a", "b", "c"], multi: true }];
+  const out = P.expandRepeats([...plain, rep], vars, { env: ["a", "b", "c"] });
+  assert.equal(out.panels.filter((p) => p.id.startsWith("r~")).length, 1);
+  assert.equal(out.notes.length, 1);
+  assert.equal(out.notes[0].shown, 1);
+  assert.match(P.repeatNoteText(out.notes[0]), /shows 1 of 3 values of \$env: a dashboard draws at most 100 panels, so only the first value is drawn\./);
 });

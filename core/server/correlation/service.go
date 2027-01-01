@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -255,6 +256,9 @@ func mapErr(err error) error {
 	}
 	if errors.Is(err, context.Canceled) { // R182-03: the client left; a quiet close, not an internal error and a log line
 		return apierr.New(499, "canceled", "the request was canceled", "")
+	}
+	if errors.Is(err, context.DeadlineExceeded) { // R184-02: the request ran out of time (also when wrapped): a plain 504, not an internal error and a log line
+		return apierr.New(http.StatusGatewayTimeout, "timeout", "the request took too long", "Try again with fewer rows.")
 	}
 	return apierr.Internal()
 }

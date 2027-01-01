@@ -1,0 +1,10 @@
+[
+  {"name": "nothing new, says 2", "doc": {"schemaVersion": 2, "variables": [], "panels": [{"id": "a", "queries": [{"datasourceId": "loki-1"}]}]}, "want": 2},
+  {"name": "says 3 but uses nothing new: goes back to 2", "doc": {"schemaVersion": 3, "variables": [{"name": "env", "kind": "custom", "multi": true}], "panels": [{"id": "a", "queries": [{"datasourceId": "loki-1"}]}]}, "want": 2},
+  {"name": "a datasource variable", "doc": {"schemaVersion": 2, "variables": [{"name": "ds", "kind": "datasource"}], "panels": []}, "want": 3},
+  {"name": "a repeating panel", "doc": {"schemaVersion": 2, "variables": [{"name": "env", "kind": "custom", "multi": true}], "panels": [{"id": "a", "repeat": {"variable": "env"}, "queries": []}]}, "want": 3},
+  {"name": "a variable as the data source of a query", "doc": {"schemaVersion": 2, "variables": [], "panels": [{"id": "a", "queries": [{"datasourceId": "$ds"}]}]}, "want": 3},
+  {"name": "the braced form too", "doc": {"schemaVersion": 3, "variables": [], "panels": [{"id": "a", "queries": [{"datasourceId": "${ds}"}]}]}, "want": 3},
+  {"name": "the last use removed from a version 3 document", "doc": {"schemaVersion": 3, "variables": [], "panels": [{"id": "a", "queries": [{"datasourceId": "loki-1"}]}]}, "want": 2},
+  {"name": "empty", "doc": {"variables": [], "panels": []}, "want": 2}
+]

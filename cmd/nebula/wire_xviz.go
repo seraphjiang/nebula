@@ -76,6 +76,7 @@ func init() {
 			env.Ext.OnInstallCheck(svc.CheckInstall)
 			if env.Services != nil && env.Services.ExtStore != nil {
 				env.Services.ExtStore.OnInstallCheck(svc.CheckInstall)
+				env.Services.ExtStore.OnInstallCheck(env.Ext.CheckSurfaceClash) // R184-01: the same clash rule for an uploaded or stored package
 			}
 			vm := svc.Module()
 			if mod.Name != "" { // merge the sandbox module: its handler, authenticator, frame route and shell frame-src hook

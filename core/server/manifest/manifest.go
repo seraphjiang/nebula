@@ -293,12 +293,23 @@ func (m *Manifest) validateGraphFields(checkName bool) error {
 			return fmt.Errorf("provides.points[%d].schema: %w", i, err)
 		}
 	}
-	for i, ev := range m.ActivationEvents { // G5.1: the schema checks the shape; a dot segment is a path the router would never give out
+	cmds, _ := m.Surfaces()
+	for i, ev := range m.ActivationEvents { // G5.1: the schema checks the shape; the rest is what the shell could not decide alone
 		if v, ok := strings.CutPrefix(ev, "onRoute:"); ok {
-			for _, seg := range strings.Split(v, "/") {
+			for _, seg := range strings.Split(v, "/") { // a dot segment is a path the router would never give out
 				if seg == "." || seg == ".." {
 					return fmt.Errorf("activationEvents[%d]: the route %q has a dot segment", i, v)
 				}
+			}
+		}
+		if id, ok := strings.CutPrefix(ev, "onCommand:"); ok {
+			// R184-01: a deferred extension is listed in the palette under this id before its code runs, so the id must be one it declares itself
+			// (with a title) and one that is in its own namespace, or a manifest string could take another extension's command id.
+			if !slices.Contains(cmds, id) {
+				return fmt.Errorf("activationEvents[%d]: onCommand:%s must name a command the extension declares in contributes.commands", i, id)
+			}
+			if !IsReservedID(m.ID) && !strings.HasPrefix(id, m.ID) {
+				return fmt.Errorf("activationEvents[%d]: the command %q must start with the extension's own id %q", i, id, m.ID)
 			}
 		}
 	}
@@ -1277,4 +1288,33 @@ func frameCommandProblems(cmds []struct {
 		}
 	}
 	return nil
+}
+
+// Surfaces returns the command ids (contributes.commands) and page routes (contributes.nav) this manifest declares. The shell lists and opens these before
+// the extension's code runs, so two extensions must not declare the same one (R184-01, extensions.Service.CheckSurfaceClash).
+func (m *Manifest) Surfaces() (commands, routes []string) {
+	var c struct {
+		Contributes struct {
+			Commands []struct {
+				ID string `json:"id"`
+			} `json:"commands"`
+			Nav []struct {
+				Route string `json:"route"`
+			} `json:"nav"`
+		} `json:"contributes"`
+	}
+	if json.Unmarshal(m.Raw, &c) != nil {
+		return nil, nil
+	}
+	for _, x := range c.Contributes.Commands {
+		if x.ID != "" {
+			commands = append(commands, x.ID)
+		}
+	}
+	for _, x := range c.Contributes.Nav {
+		if x.Route != "" {
+			routes = append(routes, x.Route)
+		}
+	}
+	return commands, routes
 }

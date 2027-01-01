@@ -524,3 +524,24 @@ func TestVersionThreeFeaturesAndTheEnvelope(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+// R184-03: the lowest version that can say a dashboard. The table is shared with the TypeScript twin (tests/ext/panel-model.test.mjs).
+func TestNeededVersionIsTheLowestThatCanSayIt(t *testing.T) {
+	raw, err := os.ReadFile("testdata/needed-version.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name string         `json:"name"`
+		Doc  map[string]any `json:"doc"`
+		Want int            `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if got := NeededVersion(c.Doc); got != c.Want {
+			t.Errorf("%s: %d, want %d", c.Name, got, c.Want)
+		}
+	}
+}

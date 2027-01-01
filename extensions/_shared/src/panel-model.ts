@@ -100,7 +100,8 @@ export const datasourceRef = (id: string): string | undefined => { const m = DS_
 export const usesV3 = (d: { panels: readonly PanelV2[]; variables: readonly Variable[] }): boolean =>
   d.variables.some((v) => v.kind === "datasource") || d.panels.some((p) => !!p.repeat || p.queries.some((q) => typeof q.datasourceId === "string" && q.datasourceId.startsWith("$")));
 /** The lowest version that can say this dashboard: a document that uses nothing new stays 2, so an older build still reads it (ADR 0012, G11.3). */
-export const neededVersion = (d: { schemaVersion?: number; panels: readonly PanelV2[]; variables: readonly Variable[] }): 2 | 3 => (d.schemaVersion === 3 || usesV3(d) ? 3 : 2);
+// R184-03: it goes down again once nothing uses a version 3 feature (the rule is the lowest version that can say it, not the highest the document ever had); the Go twin is dashformat.NeededVersion, both read testdata/needed-version.json
+export const neededVersion = (d: { schemaVersion?: number; panels: readonly PanelV2[]; variables: readonly Variable[] }): 2 | 3 => (usesV3(d) ? 3 : 2);
 
 export function upgradeDashboard(d: Dashboard | DashboardV2): DashboardV2 {
   const panels = (d.panels as (Panel | PanelV2)[]).map(upgradePanel);
@@ -330,7 +331,7 @@ export interface Expanded { panels: PanelV2[]; /** Values of the variables that 
 /** The plain sentence for a note (shown above the grid; never a type id or a key name). */
 export function repeatNoteText(n: RepeatNote): string {
   if (n.reason === "none") return `${n.title} repeats for each value of ${n.variable}, which has no value now, so it is drawn once.`;
-  if (n.reason === "dashboard") return `${n.title} shows ${n.shown} of ${n.values} values of ${n.variable}: a dashboard draws at most ${REPEAT_PANELS_MAX} panels.`;
+  if (n.reason === "dashboard") return `${n.title} shows ${n.shown} of ${n.values} values of ${n.variable}: a dashboard draws at most ${REPEAT_PANELS_MAX} panels${n.shown === 1 ? ", so only the first value is drawn" : ""}.`;
   return `${n.title} shows ${n.shown} of ${n.values} values of ${n.variable}: a repeat draws at most ${n.shown}. Pick fewer values to see the rest.`;
 }
 
@@ -358,7 +359,7 @@ export function expandRepeats(panels: readonly PanelV2[], variables: readonly Va
     const vs = valuesOf(p);
     const cap = Math.min(p.repeat.max ?? REPEAT_DEFAULT, REPEAT_MAX);
     const want = Math.min(vs.length, cap);
-    const n = vs.length === 0 ? 1 : Math.max(0, Math.min(want, budget));
+    const n = vs.length === 0 ? 1 : Math.max(1, Math.min(want, budget)); // R184-03: a repeating panel is always drawn at least once, even when the plain panels already fill the budget
     budget -= n;
     count.set(p.id, n);
     if (vs.length === 0) notes.push({ panel: p.id, title: p.title, variable: "$" + p.repeat.variable, shown: 1, values: 0, reason: "none" });

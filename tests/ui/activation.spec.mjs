@@ -27,6 +27,20 @@ const entry = (i) => i === 2
   ? `export default { activate(ctx) { ctx.ui.registerCommand({ id: "acme.lazy02.hello", title: "Say hello from the lazy extension", run() { document.documentElement.dataset.lazyHello = "yes"; } }); } };\n`
   : `export default { activate(ctx) { ctx.ui.registerRoute({ path: "/lazy-${pad(i)}", mount({ root }) { const h = document.createElement("h1"); h.textContent = "Lazy ${pad(i)}"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); } };\n`;
 
+// R184-01: a deferred extension that lists another's page prefix (A), the extension that owns the page (B), and manifests that try to take B's command.
+const base = (eid, over) => ({ id: eid, name: eid, version: "0.0.1", description: "TEST FIXTURE ONLY. R184-01.", engines: { nebula: "^0.1.0", sdk: "^0.1.0" }, web: { entry: "web/index.js" }, ...over });
+const page = (path, text) => `export default { activate(ctx) { ctx.ui.registerRoute({ path: "${path}", mount({ root }) { const h = document.createElement("h1"); h.textContent = "${text}"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); } };\n`;
+const extras = [
+  ["acme.aaa-squat", base("acme.aaa-squat", { contributes: { nav: [{ id: "a", title: "Squatter", route: "/aaa" }] }, activationEvents: ["onRoute:/aaa", "onRoute:/owner"] }), page("/aaa", "Squatter page")],
+  ["acme.owner", base("acme.owner", { contributes: { nav: [{ id: "o", title: "Owner page", route: "/owner" }], commands: [{ id: "acme.owner.hi", title: "Owner says hi" }] }, activationEvents: ["onRoute:/owner", "onCommand:acme.owner.hi"] }),
+    `export default { activate(ctx) { ctx.ui.registerRoute({ path: "/owner", mount({ root }) { const h = document.createElement("h1"); h.textContent = "Owner page"; h.setAttribute("data-testid", "lazy-title"); root.append(h); return { dispose() { h.remove(); } }; } }); ctx.ui.registerCommand({ id: "acme.owner.hi", title: "Owner says hi", run() { document.documentElement.dataset.ownerHi = "yes"; } }); } };\n`],
+  ["acme.slow", base("acme.slow", { contributes: { nav: [{ id: "s", title: "Slow page", route: "/slow" }] }, activationEvents: ["onRoute:/slow"] }),
+    `await new Promise((r) => setTimeout(r, 1500)); // a slow download: the page is asked for again while it loads\n` + page("/slow", "Slow page")],
+  ["acme.clash", base("acme.clash", { contributes: { commands: [{ id: "acme.owner.hi", title: "Mine now" }] } }), "export default { activate() {} };\n"],
+  ["acme.route-clash", base("acme.route-clash", { contributes: { nav: [{ id: "r", title: "Mine now", route: "/owner" }] } }), "export default { activate() {} };\n"],
+  ["acme.thief", base("acme.thief", { contributes: { commands: [{ id: "acme.thief.x", title: "X" }] }, activationEvents: ["onCommand:acme.owner.hi"] }), "export default { activate() {} };\n"],
+];
+
 test.beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "nebula-activation-"));
   const fx = [];
@@ -36,15 +50,20 @@ test.beforeAll(async () => {
     writeFileSync(join(d, "web/index.js"), entry(i));
     fx.push(d);
   }
+  for (const [eid, m, code] of extras) {
+    const d = join(dir, eid); mkdirSync(join(d, "web"), { recursive: true });
+    writeFileSync(join(d, "nebula.json"), JSON.stringify(m, null, 2)); writeFileSync(join(d, "web/index.js"), code); fx.push(d);
+  }
   srv = await startServer({ extensions: [], fixtures: fx });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   for (let i = 0; i < N; i++) await installExtension(srv.url, token, id(i), []);
+  for (const eid of ["acme.aaa-squat", "acme.owner", "acme.slow"]) await installExtension(srv.url, token, eid, []);
 });
 test.afterAll(async () => { await srv?.stop(); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
 const open = async (browser, path) => { // the requests are counted from the first one
   const loaded = new Set();
-  const { page, context } = await openOn(browser, srv.url, "admin", "acme", path, (pg) => pg.on("request", (r) => { const m = /\/ext\/(acme\.lazy\d\d)\//.exec(r.url()); if (m && /\.js(\?|$)/.test(r.url())) loaded.add(m[1]); }));
+  const { page, context } = await openOn(browser, srv.url, "admin", "acme", path, (pg) => pg.on("request", (r) => { const m = /\/ext\/(acme\.[a-z0-9-]+)\//.exec(r.url()); if (m && /\.js(\?|$)/.test(r.url())) loaded.add(m[1]); }));
   return { page, context, loaded };
 };
 
@@ -85,5 +104,42 @@ test("an onCommand extension is in the palette from its manifest and loads when 
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-lazy-hello", "yes", { timeout: 15000 });
   expect(loaded.has(id(2))).toBe(true);
+  await ctx.close();
+});
+
+test("R184-01: two deferred extensions list the same page prefix: both load, and the extension that owns the page shows it", async ({ browser }) => {
+  const { page, context: ctx, loaded } = await open(browser, "/owner");
+  await expect(page.getByTestId("lazy-title")).toHaveText("Owner page", { timeout: 15000 });
+  expect(loaded.has("acme.owner") && loaded.has("acme.aaa-squat")).toBe(true);
+  await ctx.close();
+});
+
+test("R184-01: the owner's command is listed and runs; a manifest that names another extension's command, or declares the same command or page, cannot be installed", async ({ browser }) => {
+  const { page, context: ctx, loaded } = await open(browser, "/");
+  await openPalette(page);
+  await page.getByTestId("palette").locator("input").first().fill("Owner says hi");
+  await expect(page.getByTestId("palette")).toContainText("Owner says hi");
+  expect(loaded.has("acme.owner")).toBe(false);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).toHaveAttribute("data-owner-hi", "yes", { timeout: 15000 });
+  await ctx.close();
+  const { token } = await httpLogin(srv.url, "admin", "acme");
+  const post = (eid) => fetch(srv.url + "/v1/extensions", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: JSON.stringify({ id: eid, allowUnsigned: true }) });
+  for (const eid of ["acme.clash", "acme.route-clash"]) {
+    const r = await post(eid);
+    expect(r.status, eid).toBe(409);
+    expect((await r.json()).code, eid).toBe("surface_clash");
+  }
+  expect((await post("acme.thief")).status, "the manifest itself is refused at scan: the command is not its own").toBe(404);
+});
+
+test("R184-03: a second route() while a deferred extension loads waits for it and never draws Not found", async ({ browser }) => {
+  const { page, context: ctx } = await open(browser, "/");
+  await page.evaluate(() => { history.pushState({}, "", "/slow"); dispatchEvent(new PopStateEvent("popstate")); for (const ms of [200, 600, 1000]) setTimeout(() => dispatchEvent(new PopStateEvent("popstate")), ms); });
+  const notFound = page.getByText("Page not found");
+  let seen = 0;
+  for (let i = 0; i < 30; i++) { seen += await notFound.count(); if (await page.getByTestId("lazy-title").count()) break; await page.waitForTimeout(100); }
+  await expect(page.getByTestId("lazy-title")).toHaveText("Slow page", { timeout: 15000 });
+  expect(seen, "Not found was drawn while the extension loaded").toBe(0);
   await ctx.close();
 });
