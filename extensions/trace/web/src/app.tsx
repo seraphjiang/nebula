@@ -320,6 +320,9 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
       {hasChip ? <JourneyStrip path="/traces/x" navigate={(p) => x.navigate(p)} related={[]} part="back" />
         : <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="chevron-left" size={14} /> Traces</a></p>}
       {t.phase === "loading" || t.phase === "idle" ? <ChartPanel title="Trace" loading skeletonHeight={240} testId="trace-loading" />
+        : t.phase === "error" && t.missing ? <div data-testid="trace-missing"><EmptyState icon="search" title="No spans found for this trace"
+            description={`No spans were found for this trace in ${x.ds()?.name ?? "this source"}. It may be older than the source keeps, or it may be in another source: choose the source on Traces, or go back to where you came from.`}
+            actions={<Button size="sm" variant="outline" onClick={() => x.navigate("/traces")}>Go to Traces</Button>} /></div>
         : t.phase === "error" ? <FriendlyError title="This trace could not be shown" error={t.error} retryAfter={t.retryAfter} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
         : info && (
           <>

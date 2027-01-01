@@ -194,7 +194,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
                     <button type="button" class="db-open" onClick={() => ctx.ui.navigate("/dashboards/" + d.id)} data-testid={`db-open-${d.id}`}>
                       <Thumb panels={d.panels} />
                       <span class="db-card-body">
-                        <span class="db-card-name">{d.name}{d.scope === "tenant" && <Badge tone="info">Shared</Badge>}{d.provisioned && <span title="Managed by provisioning: change it in the provisioning file" data-testid={`db-managed-${d.id}`}><Badge tone="neutral">Read only (provisioned)</Badge></span>}</span>
+                        <span class="db-card-name"><span class="db-card-title">{d.name}</span>{d.scope === "tenant" && <Badge tone="info">Shared</Badge>}{d.provisioned && <span title="Managed by provisioning: change it in the provisioning file" data-testid={`db-managed-${d.id}`}><Badge tone="neutral">Read only</Badge></span>}</span>
                         <span class="db-card-meta">{d.panels.length} {d.panels.length === 1 ? "panel" : "panels"} <i aria-hidden="true">·</i> {rangeLabel(d.timeRange)}{d.updatedAt ? <> <i aria-hidden="true">·</i> {ago(d.updatedAt)}</> : null}</span>
                         {d.panels.length > 0 && <span class="db-card-panels" data-testid={`db-panels-${d.id}`}>{d.panels.slice(0, 4).map((x) => x.title || "Untitled").join(", ")}{d.panels.length > 4 ? ` and ${d.panels.length - 4} more` : ""}</span>}
                       </span>

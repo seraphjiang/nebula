@@ -21,7 +21,7 @@ export interface Ds { id: string; name: string; type: string; default?: boolean 
 export interface Range { from: string; to: string }
 type Phase = "idle" | "loading" | "ok" | "error";
 export interface TraceView {
-  id: string; phase: Phase; error: string; retryAfter?: number; spans: Span[]; roots: Node[]; info: TraceInfo | null; critical: ReadonlySet<string>; collapsed: ReadonlySet<string>;
+  id: string; phase: Phase; error: string; retryAfter?: number; /** X25.p35-3: the source answered and holds no spans of this trace (a definite answer: trying again cannot help) */ missing?: boolean; spans: Span[]; roots: Node[]; info: TraceInfo | null; critical: ReadonlySet<string>; collapsed: ReadonlySet<string>;
   selected: string; logs: { phase: Phase; error: string; retryAfter?: number; rows: LogRow[]; spanOnly: boolean; link: string };
 }
 export interface State {
@@ -223,11 +223,17 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         const f = (await query(d.id, traceReq(b, s.sources[b], id)))[0];
         if (my !== seq.trace) return;
         const spans = f && frameLength(f) ? spansFromFrame(f) : [];
-        if (!spans.length) { set({ trace: { ...emptyTrace(), id, phase: "error", error: `No spans found for trace ${id} in ${d.name}.` } }); return; }
+        if (!spans.length) { set({ trace: { ...emptyTrace(), id, phase: "error", error: `No spans found for trace ${id} in ${d.name}.`, missing: true } }); return; }
         const roots = buildTree(spans);
         set({ trace: { ...emptyTrace(), id, phase: "ok", spans, roots, info: traceInfo(spans, roots), critical: criticalPath(roots), selected: roots[0]?.span.spanId ?? "" } });
         void api.loadLogs(false);
-      } catch (e) { if (my === seq.trace) set({ trace: { ...emptyTrace(), id, phase: "error", error: errMessage(e), retryAfter: retryAfterOf(e) } }); }
+      } catch (e) {
+        if (my !== seq.trace) return;
+        // X25.p35-3: a source with no spans of this trace answers a trace-shaped query with no span columns (a 422 that names traceColumns): that is "no spans", not a failure
+        const x = e as { status?: number; hint?: string; message?: string };
+        if (x.status === 422 && /span columns|traceColumns/i.test(`${x.message ?? ""} ${x.hint ?? ""}`)) { set({ trace: { ...emptyTrace(), id, phase: "error", error: `No spans found for trace ${id} in ${d.name}.`, missing: true } }); return; }
+        set({ trace: { ...emptyTrace(), id, phase: "error", error: errMessage(e), retryAfter: retryAfterOf(e) } });
+      }
     },
 
     // ---- the waterfall ----
@@ -285,7 +291,8 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
     async correlateSpan(span: { service: string; spanId: string; startMs: number; durationMs: number }): Promise<CorrRow> {
       const iso = (ms: number) => new Date(ms).toISOString();
       const row: Record<string, string> = { trace_id: s.trace.id, span_id: span.spanId };
-      if (span.service) row.service = span.service;
+      // the default logs record quotes the service in a search, and the search has no escape for a double quote (R34-02): such a name gets no logs link
+      if (span.service && !span.service.includes('"')) row.service = span.service;
       try {
         const [r] = await corr({ datasource: s.dsId, from: iso(span.startMs - 60_000), to: iso(span.startMs + Math.max(0, span.durationMs) + 60_000), rows: [row] });
         return r ?? { links: [] };

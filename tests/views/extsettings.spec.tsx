@@ -242,3 +242,12 @@ test("p113a: when the server says a session may not change a value, the control 
   assert.equal(m.qa('[data-testid="xs-revert"]').length, 0, "and no Discard");
   m.unmount();
 });
+
+test("X25.p35-1: Discard is there only while something is changed; Save is there for a writable form and gone when nothing is writable", async () => {
+  const m = await mountShadow(<ExtSettings api={fakeApi(routes(state(), state()))} isAdmin />);
+  assert.equal(m.qa('[data-testid="xs-revert"]').length, 0, "nothing changed: no Discard");
+  assert.equal((m.q('[data-testid="xs-save"]') as HTMLButtonElement).disabled, true);
+  await type(m.q("#xs-refreshSeconds"), "60");
+  assert.equal((m.q('[data-testid="xs-revert"]') as HTMLButtonElement).disabled, false);
+  m.unmount();
+});

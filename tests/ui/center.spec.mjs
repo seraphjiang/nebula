@@ -120,6 +120,8 @@ test.describe("Extension center", () => {
     await expect(page.getByTestId("center-status-text")).toContainText("Index serial 0");
     await expect(page.getByTestId("index-key")).toContainText("RW");
     await expect(page.getByTestId("no-publishers")).toContainText("No publishers yet");
+    // X25.p35-4: the extension icon (puzzle), not the fallback grid that means dashboards
+    await expect(page.getByTestId("no-publishers").locator(".nb-empty-icon path").first()).toHaveAttribute("d", /^M10 4a2 2 0 1 1 4 0v1h3/);
     await checkA11y(page, testInfo);
     await page.getByTestId("invite-open").click();
     await page.getByTestId("invite-create").click();

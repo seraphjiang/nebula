@@ -17,7 +17,10 @@
 .db-thumb { flex: none; width: 11rem; height: 72px; margin: 0; padding: 8px; box-sizing: border-box; background: var(--nb-muted); border-radius: var(--nb-radius); }
 .db-thumb-p { fill: var(--nb-accent); stroke: var(--nb-accent-fg); stroke-width: .6; stroke-opacity: .55; }
 .db-thumb-empty { fill: none; stroke: var(--nb-border-strong); stroke-dasharray: 3 3; }
-.db-card-name { font-size: var(--nb-text-md); font-weight: 600; letter-spacing: -.005em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 28px; }
+.db-card-name { font-size: var(--nb-text-md); font-weight: 600; letter-spacing: -.005em; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; padding-right: 28px; }
+/* X25.p35-2: the title is the one part that shortens (an ellipsis); the badges keep their words and wrap to the next line on a phone */
+.db-card-title { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-card-name .nb-badge { flex: none; white-space: nowrap; }
 .db-card-meta { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .db-card-meta i { font-style: normal; opacity: .6; }
 .db-card .nbd-menu-wrap { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
@@ -57,7 +60,7 @@
 .pd { display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 640px) { .db-open { flex-direction: column; align-items: stretch; gap: 4px; } .db-thumb { width: 100%; margin-bottom: 8px; } .db-card .nbd-menu-wrap { top: auto; bottom: 8px; transform: none; } }
 /* X28.6: templates, shared badge, missing-type banner and fallback, panel editor, options form, variables */
-.db-card-name .nb-badge { margin-left: 8px; vertical-align: 1px; }
+.db-card-name .nb-badge { margin-left: 0; }
 .db-tpls { margin: 8px 0 0; width: 100%; min-width: 0; }
 .db-tpls-h { font-size: var(--nb-text-md); margin: 0 0 8px; }
 .db-tpl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

@@ -240,6 +240,20 @@ test.describe("Traces (fake OpenSearch)", () => {
     await context.close();
   });
 
+  test("X25.p35-3: a source that answers a trace query with no span columns is \"no spans\", in plain words, with no Try again and no developer text", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv, `/traces/${T1}?ds=${ds}`);
+    await page.route(/\/v1\/query$/, (r) => r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ code: "validation_failed", message: "the result has no span columns", hint: "Map your columns with traceColumns, e.g. {\"traceId\":\"trace_id\"}, or select the span columns in the query.", details: [{ path: "shape", issue: "result has no span columns" }] }) }));
+    await runCommand(page, "nav.go", { path: `/traces/ffffffffffffffff?ds=${ds}` });
+    const m = page.getByTestId("trace-missing");
+    await expect(m).toContainText("No spans were found for this trace in");
+    await expect(m).toContainText("Go to Traces");
+    await expect(page.getByText("traceColumns")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await m.getByRole("button", { name: "Go to Traces" }).click();
+    await expect(page.getByTestId("traces")).toBeVisible();
+    await context.close();
+  });
+
   test("deep links: a trace by id, a bad id, an unknown trace, an unknown datasource", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv, `/traces/${T3}?ds=${ds}`);
     await expect(page.getByTestId("trace-title")).toHaveText("frontend GET /search");
@@ -249,7 +263,10 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(page.getByTestId("trace-error")).toContainText("is not a trace id");
     expect(fake.requests.length).toBe(before);
     await runCommand(page, "nav.go", { path: `/traces/ffffffffffffffff?ds=${ds}` });
-    await expect(page.getByTestId("trace-error")).toContainText("No spans found");
+    await expect(page.getByTestId("trace-missing")).toContainText("No spans were found for this trace in");
+    await expect(page.getByTestId("trace-missing")).toContainText("Go to Traces");
+    await expect(page.getByTestId("trace-error")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0); // an empty answer is definite: retrying cannot help
     await runCommand(page, "nav.go", { path: `/traces/${T1}?ds=nope` });
     await expect(page.getByTestId("trace-error")).toContainText("not available");
     await context.close();

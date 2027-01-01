@@ -104,6 +104,38 @@ test("p113a: a viewer changes their own settings on My extensions and the value 
   await context.close();
 });
 
+// X25.p35-1 (carry-over of p34-4): what the viewer sees in the live build. A viewer's own settings are writable (the server says so), so the panel has Save and no
+// Discard until something changes; when the server says nothing can be changed (a session that may not write), there is neither, only the note.
+test("X25.p35-1: as a viewer, Save is there and Discard appears only after an edit; when nothing is writable, neither is shown", async ({ browser }, testInfo) => {
+  const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/me/extensions");
+  const sec = page.getByTestId("mine-settings");
+  await expect(sec.locator("#xs-refreshSeconds")).toBeEnabled();
+  await expect(sec.getByTestId("xs-save")).toBeDisabled();
+  await expect(sec.getByTestId("xs-revert")).toHaveCount(0);
+  await sec.locator("#xs-refreshSeconds").fill("95");
+  await expect(sec.getByTestId("xs-save")).toBeEnabled();
+  await expect(sec.getByTestId("xs-revert")).toBeEnabled();
+  await sec.getByTestId("xs-revert").click();
+  await expect(sec.locator("#xs-refreshSeconds")).not.toHaveValue("95");
+  await expect(sec.getByTestId("xs-revert")).toHaveCount(0);
+  await context.close();
+  // the same page with the answer of a session that may read but not write: every property not writable
+  const two = await openOn(browser, srv.url, "viewer", "acme", "/me/extensions");
+  await two.page.route(/\/v1\/ext-settings\/[^/?]+(\?.*)?$/, async (r) => {
+    if (r.request().method() !== "GET") return r.continue();
+    const res = await r.fetch(); const j = await res.json();
+    await r.fulfill({ response: res, json: { ...j, schema: (j.schema ?? []).map((p) => ({ ...p, writable: false })) } });
+  });
+  await two.page.reload();
+  const sec2 = two.page.getByTestId("mine-settings");
+  await expect(sec2.getByTestId("xs-readonly-note")).toBeVisible();
+  await expect(sec2.locator("#xs-refreshSeconds")).toBeDisabled();
+  await expect(sec2.getByTestId("xs-save")).toHaveCount(0);
+  await expect(sec2.getByTestId("xs-revert")).toHaveCount(0);
+  await checkA11y(two.page, testInfo);
+  await two.context.close();
+});
+
 test("a data source setting waits for a data source and cannot be changed without one", async ({ browser }) => {
   const { page, context } = await open(browser);
   await expect(page.getByTestId("xs-prop-region")).toContainText("Choose a data source first");
