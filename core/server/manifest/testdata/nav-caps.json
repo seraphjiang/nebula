@@ -1,6 +1,6 @@
 {
-  "_": "R198: the navigation caps in one place. Consumed by core/server/manifest/navcaps_shared_test.go and tests/unit/nav-caps.test.mjs so the Go constants, the manifest schema, the shell (shell/nav-safe.ts) and the SDK registration (packages/sdk/src/host.ts) cannot drift. Change a number here and every copy fails its test until it follows.",
+  "_": "R198: the navigation caps in one place. Consumed by core/server/manifest/navcaps_shared_test.go and tests/unit/nav-caps.test.mjs so the Go constants, the manifest schema, the shell (shell/nav-safe.ts) and the SDK registration (packages/sdk/src/host.ts) cannot drift. R199-01: registration.maxId (200) is for commands and panels; registerNav uses maxNavId, equal to nav.maxId, so no id is accepted that the shell then hides. Change a number here and every copy fails its test until it follows.",
   "manifestMaxBytes": 262144,
   "nav": { "maxEntries": 24, "maxId": 64, "maxTitle": 120, "maxSection": 60, "maxRoute": 200 },
-  "registration": { "maxPerExt": 24, "maxId": 200, "maxRoute": 200, "maxTitle": 120 }
+  "registration": { "maxPerExt": 24, "maxId": 200, "maxNavId": 64, "maxRoute": 200, "maxTitle": 120 }
 }

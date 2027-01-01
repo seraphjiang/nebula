@@ -99,6 +99,8 @@ export type MountFn = (props: MountProps) => Disposable | void | Promise<Disposa
 export interface RouteDef {
   path: string; // e.g. "/search" or "/search/:id"
   mount: MountFn;
+  /** The top bar title for a page that has no nav entry (a deep link only); a page with a nav entry takes that title. */
+  title?: string;
 }
 export interface NavItem {
   id: string;

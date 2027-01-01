@@ -162,10 +162,12 @@ const MAX_PANELS_PER_EXT = 8;
 /** R196-02: one third-party extension lists at most this many navigation entries through ctx.ui.registerNav (first-party and manifest `contributes.nav` are not counted), so it cannot fill the sidebar. Documented in docs/EXTENSION-GUIDE.md. */
 export const MAX_NAV_PER_EXT = 24;
 const ROUTE_MAX = 200, ID_MAX = 200;
+/** R199-01: a navigation id is held to the manifest's 64 (the shell hides longer ones); commands and panels keep ID_MAX. */
+const NAV_ID_MAX = 64;
 const SLOTS: readonly string[] = ["sidebar", "bottom", "inspector", "dashboard-panel"];
 const LEVELS: readonly string[] = ["info", "success", "warning", "error"];
 /** R196-02: the non-text fields an extension hands to a register function. Like needText they are read once into locals by the caller, checked here, and refused (thrown) when wrong, so the registry only ever holds a string id, a string route that starts with a slash, a finite order, a function and a known slot or level. */
-const needId = (what: string, v: unknown): void => { if (typeof v !== "string" || !v || v.length > ID_MAX) throw new Error(`${what}: id must be a non-empty string of at most ${ID_MAX} characters`); };
+const needId = (what: string, v: unknown, max = ID_MAX): void => { if (typeof v !== "string" || !v || v.length > max) throw new Error(`${what}: id must be a non-empty string of at most ${max} characters`); };
 const needFn = (what: string, field: string, v: unknown): void => { if (typeof v !== "function") throw new Error(`${what}: ${field} must be a function`); };
 const needOneOf = (what: string, field: string, v: unknown, allowed: readonly string[]): void => { if (typeof v !== "string" || !allowed.includes(v)) throw new Error(`${what}: ${field} must be one of ${allowed.join(", ")}`); };
 /** R194-01: the text an extension hands to the shell (titles, sections, descriptions, keywords) must be a string of bounded length. An object there (a hand-made Preact vnode) would be drawn by the shell
@@ -411,11 +413,11 @@ export function createHostContext(d: HostDeps): HostContext {
       // below one of its own pages only where no other extension's page can answer the same address.
       const bad = d.firstParty !== true && (!own.some((r) => routeUnder(c, r)) || (!own.includes(c) && (d.takenRoutes ?? []).some((r) => routesOverlap(canonRoute(r), c))));
       const mount = def.mount;
-      return refuse("page", path, bad) ?? put(reg.routes, path, { path, mount, extensionId: id });
+      return refuse("page", path, bad) ?? put(reg.routes, path, { path, mount, extensionId: id, ...(typeof def.title === "string" && def.title ? { title: def.title.slice(0, 80) } : {}) });
     },
     registerNav: (item) => {
       const nid = item.id, title = item.title, route = item.route, icon = item.icon, section = item.section, order = item.order;
-      needId("ctx.ui.registerNav", nid);
+      needId("ctx.ui.registerNav", nid, NAV_ID_MAX);
       needText("ctx.ui.registerNav", "title", title); needText("ctx.ui.registerNav", "section", section, 60, true); needText("ctx.ui.registerNav", "icon", icon, 60, true);
       if (typeof route !== "string" || !route.startsWith("/") || route.length > ROUTE_MAX) throw new Error(`ctx.ui.registerNav: route must be a string that starts with / and has at most ${ROUTE_MAX} characters`);
       if (order !== undefined && (typeof order !== "number" || !Number.isFinite(order))) throw new Error("ctx.ui.registerNav: order must be a finite number");

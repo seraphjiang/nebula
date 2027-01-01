@@ -244,6 +244,7 @@ test.describe("secrets and who may use it", () => {
       const { page, context } = await openTools(browser, srv, "viewer");
       await expect(page.getByTestId("devtools-off")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("devtools-off")).toContainText("need an administrator");
+      await expect(page.locator(".nb-crumbs [aria-current=page]")).toHaveText("Developer tools"); // X25.p50-2
       await expect(page.getByTestId("nav-devtools")).toHaveCount(0);
       const ids = await page.evaluate(() => window.nebula.commands.listAll().map((c) => c.id));
       expect(ids.filter((i) => i.startsWith("ext.nebula.devtools"))).toEqual([]);

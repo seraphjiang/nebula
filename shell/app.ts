@@ -487,13 +487,18 @@ function renderNav() {
   renderCrumbs(items);
 }
 
+/** X25.p50-2: a page that is routable but has no nav entry (Developer tools off) names itself in the bar; not in the nav or the palette. A route hidden by `when` stays Not found. */
+function routeTitle(path: string): string | undefined {
+  const hit = bestRoute(registry.routes.values(), path);
+  return hit && whenGate(path) !== "hide" ? (hit.def as { title?: string }).title : undefined;
+}
 function renderCrumbs(items = allNav()) {
   const path = currentPath();
   const here = items.filter((n) => isHere(n.route, path)).sort((a, b) => b.route.length - a.route.length)[0];
   // The bar names the page and nothing else: pages draw their own heading, and nested pages (a trace, a dashboard) carry their own way back,
   // so a second trail up here only repeated the title or the back link.
   const tp = !!here && path !== "/" && framedExt.has(here.ext); // X25.p30-2: the third-party marker is its own element, so a long title is cut and the marker is not
-  const trail: { label: string; route?: string }[] = [{ label: path === "/" ? "Home" : here ? shownTitle(here) : "Not found" }];
+  const trail: { label: string; route?: string }[] = [{ label: path === "/" ? "Home" : here ? shownTitle(here) : routeTitle(path) ?? "Not found" }];
   crumbs.textContent = "";
   crumbs.dataset.own = tp ? "" : "heading"; // X25.p37-1: on a phone the bar keeps its room for the buttons when the page draws its own heading (never for a third-party page: its marker must stay)
   const ol = el("ol");
