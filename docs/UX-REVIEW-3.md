@@ -2475,3 +2475,55 @@ None.
 2. A picker for a multi value variable with options (p38-1); no false quote warning on a repeat variable (p38-2).
 3. Walk import of a version 3 dashboard and a capped repeat at 390.
 4. Walk the three unseen notice kinds once an operator center exists.
+
+## Pass 39 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 143c6867 (bundles rebuilt), real-auth mode, never port 8210. Re-ran `scripts/ux-metrics.mjs --out` and the axe sweep (104 views, light/dark x 1440/390). Verified the p38 fixes with reviewer fixtures kept outside the repo (a provisioned schemaVersion 3 dashboard with a 14-option multi variable and a capped repeat; a deferred page with a 3 s load; a deferred page whose code throws; three extensions that the new surface rules refuse). Minification check: pixel diff of 390 light Settings and a framed page against pass 38 (identical), the framed page dark and compact at 390 against pass 36 (identical) and at 1440 (only the sidebar differs, where new fixtures add entries). Forced colors and print were emulated once. Limits: the install dialog needs an operator registry this harness lacks, so refusal texts were read from the API, not from the dialog; no full dark walk of every route beyond the sweep.
+
+### Scorecard vs pass 38
+
+| measure | pass 38 | pass 39 |
+|---|---|---|
+| screens / task runs | 74 / 74 | 74 / 73 (2 failed) |
+| median content 1440 / 390 | 0.25 / 0.55 | 0.25 / 0.55 |
+| task steps median | 2 | 2 |
+| min target 1440 / 390 | 18 / 40 px | 18 / 40 px |
+| clipped titles | 0 | 0 |
+| axe serious, sideways | 0, 0 | 0, 0 |
+| failed runs | 1 (viz-controls flake) | 2, and they are not the flake: `reach:Developer tools` at 1440 and 390, repeatable alone (see X25.p39-1) |
+
+The viz-controls flake did not fire this time.
+
+### Closed (verified)
+
+- X25.p38-1: the multi value variable is a checkbox picker with a Find box (from 9 options), all options visible, and "3 chosen: svc-1, svc-2, svc-3" under it. Filtering keeps the chosen ones visible.
+- X25.p38-2: no red error on a repeat panel in edit mode; the cap note still reads "shows 4 of 6 values".
+- X25.p38-3: first open of a deferred page shows a skeleton and "Loading Deferred page..." from a nav click and from a deep link, then the page; no flash of Not found.
+- X25.p38-4: Explorer and Traces at 390 start with their own heading.
+- X25.p38-5: "dash" in the palette gives Dashboards, Dashboards: open, Search dashboards... (3 rows, no sentence rows); Escape returns focus to the search button.
+- X25.p38-6 and the refusal texts: the namespace and overlap refusals say what is wrong and what to do (below).
+- CSS minification: no visual change found in light, dark, compact or at 390 (pixel identical where the content is the same). Forced colors: borders, focus and text stay readable.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p39-1 | major | The "Developer tools" navigation entry is gone in the test mode harness: `reach:Developer tools` fails at 1440 and at 390 ("Nav: Developer tools", click timeout), and it passed in pass 38. A bare boot (`bootEnv` with hello-ext, devtools, explorer) shows no `nav-devtools` item; the page at /devtools still works by URL. Likely cause: R186 made `registerNav` refuse ids the manifest does not declare unless the extension is first party or the id is in its own namespace, and Developer tools registers nav id `devtools` from code (`extensions/devtools/web/src/index.ts`); no message reaches the console. Verify whether it is first party in a shipped build; if it is installed like any extension, the entry is lost for administrators. | `shots/p39-1-developer-tools-nav-missing.jpg` |
+| X25.p39-2 | minor | A deferred extension whose code fails to load: opened by a nav click the page ends in "Page not found. There is nothing at /broken-page... or the extension that provides it is turned off." with Go to Home and Go back, plus a toast "Extension acme.broken-demo failed to load". Wrong reason, and no Try again. A deep link to the same page got the right state ("could not be loaded", Try again) in one run and "Page not found" in another (I saw both with the same fixture, depending on when the check ran), so the outcome of a failed load is timing dependent. | `shots/p39-2-failed-load-page-not-found.jpg`, `video/p39-failed-load-nav-click.webm` |
+| X25.p39-3 | nit | The failed load text says "Check your connection, then try again." for a code error that a retry will not change; the retry button does run the load again and fails the same way. | `shots/p39-3-failed-load-check-connection.jpg` |
+| X25.p39-4 | nit | No print styles: printed pages carry the sidebar and the top bar (emulated print looks like the screen). Forced colors is fine. | `shots/p39-4-forced-colors-and-print.jpg` |
+| X25.p39-5 | nit | With the picker open, the time range and Cluster controls sit vertically centred beside a tall Service picker, so the row reads as three unrelated blocks; top alignment would read better. | `shots/p39-5-picker-bar-alignment.jpg` |
+| X25.p39-6 | minor | Refusals name the other extension by id, not display name: "the page /when-always/inner overlaps the page /when-always of acme.when-demo ... Remove acme.when-demo first" (its display name is "When demo"); and the namespace refusal begins with a manifest path: `contributes.commands: the command id "when.plain" must be "acme.clash-demo" or start with "acme.clash-demo."`. The hints are plain and say what to do. Read from the API; the install dialog was not reachable. | none (API) |
+
+### Regressions
+
+X25.p39-1 (Developer tools navigation entry missing since the R186 surface rules, after pass 38).
+
+### Raised bar for pass 40
+
+1. Developer tools appears in the navigation again and `reach:Developer tools` passes at both widths (p39-1).
+2. A failed load from a nav click shows the failed-load state with Try again, not Page not found (p39-2).
+3. Refusal texts name the other extension by display name and drop the manifest path (p39-6), read in the install dialog once a registry exists.
+4. Zero serious axe, ratchet holds, the viz-controls flake stays a timing flake.
