@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -56,4 +56,41 @@ test("R184-01: a deferred extension is listed only under a command it declares i
   assert.equal(A.mayStub("acme.a", false, "nebula.dashboards.new", []), false);
   assert.equal(A.mayStub("nebula.x", true, "dash.new", ["dash.new"]), true, "first-party may name its declared command");
   assert.equal(A.mayStub("nebula.x", true, "dash.new", []), false, "but not an undeclared one");
+});
+
+test("R185-01/02: the canonical route, namespace, plain-route and under rules give the answers of the shared table the Go side reads", () => {
+  const T = JSON.parse(readFileSync(join(root, "core/server/manifest/testdata/surface-canon.json"), "utf8"));
+  for (const [i, o] of T.canon) assert.equal(A.canonRoute(i), o, JSON.stringify(i));
+  for (const [e, k, ok] of T.namespace) assert.equal(A.inNamespace(e, k), ok, e + " " + k);
+  for (const [r, ok] of T.clean) assert.equal(A.routeClean(r), ok, r);
+  for (const [r, b, ok] of T.under) assert.equal(A.routeUnder(A.canonRoute(r), A.canonRoute(b)), ok, r + " " + b);
+});
+
+test("R185-02a: mayStub uses the id and a dot, not a string prefix", () => {
+  assert.equal(A.mayStub("acme.rep", false, "acme.reports.export", ["acme.reports.export"]), false);
+  assert.equal(A.mayStub("acme.rep", false, "acme.rep.export", ["acme.rep.export"]), true);
+  assert.equal(A.mayStub("acme.rep", false, "acme.rep", ["acme.rep"]), true);
+});
+
+test("R185-02c: an onRoute the extension's own pages do not cover is dropped; nothing left means load at boot; first party is exempt", () => {
+  const plan = A.planOf(["onRoute:/dashboards", "onRoute:/reports/:k/y", "onCommand:acme.a.go"]);
+  const t = A.tieRoutes(plan, ["/Reports/:id"], false);
+  assert.deepEqual(t.dropped, ["/dashboards"]);
+  assert.deepEqual(t.triggers.map((x) => x.kind + ":" + (x.prefix ?? x.id)), ["route:/reports/:k/y", "command:acme.a.go"]);
+  assert.equal(t.eager, false);
+  const only = A.tieRoutes(A.planOf(["onRoute:/dashboards"]), ["/reports"], false);
+  assert.equal(only.eager, true);
+  assert.equal(A.tieRoutes(A.planOf(["onRoute:/dashboards"]), [], true).eager, false);
+});
+
+test("R185-03: two commands that compute the same automation id both keep a listing, in either order, and the others keep their ids", async () => {
+  await build({ entryPoints: [join(root, "shell/ext/autoid.ts")], outfile: join(out, "autoid.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+  const I = await import(pathToFileURL(join(out, "autoid.mjs")).href);
+  for (const pairs of [[["a.b", "c.d"], ["a.b.c", "d"], ["x.y", "x.y.go"]], [["x.y", "x.y.go"], ["a.b.c", "d"], ["a.b", "c.d"]]]) {
+    const clash = I.autoClashes(pairs), ids = pairs.map(([e, c]) => I.autoId(e, c, clash));
+    assert.equal(new Set(ids).size, 3, "three distinct ids: " + ids);
+    assert.equal(I.autoId("x.y", "x.y.go", clash), "ext.x.y.x.y.go", "an id nobody else computes is unchanged");
+    assert.ok(I.autoId("a.b", "c.d", clash).includes("/") && I.autoId("a.b.c", "d", clash).includes("/"));
+  }
+  assert.equal(I.autoClashes([["a.b", "c"], ["a.b", "c"]]).size, 0, "the same command twice is not a clash");
 });

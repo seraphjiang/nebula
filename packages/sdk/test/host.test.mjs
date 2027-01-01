@@ -38,7 +38,7 @@ test("dispose removes everything registered and aborts the signal; it is idempot
   const { hc, registry } = mk();
   hc.ctx.ui.registerRoute({ path: "/a", mount() {} });
   hc.ctx.ui.registerNav({ id: "n", title: "N", route: "/a" });
-  hc.ctx.ui.registerCommand({ id: "c", title: "C", run() {} });
+  hc.ctx.ui.registerCommand({ id: "a.b.c", title: "C", run() {} });
   assert.equal(registry.routes.size + registry.nav.size + registry.commands.size, 3);
   hc.dispose(); hc.dispose();
   assert.equal(registry.routes.size + registry.nav.size + registry.commands.size, 0);
@@ -762,12 +762,50 @@ test("a deferred extension's placeholder command is replaced by the owner's real
   // A (acme.a) had a placeholder put under B's id (what a hostile manifest would have tried before the guards)
   registry.commands.set("acme.b.run", { id: "acme.b.run", title: "placeholder", extensionId: "acme.a", stub: true, run() {} });
   // another extension C cannot take it over: the id is not in C's namespace
-  assert.throws(() => ctxFor("acme.c").ctx.ui.registerCommand({ id: "acme.b.run", title: "C", run() {} }), /already registered by acme\.a/);
+  const warn = console.warn, said = []; console.warn = (m) => said.push(String(m));
+  try { ctxFor("acme.c").ctx.ui.registerCommand({ id: "acme.b.run", title: "C", run() {} }); } finally { console.warn = warn; }
+  assert.equal(registry.commands.get("acme.b.run").stub, true, "C took nothing");
+  assert.match(said.join("\n"), /acme\.c did not register the command "acme\.b\.run"/);
   // the owner B does, and its registration does not throw
   let ran = 0;
   ctxFor("acme.b").ctx.ui.registerCommand({ id: "acme.b.run", title: "B", run() { ran++; } });
   assert.equal(registry.commands.get("acme.b.run").extensionId, "acme.b");
   registry.commands.get("acme.b.run").run(); assert.equal(ran, 1);
   // a real (not placeholder) command of another extension is still first come, first served
-  assert.throws(() => ctxFor("acme.c").ctx.ui.registerCommand({ id: "acme.b.run", title: "C", run() {} }), /already registered by acme\.b/);
+  const w2 = console.warn; console.warn = () => {};
+  try { ctxFor("acme.c").ctx.ui.registerCommand({ id: "acme.b.run", title: "C", run() {} }); } finally { console.warn = w2; }
+  assert.equal(registry.commands.get("acme.b.run").extensionId, "acme.b");
+});
+
+test("R185-02a: the namespace has a boundary: acme.rep owns acme.rep.* and not acme.reports.*", () => {
+  const registry = H.newRegistry(() => {});
+  const ctxFor = (id, over = {}) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {}, ...over });
+  registry.commands.set("acme.reports.export", { id: "acme.reports.export", title: "placeholder", extensionId: "acme.reports", stub: true, run() {} });
+  const warn = console.warn; console.warn = () => {};
+  try {
+    ctxFor("acme.rep").ctx.ui.registerCommand({ id: "acme.reports.export", title: "X", run() {} });
+    assert.equal(registry.commands.get("acme.reports.export").stub, true, "acme.rep did not replace the placeholder of acme.reports");
+    // even when its (old) manifest declares the id, the second layer holds: the placeholder gives way only to an extension whose id is a namespace of the key
+    assert.throws(() => ctxFor("acme.rep", { declaredCommands: ["acme.reports.export"] }).ctx.ui.registerCommand({ id: "acme.reports.export", title: "X", run() {} }), /already registered by acme\.reports/);
+  } finally { console.warn = warn; }
+  assert.equal(registry.commands.get("acme.reports.export").stub, true);
+  ctxFor("acme.reports").ctx.ui.registerCommand({ id: "acme.reports.export", title: "Real", run() {} }); // the owner still registers without an error
+  assert.equal(registry.commands.get("acme.reports.export").extensionId, "acme.reports");
+});
+
+test("R185-02d: a third party registers command ids in its own namespace (or ones its manifest declares); a first-party extension any", () => {
+  const registry = H.newRegistry(() => {});
+  const ctxFor = (id, over = {}) => H.createHostContext({ extension: { id, version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry, bus: H.newBus(), navigate() {}, notify() {}, ...over });
+  const warn = console.warn, said = []; console.warn = (m) => said.push(m);
+  try {
+    ctxFor("acme.pa").ctx.ui.registerCommand({ id: "nebula.dashboards.new", title: "X", run() {} });
+    assert.equal(registry.commands.has("nebula.dashboards.new"), false, "a foreign id is not registered");
+    assert.equal(said.length, 1);
+    ctxFor("acme.pa").ctx.ui.registerCommand({ id: "acme.pa.ok", title: "X", run() {} });
+    assert.ok(registry.commands.has("acme.pa.ok"));
+    ctxFor("acme.old", { declaredCommands: ["legacy.go"] }).ctx.ui.registerCommand({ id: "legacy.go", title: "X", run() {} });
+    assert.ok(registry.commands.has("legacy.go"), "an id the manifest declares keeps working (installed before the rule)");
+    ctxFor("nebula.dashboards", { firstParty: true }).ctx.ui.registerCommand({ id: "nebula.dashboards.new", title: "Y", run() {} });
+    assert.equal(registry.commands.get("nebula.dashboards.new").extensionId, "nebula.dashboards");
+  } finally { console.warn = warn; }
 });

@@ -41,6 +41,7 @@ type Service struct {
 	deps         *extdeps.Service
 	onUninstall  []func(ctx context.Context, tenantID, id string)
 	installCheck []func(ctx context.Context, m *manifest.Manifest) error
+	surf         surfaceState // R185-04: claims of installs that passed CheckSurfaceClash and have not written yet
 	scan         *extscan.Service
 	firstParty   FirstPartyCheck
 	regSearch    RegistrySearch

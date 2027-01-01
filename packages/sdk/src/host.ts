@@ -9,6 +9,7 @@ import { kindOwner, OBJECT_ID, OBJECT_KIND_ID, type ObjectsApi, type ObjectEntry
 import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
 import type { AlertsApi, AlertRule, RuleGroup, AlertInstance, Silence } from "./alerting";
 import { resolveRange } from "./frames";
+import { inNamespace } from "./surface";
 import type { HelpRegistry } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
@@ -131,6 +132,10 @@ export interface HostDeps {
   declared?: AgentContributes;
   /** The point ids the manifest declares: provides.points[].id and the keys of contributes.points. */
   declaredPoints?: DeclaredPoints;
+  /** R185-02d: a first-party extension (provenance decided by the server) may register any command id; everyone else only its own namespace or an id its manifest declares. */
+  firstParty?: boolean;
+  /** The command ids the manifest declares (contributes.commands[].id). */
+  declaredCommands?: readonly string[];
   /** The visualization type ids the manifest declares (contributes.visualizations[].id). */
   declaredViz?: readonly string[];
   fetchImpl?: typeof fetch;
@@ -351,7 +356,7 @@ export function createHostContext(d: HostDeps): HostContext {
     const prev = m.get(key);
     // R184-01: a placeholder the shell listed for a deferred extension (stub: true, no code behind it) gives way to the real registration of the extension whose
     // namespace the key is in; it never makes that extension's load fail. Any other clash is still first come, first served.
-    if (prev && prev.extensionId !== id && !((prev as { stub?: boolean }).stub === true && key.startsWith(id))) throw new Error(`${key} is already registered by ${prev.extensionId}`);
+    if (prev && prev.extensionId !== id && !((prev as { stub?: boolean }).stub === true && inNamespace(id, key))) throw new Error(`${key} is already registered by ${prev.extensionId}`);
     m.set(key, v);
     reg.onChange();
     return track({ dispose() { if (m.get(key) === v) { m.delete(key); reg.onChange(); } } });
@@ -360,7 +365,15 @@ export function createHostContext(d: HostDeps): HostContext {
   const ui: UiApi = {
     registerRoute: (def) => { const path = def.path.replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"); return put(reg.routes, path, { ...def, path, extensionId: id }); }, // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
     registerNav: (item) => put(reg.nav, item.id, { ...item, extensionId: id }),
-    registerCommand: (cmd) => put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
+    registerCommand: (cmd) => {
+      // R185-02d: a third party registers a command id in its own namespace (or one its manifest already declares: an extension installed before the rule keeps
+      // loading). Any other id is not registered; first-party extensions are exempt.
+      if (d.firstParty !== true && !inNamespace(id, cmd.id) && !(d.declaredCommands ?? []).includes(cmd.id)) {
+        console.warn(`[nebula] ${id} did not register the command "${cmd.id}": a command id must start with the extension's own id ("${id}.").`);
+        return track({ dispose() { /* nothing was registered */ } });
+      }
+      return put(reg.commands, cmd.id, { ...cmd, extensionId: id });
+    },
     registerPanel: (def) => put(reg.panels, def.id, { ...def, extensionId: id }),
     openDialog(def) {
       if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");

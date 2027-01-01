@@ -308,9 +308,7 @@ func (m *Manifest) validateGraphFields(checkName bool) error {
 			if !slices.Contains(cmds, id) {
 				return fmt.Errorf("activationEvents[%d]: onCommand:%s must name a command the extension declares in contributes.commands", i, id)
 			}
-			if !IsReservedID(m.ID) && !strings.HasPrefix(id, m.ID) {
-				return fmt.Errorf("activationEvents[%d]: the command %q must start with the extension's own id %q", i, id, m.ID)
-			}
+			// The namespace (and the onRoute tie) is decided at install by CheckSurfaceRules, not here: an extension that is already installed keeps loading (R185-02).
 		}
 	}
 	if err := m.validateNotifications(); err != nil {
@@ -1290,9 +1288,17 @@ func frameCommandProblems(cmds []struct {
 	return nil
 }
 
-// Surfaces returns the command ids (contributes.commands) and page routes (contributes.nav) this manifest declares. The shell lists and opens these before
-// the extension's code runs, so two extensions must not declare the same one (R184-01, extensions.Service.CheckSurfaceClash).
+// Surfaces returns the command ids (contributes.commands) and the canonical page routes (contributes.nav, CanonRoute) this manifest declares. The shell lists
+// and opens these before the extension's code runs, so two extensions must not declare the same one (R184-01, extensions.Service.CheckSurfaceClash).
 func (m *Manifest) Surfaces() (commands, routes []string) {
+	commands, raw := m.rawSurfaces()
+	for _, r := range raw {
+		routes = append(routes, CanonRoute(r))
+	}
+	return commands, routes
+}
+
+func (m *Manifest) rawSurfaces() (commands, routes []string) {
 	var c struct {
 		Contributes struct {
 			Commands []struct {
