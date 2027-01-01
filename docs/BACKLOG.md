@@ -1887,3 +1887,9 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [ ] R178-06 (minor, extkv, accepted, lane p113b) the typed-kind `maxObjects` count has no per-person share: one person can fill a workspace limit and block everyone incl. admins and provisioning; add a per-person cap per kind (a fraction of maxObjects, with a floor) or reserve room for administrators; test it
 - [ ] R178-02 (nit, provision, accepted, lane p113b) provision errors echo credential-shaped dashboard ids (AKIA..., ghp_..., 40 hex) into CI logs; apply the same id safety to credential shapes, not only the id pattern
 - [ ] R178-08 (nit group, accepted, lane p113b) provisioned-document lookup uses limit 5, one global object mutex (per tenant+kind instead), setting descriptions may carry phishing text (extend the description rule to refuse an instruction to enter secrets/credentials as the frame-title brand rules do, within reason); R177-02b done in p112b
+
+- [ ] X25.p34-1 (nit, UX, lane p114a) the page name is cut mid-word in the consent dialog ("...(test fixt...") and with no ellipsis in the Done toast; cut at a word boundary with an ellipsis; evidence docs/ux/review3/shots/p34-*
+- [ ] X25.p34-2 (nit, UX, lane p114a) the dialog heading "Run a command of a third-party page?" is followed by "Run it?"; say it once
+- [ ] X25.p34-3 (nit, UX, lane p114a) "Your settings" sits at the very bottom of My extensions (about 2,000 px down at 1440 with 25 cards above); put it first or add a link at the top
+- [ ] X25.p34-4 (nit, UX, lane p114a) the read-only settings panel still shows Save and Discard (disabled); hide them when nothing can be changed
+- [ ] X25.p34-5 (nit, UX, lane p114a) the provisioned notice tells a viewer to "run nebula provision", which a viewer cannot do, and Share is still offered; say who to ask and hide Share when the person cannot share
