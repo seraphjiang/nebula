@@ -121,6 +121,33 @@ test("a framed page draws in the sandbox frame, calls only mapped operations wit
   } finally { await b.srv.stop(); }
 });
 
+test("G3.1 themed tokens: a framed page gets the shell's colour tokens as --nb-* properties and follows a theme change without a reload", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-benign")] });
+  try {
+    await approve(b, "acme.page-sbx-benign", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-benign");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("framed-title")).toHaveText("Framed page", { timeout: 20000 });
+    const seen = () => f.getByTestId("framed-title").evaluate((e) => { const cs = getComputedStyle(e); return { color: cs.color, danger: cs.getPropertyValue("--nb-danger").trim(), series1: cs.getPropertyValue("--nb-series-1").trim(), border: cs.getPropertyValue("--nb-border").trim() }; });
+    const shell = () => page.evaluate(() => { const cs = getComputedStyle(document.documentElement); return { danger: cs.getPropertyValue("--nb-danger").trim(), series1: cs.getPropertyValue("--nb-series-1").trim(), border: cs.getPropertyValue("--nb-border").trim(), scheme: document.documentElement.dataset.theme }; });
+    const same = async () => {
+      await expect.poll(async () => { const [a, s] = [await seen(), await shell()]; return a.danger === s.danger && a.series1 === s.series1 && a.border === s.border && a.danger !== ""; }, { timeout: 10000 }).toBe(true);
+    };
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await same();
+    const light = await seen();
+    expect(light.color).not.toBe("");
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await same();
+    const dark = await seen();
+    expect(dark.color, "the text colour follows the theme").not.toBe(light.color);
+    expect(await (await f.frameElement()).evaluate((e) => e.style.colorScheme)).toBe("dark");
+    // the tokens are data: the frame still sees nothing of the shell
+    expect(await f.evaluate(() => { try { return String(parent.document.title); } catch { return "blocked"; } })).toBe("blocked");
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
 test("R168-04: a first-party page has no third-party badge", async ({ browser }) => {
   const b = await boot();
   try {

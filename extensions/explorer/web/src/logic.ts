@@ -424,3 +424,6 @@ export function fillRoute(template: string, row: Record<string, unknown>): strin
   const out = template.replace(/\{([\w.-]{1,64})\}/g, (_, n: string) => { const v = Object.prototype.hasOwnProperty.call(row, n) ? row[n] : undefined; if (v === null || v === undefined || v === "" || typeof v === "object") { bad = true; return ""; } return encodeURIComponent(String(v)); });
   return bad || hasDotSegment(out) || !/^\/(?!\/)[\w\-./?=&%#:,+@~]*$/.test(out) ? null : out;
 }
+
+/** R181-04b: how long the list waits before asking for correlation links again after a failed call (the 1st, 2nd and 3rd failure); then it stops until the list or the range changes. */
+export const corrRetryMs = (failures: number): number | undefined => [2000, 6000, 15000][failures - 1];

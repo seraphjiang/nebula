@@ -335,10 +335,10 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     async loadMetricNames() { if (mnames) return; const n = await metricNames(ctx); if (n) { mnames = n; set({}); } },
     /** Where the person is, as a trail entry for the next page's Back chip. */
     hop(service?: string): Hop { return { signal: "logs", label: service ? `logs for ${service}` : "logs", href: api.shareLink() }; },
-    /** G8.2: the links the correlation records make for these rows (the server expands them and refuses a value that looks like a credential). No links when the call fails. */
-    async correlate(rows: Record<string, unknown>[]): Promise<CorrRow[]> {
+    /** G8.2: the links the correlation records make for these rows (the server expands them and refuses a value that looks like a credential). `undefined` when the call fails (R181-04b: the page asks again later; a failure is never kept as "no links"). */
+    async correlate(rows: Record<string, unknown>[]): Promise<CorrRow[] | undefined> {
       if (!s.dsId || !rows.length) return rows.map(() => ({ links: [] }));
-      try { return await corr({ datasource: s.dsId, from: s.range.from, to: s.range.to, rows: rows.map(corrFields) }); } catch { return rows.map(() => ({ links: [] })); }
+      try { return await corr({ datasource: s.dsId, from: s.range.from, to: s.range.to, rows: rows.map(corrFields) }); } catch { return undefined; }
     },
     /** Open an address a correlation record made (the server built and checked it; it is always a page of the app). */
     openLink(href: string, service?: string) { if (!href.startsWith("/") || href.startsWith("//")) return; pivot(api.hop(service), href); ctx.ui.navigate(href); },

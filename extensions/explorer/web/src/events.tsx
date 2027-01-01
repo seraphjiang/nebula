@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cellText, frameLength, frameToObjects, type Frame } from "@nebula/sdk";
 import { Icon } from "@nebula/ui";
 import { RowMenu, Segmented } from "@nebula/ui/data";
-import { clock, fillRoute, parseSearch, sevClass, serviceOf } from "./logic";
+import { clock, corrRetryMs, fillRoute, parseSearch, sevClass, serviceOf } from "./logic";
 import { linkTo, refusalsOf, type CorrRow } from "../../../_shared/src/correlate";
 import type { Explorer, State } from "./store";
 
@@ -92,16 +92,23 @@ function RowDetail({ x, st, r, i, names, c }: { x: Explorer; st: State; r: Recor
 }
 
 /** G8.2: the correlation links of the rows on screen, fetched in pages as the list grows (the server expands the records; nothing here builds a trace link). */
-function useCorr(x: Explorer, rows: Record<string, unknown>[], limit: number, frame: unknown): (CorrRow | undefined)[] {
+export function useCorr(x: Explorer, rows: Record<string, unknown>[], limit: number, frame: unknown): (CorrRow | undefined)[] {
   const [got, setGot] = useState<{ frame: unknown; rows: (CorrRow | undefined)[] }>({ frame, rows: [] });
+  const [again, setAgain] = useState({ frame, n: 0 }); // failed calls for this frame; a change of frame starts again at 0 (R181-04b)
+  const fails = again.frame === frame ? again.n : 0;
   const want = Math.min(limit, rows.length);
   useEffect(() => {
-    let live = true;
+    let live = true, timer: ReturnType<typeof setTimeout> | undefined;
     const have = got.frame === frame ? got.rows.length : 0;
     if (want <= have) return;
-    void x.correlate(rows.slice(have, want)).then((r) => { if (live) setGot((g) => ({ frame, rows: [...(g.frame === frame ? g.rows : []), ...r] })); });
-    return () => { live = false; };
-  }, [x, rows, want, frame, got.frame, got.rows.length]);
+    void x.correlate(rows.slice(have, want)).then((r) => {
+      if (!live) return;
+      if (r) { setAgain({ frame, n: 0 }); setGot((g) => ({ frame, rows: [...(g.frame === frame ? g.rows : []), ...r] })); return; }
+      const wait = corrRetryMs(fails + 1); // a failed call is not kept as "no links": ask again after a short time, a few times
+      if (wait !== undefined) timer = setTimeout(() => { if (live) setAgain({ frame, n: fails + 1 }); }, wait);
+    });
+    return () => { live = false; if (timer) clearTimeout(timer); };
+  }, [x, rows, want, frame, got.frame, got.rows.length, fails]);
   return got.frame === frame ? got.rows : [];
 }
 const traceOf = (c: CorrRow | undefined) => linkTo(c, "/traces");
