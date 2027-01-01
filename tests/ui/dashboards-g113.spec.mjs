@@ -106,12 +106,11 @@ test("a repeat is bounded and says so in a plain sentence; the note is gone when
     await expect(page.locator('[data-panel^="p~"]')).toHaveCount(2, { timeout: 30000 });
     await expect(page.getByTestId("db-repeat-notes")).toContainText("Env $env shows 2 of 5 values of $env");
     await expect(page.locator('[data-panel="p~a"]')).toContainText("Env a"); // the title names the value where it says $env
-    await page.getByTestId("var-env").fill("a,b");
-    await page.getByTestId("var-env").blur();
+    const env = page.getByTestId("var-env"); // X25.p38-1: a multi-value variable with options is a checkbox group
+    for (const v of ["c", "d", "e"]) await env.getByRole("checkbox", { name: v }).uncheck();
     await expect(page.getByTestId("db-repeat-notes")).toHaveCount(0);
     await expect(page.locator('[data-panel^="p~"]')).toHaveCount(2);
-    await page.getByTestId("var-env").fill("");
-    await page.getByTestId("var-env").blur();
+    for (const v of ["a", "b"]) await env.getByRole("checkbox", { name: v }).uncheck();
     await expect(page.getByTestId("db-repeat-notes")).toContainText("has no value now");
     await expect(page.locator('[data-panel="p"]')).toBeVisible(); // drawn once
   } finally { await b.srv.stop(); }
