@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -214,5 +215,29 @@ func TestSurfaceAutomationIDsAreUnique(t *testing.T) {
 		if _, err := s.Install(admin(), InstallRequest{ID: ids[second]}, false); code(err) != "surface_clash" {
 			t.Errorf("%s then %s: %v", first, second, err)
 		}
+	}
+}
+
+// X25.p39-6: a refusal names the other extension by display name with its id in brackets, and a namespace refusal leads with a plain sentence, not a manifest path.
+func TestSurfaceRefusalsNameTheOtherExtensionAndLeadPlainly(t *testing.T) {
+	named := strings.Replace(surfMan("acme.whendemo", cmd("acme.whendemo.go"), nav("/whendemo"), ""), `"name":"N"`, `"name":"When demo"`, 1)
+	s := surfaceCat(t, map[string]string{
+		"a":  named,
+		"b":  surfMan("acme.b", cmd("acme.b.go"), nav("/whendemo"), ""),
+		"ns": surfMan("acme.ns", cmd("other.thing"), nav("/ns"), ""),
+	})
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.whendemo"}, false); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Install(admin(), InstallRequest{ID: "acme.b"}, false)
+	if err == nil || !strings.Contains(err.Error(), "When demo (acme.whendemo)") {
+		t.Errorf("clash must name the other extension as Name (id): %v", err)
+	}
+	_, err = s.Install(admin(), InstallRequest{ID: "acme.ns"}, false)
+	if err == nil {
+		t.Fatal("namespace refusal expected")
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "contributes.") || !strings.HasSuffix(err.Error(), ".") && !strings.Contains(err.Error(), ". ") {
+		t.Errorf("must lead with a plain sentence, not a manifest path: %q", err.Error())
 	}
 }

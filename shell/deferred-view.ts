@@ -16,8 +16,21 @@ export function loadingBlock(name: string): HTMLElement {
   return box;
 }
 
+/** X25.p39-3: whether a failed load was the network (the file could not be fetched) and not the extension's own code. */
+export function isNetworkFailure(err: unknown): boolean {
+  const m = String((err as { message?: unknown } | null)?.message ?? err ?? "");
+  return /failed to fetch|dynamically imported module|importing a module script failed|networkerror|load failed|network request failed/i.test(m);
+}
+
+/** The sentences of the failed block: what happened, and a connection hint only when the network was the cause. */
+export function failedText(name: string, err: unknown): string {
+  return isNetworkFailure(err)
+    ? `${name} could not be loaded. Its files did not arrive: check your connection, then try again.`
+    : `${name} could not be loaded because it failed to start. Try again; if it keeps failing, tell an administrator.`;
+}
+
 /** A plain sentence and Try again; the button runs `retry` once and the block is replaced by the next thing the shell draws. */
-export function failedBlock(name: string, retry: () => void): HTMLElement {
+export function failedBlock(name: string, retry: () => void, err?: unknown): HTMLElement {
   const box = document.createElement("div");
   box.className = "nb-route-failed";
   box.dataset.testid = "deferred-failed";
@@ -26,7 +39,7 @@ export function failedBlock(name: string, retry: () => void): HTMLElement {
   h.className = "nb-page-title";
   h.textContent = name;
   const p = document.createElement("p");
-  p.textContent = `${name} could not be loaded. Nothing you have is lost. Check your connection, then try again.`;
+  p.textContent = failedText(name, err);
   const b = document.createElement("button");
   b.type = "button"; b.className = "nb-btn nb-btn-primary"; b.textContent = "Try again"; b.dataset.testid = "deferred-retry";
   b.addEventListener("click", () => { b.disabled = true; retry(); });

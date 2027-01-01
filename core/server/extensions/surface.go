@@ -2,7 +2,9 @@ package extensions
 
 import (
 	"context"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,15 +36,46 @@ type surfaceState struct {
 // surfaceView is what one installed extension (or claim) declares: its id, command ids, canonical routes and shell automation ids.
 type surfaceView struct {
 	id     string
+	name   string // the display name, for the words of a refusal (X25.p39-6)
 	reserv bool
 	cmds   []string
 	routes []string
 	autos  []string
 }
 
+// label names an extension for a person: its display name with the id in brackets ("When demo (acme.when-demo)"); just the id when it has no name (a claim being installed).
+func (o surfaceView) label() string {
+	if o.name == "" || o.name == o.id {
+		return o.id
+	}
+	return o.name + " (" + o.id + ")"
+}
+
+// refusalOf leads a manifest rule refusal with its plain sentence and moves the manifest path ("contributes.commands:") to the detail (X25.p39-6).
+func refusalOf(err error) *apierr.Error {
+	msg := err.Error()
+	hint := "Command ids belong in the extension's own namespace, and pages in plain paths."
+	if m := manifestPath.FindStringSubmatch(msg); m != nil {
+		rest := strings.TrimPrefix(msg, m[0])
+		if rest != "" {
+			return apierr.Validation(strings.ToUpper(rest[:1])+rest[1:]+".", hint, apierr.Detail{Path: m[1], Issue: rest})
+		}
+	}
+	return apierr.Validation(msg, hint)
+}
+
+func labelOf(labels map[string]string, id string) string {
+	if l, ok := labels[id]; ok {
+		return l
+	}
+	return id
+}
+
+var manifestPath = regexp.MustCompile(`^(contributes(?:\.[A-Za-z0-9_\[\]]+)*): `)
+
 func viewOf(m *manifest.Manifest) surfaceView {
 	c, r := m.Surfaces()
-	return surfaceView{id: m.ID, reserv: manifest.IsReservedID(m.ID), cmds: c, routes: r, autos: m.AutomationIDs()}
+	return surfaceView{id: m.ID, name: m.Name, reserv: manifest.IsReservedID(m.ID), cmds: c, routes: r, autos: m.AutomationIDs()}
 }
 
 // CheckSurfaceClash refuses a manifest that breaks the surface rules (manifest.CheckSurfaceRules) or declares something another installed extension already has
@@ -94,7 +127,7 @@ func (s *Service) surfNow() time.Time {
 // surfaceCheck runs with surf.mu held.
 func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfaceView, error) {
 	if err := m.CheckSurfaceRules(); err != nil {
-		return surfaceView{}, apierr.Validation(err.Error(), "Command ids belong in the extension's own namespace, and pages in plain paths.")
+		return surfaceView{}, refusalOf(err)
 	}
 	me := viewOf(m)
 	if len(me.cmds) == 0 && len(me.routes) == 0 && len(me.autos) == 0 {
@@ -106,6 +139,7 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 	}
 	var others []surfaceView
 	var ids []string
+	labels := map[string]string{} // id -> "Name (id)" for the words of a refusal
 	for _, te := range all {
 		if te.ID == m.ID {
 			continue
@@ -118,7 +152,9 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 				continue
 			}
 		}
-		others = append(others, viewOf(entry.Manifest))
+		ov := viewOf(entry.Manifest)
+		labels[te.ID] = ov.label()
+		others = append(others, ov)
 	}
 	tid, now := tenantOf(ctx), s.surfNow()
 	for k, h := range s.surf.held {
@@ -134,21 +170,21 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 	for _, o := range others {
 		for _, c := range me.cmds {
 			if slices.Contains(o.cmds, c) {
-				return me, apierr.Conflict("surface_clash", "the command "+c+" is already declared by "+o.id,
-					"Command ids are unique per workspace. Remove "+o.id+" first, or pick an id in your own namespace.")
+				return me, apierr.Conflict("surface_clash", "the command "+c+" is already declared by "+o.label(),
+					"Command ids are unique per workspace. Remove "+o.label()+" first, or pick an id in your own namespace.")
 			}
 		}
 		for _, r := range me.routes {
 			for _, or := range o.routes {
 				if r == or || (!me.reserv && manifest.RoutesOverlap(r, or)) {
-					return me, apierr.Conflict("surface_clash", "the page "+r+" overlaps the page "+or+" of "+o.id,
-						"A page cannot answer addresses another extension's page answers (the same page, its parent or child, or a fixed address under a :parameter page). Remove "+o.id+" first, or pick another route.")
+					return me, apierr.Conflict("surface_clash", "the page "+r+" overlaps the page "+or+" of "+o.label(),
+						"A page cannot answer addresses another extension's page answers (the same page, its parent or child, or a fixed address under a :parameter page). Remove "+o.label()+" first, or pick another route.")
 				}
 			}
 		}
 		for _, a := range me.autos {
 			if slices.Contains(o.autos, a) {
-				return me, apierr.Conflict("surface_clash", "the shell would give the id "+a+" to a command or action of "+m.ID+" and of "+o.id,
+				return me, apierr.Conflict("surface_clash", "the shell would give the id "+a+" to a command or action of "+m.ID+" and of "+o.label(),
 					"Rename the command or action so its automation id is its own.")
 			}
 		}
@@ -156,8 +192,8 @@ func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfa
 	if !me.reserv {
 		for _, c := range me.cmds { // the most specific extension id owns a key (R186-03)
 			if o := manifest.Owner(c, ids); o != "" && len(o) > len(m.ID) {
-				return me, apierr.Conflict("surface_clash", "the command "+c+" lies in the namespace of "+o+", which is installed",
-					"The extension with the longest id owns a command id. Pick an id in your own namespace, or remove "+o+" first.")
+				return me, apierr.Conflict("surface_clash", "the command "+c+" lies in the namespace of "+labelOf(labels, o)+", which is installed",
+					"The extension with the longest id owns a command id. Pick an id in your own namespace, or remove "+labelOf(labels, o)+" first.")
 			}
 		}
 	}

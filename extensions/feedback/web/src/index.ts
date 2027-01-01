@@ -48,7 +48,7 @@ export default defineExtension({
     };
     disposables.push(ctx.ui.registerRoute({ path: "/feedback", mount: page }), ctx.ui.registerRoute({ path: "/feedback/:id", mount: page }));
     let navD: Disposable | undefined;
-    const nav = (n: number) => { navD?.dispose(); navD = ctx.ui.registerNav({ id: "feedback", title: n > 0 ? `Feedback (${n} new)` : "Feedback", route: "/feedback", icon: "inbox", order: 85, section: "Admin" }); };
+    const nav = (n: number) => { navD?.dispose(); navD = ctx.ui.registerNav({ id: "nebula.feedback.nav", title: n > 0 ? `Feedback (${n} new)` : "Feedback", route: "/feedback", icon: "inbox", order: 85, section: "Admin" }); };
     if (admin) nav(0);
     disposables.push({ dispose: () => navD?.dispose() });
 

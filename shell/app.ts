@@ -557,13 +557,9 @@ async function route() {
       await Promise.all(ids.map(loadDeferred)); // a failure is reported by loadExtension
       if (currentPath() !== path) return route(); // the person went elsewhere while it loaded
       hit = bestRoute(registry.routes.values(), path);
-      if (!hit && ids.some((id) => loadFailed.has(id))) { // the load failed: a plain error with Try again, never "not found"
-        if (mounted) { const m = mounted; mounted = null; m.ac.abort(); try { m.d?.dispose(); } catch (e) { console.error("[nebula] unmount failed", e); } m.host.remove(); }
-        main.textContent = ""; main.append(failedBlock(shown, () => { for (const id of ids) if (loadFailed.delete(id) && deferredPlans.has(id)) deferred.set(id, deferredPlans.get(id)!); void route(); }));
-        return;
-      }
     }
   }
+  if (!hit && extsLoaded) { const f = failedFor(path); if (f.length) { showLoadFailed(path, f); return; } } // X25.p39-2: a failed load is remembered, so every route() call after it (a nav click, a second call, a deep link) shows the failed block, never Not found
   // X25.p30-1: a route whose every nav entry is hidden by `when` answers like a route that does not exist, in the bar and the body alike (the server still decides who may call what)
   if (hit) { const g = whenGate(path); if (g === "wait") return; if (g === "hide") hit = null; }
   if (!hit && (!views || !extsLoaded)) { if (!main.firstChild) main.append(loadingBlock(pathName(path) ?? "the page")); return; } // X25.p38-3: a deep link shows the loading state, not a blank page. not found is drawn only once the extension list is in (a cold deep link would flash it); the final route() call below renders it
@@ -881,8 +877,18 @@ function deferExtension(e: BootExt, triggers: Trigger[]) {
   }
 }
 /** G5.1: loads a deferred extension once however many events ask at the same time (activateOnDemand shares the load); it stays listed as deferred until the load is over, so a second route() during it waits for it instead of reading "not found" (R184-03). */
-const deferredPlans = new Map<string, Trigger[]>(), loadFailed = new Set<string>(); // X25.p38-3: what a failed load needs to be tried again
-const loadDeferred = (id: string): Promise<void> => activateOnDemand(id).then(() => { loadFailed.delete(id); }, () => { loadFailed.add(id); }).finally(() => { deferred.delete(id); });
+const deferredPlans = new Map<string, Trigger[]>(), loadFailed = new Map<string, unknown>(); // X25.p38-3: what a failed load needs to be tried again
+const loadDeferred = (id: string): Promise<void> => activateOnDemand(id).then(() => { loadFailed.delete(id); }, (err) => { loadFailed.set(id, err); }).finally(() => { deferred.delete(id); });
+/** X25.p39-2: the deferred extensions whose load failed and which said `onRoute:` for this path. */
+const failedFor = (path: string): string[] => [...loadFailed.keys()].filter((id) => (deferredPlans.get(id) ?? []).some((t) => t.kind === "route" && activation!.routeMatches(t.prefix, path)));
+/** X25.p39-2/3: the page area of a failed deferred load: the old page goes, a plain sentence says what happened, Try again loads it once more. */
+function showLoadFailed(path: string, ids: string[]) {
+  if (mounted) { const m = mounted; mounted = null; m.ac.abort(); try { m.d?.dispose(); } catch (e) { console.error("[nebula] unmount failed", e); } m.host.remove(); }
+  const shown = pathName(path) ?? boot.extensions.find((e) => e.id === ids[0])?.name ?? "this page";
+  renderNav();
+  main.textContent = "";
+  main.append(failedBlock(shown, () => { for (const id of ids) { loadFailed.delete(id); if (deferredPlans.has(id)) deferred.set(id, deferredPlans.get(id)!); } void route(); }, loadFailed.get(ids[0]!)));
+}
 /** X25.p38-3: the title of the page at a path, from the navigation the shell knows (manifest entries of a deferred extension included). */
 const pathName = (path: string): string | undefined => allNav().filter((n) => isHere(n.route, path)).sort((x, y) => y.route.length - x.route.length)[0]?.title;
 /** G5.1: the first event of a kind that names a deferred extension loads it (once; a failure is reported by loadExtension). */
