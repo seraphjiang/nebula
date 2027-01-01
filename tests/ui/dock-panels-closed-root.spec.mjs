@@ -155,7 +155,8 @@ async function cdp(page) {
   const centre = async (testid, n = 0) => { const node = await find(`[data-testid="${testid}"]`, n); if (!node) return null; const { model } = await c.send("DOM.getBoxModel", { backendNodeId: node.backendNodeId }); const q = model.border; return { x: (q[0] + q[4]) / 2, y: (q[1] + q[5]) / 2 }; };
   const count = async (testid) => { let k = 0; while (await find(`[data-testid="${testid}"]`, k)) k++; return k; };
   const label = async () => { const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true }); let out = null; const walk = (n0) => { const a = n0.attributes ?? []; const i = a.indexOf("nb-agent-ext"); if (n0.nodeName === "SECTION" && a[a.indexOf("class") + 1] === "nb-agent-ext") out = a[a.indexOf("aria-label") + 1]; for (const k of [...(n0.children ?? []), ...(n0.shadowRoots ?? [])]) walk(k); void i; }; walk(root); return out; };
-  return { centre, count, label };
+  const left = async (testid) => { const node = await find(`[data-testid="${testid}"]`, 0); const { model } = await c.send("DOM.getBoxModel", { backendNodeId: node.backendNodeId }); return model.content[0]; };
+  return { centre, count, label, left };
 }
 test("closed roots, no test hook: a real mouse click on a Panels entry opens the panel", async ({ browser }) => {
   const srv = await startServer({ extensions: [], fixtures: fixtures() });
@@ -284,6 +285,58 @@ test("closed roots: focus that was inside an extension panel returns to the dock
     expect(await pending).toBe("refused");
     await expect.poll(() => page.evaluate(() => document.activeElement === document.body ? "body" : (window.__root(document.getElementById("nb-agent"))?.activeElement?.tagName ?? "?"))).toBe("TEXTAREA");
     expect(errors).toEqual([]);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// X25.p45-2-reopen: the dock was the last focus owner, then the palette took focus and went away; the confirm opens with focus on the body. Declining it gives focus back to the dock message box.
+test("closed roots: focus returns to the dock message box after a declined confirm when the palette had taken focus", async ({ browser }) => {
+  const srv = await startServer({ extensions: [], fixtures: fixtures() });
+  try {
+    const errors = [];
+    const { page, context } = await boot(browser, srv, errors);
+    const active = () => page.evaluate(() => document.activeElement === document.body ? "body" : (window.__root(document.getElementById("nb-agent"))?.activeElement?.tagName ?? document.activeElement?.tagName ?? "?"));
+    await expect.poll(active).toBe("TEXTAREA");
+    await page.keyboard.press("Control+k");
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Escape"); // the palette closes; its input is gone
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur?.(); document.body.focus?.(); }); // focus is nowhere, as after the palette input is removed
+    expect(await active()).toBe("body");
+    const pending = page.evaluate(() => window.nebula.commands.run("ext.nebula.datasources.create", { name: "pal", type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } }).then(() => "ran", () => "refused"));
+    await expect.poll(() => page.evaluate(() => !!document.querySelector("[data-nebula-confirm]"))).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await pending).toBe("refused");
+    await expect.poll(active).toBe("TEXTAREA");
+    expect((await state(page)).dock).toBe(true);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+// X25.p46-1: the "Third-party panel from ..." line and the framed content start at the same left edge (one inset, given by the panel wrapper)
+test("closed roots: the third-party line of a framed panel lines up with the frame and the panel heading", async ({ browser }) => {
+  const { root } = await import("../harness/env.mjs");
+  const srv = await startServer({ extensions: [], fixtures: [join(root, "tests/e2e/fixtures/panel-sbx-hostile")] });
+  try {
+    const { token, storageState } = await httpLogin(srv.url, "admin", "acme");
+    await installCoreExtensions(srv.url, token);
+    await installExtension(srv.url, token, "acme.panel-sbx-hostile", ["kv"]);
+    const context = await browser.newContext({ baseURL: srv.url, storageState, viewport: { width: 1280, height: 800 } });
+    await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
+    const page = await context.newPage();
+    await page.goto(srv.url + "/me/extensions");
+    await page.waitForSelector("html[data-ready]");
+    await page.locator('[data-testid="agent-toggle"]').click();
+    const d = await cdp(page);
+    await expect.poll(() => d.centre("agent-panels")).not.toBeNull();
+    const b = await d.centre("agent-panels");
+    await page.mouse.click(b.x, b.y);
+    await expect.poll(() => d.count("agent-panel-item")).toBe(1);
+    const e = await d.centre("agent-panel-item", 0);
+    await page.mouse.click(e.x, e.y);
+    await expect.poll(() => d.count("panel-frame-bar")).toBe(1);
+    const left = await d.left("panel-frame-bar"), head = await d.left("agent-ext-heading");
+    expect(left, "bar text starts at the same place as the heading text").toBeCloseTo(head, 0);
     await context.close();
   } finally { await srv.stop(); }
 });

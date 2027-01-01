@@ -54,7 +54,7 @@ export function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string
   }, [p.def]);
   return (
     <section class="nb-agent-ext" aria-label={plain(p.def.title)}>
-      <div class="nb-panel-head"><h3 class="nb-panel-title">{plain(p.def.title)}</h3><IconButton icon="x" label="Close panel" onClick={p.onClose} style="width:28px;height:28px" /></div>
+      <div class="nb-panel-head"><h3 class="nb-panel-title" data-testid="agent-ext-heading">{plain(p.def.title)}</h3><IconButton icon="x" label="Close panel" onClick={p.onClose} style="width:28px;height:28px" /></div>
       <div ref={el} />
     </section>
   );

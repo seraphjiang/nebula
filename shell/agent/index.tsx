@@ -1,5 +1,5 @@
 import "../kit/private"; // first: seals the shell's private Preact (R31-01)
-import { focusBack } from "../focus-return";
+import { focusBack, setFocusFallback } from "../focus-return";
 import { plain } from "./plain";
 // Agent experience for the shell: docked chat panel, command palette (Ctrl/Cmd+K), view context, frontend actions.
 // Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
@@ -59,6 +59,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     while (el && el.isConnected && el.tabIndex < 0) el = el.parentElement;
     (el && el.isConnected && el.tabIndex >= 0 ? el : shadow.querySelector<HTMLElement>("textarea.nb-chat-input"))?.focus();
   });
+  setFocusFallback(() => shadow.querySelector<HTMLElement>("textarea.nb-chat-input")?.focus());
   const releaseUi = adoptStyles(shadow);
   const own = document.createElement("style");
   own.textContent = css;
@@ -210,6 +211,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   return {
     controller,
     dispose() {
+      setFocusFallback(null);
       document.removeEventListener("keydown", onKey, true);
       mq.removeEventListener("change", syncPad);
       subs.forEach((s) => s.dispose());
