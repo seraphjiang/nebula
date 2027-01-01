@@ -37,7 +37,22 @@ test("R177-02: a long permission list is cut with a count, the first one always 
   const many = Array.from({ length: 40 }, (_, i) => "http:host" + i + ".example.test");
   const t = plainPermissions(many);
   assert.ok(t.length <= 200, String(t.length));
-  assert.match(t, /and \d+ more$/);
+  assert.match(t, /and \d+ more including network access$/);
   assert.match(t, /host0\.example\.test/);
   assert.equal(clip("abcdef", 4), "abc…");
+});
+
+// R178-05: benign entries first in the manifest must not hide network or secret access behind "and N more".
+test("R178-05: the reviewer's probe still shows the http and secret entries, and wildcards read as any and every", () => {
+  const perms = ["kv", "settings", "events:a.b", "events:c.d", "events:e.f", "events:g.h", "viz:render", "http:evil.example", "secret:prod-db"];
+  const t = firstRunText("Acme", "acme.x", perms);
+  const before = t.slice(0, t.indexOf(" more") < 0 ? undefined : t.indexOf(" more"));
+  assert.match(before, /evil\.example/);
+  assert.match(before, /stored secret "prod-db"/);
+  assert.ok(t.indexOf("evil.example") < t.indexOf("small data"), "risky first");
+  // risky entries that do not fit are named in the tail
+  const many = ["secret:a", ...Array.from({ length: 30 }, (_, i) => "http:h" + i + ".example.test")];
+  assert.match(plainPermissions(many), /and \d+ more including network access$/);
+  assert.equal(plainPermission("http:*"), "call any server over the network");
+  assert.equal(plainPermission("secret:*"), "use every stored secret");
 });

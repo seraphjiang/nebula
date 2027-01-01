@@ -69,8 +69,8 @@ export function plainPermission(p: string): string {
   if (p === "kv") return "keep its own small data in this workspace";
   if (p === "settings") return "read and change its own settings, as you";
   if (k === "datasource") return a === "*" ? "query all data sources" : `query the data source "${a}"`;
-  if (k === "http" && a) return `call ${a} over the network`;
-  if (k === "secret" && a) return `use the stored secret "${a}"`;
+  if (k === "http" && a) return a === "*" ? "call any server over the network" : `call ${a} over the network`;
+  if (k === "secret" && a) return a === "*" ? "use every stored secret" : `use the stored secret "${a}"`;
   if (k === "events" && a) return `listen to "${a}" events`;
   if (p === "agent:invoke") return "ask the AI assistant to act";
   if (p === "viz:render") return "see the data shown in panels of its charts";
@@ -79,13 +79,20 @@ export function plainPermission(p: string): string {
 /** The permissions as one plain sentence tail: "keep its own small data in this workspace, and call x over the network". R177-02: at most `max` characters, then "and N more", so the list can never push the question out of a dialog. */
 export function plainPermissions(perms: readonly string[], max = 150): string {
   if (!perms.length) return "nothing beyond showing its own page";
+  // R178-05: the list is sorted by risk before it is cut (secrets, network, data sources, agent first), so what a person most needs to know is never behind "and N more".
+  const risk = (p: string) => (p.startsWith("secret:") ? 0 : p.startsWith("http:") ? 1 : p.startsWith("datasource:") ? 2 : p.startsWith("agent:") ? 3 : 4);
+  const sorted = perms.map((p, i) => ({ p, i })).sort((a, b) => risk(a.p) - risk(b.p) || a.i - b.i).map((x) => x.p);
   let out = "", used = 0;
-  for (const p of perms) {
+  for (const p of sorted) {
     const t = plainPermission(p), next = out ? out + ", " + t : t;
     if (used > 0 && next.length > max) break;
     out = next.length > max ? next.slice(0, max - 1) + "…" : next; used++;
   }
-  return used < perms.length ? `${out}, and ${perms.length - used} more` : out;
+  const rest = sorted.slice(used);
+  if (!rest.length) return out;
+  const names: [number, string][] = [[0, "secret access"], [1, "network access"], [2, "data source access"], [3, "the AI assistant"]];
+  const inc = names.filter(([r]) => rest.some((p) => risk(p) === r)).map(([, n]) => n);
+  return `${out}, and ${rest.length} more${inc.length ? " including " + inc.join(" and ") : ""}`;
 }
 /** R177-02: a part of a sentence cut on its own (an extension id has no length limit on the wire), so cutting the whole text can never remove the facts after it. */
 export const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + "…" : s);

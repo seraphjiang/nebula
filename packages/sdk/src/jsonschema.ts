@@ -43,7 +43,7 @@ export function patternIsSafe(p: string): boolean {
       }
       groups.push({ rep: false, alt: false }); last = undefined; continue;
     }
-    if (c === ")") { const g = groups.pop(); if (!g) return false; last = g; if (groups.length && (g.rep)) groups[groups.length - 1]!.rep = true; continue; }
+    if (c === ")") { const g = groups.pop(); if (!g) return false; if (g.alt) variable++; /* R178-03: a chain of alternation groups is exponential, so each one is a variable repeat in the budget */ last = g; if (groups.length && (g.rep)) groups[groups.length - 1]!.rep = true; continue; }
     if (c === "|") { if (groups.length) groups[groups.length - 1]!.alt = true; last = undefined; continue; }
     if (c === "*" || c === "+") { if (!count(true)) return false; continue; }
     if (c === "?") { if (p[i - 1] === "*" || p[i - 1] === "+" || p[i - 1] === "?" || p[i - 1] === "}") continue; if (!count(true)) return false; continue; } // a lazy marker after a repeat is not another repeat

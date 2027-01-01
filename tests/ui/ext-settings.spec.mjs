@@ -89,13 +89,17 @@ test("X25.p33-1: an editor (not an administrator) changes their own settings on 
   await context.close();
 });
 
-// The server needs the write scope for any change (x-nebula-scope: write), so a viewer reads their settings and is told, instead of a form that fails on Save.
-test("X25.p33-1: a viewer sees their own settings read only on My extensions, with the reason", async ({ browser }, testInfo) => {
+// p113a: a person's own interactive session may write their own user-scope settings at any role, so a viewer edits and saves them on My extensions.
+test("p113a: a viewer changes their own settings on My extensions and the value persists", async ({ browser }, testInfo) => {
   const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/me/extensions");
   const sec = page.getByTestId("mine-settings");
-  await expect(sec.getByTestId("xs-readonly-note")).toContainText("can read these settings but not change them");
-  await expect(sec.locator("#xs-refreshSeconds")).toBeDisabled();
-  await expect(sec.getByTestId("xs-save")).toBeDisabled();
+  await expect(sec.getByTestId("xs-readonly-note")).toHaveCount(0);
+  await expect(sec.locator("#xs-refreshSeconds")).toBeEnabled();
+  await sec.locator("#xs-refreshSeconds").fill("90");
+  await sec.getByTestId("xs-save").click();
+  await expect(sec.getByTestId("xs-saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("mine-settings").locator("#xs-refreshSeconds")).toHaveValue("90");
   await checkA11y(page, testInfo);
   await context.close();
 });

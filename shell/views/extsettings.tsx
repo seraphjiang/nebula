@@ -129,7 +129,7 @@ function Prop(p: { prop: SettingProp; value: unknown; stored: boolean; stale: bo
 }
 
 let REV = 0;
-function Form(p: { mine?: boolean; readOnly?: boolean; api: Api; extId: string; name: string; isAdmin: boolean; emit?(topic: string, v: unknown): void }) {
+function Form(p: { mine?: boolean; api: Api; extId: string; name: string; isAdmin: boolean; emit?(topic: string, v: unknown): void }) {
   const [ds, setDs] = useState("");
   const [saved, setSaved] = useState(false); // kept here: a save reloads the form (new key), which would drop it
   const dss = useAsync(() => p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 200 }).then((r) => r.items).catch(() => [] as Ds[]), []);
@@ -140,8 +140,8 @@ function Form(p: { mine?: boolean; readOnly?: boolean; api: Api; extId: string; 
   return <FormBody key={p.extId + "|" + (cur.data.datasource ?? "") + "|" + rev} {...p} s={cur.data} saved={saved} setSaved={setSaved} ds={ds} setDs={(v: string) => { setSaved(false); setDs(v); }} /* R177-07: "Saved." was for the other source */ datasources={dss.data ?? []} reload={cur.reload} />;
 }
 
-function FormBody(p: { mine?: boolean; readOnly?: boolean; saved: boolean; setSaved(v: boolean): void; api: Api; extId: string; name: string; s: Settings; ds: string; setDs(v: string): void; datasources: Ds[]; reload(): void; emit?(topic: string, v: unknown): void }) {
-  const s = p.s, props = useMemo(() => s.schema.filter((x) => SAFE_KEY.test(x.key) && (!p.mine || x.scope === "user")).map((x) => (p.readOnly ? { ...x, writable: false } : x)), [s, p.mine, p.readOnly]); // X25.p33-1: on My extensions only the settings that belong to the person
+function FormBody(p: { mine?: boolean; saved: boolean; setSaved(v: boolean): void; api: Api; extId: string; name: string; s: Settings; ds: string; setDs(v: string): void; datasources: Ds[]; reload(): void; emit?(topic: string, v: unknown): void }) {
+  const s = p.s, props = useMemo(() => s.schema.filter((x) => SAFE_KEY.test(x.key) && (!p.mine || x.scope === "user")), [s, p.mine]); // X25.p33-1: on My extensions only the settings that belong to the person
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(props.map((x) => [x.key, toDraft(x, s.values[x.key])])));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [top, setTop] = useState<string>();
@@ -190,7 +190,7 @@ function FormBody(p: { mine?: boolean; readOnly?: boolean; saved: boolean; setSa
           hint="Some settings are kept separately for each data source."
           options={[{ value: "", label: "Choose a data source..." }, ...p.datasources.map((d) => ({ value: d.id, label: (d.name ?? d.id) + (d.type ? ` (${d.type})` : "") }))]} />
       )}
-      {p.readOnly && <p class="nbv-muted" data-testid="xs-readonly-note">Your role can read these settings but not change them. An administrator can give you a role that may.</p>}
+      {p.mine && props.length > 0 && props.some((x) => !x.writable) && <p class="nbv-muted" data-testid="xs-readonly-note">{props.every((x) => !x.writable) ? "This sign-in may read these settings but not change them. Sign in as yourself in the browser to change yours." : "Some of these settings may be read here but not changed with this sign-in."}</p>}
       {top && <div role="alert" data-testid="xs-top-error"><Alert>{top}</Alert></div>}
       {saved && <p role="status" class="nbx-ok" data-testid="xs-saved">Saved.</p>}
       {props.map((x) => (
@@ -209,7 +209,7 @@ function FormBody(p: { mine?: boolean; readOnly?: boolean; saved: boolean; setSa
 }
 
 /** The tab: pick an extension that declares settings, then its form. */
-export function ExtSettings(p: { api: Api; isAdmin?: boolean; /** X25.p33-1: on My extensions: only the settings that belong to the person (scope user), for every extension that has any */ mine?: boolean; /** the person's credential cannot write (the server needs the write scope for any change): the values are shown and say so */ readOnly?: boolean; emit?(topic: string, v: unknown): void }) {
+export function ExtSettings(p: { api: Api; isAdmin?: boolean; /** X25.p33-1: on My extensions: only the settings that belong to the person (scope user), for every extension that has any */ mine?: boolean; emit?(topic: string, v: unknown): void }) {
   const list = useAsync(async () => {
     const all = await ops(p.api).extensions();
     return all.filter((e) => { const st = (e.manifest?.contributes as { settings?: { properties?: Record<string, { scope?: string }> } } | undefined)?.settings; return !!st && (e.state === "enabled" || e.state === "approved") && (!p.mine || Object.values(st.properties ?? {}).some((x) => x?.scope === "user")); }).map((e) => ({ id: e.id, name: e.name ?? e.id }));
@@ -223,7 +223,7 @@ export function ExtSettings(p: { api: Api; isAdmin?: boolean; /** X25.p33-1: on 
   return (
     <div data-testid="ext-settings" class="nbx">
       <Select label="Extension" value={id} data-testid="xs-extension" onChange={(e) => setPick((e.target as HTMLSelectElement).value)} options={list.data.map((e) => ({ value: e.id, label: `${e.name} (${e.id})` }))} />
-      <Form key={id} mine={p.mine} readOnly={p.readOnly} api={p.api} extId={id} name={ext.name} isAdmin={p.isAdmin === true} emit={p.emit} />
+      <Form key={id} mine={p.mine} api={p.api} extId={id} name={ext.name} isAdmin={p.isAdmin === true} emit={p.emit} />
     </div>
   );
 }

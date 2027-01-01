@@ -222,10 +222,21 @@ test("R177-07: an integer beyond 2^53 is refused in plain words and never sent",
   assert.ok(api.calls.some((c) => c.method === "PUT"), "a corrected value goes");
   m.unmount();
 });
-test("X25.p33-1: readOnly shows the values, disables every control and says why", async () => {
-  const mineExt = { ...EXT, manifest: { contributes: { settings: { type: "object", properties: { refreshSeconds: { type: "integer", scope: "user" } } } } } };
-  const m = await mountShadow(<ExtSettings api={fakeApi({ ...routes(state()), "GET /v1/extensions": { items: [mineExt], nextCursor: null } })} mine readOnly />);
-  assert.match(m.q('[data-testid="xs-readonly-note"]').textContent!, /can read these settings but not change them/);
+const mineExt = { ...EXT, manifest: { contributes: { settings: { type: "object", properties: { refreshSeconds: { type: "integer", scope: "user" } } } } } };
+test("p113a: a person's own user-scope settings are editable and saved when the server says writable, and there is no read only note", async () => {
+  const api = fakeApi({ ...routes(state(), { ...state(), values: { refreshSeconds: 60 } }), "GET /v1/extensions": { items: [mineExt], nextCursor: null } });
+  const m = await mountShadow(<ExtSettings api={api} mine />);
+  assert.equal(m.qa('[data-testid="xs-readonly-note"]').length, 0);
+  const el = m.q("#xs-refreshSeconds") as HTMLInputElement;
+  assert.equal(el.disabled, false);
+  await type(el, "60"); await submit(m.q('[data-testid="xs-form"]'));
+  assert.ok(api.calls.some((c) => c.method === "PUT"), "saved");
+  m.unmount();
+});
+test("p113a: when the server says a session may not change a value, the control is disabled and the note says why", async () => {
+  const st = state(); for (const p of st.schema as { writable: boolean }[]) p.writable = false;
+  const m = await mountShadow(<ExtSettings api={fakeApi({ ...routes(st), "GET /v1/extensions": { items: [mineExt], nextCursor: null } })} mine />);
+  assert.match(m.q('[data-testid="xs-readonly-note"]').textContent!, /may read these settings but not change them/);
   assert.equal((m.q("#xs-refreshSeconds") as HTMLInputElement).disabled, true);
   assert.equal((m.q('[data-testid="xs-save"]') as HTMLButtonElement).disabled, true);
   m.unmount();

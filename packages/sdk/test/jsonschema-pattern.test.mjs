@@ -72,3 +72,14 @@ test("R177-01: every pattern patternIsSafe accepts finishes under 50 ms on 256 c
     }
   }
 });
+
+// R178-03: a chain of alternation groups is exponential; each group with a `|` counts as a variable repeat.
+test("R178-03: chains of alternation groups are refused, ordinary alternations pass, accepted patterns are fast", () => {
+  for (const n of [3, 16, 18, 20]) assert.equal(J.patternIsSafe("^" + "(a|a|a)".repeat(n) + "b$"), false, "x" + n);
+  assert.equal(J.patternIsSafe("^" + "(a|a)".repeat(24) + "$"), false);
+  assert.equal(J.patternIsSafe("^(get|put)$"), true);
+  assert.equal(J.patternIsSafe("^(get|put)(x|y)$"), true);
+  const ok = ["^(get|put)$", "^[a-z][a-z0-9-]{0,40}$", "^/[A-Za-z0-9/_?&=.-]{1,120}$", "^[^<>`]*$", "^(a|b)e+$"].filter((p) => J.patternIsSafe(p));
+  assert.equal(ok.length, 5);
+  for (const p of ok) { const t = Date.now(); new RegExp(p, "u").test("a".repeat(255) + "!"); assert.ok(Date.now() - t < 50, p); }
+});

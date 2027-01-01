@@ -330,3 +330,12 @@ test("R176-02: the shared form validator refuses a backtracking pattern at once 
   assert.deepEqual(S.validate({ type: "string", pattern: "^[a-z]{1,40}$" }, "abc"), []);
   assert.match(S.validate({ type: "string", pattern: "^[a-z]{1,40}$" }, "ABC").join(" "), /must match/);
 });
+
+// R178-03: the shared form validator refuses a chain of alternation groups at once.
+test("R178-03: the shared form validator refuses ^(a|a|a) x18 fast and accepts one alternation", () => {
+  const t = performance.now();
+  const bad = S.validate({ type: "string", pattern: "^" + "(a|a|a)".repeat(18) + "b$" }, "a".repeat(18) + "c");
+  assert.ok(performance.now() - t < 50);
+  assert.match(bad.join(" "), /too complex/);
+  assert.deepEqual(S.validate({ type: "string", pattern: "^(get|put)$" }, "get"), []);
+});
