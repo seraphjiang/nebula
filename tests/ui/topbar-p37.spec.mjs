@@ -20,8 +20,9 @@ test("the top bar title leaves a phone screen and stays on a desktop one", async
     await expect(heading).toBeVisible();
     expect((await crumb.boundingBox()).width).toBeLessThanOrEqual(1);
     await expect(crumb).toContainText("Settings"); // still in the page for a screen reader
-    const search = await page.locator(".nb-topbar .nb-search-hint").boundingBox();
-    expect(search.x).toBeGreaterThan(40); // the bar is the menu button, then the buttons: no title squeezed in
+    const search = page.locator(".nb-topbar .nb-search-hint");
+    await expect(search).toBeVisible(); // boundingBox does not wait: right after the resize the bar can still be laying out (it was null in a full run)
+    await expect.poll(async () => (await search.boundingBox())?.x ?? 0).toBeGreaterThan(40); // the bar is the menu button, then the buttons: no title squeezed in
     expect(await page.title()).toContain("Settings");
     await context.close();
   } finally { await srv.stop(); }

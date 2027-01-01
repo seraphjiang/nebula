@@ -59,7 +59,7 @@ test("P9-11: Share offers the group names and shows a group by its name", async 
   await context.close();
 });
 
-test("P9-12 and P9-13, X25.p17-9: on a phone the closed drawer casts no shadow and the top bar names the page, ending in an ellipsis when it is long", async ({ browser }, testInfo) => {
+test("P9-12 and P9-13, X25.p17-9: on a phone the closed drawer casts no shadow and the top bar leaves its room to the buttons: the title is out of sight (still in the page, the heading below names it)", async ({ browser }, testInfo) => {
   for (const [path, name] of [["/dashboards", "Dashboards"], ["/jobs", "Jobs"]]) {
     const { page, context } = await open(browser, path, 390);
     const d = await page.evaluate(() => {
@@ -71,12 +71,9 @@ test("P9-12 and P9-13, X25.p17-9: on a phone the closed drawer casts no shadow a
     expect(d.crumbs).not.toBe("none");
     expect(d.text).toBe(name); expect(d.title).toBe(name);
     expect(d.barScroll).toBe(true);
-    expect(d.width).toBeGreaterThan(60); expect(d.ellipsis).toBe("ellipsis");
+    expect(d.width).toBeLessThanOrEqual(1); // X25.p37-1: at 480 px and below the bar title is visually hidden, the page heading says it
     await expect(page.locator("h1").first()).toBeVisible();
-    // evidence: the bar as it was (the title hidden) and as it is
-    await page.addStyleTag({ content: ".nb-crumbs{display:none !important}" });
-    await testInfo.attach(`topbar-before-${name}-390.png`, { body: await page.screenshot({ clip: { x: 0, y: 0, width: 390, height: 120 } }), contentType: "image/png" });
-    await page.addStyleTag({ content: ".nb-crumbs{display:block !important}" });
+    // evidence: the bar as it is (menu, buttons, no squeezed title) above the page heading
     await testInfo.attach(`topbar-after-${name}-390.png`, { body: await page.screenshot({ clip: { x: 0, y: 0, width: 390, height: 120 } }), contentType: "image/png" });
     await context.close();
   }
