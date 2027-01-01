@@ -100,7 +100,8 @@ func TestSurfaceNamespaceHasABoundary(t *testing.T) {
 	}
 }
 
-// R185-04: two installs that start together and declare the same page do not both pass, and an installed extension that cannot load as installed still counts.
+// R185-04 / R186-04: two real installs that start together and declare the same page do not both pass; a plain check or a dry run holds nothing; the claim is
+// released when the install ends (also a failed one); an installed extension that cannot load as installed still counts.
 func TestSurfaceCheckHoldsTheClaimAndCountsTheUnloadable(t *testing.T) {
 	s := surfaceCat(t, map[string]string{
 		"a": surfMan("acme.a", cmd("acme.a.x"), nav("/same"), ""),
@@ -111,16 +112,35 @@ func TestSurfaceCheckHoldsTheClaimAndCountsTheUnloadable(t *testing.T) {
 	if err := s.CheckSurfaceClash(admin(), ma.Manifest); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.CheckSurfaceClash(admin(), mb.Manifest); err != nil {
+		t.Errorf("a check (a dry run is one) holds nothing: %v", err)
+	}
+	release, err := s.ClaimSurfaces(admin(), ma.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimSurfaces(admin(), mb.Manifest); code(err) != "surface_clash" {
+		t.Errorf("the second real install, before the first wrote anything: %v", err)
+	}
 	if err := s.CheckSurfaceClash(admin(), mb.Manifest); code(err) != "surface_clash" {
-		t.Errorf("the second check, before the first install wrote anything: %v", err)
+		t.Errorf("a check sees the claim too: %v", err)
 	}
-	if err := s.CheckSurfaceClash(admin(), ma.Manifest); err != nil {
-		t.Errorf("the same extension checked again (a retry) must pass: %v", err)
+	release() // the first install ended (failed or written)
+	if r2, err := s.ClaimSurfaces(admin(), mb.Manifest); err != nil {
+		t.Errorf("after the claim was released: %v", err)
+	} else {
+		r2()
 	}
-	s.surf.now = func() time.Time { return time.Now().Add(time.Minute) } // the claim lapses when no install follows
+	r3, err := s.ClaimSurfaces(admin(), ma.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.surf.now = func() time.Time { return time.Now().Add(time.Minute) } // the backstop: a claim nobody released lapses
 	if err := s.CheckSurfaceClash(admin(), mb.Manifest); err != nil {
 		t.Errorf("after the claim lapsed: %v", err)
 	}
+	r3()
+	s.surf.now = nil
 	// installed but its version is not in the catalog any more: it cannot load, its claim stays
 	s2 := surfaceCat(t, map[string]string{"a": surfMan("acme.a", cmd("acme.a.x"), nav("/same"), ""), "b": surfMan("acme.b", cmd("acme.b.x"), nav("/same"), "")})
 	if err := s2.st.PutExt(admin(), store.TenantExt{ID: "acme.a", Version: "9.9.9", Policy: "enabled"}); err != nil {
@@ -129,5 +149,70 @@ func TestSurfaceCheckHoldsTheClaimAndCountsTheUnloadable(t *testing.T) {
 	mb2, _ := s2.cat.Get("acme.b")
 	if err := s2.CheckSurfaceClash(admin(), mb2.Manifest); code(err) != "surface_clash" {
 		t.Errorf("an installed extension that cannot load still owns its page: %v", err)
+	}
+}
+
+// R186-02: a page that overlaps another installed page is refused: a literal under a parameter page, the parent, the child, a root page, pattern characters.
+func TestSurfaceRoutesThatOverlapAreRefused(t *testing.T) {
+	m := map[string]string{"b": surfMan("acme.reports", cmd("acme.reports.go"), nav("/reports/:id"), "")}
+	probes := map[string]string{"acme.lit": "/reports/new", "acme.parent": "/reports", "acme.child": "/reports/:id/edit", "acme.other": "/reports/:a"}
+	for id, r := range probes {
+		m[id] = surfMan(id, cmd(id+".x"), nav(r), "")
+	}
+	m["acme.root"] = surfMan("acme.root", cmd("acme.root.x"), nav("/"), "")
+	m["acme.star"] = surfMan("acme.star", cmd("acme.star.x"), nav("/star/*"), "")
+	m["acme.brace"] = surfMan("acme.brace", cmd("acme.brace.x"), nav("/brace/{id}"), "")
+	m["acme.ok"] = surfMan("acme.ok", cmd("acme.ok.x"), nav("/reports2/:id"), "")
+	s := surfaceCat(t, m)
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.reports"}, false); err != nil {
+		t.Fatal(err)
+	}
+	for id := range probes {
+		if _, err := s.Install(admin(), InstallRequest{ID: id}, false); code(err) != "surface_clash" {
+			t.Errorf("%s (%s): %v", id, probes[id], err)
+		}
+	}
+	for _, id := range []string{"acme.root", "acme.star", "acme.brace"} {
+		if _, err := s.Install(admin(), InstallRequest{ID: id}, false); err == nil || code(err) == "surface_clash" {
+			t.Errorf("%s: %v (want a validation refusal: not a plain page)", id, err)
+		}
+	}
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.ok"}, false); err != nil {
+		t.Errorf("a different page: %v", err)
+	}
+}
+
+// R186-03: the longest installed id owns a command id: an ancestor id cannot declare one in the namespace of an installed descendant; and the other way round.
+func TestSurfaceLongestIDOwnsACommand(t *testing.T) {
+	s := surfaceCat(t, map[string]string{
+		"pro": surfMan("acme.reports.pro", cmd("acme.reports.pro.go"), nav("/pro"), ""),
+		"anc": surfMan("acme.reports", cmd("acme.reports.pro.other"), nav("/anc"), ""),
+	})
+	if _, err := s.Install(admin(), InstallRequest{ID: "acme.reports.pro"}, false); err != nil {
+		t.Fatal(err)
+	}
+	ma, _ := s.cat.Get("acme.reports")
+	if err := s.CheckSurfaceClash(admin(), ma.Manifest); code(err) != "surface_clash" {
+		t.Errorf("an ancestor id declaring a command in a descendant's namespace: %v", err)
+	}
+}
+
+// R186-04: two extensions that would get the same shell automation id (ext.<extension>.<name>) cannot both be installed, whichever comes first.
+func TestSurfaceAutomationIDsAreUnique(t *testing.T) {
+	tool := `{"id":"acme.a.acme.a","name":"N","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"permissions":["agent:contribute"],"contributes":{"agent":{"tools":[{"name":"q","description":"d","inputSchema":{"type":"object"}}]}}}`
+	mans := map[string]string{"a": surfMan("acme.a", cmd("acme.a.q"), nav("/a"), ""), "t": tool}
+	for _, first := range []string{"a", "t"} {
+		s := surfaceCat(t, mans)
+		ids := map[string]string{"a": "acme.a", "t": "acme.a.acme.a"}
+		second := "a"
+		if first == "a" {
+			second = "t"
+		}
+		if _, err := s.Install(admin(), InstallRequest{ID: ids[first]}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Install(admin(), InstallRequest{ID: ids[second]}, false); code(err) != "surface_clash" {
+			t.Errorf("%s then %s: %v", first, second, err)
+		}
 	}
 }

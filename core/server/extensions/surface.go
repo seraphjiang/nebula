@@ -8,16 +8,17 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/manifest"
-	"nebula.dev/nebula/core/server/tenant"
 )
 
-// surfaceHold is a claim an install check made and the install has not written yet. Two installs started together (an administrator and the store path)
-// would otherwise both read the installed list before either wrote it and both pass (R185-04), so the check and the claim are one step under surfaceMu and
-// the second install sees the first one's claim. A claim that no install follows (a dry run, a failed install) lapses by itself.
+// surfaceHold is a claim a real install made and has not written yet. Two installs started together (an administrator and the store path) would otherwise both
+// read the installed list before either wrote it and both pass (R185-04), so the claim is taken under surfaceState.mu together with a last check and the second
+// install sees it. Only an install that really writes takes one (ClaimSurfaces; a dry run and a plain check never do), and the install releases it when it ends,
+// written or failed (R186-04); the expiry is only the backstop for a process that dies in between.
 type surfaceHold struct {
 	ext     string
 	cmds    []string
 	routes  []string
+	ids     []string
 	expires time.Time
 }
 
@@ -30,49 +31,86 @@ type surfaceState struct {
 	now  func() time.Time
 }
 
-// CheckSurfaceClash refuses a manifest that breaks the surface rules (manifest.CheckSurfaceRules: plain routes, own-namespace command ids, onRoute tied to the
-// extension's own pages) or declares a command id or page route another installed extension already declares (R184-01). Routes are compared in their canonical
-// form (manifest.CanonRoute), so `/reports/:id/`, `//reports/:id` and `/Reports/:a` are the same page as `/reports/:id` (R185-01). The shell lists commands and
-// opens pages from the manifest before an extension's code has run, so the first declaration would otherwise be decided by load order. The extension being
-// replaced (the same id) is skipped, so an update that keeps its own declarations passes. An installed extension whose own version is not in the catalog any more
-// (it cannot load) still counts, by the version the catalog has. Registered on every install path (checkInstall, and the extension store's hook in the wiring).
+// surfaceView is what one installed extension (or claim) declares: its id, command ids, canonical routes and shell automation ids.
+type surfaceView struct {
+	id     string
+	reserv bool
+	cmds   []string
+	routes []string
+	autos  []string
+}
+
+func viewOf(m *manifest.Manifest) surfaceView {
+	c, r := m.Surfaces()
+	return surfaceView{id: m.ID, reserv: manifest.IsReservedID(m.ID), cmds: c, routes: r, autos: m.AutomationIDs()}
+}
+
+// CheckSurfaceClash refuses a manifest that breaks the surface rules (manifest.CheckSurfaceRules) or declares something another installed extension already has
+// (R184-01, R185-01, R186-02..04): the same command id; a page route that can answer the same addresses as another extension's (manifest.RoutesOverlap: the same
+// page in another spelling, a parent or child, a literal under a parameter; a first-party extension is only held to equality); a command id inside the namespace
+// of an installed extension with a longer id (the most specific id owns a key, manifest.Owner); an automation id the shell would also compute for another
+// extension. The extension being replaced (the same id) is skipped, so an update that keeps its own declarations passes. An installed extension whose own version
+// is not in the catalog any more (it cannot load) still counts, by the version the catalog has. Registered on every install path (checkInstall, and the
+// extension store's hook in the wiring). It only checks; ClaimSurfaces is the real install's version that also holds the claim.
 func (s *Service) CheckSurfaceClash(ctx context.Context, m *manifest.Manifest) error {
-	if err := m.CheckSurfaceRules(); err != nil {
-		return apierr.Validation(err.Error(), "Command ids belong in the extension's own namespace, and pages in plain paths.")
-	}
-	cmds, routes := m.Surfaces()
-	if len(cmds) == 0 && len(routes) == 0 {
-		return nil
-	}
-	tid := ""
-	if p, ok := tenant.PrincipalFrom(ctx); ok {
-		tid = p.TenantID
-	}
 	s.surf.mu.Lock()
 	defer s.surf.mu.Unlock()
+	_, err := s.surfaceCheck(ctx, m)
+	return err
+}
+
+// ClaimSurfaces is CheckSurfaceClash for an install that is about to write: it checks and, in the same locked step, holds the claim until the returned release
+// is called (on success and on every failure path; call it with defer).
+func (s *Service) ClaimSurfaces(ctx context.Context, m *manifest.Manifest) (func(), error) {
+	s.surf.mu.Lock()
+	defer s.surf.mu.Unlock()
+	v, err := s.surfaceCheck(ctx, m)
+	if err != nil {
+		return func() {}, err
+	}
+	tid := tenantOf(ctx)
+	key := tid + "/" + m.ID
+	if s.surf.held == nil {
+		s.surf.held = map[string]surfaceHold{}
+	}
+	h := surfaceHold{ext: m.ID, cmds: v.cmds, routes: v.routes, ids: append([]string{m.ID}, v.autos...), expires: s.surfNow().Add(surfaceHoldFor)}
+	s.surf.held[key] = h
+	return func() {
+		s.surf.mu.Lock()
+		defer s.surf.mu.Unlock()
+		if cur, ok := s.surf.held[key]; ok && cur.expires.Equal(h.expires) {
+			delete(s.surf.held, key)
+		}
+	}, nil
+}
+
+func (s *Service) surfNow() time.Time {
+	if s.surf.now != nil {
+		return s.surf.now()
+	}
+	return time.Now()
+}
+
+// surfaceCheck runs with surf.mu held.
+func (s *Service) surfaceCheck(ctx context.Context, m *manifest.Manifest) (surfaceView, error) {
+	if err := m.CheckSurfaceRules(); err != nil {
+		return surfaceView{}, apierr.Validation(err.Error(), "Command ids belong in the extension's own namespace, and pages in plain paths.")
+	}
+	me := viewOf(m)
+	if len(me.cmds) == 0 && len(me.routes) == 0 && len(me.autos) == 0 {
+		return me, nil
+	}
 	all, err := s.st.ListExt(ctx)
 	if err != nil {
-		return err
+		return me, err
 	}
-	clash := func(owner string, oc, or []string) error {
-		for _, c := range cmds {
-			if slices.Contains(oc, c) {
-				return apierr.Conflict("surface_clash", "the command "+c+" is already declared by "+owner,
-					"Command ids are unique per workspace. Remove "+owner+" first, or pick an id in your own namespace.")
-			}
-		}
-		for _, r := range routes {
-			if slices.Contains(or, r) {
-				return apierr.Conflict("surface_clash", "the page "+r+" is already declared by "+owner,
-					"Page routes are unique per workspace. Remove "+owner+" first, or pick another route.")
-			}
-		}
-		return nil
-	}
+	var others []surfaceView
+	var ids []string
 	for _, te := range all {
 		if te.ID == m.ID {
 			continue
 		}
+		ids = append(ids, te.ID)
 		entry, ok := s.entryFor(ctx, te)
 		if !ok || entry == nil || entry.Manifest == nil {
 			entry, ok = s.cat.Get(te.ID) // installed but not loadable as installed: its claims still count
@@ -80,29 +118,48 @@ func (s *Service) CheckSurfaceClash(ctx context.Context, m *manifest.Manifest) e
 				continue
 			}
 		}
-		oc, or := entry.Manifest.Surfaces()
-		if err := clash(te.ID, oc, or); err != nil {
-			return err
-		}
+		others = append(others, viewOf(entry.Manifest))
 	}
-	now := time.Now()
-	if s.surf.now != nil {
-		now = s.surf.now()
-	}
-	if s.surf.held == nil {
-		s.surf.held = map[string]surfaceHold{}
-	}
+	tid, now := tenantOf(ctx), s.surfNow()
 	for k, h := range s.surf.held {
 		if !h.expires.After(now) {
 			delete(s.surf.held, k)
 			continue
 		}
 		if k != tid+"/"+m.ID && len(k) > len(tid) && k[:len(tid)+1] == tid+"/" {
-			if err := clash(h.ext+" (being installed)", h.cmds, h.routes); err != nil {
-				return err
+			ids = append(ids, h.ext)
+			others = append(others, surfaceView{id: h.ext + " (being installed)", cmds: h.cmds, routes: h.routes, autos: h.ids[1:], reserv: manifest.IsReservedID(h.ext)})
+		}
+	}
+	for _, o := range others {
+		for _, c := range me.cmds {
+			if slices.Contains(o.cmds, c) {
+				return me, apierr.Conflict("surface_clash", "the command "+c+" is already declared by "+o.id,
+					"Command ids are unique per workspace. Remove "+o.id+" first, or pick an id in your own namespace.")
+			}
+		}
+		for _, r := range me.routes {
+			for _, or := range o.routes {
+				if r == or || (!me.reserv && manifest.RoutesOverlap(r, or)) {
+					return me, apierr.Conflict("surface_clash", "the page "+r+" overlaps the page "+or+" of "+o.id,
+						"A page cannot answer addresses another extension's page answers (the same page, its parent or child, or a fixed address under a :parameter page). Remove "+o.id+" first, or pick another route.")
+				}
+			}
+		}
+		for _, a := range me.autos {
+			if slices.Contains(o.autos, a) {
+				return me, apierr.Conflict("surface_clash", "the shell would give the id "+a+" to a command or action of "+m.ID+" and of "+o.id,
+					"Rename the command or action so its automation id is its own.")
 			}
 		}
 	}
-	s.surf.held[tid+"/"+m.ID] = surfaceHold{ext: m.ID, cmds: cmds, routes: routes, expires: now.Add(surfaceHoldFor)}
-	return nil
+	if !me.reserv {
+		for _, c := range me.cmds { // the most specific extension id owns a key (R186-03)
+			if o := manifest.Owner(c, ids); o != "" && len(o) > len(m.ID) {
+				return me, apierr.Conflict("surface_clash", "the command "+c+" lies in the namespace of "+o+", which is installed",
+					"The extension with the longest id owns a command id. Pick an id in your own namespace, or remove "+o+" first.")
+			}
+		}
+	}
+	return me, nil
 }

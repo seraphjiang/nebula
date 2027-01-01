@@ -1,43 +1,266 @@
 {
   "_about": "R185-01/02: read by core/server/manifest (Go) and tests/unit/activation.test.mjs (TypeScript, packages/sdk/src/surface.ts). Each side must give the same answer.",
   "canon": [
-    ["/reports/:id", "/reports/:"],
-    ["/reports/:id/", "/reports/:"],
-    ["//reports/:id", "/reports/:"],
-    ["/reports/:a", "/reports/:"],
-    ["/Reports/:id", "/reports/:"],
-    ["/reports//x///", "/reports/x"],
-    ["/", "/"],
-    ["", "/"],
-    ["/a/:/b", "/a/:/b"],
-    ["/A/B", "/a/b"]
+    [
+      "/reports/:id",
+      "/reports/:"
+    ],
+    [
+      "/reports/:id/",
+      "/reports/:"
+    ],
+    [
+      "//reports/:id",
+      "/reports/:"
+    ],
+    [
+      "/reports/:a",
+      "/reports/:"
+    ],
+    [
+      "/Reports/:id",
+      "/reports/:"
+    ],
+    [
+      "/reports//x///",
+      "/reports/x"
+    ],
+    [
+      "/",
+      "/"
+    ],
+    [
+      "",
+      "/"
+    ],
+    [
+      "/a/:/b",
+      "/a/:/b"
+    ],
+    [
+      "/A/B",
+      "/a/b"
+    ]
   ],
   "namespace": [
-    ["acme.rep", "acme.rep", true],
-    ["acme.rep", "acme.rep.export", true],
-    ["acme.rep", "acme.reports.export", false],
-    ["acme.rep", "acme.repo.x", false],
-    ["acme.rep", "acme.rep2", false],
-    ["acme.rep", "acme.re", false],
-    ["acme.reports", "acme.rep.x", false]
+    [
+      "acme.rep",
+      "acme.rep",
+      true
+    ],
+    [
+      "acme.rep",
+      "acme.rep.export",
+      true
+    ],
+    [
+      "acme.rep",
+      "acme.reports.export",
+      false
+    ],
+    [
+      "acme.rep",
+      "acme.repo.x",
+      false
+    ],
+    [
+      "acme.rep",
+      "acme.rep2",
+      false
+    ],
+    [
+      "acme.rep",
+      "acme.re",
+      false
+    ],
+    [
+      "acme.reports",
+      "acme.rep.x",
+      false
+    ]
   ],
   "clean": [
-    ["/reports/:id", true],
-    ["/a/b.c/d_e-f~g", true],
-    ["/x/../reports/:id", false],
-    ["/x/./y", false],
-    ["/a?b=1", false],
-    ["/a#b", false],
-    ["/a\\b", false],
-    ["/a b", false],
-    ["reports", false],
-    ["/", true]
+    [
+      "/reports/:id",
+      true
+    ],
+    [
+      "/a/b.c/d_e-f~g",
+      true
+    ],
+    [
+      "/x/../reports/:id",
+      false
+    ],
+    [
+      "/x/./y",
+      false
+    ],
+    [
+      "/a?b=1",
+      false
+    ],
+    [
+      "/a#b",
+      false
+    ],
+    [
+      "/a\\b",
+      false
+    ],
+    [
+      "/a b",
+      false
+    ],
+    [
+      "reports",
+      false
+    ],
+    [
+      "/",
+      true
+    ],
+    [
+      "/reports/*",
+      false
+    ],
+    [
+      "/reports/{id}",
+      false
+    ],
+    [
+      "/re%70orts",
+      false
+    ]
   ],
   "under": [
-    ["/reports/x", "/reports", true],
-    ["/reports", "/reports", true],
-    ["/reports2", "/reports", false],
-    ["/a", "/a/b", false],
-    ["/anything", "/", true]
+    [
+      "/reports/x",
+      "/reports",
+      true
+    ],
+    [
+      "/reports",
+      "/reports",
+      true
+    ],
+    [
+      "/reports2",
+      "/reports",
+      false
+    ],
+    [
+      "/a",
+      "/a/b",
+      false
+    ],
+    [
+      "/anything",
+      "/",
+      false
+    ],
+    [
+      "/",
+      "/",
+      true
+    ]
+  ],
+  "overlap": [
+    [
+      "/reports/:",
+      "/reports/new",
+      true
+    ],
+    [
+      "/reports/:",
+      "/reports",
+      true
+    ],
+    [
+      "/reports",
+      "/reports/:/x",
+      true
+    ],
+    [
+      "/reports/:",
+      "/reports/:",
+      true
+    ],
+    [
+      "/reports/a",
+      "/reports/b",
+      false
+    ],
+    [
+      "/reports2",
+      "/reports",
+      false
+    ],
+    [
+      "/a/:/c",
+      "/a/b/d",
+      false
+    ],
+    [
+      "/a/:/c",
+      "/a/b/c",
+      true
+    ],
+    [
+      "/",
+      "/",
+      true
+    ],
+    [
+      "/",
+      "/a",
+      false
+    ],
+    [
+      "/a/b",
+      "/a",
+      true
+    ]
+  ],
+  "owner": [
+    [
+      "acme.reports.pro.x",
+      [
+        "acme.reports",
+        "acme.reports.pro"
+      ],
+      "acme.reports.pro"
+    ],
+    [
+      "acme.reports.x",
+      [
+        "acme.reports",
+        "acme.reports.pro"
+      ],
+      "acme.reports"
+    ],
+    [
+      "acme.reports",
+      [
+        "acme.reports"
+      ],
+      "acme.reports"
+    ],
+    [
+      "acme.repo.x",
+      [
+        "acme.rep",
+        "acme.reports"
+      ],
+      ""
+    ],
+    [
+      "acme.reports.pro",
+      [
+        "acme.reports.pro",
+        "acme.reports"
+      ],
+      "acme.reports.pro"
+    ]
   ]
 }

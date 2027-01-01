@@ -187,6 +187,7 @@ type Service struct {
 	searchCache    map[string]searchEntry // registry listings kept for the store search (sources.go)
 	searchListFn   searchList             // tests replace how one registry is asked
 	searchDeadline time.Duration          // tests shorten the overall deadline
+	hold           func(ctx context.Context, m *manifest.Manifest) (func(), error)
 }
 
 // OnInstallCheck registers a check that runs on every path that can put a manifest in front of a tenant: upload review,
@@ -195,6 +196,12 @@ type Service struct {
 // (core/server/viz) is registered here and there, so no path skips it (R41-03). Register at start-up, before serving.
 func (s *Service) OnInstallCheck(f func(ctx context.Context, m *manifest.Manifest) error) {
 	s.checks = append(s.checks, f)
+}
+
+// OnInstallHold registers the claim a real (not dry) install takes on what its manifest declares until it ends (R186-04, extensions.Service.ClaimSurfaces):
+// two installs started together cannot both pass the clash check. Register at start-up, before serving.
+func (s *Service) OnInstallHold(f func(ctx context.Context, m *manifest.Manifest) (func(), error)) {
+	s.hold = f
 }
 
 func (s *Service) runChecks(ctx context.Context, m *manifest.Manifest) error {
@@ -1163,6 +1170,13 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		if dry {
 			out = ExtensionVersions{ID: id, Active: &VersionInfo{Version: te.Version, Status: "active", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)), Signed: v.signer != "", Signer: v.signer, Registry: r.Name(), Digest: v.pkg.Digest, Security: v.scan}}
 			return nil
+		}
+		if s.hold != nil {
+			release, herr := s.hold(ctx, v.pkg.Manifest)
+			if herr != nil {
+				return herr
+			}
+			defer release()
 		}
 		if err := s.installDependencies(ctx, deps, req); err != nil {
 			return err

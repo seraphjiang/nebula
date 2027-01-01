@@ -1,0 +1,10 @@
+{
+  "_about": "R186-04: the framed-page verdict (PageFrameJSON) and what Surfaces() lists must agree; the server's boot verdict (Extension.pageFrame) is PageFrameJSON too, the shell never decides it.",
+  "cases": [
+    {"framed": true,  "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"nav": [{"id": "n", "title": "N", "route": "/f"}], "commands": [{"id": "free", "title": "T"}]}}},
+    {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "shadow"}, "contributes": {"nav": [{"id": "n", "title": "N", "route": "/f"}], "commands": [{"id": "acme.f.free", "title": "T"}]}}},
+    {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"nav": [{"id": "n", "title": "N", "route": "/f"}], "topbar": [{"id": "t"}], "commands": [{"id": "acme.f.free", "title": "T"}]}}},
+    {"framed": false, "raw": {"id": "acme.f", "Web": {"entry": "e.js", "isolation": "iframe"}, "Contributes": {"Nav": [{"id": "n", "title": "N", "route": "/f"}], "Commands": [{"id": "acme.f.free", "title": "T"}]}}},
+    {"framed": false, "raw": {"id": "acme.f", "web": {"entry": "e.js", "isolation": "iframe"}, "contributes": {"commands": [{"id": "acme.f.free", "title": "T"}]}}}
+  ]
+}

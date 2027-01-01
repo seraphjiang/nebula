@@ -707,6 +707,11 @@ func (s *Service) install(ctx context.Context, req InstallRequest, dryRun bool, 
 		}
 	}
 	if !dryRun {
+		release, cerr := s.ClaimSurfaces(ctx, entry.Manifest) // R186-04: only a real install holds a claim, and it lets go when it ends (written or failed)
+		if cerr != nil {
+			return Extension{}, cerr
+		}
+		defer release()
 		if s.deps != nil {
 			// Dependencies first, in plan order. Each is installed blocked and without extra grants, like any install,
 			// and only if it is still exactly what the plan pinned.
@@ -723,6 +728,11 @@ func (s *Service) install(ctx context.Context, req InstallRequest, dryRun bool, 
 				if err := s.checkInstall(ctx, dep.Manifest); err != nil { // a dependency is an install like any other (S-009)
 					return Extension{}, err
 				}
+				release, cerr := s.ClaimSurfaces(ctx, dep.Manifest) // R186-04: a real install holds its surfaces until it ends
+				if cerr != nil {
+					return Extension{}, cerr
+				}
+				defer release()
 				dsum, err := s.admit(ctx, dep)
 				if err != nil {
 					return Extension{}, err

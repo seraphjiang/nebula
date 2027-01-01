@@ -17,13 +17,27 @@ export function inNamespace(extId: string, key: string): boolean {
   return key === extId || key.startsWith(extId + ".");
 }
 
-/** A plain nav route: a leading slash, segments of letters, digits and `._~:*{}-`, no dot segment. */
+/** A plain nav route: a leading slash, segments of letters, digits and `._~:-`, no dot segment. */
 export function routeClean(r: string): boolean {
   if (!r.startsWith("/")) return false;
-  return r.split("/").every((s) => s !== "." && s !== ".." && /^[A-Za-z0-9._~:*{}-]*$/.test(s));
+  return r.split("/").every((s) => s !== "." && s !== ".." && /^[A-Za-z0-9._~:-]*$/.test(s));
 }
 
 /** Whether a canonical route is `base` or below it. */
 export function routeUnder(route: string, base: string): boolean {
-  return base === "/" || route === base || route.startsWith(base + "/");
+  return route === base || route.startsWith(base + "/"); // the root is its own address only (R186-02)
+}
+
+/** Whether two canonical routes can answer the same address: over the shorter one each segment is equal or a `:` parameter (the same page, parent and child, a literal under a parameter). */
+export function routesOverlap(a: string, b: string): boolean {
+  if (a === "/" || b === "/") return a === b;
+  const x = a.split("/").slice(1), y = b.split("/").slice(1);
+  return x.slice(0, y.length).every((s, i) => s === y[i] || s === ":" || y[i] === ":");
+}
+
+/** The longest id of `ids` that `key` is in the namespace of ("" when none): the most specific extension id owns a key (R186-03). */
+export function ownerOf(key: string, ids: readonly string[]): string {
+  let best = "";
+  for (const i of ids) if (inNamespace(i, key) && i.length > best.length) best = i;
+  return best;
 }

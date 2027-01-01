@@ -12,6 +12,8 @@ type surfaceTable struct {
 	Namespace [][3]any    `json:"namespace"`
 	Clean     [][2]any    `json:"clean"`
 	Under     [][3]any    `json:"under"`
+	Overlap   [][3]any    `json:"overlap"`
+	Owner     [][3]any    `json:"owner"`
 }
 
 func loadSurfaceTable(t *testing.T) surfaceTable {
@@ -52,6 +54,27 @@ func TestSurfaceTable(t *testing.T) {
 	}
 }
 
+func TestSurfaceTableOverlapAndOwner(t *testing.T) {
+	tb := loadSurfaceTable(t)
+	for _, c := range tb.Overlap {
+		if got := RoutesOverlap(c[0].(string), c[1].(string)); got != c[2].(bool) {
+			t.Errorf("RoutesOverlap(%v, %v) = %v", c[0], c[1], got)
+		}
+		if got := RoutesOverlap(c[1].(string), c[0].(string)); got != c[2].(bool) {
+			t.Errorf("RoutesOverlap(%v, %v) = %v (reversed)", c[1], c[0], got)
+		}
+	}
+	for _, c := range tb.Owner {
+		var ids []string
+		for _, x := range c[1].([]any) {
+			ids = append(ids, x.(string))
+		}
+		if got := Owner(c[0].(string), ids); got != c[2].(string) {
+			t.Errorf("Owner(%v, %v) = %q", c[0], ids, got)
+		}
+	}
+}
+
 func surfaceManifest(t *testing.T, id, body string) *Manifest {
 	t.Helper()
 	raw := `{"id":"` + id + `","name":"N","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"}` + body + `}`
@@ -86,6 +109,9 @@ func TestCheckSurfaceRules(t *testing.T) {
 		{"onRoute on own page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `]},"activationEvents":["onRoute:/rep/x"]`, true},
 		{"onRoute on someone else's page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep") + `]},"activationEvents":["onRoute:/dashboards"]`, false},
 		{"onRoute above own page", "acme.rep", `,"contributes":{"nav":[` + nav("/rep/x") + `]},"activationEvents":["onRoute:/rep"]`, false},
+		{"root page", "acme.rep", `,"contributes":{"nav":[` + nav("/") + `]}`, false},
+		{"pattern characters", "acme.rep", `,"contributes":{"nav":[` + nav("/rep/{id}") + `]}`, false},
+		{"root page first party", "nebula.rep", `,"contributes":{"nav":[` + nav("/") + `]}`, true},
 		{"onRoute with other param name", "acme.rep", `,"contributes":{"nav":[` + nav("/rep/:id") + `]},"activationEvents":["onRoute:/rep/:a/x"]`, true},
 	}
 	for _, c := range cases {
@@ -127,5 +153,33 @@ func TestFramedPageCommandsAreNotInTheNamespaceRule(t *testing.T) {
 	}
 	if err := m.CheckSurfaceRules(); err != nil {
 		t.Error(err)
+	}
+}
+
+// R186-04: one verdict for a framed page. Surfaces() lists no commands exactly when PageFrameJSON says framed (also for a manifest with upper case keys, which
+// the JSON reader matches case-insensitively but a map key would not).
+func TestFramedVerdictAndSurfacesAgree(t *testing.T) {
+	b, err := os.ReadFile("testdata/pageframe.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tb struct {
+		Cases []struct {
+			Framed bool            `json:"framed"`
+			Raw    json.RawMessage `json:"raw"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &tb); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range tb.Cases {
+		if got := PageFrameJSON(c.Raw); got != c.Framed {
+			t.Errorf("case %d: PageFrameJSON = %v", i, got)
+		}
+		m := &Manifest{Raw: c.Raw}
+		cmds, _ := m.Surfaces()
+		if (len(cmds) == 0) != c.Framed {
+			t.Errorf("case %d: Surfaces lists %v commands for a manifest with framed=%v", i, cmds, c.Framed)
+		}
 	}
 }
