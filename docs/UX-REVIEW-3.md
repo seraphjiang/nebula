@@ -2916,3 +2916,40 @@ None.
 
 1. Agent approvals with a model provider, Developer tools on a real-auth server, and the two unseen notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) with an operator email relay and center.
 2. Keep dock, Panels, confirm, approval and sign-in checks on closed roots only.
+
+## Pass 50 (2027-01-01)
+
+### Method and limits
+
+Own server built from main f822cc1a (p145a and p146a), real-auth mode, UI automation on, never port 8210. The harness loads about 30 extensions (first-party and test fixtures), which matters for finding X25.p50-1.
+
+**Closed roots (no forceOpen):** confirm decline focus (Escape and real Cancel click, light 1440 and dark 390), the agent dock "Last message" line (send from the closed dock by real click and keys, light 1440 and dark 390, on Metrics, Home and Dashboards), keyboard sign-in. **Forced-open roots:** the metrics tool, the axe sweep (96 views) and the Developer tools and palette checks (page DOM, no dock).
+
+### Scorecard vs pass 49 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 and 40 px; clipped titles 0. Axe 0 serious, 0 sideways, no failed responses or console errors outside the hostile fixture.
+
+### Closed
+
+- Confirm decline focus (p45-2) still holds on closed roots.
+- p146a nav cap: the 24-entry nav renders whole, no visible change.
+- Dock "Last message" now comes from the sent context (line present after a send, updates per message).
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p50-1 | minor | The dock "Last message" line reads badly and is not clear about what happened. On every page in this harness (Metrics, Home, Dashboards) the message was cut down to the page only because the full context was too large, and the line says: "Last message sent Metrics, Notice that the context was shortened (38 B). Withheld: Metrics, Trace state." The internal label "Notice that the context was shortened" is run into the list as if it were an item, "Metrics" is listed both as sent (the page) and as withheld (the Metrics extension snapshot), and it never says plainly that the agent got only the page. With Send page data off, a person cannot tell what to change. | `shots/p50-1-dock-last-message.jpg`, `shots/p50-2-dock-last-message-dark-390.jpg` |
+| X25.p50-2 | nit | With Developer tools off (`ui.devtools.enabled`), /devtools shows a clear "off or need an administrator" message under the heading "Developer tools", but the top bar title says "Not found". The nav and palette have no entry (as designed), so the page is only reachable by URL. | `shots/p50-3-devtools-off-not-found-title.jpg` |
+
+Not reachable: agent approvals with a model provider (the server has no provider: the dock says "The agent is not configured on this server"), and Developer tools in its on state (the setting is operator config the tenant API does not set). The two notice kinds (`notify.channel_no_recipients`, `store.version_blocked`) wait for the coordinator's fixtures (X25.p47-3).
+
+### Regressions
+
+None.
+
+### Raised bar for pass 51
+
+1. The "Last message" line names what went and what did not in plain words, with no duplicate entry, and says when the context was cut to the page only (p50-1).
+2. The top bar title matches the heading on the Developer tools off page (p50-2).
+3. The two unseen notice kinds with the coordinator's fixtures, agent approvals with a provider, Developer tools on; keep dock, Panels, confirm, approval and sign-in checks on closed roots only.
