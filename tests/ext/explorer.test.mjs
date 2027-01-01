@@ -626,3 +626,9 @@ test("R165-01: the manifest route schema refuses dot segments, encoded dots and 
   for (const r of ["/traces?service={service}", "/a/..y", "/a/.b/c", "/a/{x}/...", "/x?next=a..b"]) assert.equal(v(c(r)), true, r);
   for (const r of ["/..//evil.example", "/a/%2e%2e//e", "/a/%2E/b", "/a/./b", "/a/..", "/..", "/a/..?x", "/a/../b", "/a\\b", "/a/%5cb", "//evil", "/ x"]) assert.equal(v(c(r)), false, r);
 });
+
+test("R181-04b: correlate gives undefined (not empty links) when the call fails, so the list can ask again", async () => {
+  const { x } = await fresh();
+  assert.equal(await x.correlate([{ service: "a" }]), undefined); // the fake api answers 404 for the expand route
+  assert.deepEqual(await x.correlate([]), []);
+});

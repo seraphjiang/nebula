@@ -10,6 +10,7 @@
 // Nothing else crosses: the frame sees no token, no header, no URL of the server, no identity beyond the route it was mounted for.
 import type { Disposable, MountProps } from "@nebula/sdk";
 import { acquireFrame, bindFrame, bundleOf, createFrame, releaseFrame, storageCall, tokenFor, type BoundFrame, type ExtOp, type SandboxDeps } from "../viz/sandbox/host";
+import { readTheme } from "../../packages/ui/src/viz/theme";
 import { LIMITS, type FromFrame } from "../viz/sandbox/protocol";
 
 export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string; /** the command ids its manifest declares (G3.1 slice 2) */ commands?: string[] }
@@ -208,6 +209,23 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
   queueMicrotask(fit);
 
   let bound: BoundFrame | undefined, done = false, mounted = false, denied = 0;
+  // G3.1 themed tokens: the page gets the shell's colour tokens as DATA (text, border, status and series colours, mode, density), read where the frame sits, and is sent them again
+  // when the person changes the theme or density. The frame turns them into --nb-* custom properties of its own root; it never sees the shell's stylesheet or DOM.
+  const themeNow = () => { const t = readTheme(iframe); lastTheme = JSON.stringify(t); return t; };
+  let lastTheme = "", themeTimer: ReturnType<typeof setTimeout> | undefined;
+  const pushTheme = () => {
+    themeTimer = undefined;
+    if (done || !mounted) return;
+    const before = lastTheme, t = themeNow();
+    if (lastTheme === before) return;
+    iframe.style.colorScheme = t.mode; // the element's colour-scheme must equal the frame document's (X25.55)
+    chan()?.send("update", { props: { theme: t } }); chan()?.expectRendered();
+  };
+  const watchTheme = () => { if (!themeTimer) themeTimer = setTimeout(pushTheme, 50); };
+  const themeObs = new MutationObserver(watchTheme);
+  themeObs.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-density", "class", "style"] });
+  const dark = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : undefined;
+  dark?.addEventListener?.("change", watchTheme);
   const gate = new CallGate(budgetOf(ext.id)); // api and storage share it (R168-01)
   const chan = () => bound?.channel;
   let opsP: Promise<Map<string, ExtOp>> | undefined;
@@ -215,6 +233,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
 
   const stop = (reason: string | undefined) => {
     if (done) return; done = true; removeEventListener("resize", fit);
+    themeObs.disconnect(); dark?.removeEventListener?.("change", watchTheme); if (themeTimer) clearTimeout(themeTimer);
     if (liveRunners.get(ext.id) === runner) liveRunners.delete(ext.id);
     slot.abandon(undefined, { ok: false, error: ext.name + " was closed." });
     releaseFrame(ext.id, !!reason);
@@ -279,7 +298,7 @@ export function mountPageFrame(d: PageFrameDeps, ext: FramedExt, routes: string[
         break;
       case "ready":
         if (!m.types.includes(routePath)) { say(plainFrameText(ext.name, "did not register"), `did not register ${routePath}`); stop(undefined); break; }
-        if (!mounted) { mounted = true; if (ext.commands?.length) liveRunners.set(ext.id, runner); chan()?.send("mount", { typeId: routePath, props: { route: { path: props.route.path, params: props.route.params, query: props.route.query.toString() }, theme: { mode: (props.theme as { mode?: string } | undefined)?.mode === "dark" ? "dark" : "light" } } }); chan()?.expectRendered(); }
+        if (!mounted) { mounted = true; if (ext.commands?.length) liveRunners.set(ext.id, runner); chan()?.send("mount", { typeId: routePath, props: { route: { path: props.route.path, params: props.route.params, query: props.route.query.toString() }, theme: themeNow() } }); chan()?.expectRendered(); }
         break;
       case "rendered": iframe.style.opacity = ""; break;
       case "report": if (m.state === "error") say(plainFrameText(ext.name, m.message ?? ""), m.message ?? "the page failed to draw"); break;
