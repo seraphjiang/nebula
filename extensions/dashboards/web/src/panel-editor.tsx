@@ -10,7 +10,7 @@ import { useType } from "../../../_shared/src/hooks";
 import { formModel as queryForm, startingQuery, validate, type Schema } from "../../../_shared/src/schema";
 import { runPanelQuery } from "./run";
 import { languageOf } from "../../../_shared/src/panel-query";
-import { type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
+import { REPEAT_DEFAULT, REPEAT_MAX, resolveDatasource, type PanelRepeat, type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
 import { canRetry, humanError } from "../../../_shared/src/plain";
 import { ErrDetails } from "../../../_shared/src/errdetails";
 import { PanelViz, resolveType } from "./viz-adapter";
@@ -152,7 +152,11 @@ export function PanelDialog(p: PanelDialogProps) {
   const [rev, setRev] = useState(0);
   const [runs, setRuns] = useState(0);
   useEffect(() => { const d = p.ctx.viz?.onChange(() => setRev((n) => n + 1)); return () => d?.dispose(); }, [p.ctx]);
-  const dsType = p.dss.find((d) => d.id === dsId)?.type;
+  // G11.3: a data source written as a variable ($ds) runs on the source the variable has now; the panel keeps the reference
+  const eff = resolveDatasource(dsId, p.values);
+  const dsType = p.dss.find((d) => d.id === eff)?.type;
+  const [repeat, setRepeat] = useState<PanelRepeat | undefined>(p.panel.repeat);
+  const multiVars = p.variables.filter((v) => v.multi && v.kind !== "text");
   const info = useType(p.ctx, dsType);
   const [seededFor, setSeededFor] = useState(JSON.stringify(q0?.query ?? {}) !== "{}" ? (q0?.datasourceId ?? "") : "");
   // A new panel runs nothing until the person changes something or presses Run preview: no error before anyone asked (P4-01).
@@ -177,19 +181,19 @@ export function PanelDialog(p: PanelDialogProps) {
   const optErrs = useMemo(() => (typeInfo?.optionsSchema ? validate(typeInfo.optionsSchema as Schema, options) : []), [typeInfo, options]);
 
   // Live preview: run the query (debounced) with the variables filled in, draw it with the chosen type and options.
-  const qkey = JSON.stringify([dsId, query, p.values, own ?? p.range]);
+  const qkey = JSON.stringify([dsId, eff, query, p.values, own ?? p.range]);
   useEffect(() => {
-    if (!dsId || !valid || seededFor !== dsId || !armed) return;
+    if (!dsId || !eff || !valid || seededFor !== dsId || !armed) return;
     const ac = new AbortController();
     const t = setTimeout(() => {
-      runPanelQuery(p.ctx, { ref: "A", datasourceId: dsId, language: languageOf({ query }), query }, p.values, own ?? p.range, ac.signal)
+      runPanelQuery(p.ctx, { ref: "A", datasourceId: eff, language: languageOf({ query }), query }, p.values, own ?? p.range, ac.signal)
         .then((r) => { if (!ac.signal.aborted) { setRes(r); setPerr(null); setPerrFatal(false); } }, (e) => { if (!ac.signal.aborted) { setRes(null); setPerr(humanError(e)); setPerrFatal(!canRetry(e)); } });
     }, 400);
     return () => { clearTimeout(t); ac.abort(); };
   }, [qkey, valid, seededFor, armed, runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ok = valid && !(perr && perrFatal) && title.trim() && dsId && optErrs.length === 0;
-  const draft: PanelV2 = { ...p.panel, title: title.trim() || "Panel", viz: { type: typeId, version: typeInfo?.version ?? p.panel.viz.version, options }, queries: [{ ref: q0?.ref ?? "A", datasourceId: dsId, ...(languageOf({ query }) ? { language: languageOf({ query }) } : {}), query, ...(q0?.maxRows !== undefined ? { maxRows: q0.maxRows } : {}) }], timeRange: own ?? undefined };
+  const draft: PanelV2 = { ...p.panel, title: title.trim() || "Panel", viz: { type: typeId, version: typeInfo?.version ?? p.panel.viz.version, options }, repeat, queries: [{ ref: q0?.ref ?? "A", datasourceId: dsId, ...(languageOf({ query }) ? { language: languageOf({ query }) } : {}), query, ...(q0?.maxRows !== undefined ? { maxRows: q0.maxRows } : {}) }], timeRange: own ?? undefined };
   return (
     <Dialog open onClose={p.onClose} title={p.isNew ? "Add panel" : "Edit panel"}
       actions={<><Button variant="ghost" onClick={p.onClose}>Cancel</Button><Button disabled={!ok} data-testid="pd-apply" onClick={() => p.onSave(draft)}>Apply</Button></>}>
@@ -204,8 +208,8 @@ export function PanelDialog(p: PanelDialogProps) {
         <div class="pd-form">
           <Input label="Title" value={title} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} />
           <Select label="Data source" value={dsId} onChange={(e) => { setCarry(query && typeof query === "object" && !Array.isArray(query) ? (query as Record<string, unknown>) : {}); setSeededFor(""); setQuery({}); setRes(null); setPerr(null); setPerrFatal(false); setArmed(true); setDsId((e.currentTarget as HTMLSelectElement).value); }}
-            options={[{ value: "", label: "Select..." }, ...p.dss.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))]} />
-          {info && info.type === dsType && seededFor === dsId && <QueryField languages={p.dss.find((d) => d.id === dsId)?.queryLanguages} language={LANGUAGE[dsType ?? ""]} schema={info.querySchema} value={query} variables={p.variables.map((v) => v.name)} onChange={(v, e) => { setValid(e.length === 0); setArmed(true); if (v !== undefined) setQuery(v); }} />}
+            options={[{ value: "", label: "Select..." }, ...p.variables.filter((v) => v.kind === "datasource").map((v) => ({ value: "$" + v.name, label: `Variable $${v.name} (the source picked above the dashboard)` })), ...p.dss.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))]} />
+          {info && info.type === dsType && seededFor === dsId && <QueryField languages={p.dss.find((d) => d.id === eff)?.queryLanguages} language={LANGUAGE[dsType ?? ""]} schema={info.querySchema} value={query} variables={p.variables.map((v) => v.name)} onChange={(v, e) => { setValid(e.length === 0); setArmed(true); if (v !== undefined) setQuery(v); }} />}
           {choices.length > 8 && <Input label="Find a visualization" type="search" data-testid="pd-type-find" value={find} placeholder="Name or what it shows" onInput={(e) => setFind((e.currentTarget as HTMLInputElement).value)} />}
           <Select label="Visualization" data-testid="pd-type" value={typeId}
             hint={current?.description ?? (resolved.status === "ok" ? undefined : `Not available here (${resolved.status}). Pick another type or keep it to restore later.`)}
@@ -214,6 +218,15 @@ export function PanelDialog(p: PanelDialogProps) {
           {typeInfo ? <OptionsForm sections={sections} options={options} onChange={setOptions} errors={optErrs} /> : null}
           <Checkbox label="Use its own time range" description="Otherwise the panel follows the dashboard's range." checked={own !== null} onChange={(e) => setOwn((e.currentTarget as HTMLInputElement).checked ? { from: "now-1h", to: "now" } : null)} />
           {own && <RangePicker value={own} validate={rangeError} onChange={setOwn} label="Panel time range" />}
+          {(multiVars.length > 0 || repeat) && (
+            <div class="pd-repeat" data-testid="pd-repeat-box">
+              <Select label="Repeat for each value of" data-testid="pd-repeat" value={repeat?.variable ?? ""} hint="The panel is drawn once for every value picked, one under the other."
+                onChange={(e) => { const n = (e.currentTarget as HTMLSelectElement).value; setRepeat(n ? { variable: n, ...(repeat?.max ? { max: repeat.max } : {}) } : undefined); }}
+                options={[{ value: "", label: "Do not repeat" }, ...(repeat && !multiVars.some((v) => v.name === repeat.variable) ? [{ value: repeat.variable, label: `$${repeat.variable} (not a variable with several values)` }] : []), ...multiVars.map((v) => ({ value: v.name, label: "$" + v.name }))]} />
+              {repeat && <Input label="Most copies" type="number" data-testid="pd-repeat-max" min={1} max={REPEAT_MAX} value={String(repeat.max ?? REPEAT_DEFAULT)} hint={`At most ${REPEAT_MAX}; the dashboard draws at most 100 panels.`}
+                onInput={(e) => { const n = Math.floor(Number((e.currentTarget as HTMLInputElement).value)); setRepeat({ variable: repeat.variable, ...(Number.isFinite(n) && n >= 1 ? { max: Math.min(n, REPEAT_MAX) } : {}) }); }} />}
+            </div>
+          )}
         </div>
       </div>
     </Dialog>
@@ -230,16 +243,18 @@ export function VariablesDialog(p: { variables: Variable[]; dss: { id: string; n
   const upd = (i: number, patch: Partial<Variable>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
     <Dialog open onClose={p.onClose} title="Variables" description="Use $name in a query to insert the value. Anyone viewing the dashboard can change the value."
-      actions={<><Button variant="ghost" onClick={p.onClose}>Cancel</Button><Button data-testid="vars-apply" disabled={errs.some(Boolean) || rows.some((r) => r.kind === "query" && !(r.source?.datasourceId && r.source.text.trim()))} onClick={() => p.onSave(rows.map((r) => ({ ...r, options: r.kind === "custom" ? (r.options ?? []) : undefined, source: r.kind === "query" ? r.source : undefined })))}>Apply</Button></>}>
+      actions={<><Button variant="ghost" onClick={p.onClose}>Cancel</Button><Button data-testid="vars-apply" disabled={errs.some(Boolean) || rows.some((r) => r.kind === "query" && !(r.source?.datasourceId && r.source.text.trim()))} onClick={() => p.onSave(rows.map((r) => ({ ...r, options: r.kind === "custom" ? (r.options ?? []) : undefined, source: r.kind === "query" ? r.source : undefined, dsType: r.kind === "datasource" ? r.dsType : undefined, ...(r.kind === "datasource" ? { default: r.default ?? "" } : {}) })))}>Apply</Button></>}>
       <div class="vars" data-testid="vars-dialog">
         {rows.length === 0 && <p class="nb-hint">No variables yet.</p>}
         {rows.map((r, i) => (
           <div key={i} class="vars-row" role="group" aria-label={`Variable ${r.name || i + 1}`}>
             <Input label="Name" value={r.name} aria-invalid={errs[i] ? "true" : undefined} hint={errs[i] || undefined} onInput={(e) => upd(i, { name: (e.currentTarget as HTMLInputElement).value })} />
-            <Select label="Kind" value={r.kind} onChange={(e) => upd(i, { kind: (e.currentTarget as HTMLSelectElement).value as Variable["kind"] })} options={[{ value: "custom", label: "Choices" }, { value: "query", label: "From a query" }, { value: "text", label: "Free text" }]} />
+            <Select label="Kind" value={r.kind} onChange={(e) => upd(i, { kind: (e.currentTarget as HTMLSelectElement).value as Variable["kind"] })} options={[{ value: "custom", label: "Choices" }, { value: "query", label: "From a query" }, { value: "datasource", label: "Data source" }, { value: "text", label: "Free text" }]} />
             {r.kind === "custom" && <Input label="Choices (comma separated)" value={(r.options ?? []).join(", ")} onInput={(e) => { const o = (e.currentTarget as HTMLInputElement).value.split(",").map((x) => x.trim()).filter(Boolean); upd(i, { options: o, default: o.includes(r.default) ? r.default : (o[0] ?? "") }); }} />}
             {r.kind === "query" && <SourceFields src={r.source} dss={p.dss} onChange={(source) => upd(i, { source })} />}
-            <Input label="Default" value={r.default} onInput={(e) => upd(i, { default: (e.currentTarget as HTMLInputElement).value })} />
+            {r.kind === "datasource" && <Select label="Data source type" data-testid="var-dstype" value={r.dsType ?? ""} hint="Only the sources of this type are offered. Panels choose the variable as their data source." onChange={(e) => upd(i, { dsType: (e.currentTarget as HTMLSelectElement).value || undefined })}
+              options={[{ value: "", label: "Any type" }, ...[...new Set(p.dss.map((d) => d.type))].sort().map((t) => ({ value: t, label: t }))]} />}
+            {r.kind !== "datasource" && <Input label="Default" value={r.default} onInput={(e) => upd(i, { default: (e.currentTarget as HTMLInputElement).value })} />}
             {r.kind !== "text" && <Checkbox label="Allow several values" checked={!!r.multi} onChange={(e) => upd(i, { multi: (e.currentTarget as HTMLInputElement).checked })} />}
             <Button variant="ghost" size="sm" aria-label={`Remove variable ${r.name}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><Icon name="trash" size={14} />Remove</Button>
           </div>

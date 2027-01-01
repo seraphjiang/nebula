@@ -67,7 +67,7 @@ test("import: v1 file loads through the mapper; v2 round trips with requires", (
   assert.notEqual(P.importDashboardV2(text, { freshId: true }).dashboard.id, "d1");
 });
 test("import: newer schema, wrong kind, bad panels and variables are rejected with readable errors", () => {
-  assert.match(P.importDashboardV2(JSON.stringify({ schemaVersion: 3, dashboard: {} })).errors[0], /up to 2/);
+  assert.match(P.importDashboardV2(JSON.stringify({ schemaVersion: 4, dashboard: {} })).errors[0], /up to 3/);
   assert.match(P.importDashboardV2(JSON.stringify({ kind: "x", schemaVersion: 2, dashboard: {} })).errors[0], /Unexpected kind/);
   const bad = P.importDashboardV2(JSON.stringify({ schemaVersion: 2, dashboard: { name: "n", panels: [{ id: "p", viz: "table" }, { id: "q", viz: { type: "Bad Id" }, queries: [{}] }], variables: [{ name: "1x" }, { name: "a" }, { name: "a" }] } }));
   assert.equal(bad.ok, false);
@@ -278,10 +278,10 @@ test("every importer output validates, and reading it and writing it again keeps
 });
 
 test("gap 2 of ADR 0012: an unknown variable kind is refused instead of being read as custom", () => {
-  const doc = { schemaVersion: 2, dashboard: { name: "X", panels: [], variables: [{ name: "ds", kind: "datasource", default: "a" }] } };
+  const doc = { schemaVersion: 2, dashboard: { name: "X", panels: [], variables: [{ name: "ds", kind: "gauge", default: "a" }] } };
   const r = P.importDashboardV2(JSON.stringify(doc));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /variables\[0\]\.kind is not one of custom, text, query/);
+  assert.match(r.errors.join(" "), /variables\[0\]\.kind is not one of custom, text, query, datasource/);
   // an absent kind is still read as custom (the documents of the editor before the field existed)
   const ok = P.importDashboardV2(JSON.stringify({ schemaVersion: 2, dashboard: { name: "X", panels: [], variables: [{ name: "a", options: ["1"], default: "1" }] } }));
   assert.ok(ok.ok && ok.dashboard.variables[0].kind === "custom");
@@ -293,8 +293,8 @@ test("the schema is closed and refuses what the format does not have", () => {
   assert.ok(bad((d) => { d.dashboard.extra = 1; }));
   assert.ok(bad((d) => { d.dashboard.panels[0].viz.extra = 1; }));
   assert.ok(bad((d) => { d.dashboard.panels[0].w = 13; }));
-  assert.ok(bad((d) => { d.dashboard.variables = [{ name: "v", kind: "datasource" }]; }));
-  assert.ok(bad((d) => { d.dashboard.schemaVersion = 3; }));
+  assert.ok(bad((d) => { d.dashboard.variables = [{ name: "v", kind: "gauge" }]; }));
+  assert.ok(bad((d) => { d.dashboard.schemaVersion = 4; }));
   assert.ok(bad((d) => { d.schemaVersion = 1; }));
   assert.ok(bad((d) => { d.dashboard.panels = new Array(201).fill(d.dashboard.panels[0]); }));
   assert.ok(!JSON.stringify(dashSchema).includes('"$ref"'), "no references in the schema");
@@ -338,4 +338,117 @@ test("R178-03: the shared form validator refuses ^(a|a|a) x18 fast and accepts o
   assert.ok(performance.now() - t < 50);
   assert.match(bad.join(" "), /too complex/);
   assert.deepEqual(S.validate({ type: "string", pattern: "^(get|put)$" }, "get"), []);
+});
+
+// ---------- G11.3: datasource variable, repeat, schemaVersion 3 ----------
+const v3doc = (over = {}) => ({ id: "d3", name: "Clusters", timeRange: { from: "now-1h", to: "now" }, schemaVersion: 3,
+  variables: [{ name: "ds", kind: "datasource", dsType: "prometheus", multi: true, default: "a" }, { name: "env", kind: "custom", options: ["prod", "dev", "qa"], multi: true, default: "prod,dev" }],
+  panels: [
+    { id: "p1", title: "Up", viz: { type: "nebula.viz.timeseries", options: {} }, queries: [{ ref: "A", datasourceId: "$ds", query: { expr: "up" } }], x: 0, y: 0, w: 6, h: 4, repeat: { variable: "ds" } },
+    { id: "p2", title: "Below", viz: { type: "nebula.viz.stat", options: {} }, queries: [{ ref: "A", datasourceId: "a", query: { expr: "up" } }], x: 0, y: 4, w: 6, h: 3 },
+  ], ...over });
+const asFile = (d) => JSON.stringify({ kind: "nebula.dashboard", schemaVersion: d.schemaVersion, dashboard: d });
+
+test("G11.3: a version 3 dashboard with a datasource variable and a repeat is read, kept and written as version 3", () => {
+  const r = P.importDashboardV2(asFile(v3doc()));
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  assert.equal(r.dashboard.schemaVersion, 3);
+  assert.deepEqual(r.dashboard.variables[0], { name: "ds", kind: "datasource", dsType: "prometheus", multi: true, default: "a" });
+  assert.deepEqual(r.dashboard.panels[0].repeat, { variable: "ds" });
+  const out = JSON.parse(P.exportDashboardV2(r.dashboard));
+  assert.equal(out.schemaVersion, 3); assert.equal(out.dashboard.schemaVersion, 3);
+  assert.ok(validateDash(out), JSON.stringify(validateDash.errors));
+  assert.equal(P.importDashboardV2(JSON.stringify(out)).ok, true);
+});
+
+test("G11.3: a version 2 dashboard loads unchanged and is written as version 2 until it uses something new", () => {
+  const up = P.upgradeDashboard(v1);
+  assert.equal(up.schemaVersion, 2);
+  assert.equal(JSON.parse(P.exportDashboardV2(up)).schemaVersion, 2);
+  const withRepeat = { ...up, variables: [{ name: "env", kind: "custom", options: ["a", "b"], multi: true, default: "a" }], panels: [{ ...up.panels[0], repeat: { variable: "env" } }, up.panels[1]] };
+  assert.equal(P.neededVersion(withRepeat), 3);
+  assert.equal(P.upgradeDashboard(withRepeat).schemaVersion, 3);
+  const f = JSON.parse(P.exportDashboardV2(withRepeat));
+  assert.equal(f.schemaVersion, 3);
+  assert.ok(validateDash(f), JSON.stringify(validateDash.errors));
+  // a version 3 document that uses nothing new is still read, and stays 3 (it said so)
+  assert.equal(P.upgradeDashboard({ ...up, schemaVersion: 3 }).schemaVersion, 3);
+});
+
+test("G11.3: what only version 3 may use is refused in a version 2 file, and the references must name the right variable", () => {
+  const errs = (d) => { const r = P.importDashboardV2(asFile(d)); return r.ok ? "" : r.errors.join(" | "); };
+  assert.match(errs(v3doc({ schemaVersion: 2 })), /kind datasource needs schemaVersion 3/);
+  assert.match(errs(v3doc({ schemaVersion: 2 })), /repeat needs schemaVersion 3/);
+  assert.match(errs(v3doc({ schemaVersion: 2 })), /variable reference needs schemaVersion 3/);
+  const mismatch = P.importDashboardV2(JSON.stringify({ kind: "nebula.dashboard", schemaVersion: 2, dashboard: v3doc() }));
+  assert.equal(mismatch.ok, false);
+  assert.match(mismatch.errors[0], /says schema version 2 and the dashboard inside it says 3/);
+  const d = v3doc(); d.panels[0].repeat = { variable: "nope" };
+  assert.match(errs(d), /repeat\.variable must name a variable of this dashboard/);
+  const one = v3doc(); one.variables[1].multi = false; one.panels[0].repeat = { variable: "env" };
+  assert.match(errs(one), /allows several values/);
+  const wrong = v3doc(); wrong.panels[0].queries[0].datasourceId = "$env";
+  assert.match(errs(wrong), /must name a datasource variable/);
+  const max = v3doc(); max.panels[0].repeat = { variable: "ds", max: 21 };
+  assert.match(errs(max), /max from 1 to 20/);
+  const src = v3doc(); src.variables[0].source = { datasourceId: "a", language: "sql", text: "select 1" };
+  assert.match(errs(src), /datasource variable/);
+  const ty = v3doc(); ty.variables[1].dsType = "prometheus";
+  assert.match(errs(ty), /dsType is only for a datasource variable/);
+});
+
+test("G11.3: a datasource reference is filled in from the variable; the first value stands in for a panel that is not repeated", () => {
+  assert.equal(P.resolveDatasource("$ds", { ds: "a" }), "a");
+  assert.equal(P.resolveDatasource("${ds}", { ds: ["b", "c"] }), "b");
+  assert.equal(P.resolveDatasource("$ds", { ds: [] }), "");
+  assert.equal(P.resolveDatasource("plain", { ds: "a" }), "plain");
+  assert.equal(P.resolveDatasource("$other", { ds: "a" }), "$other");
+  const p = v3doc().panels[0];
+  assert.equal(P.bindDatasources(p, { ds: "z" }).queries[0].datasourceId, "z");
+  assert.equal(P.bindDatasources(v3doc().panels[1], { ds: "z" }).queries[0].datasourceId, "a");
+  const list = [{ id: "a", name: "Zeta", type: "prometheus" }, { id: "b", name: "Alpha", type: "prometheus" }, { id: "c", name: "Logs", type: "opensearch" }];
+  assert.deepEqual(P.datasourceChoices({ dsType: "prometheus" }, list).map((d) => d.id), ["b", "a"]);
+  assert.equal(P.datasourceChoices({}, list).length, 3);
+});
+
+test("G11.3: a repeat draws one panel per selected value, one under the other, and moves the rest down", () => {
+  const d = v3doc();
+  const x = P.expandRepeats(d.panels, d.variables, { ds: ["a", "b", "c"], env: ["prod"] }, { ds: { a: "Prom A", b: "Prom B", c: "Prom C" } });
+  assert.equal(x.notes.length, 0);
+  assert.deepEqual(x.panels.map((p) => [p.id, p.y]), [["p1~a", 0], ["p1~b", 4], ["p1~c", 8], ["p2", 12]]);
+  assert.deepEqual(x.panels.map((p) => p.title), ["Up · Prom A", "Up · Prom B", "Up · Prom C", "Below"]);
+  assert.deepEqual(x.own["p1~b"].ds, "b");
+  assert.equal(P.bindDatasources(x.panels[1], x.own["p1~b"]).queries[0].datasourceId, "b");
+  // a title that names the variable is filled in, not suffixed
+  d.panels[0].title = "Up on $ds";
+  assert.equal(P.expandRepeats(d.panels, d.variables, { ds: ["a"], env: [] }, { ds: { a: "Prom A" } }).panels[0].title, "Up on Prom A");
+  // nothing repeats: the same panels, untouched
+  const plain = [d.panels[1]];
+  assert.deepEqual(P.expandRepeats(plain, d.variables, {}).panels, plain);
+});
+
+test("G11.3: a repeat is bounded: its own cap, the largest cap, the dashboard's budget; a note says what was left out", () => {
+  const d = v3doc();
+  const many = Array.from({ length: 30 }, (_, i) => "v" + i);
+  const x = P.expandRepeats(d.panels, d.variables, { ds: many });
+  assert.equal(x.panels.filter((p) => p.id.startsWith("p1~")).length, P.REPEAT_DEFAULT);
+  assert.equal(x.notes.length, 1);
+  assert.deepEqual([x.notes[0].shown, x.notes[0].values, x.notes[0].reason], [12, 30, "max"]);
+  assert.match(P.repeatNoteText(x.notes[0]), /Up shows 12 of 30 values of \$ds/);
+  d.panels[0].repeat = { variable: "ds", max: 3 };
+  assert.equal(P.expandRepeats(d.panels, d.variables, { ds: many }).panels.filter((p) => p.id.startsWith("p1~")).length, 3);
+  d.panels[0].repeat = { variable: "ds", max: 500 }; // a hand edited file: the largest cap wins
+  assert.equal(P.expandRepeats(d.panels, d.variables, { ds: many }).panels.filter((p) => p.id.startsWith("p1~")).length, P.REPEAT_MAX);
+  // the dashboard's budget: 95 plain panels leave room for 5 copies
+  const plain = Array.from({ length: 95 }, (_, i) => ({ ...d.panels[1], id: "q" + i, y: 10 + i }));
+  const b = P.expandRepeats([d.panels[0], ...plain], d.variables, { ds: many });
+  assert.equal(b.panels.length, 100);
+  assert.equal(b.notes[0].reason, "dashboard");
+  assert.match(P.repeatNoteText(b.notes[0]), /at most 100 panels/);
+  // no value now: the panel is drawn once and the note says so
+  const none = P.expandRepeats(d.panels, d.variables, { ds: [] });
+  assert.equal(none.panels.filter((p) => p.id === "p1").length, 1);
+  assert.equal(none.notes[0].reason, "none");
+  // the same value twice is one copy
+  assert.equal(P.expandRepeats(d.panels, d.variables, { ds: ["a", "a", "b"] }).panels.filter((p) => p.id.startsWith("p1~")).length, 2);
 });

@@ -1,5 +1,5 @@
 {
- "_about": "One table for the dashboard format, read by the Go validator (core/server/dashformat) and the TypeScript reader (extensions/_shared importDashboardV2). Each case is the base document with `set` (path, value) edits and `fill` (path, repeat `unit` `count` times) applied. `valid` is the verdict of the strict write path. A case with `strictOnly` is one the lenient reader of stored data may still accept (docs/adr/0012-dashboard-format.md, decision 4); the reader suite may skip the verdict of those. Lengths are counted in code points (what JSON Schema maxLength counts), not UTF-16 units.",
+ "_about": "One table for the dashboard format, read by the Go validator (core/server/dashformat) and the TypeScript reader (extensions/_shared importDashboardV2). Each case is the base document with `set` (path, value) edits and `fill` (path, repeat `unit` `count` times) applied. `valid` is the verdict of the strict write path. A case with `strictOnly` is one the lenient reader of stored data may still accept (docs/adr/0012-dashboard-format.md, decision 4); the reader suite may skip the verdict of those. Lengths are counted in code points (what JSON Schema maxLength counts), not UTF-16 units. G11.3: a version 3 document may use a datasource variable (kind datasource, optional dsType), a panel repeat over a multi value variable and a query datasourceId written $name or ${name}; a version 2 document may not, and the references must name a variable of the right kind.",
  "base": {
   "id": "cases",
   "name": "Cases",
@@ -418,19 +418,20 @@
       0,
       "kind"
      ],
-     "value": "datasource"
+     "value": "gauge"
     }
-   ]
+   ],
+   "why": "datasource is a kind since schemaVersion 3; a kind nobody knows is still refused"
   },
   {
-   "name": "schemaVersion 3",
+   "name": "schemaVersion 4 (newer than this build)",
    "valid": false,
    "set": [
     {
      "path": [
       "schemaVersion"
      ],
-     "value": 3
+     "value": 4
     }
    ]
   },
@@ -928,6 +929,810 @@
        }
       }
      ]
+    }
+   ]
+  },
+  {
+   "name": "schemaVersion 3 with nothing new is valid",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    }
+   ]
+  },
+  {
+   "name": "a datasource variable in a version 3 document",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource variable in a version 2 document",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    }
+   ],
+   "why": "datasource is a version 3 kind (ADR 0012: a new value of a closed enum is a bump)"
+  },
+  {
+   "name": "a datasource variable with a type filter",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a",
+       "dsType": "prometheus"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a type filter on a variable that is not a datasource variable",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a",
+       "dsType": "prometheus"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource variable with a bad type filter",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a",
+       "dsType": "Prom etheus"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource variable that also has a query source",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a",
+       "source": {
+        "datasourceId": "@logs",
+        "language": "sql",
+        "text": "select 1"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource variable that also has options",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a",
+       "options": [
+        "a"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a panel reads its datasource from a datasource variable",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "$ds",
+       "query": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the same with braces",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "${ds}",
+       "query": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource reference in a version 2 document",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "$ds",
+       "query": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource reference that names no variable",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "$nope",
+       "query": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource reference that names a variable of another kind",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "$env",
+       "query": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a datasource reference with unbalanced braces",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "queries"
+     ],
+     "value": [
+      {
+       "ref": "A",
+       "datasourceId": "${ds",
+       "query": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a panel repeated over a multi value variable",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "env"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a panel repeated over a datasource variable",
+   "valid": true,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "ds",
+       "kind": "datasource",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "ds",
+      "max": 20
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat in a version 2 document",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "env"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat that names no variable",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "nope"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat over a variable with one value",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": false,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "env"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat over a free text variable",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "t",
+       "kind": "text",
+       "multi": true,
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "t"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat of 0 copies",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "env",
+      "max": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat of 21 copies",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "env",
+      "max": 21
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat with an unknown key",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "env",
+      "direction": "h"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a repeat with no variable",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "max": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "a prototype key in a repeat",
+   "valid": false,
+   "set": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 3
+    },
+    {
+     "path": [
+      "variables"
+     ],
+     "value": [
+      {
+       "name": "env",
+       "kind": "custom",
+       "multi": true,
+       "options": [
+        "a",
+        "b"
+       ],
+       "default": "a"
+      }
+     ]
+    },
+    {
+     "path": [
+      "panels",
+      0,
+      "repeat"
+     ],
+     "value": {
+      "variable": "env",
+      "__proto__": {
+       "x": 1
+      }
+     }
     }
    ]
   }
