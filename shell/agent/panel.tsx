@@ -144,7 +144,7 @@ export function Dock(p: {
           {extDef && <ExtPanelHost def={extDef} onClose={() => p.setUi({ extPanel: null })} />}
         </aside>
       )}
-      <CommandPalette open={ui.palette} onClose={() => p.setUi({ palette: false })} commands={p.commands()} recent={p.recent()} onRan={p.onRan} fallback={p.fallback} placeholder="Search pages, run a command, or ask the agent..." />
+      <CommandPalette open={ui.palette} onClose={() => p.setUi({ palette: false })} commands={p.commands()} recent={p.recent()} onRan={p.onRan} fallback={p.fallback} returnTo={() => document.querySelector<HTMLElement>('[data-testid="palette-open"]')} placeholder="Search pages, run a command, or ask the agent..." />
     </>
   );
 }

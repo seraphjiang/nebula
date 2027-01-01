@@ -26,7 +26,8 @@ export class Task {
     this.steps.push({ kind, label, ms: Math.round(performance.now() - t0) });
     if (this.pace) await this.page.waitForTimeout(this.pace);
   }
-  click(sel, label, until) { return this.#do("click", label, () => this.page.locator(sel).first().click({ timeout: 6000 }), until); }
+  /** `timeout` is how long the wait for `until` may take (default 12 s): a step that starts a render under load names the longer wait it needs, and the wait stays condition based (harness-viz-controls-wait). */
+  click(sel, label, until, timeout) { return this.#do("click", label, () => this.page.locator(sel).first().click({ timeout: 6000 }), until, timeout); }
   type(sel, text, label, until) { return this.#do("type", label, () => this.page.locator(sel).first().fill(text), until); }
   key(combo, label, until) { return this.#do("key", label, () => this.page.keyboard.press(combo), until); }
   /** A required choice from a list (select option); counted once. */
@@ -191,7 +192,7 @@ export const FLOWS = {
       // every panel type has a data source and a query in the editor (the first source is OpenSearch, an empty query there is an error panel): the person picks Prometheus and writes a query, two steps
       await t.decide("[role=dialog] select >> nth=0", { label: "prometheus (prometheus)" }, "Data source: Prometheus");
       await t.type("[data-testid=pd-query]", "process_cpu_usage", "Query", "[data-testid=pd-apply]:not([disabled])");
-      await t.click("[data-testid=pd-apply]", "Apply", '[data-panel]:has-text("New panel") [data-testid=viz-host][data-state=ready]');
+      await t.click("[data-testid=pd-apply]", "Apply", '[data-panel]:has-text("New panel") [data-testid=viz-host][data-state=ready]', 40000); // the pack loads and draws: under load this took over 12 s, and a wait on the state is not a guess at the time
       if (type.startsWith("acme.")) await t.see('iframe[src*="/_sbx/frame/"]', 15000); // a look, not a step: the pack really draws in the sandbox frame, not a fallback
     } }])),
 };

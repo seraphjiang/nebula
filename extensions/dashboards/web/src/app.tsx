@@ -19,7 +19,7 @@ import { ErrDetails, FriendlyError } from "../../../_shared/src/errdetails";
 import { startingQuery } from "../../../_shared/src/schema";
 import { COLS, DASH_PREFIX, addPanel, layoutHeight, newId } from "../../../_shared/src/models";
 import {
-  LEGACY_VIZ, TEMPLATE_POINT, bindDatasources, datasourceChoices, expandRepeats, exportDashboardV2, fromTemplate, importDashboardV2, neededTypes, neededVersion, repeatNoteText, requiresOf, resolveVariables, upgradeDashboard, variablesUsed,
+  LEGACY_VIZ, TEMPLATE_POINT, bindDatasources, datasourceChoices, editOwn, expandRepeats, exportDashboardV2, fromTemplate, importDashboardV2, neededTypes, neededVersion, repeatNoteText, requiresOf, resolveVariables, upgradeDashboard, variablesUsed,
   parseV2, type DashboardV2, type PanelV2, type TemplateContribution, type TemplateImpl, type TemplateReadiness, type Variable,
 } from "../../../_shared/src/panel-model";
 
@@ -317,7 +317,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   }, [dash?.variables, picked, choices, ds.list]);
   // G11.3: while viewing, a repeating panel is drawn once per selected value (bounded, with notes); while editing every panel is drawn once, so the layout stays the one that is saved
   const labels = useMemo(() => Object.fromEntries((dash?.variables ?? []).filter((v) => v.kind === "datasource").map((v) => [v.name, Object.fromEntries(ds.list.map((d) => [d.id, d.name]))])), [dash?.variables, ds.list]);
-  const view = useMemo(() => (editing ? { panels: dash?.panels ?? [], own: {} as Record<string, typeof values>, notes: [] as ReturnType<typeof expandRepeats>["notes"] } : expandRepeats(dash?.panels ?? [], dash?.variables ?? [], values, labels)), [editing, dash?.panels, dash?.variables, values, labels]);
+  const view = useMemo(() => (editing ? { panels: dash?.panels ?? [], own: editOwn(dash?.panels ?? [], values), notes: [] as ReturnType<typeof expandRepeats>["notes"] } : expandRepeats(dash?.panels ?? [], dash?.variables ?? [], values, labels)), [editing, dash?.panels, dash?.variables, values, labels]);
   const pick = (name: string, v: string) => {
     setPicked((o) => ({ ...o, [name]: v }));
     const u = new URL(location.href);
@@ -392,6 +392,8 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
               ? <DatasourcePick v={v} list={datasourceChoices(v, ds.list)} value={values[v.name]} loading={ds.loading} onPick={(x) => pick(v.name, x)} />
               : (v.kind === "custom" || v.kind === "query") && !v.multi
               ? <Select aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={String(values[v.name] ?? "")} hint={choices[v.name]?.error} onChange={(e) => pick(v.name, (e.currentTarget as HTMLSelectElement).value)} options={(v.kind === "query" ? [...new Set([String(values[v.name] ?? ""), ...(choices[v.name]?.list ?? [])])].filter(Boolean) : v.options ?? []).map((o) => ({ value: o, label: o }))} />
+              : (v.kind === "custom" || v.kind === "query") && v.multi && multiOptions(v, choices[v.name]?.list).length
+              ? <OptionsPick v={v} options={multiOptions(v, choices[v.name]?.list)} value={values[v.name]} onPick={(x) => pick(v.name, x)} />
               : <Input aria-label={v.label ?? v.name} data-testid={`var-${v.name}`} value={Array.isArray(values[v.name]) ? (values[v.name] as string[]).join(",") : String(values[v.name] ?? "")} placeholder={v.multi ? "a,b,c" : ""} onChange={(e) => pick(v.name, (e.currentTarget as HTMLInputElement).value)} />}
           </ToolbarGroup>
         ))}
@@ -442,6 +444,32 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
 }
 
 /** G11.3: the control of a data source variable. One value is a Select of the data sources (by name, of the variable's type); several are checkboxes. The value is a data source id. */
+/** X25.p38-1: the options a multi-value variable offers (declared, or read by its query), plus what is picked now. */
+function multiOptions(v: Variable, read?: string[]): string[] {
+  return (v.kind === "query" ? read ?? [] : v.options ?? []).filter(Boolean);
+}
+
+const PICK_SEARCH_FROM = 9; // a search box once there are this many options
+
+/** X25.p38-1: a multi-value variable that declares its options is a checkbox group (a search box when there are many), with the chosen values shown; it was a comma text box. */
+function OptionsPick({ v, options, value, onPick }: { v: Variable; options: string[]; value: string | string[] | undefined; onPick: (csv: string) => void }) {
+  const label = v.label ?? v.name;
+  const [find, setFind] = useState("");
+  const picked = Array.isArray(value) ? value : value ? [value] : [];
+  const all = [...new Set([...options, ...picked])];
+  const shown = all.filter((o) => picked.includes(o) || o.toLowerCase().includes(find.trim().toLowerCase()));
+  return (
+    <div class="db-optpick" role="group" aria-label={label} data-testid={`var-${v.name}`}>
+      {all.length >= PICK_SEARCH_FROM && <Input class="db-optfind" type="search" aria-label={`Find in ${label}`} placeholder="Find" value={find} onInput={(e) => setFind((e.currentTarget as HTMLInputElement).value)} />}
+      <div class="db-dsmulti db-optlist">
+        {shown.map((o) => <Checkbox key={o} label={o} checked={picked.includes(o)} onChange={(e) => { const on = (e.currentTarget as HTMLInputElement).checked; onPick((on ? [...picked.filter((x) => x !== o), o] : picked.filter((x) => x !== o)).join(",")); }} />)}
+        {!shown.length && <span class="nb-hint">No option matches.</span>}
+      </div>
+      <span class="nb-hint" data-testid={`var-${v.name}-chosen`}>{picked.length ? `${picked.length} chosen: ${picked.join(", ")}` : "None chosen"}</span>
+    </div>
+  );
+}
+
 function DatasourcePick({ v, list, value, loading, onPick }: { v: Variable; list: { id: string; name: string; type: string }[]; value: string | string[] | undefined; loading: boolean; onPick: (csv: string) => void }) {
   const label = v.label ?? v.name;
   const picked = Array.isArray(value) ? value : value ? [value] : [];

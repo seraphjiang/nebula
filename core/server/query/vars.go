@@ -207,7 +207,7 @@ func BindVars(lang, dsType, text string, vars map[string]VarValue) (string, map[
 							return "", nil, fmt.Errorf("variable %s is inside a quoted string with other text; write %s as a value on its own (without quotes) so the database binds it", name, "$"+name)
 						}
 						if v.Multi {
-							return "", nil, fmt.Errorf("variable %s selects several values and is inside a quoted string; use it outside quotes", name)
+							return "", nil, fmt.Errorf("variable %s selects several values and is inside a quoted string. Use it outside quotes.", name)
 						}
 						e, err := escapeLit(name, first(v), lit, st)
 						if err != nil {

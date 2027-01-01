@@ -198,3 +198,16 @@ test("usedRatio ignores the empty tail of the first screen and rises when conten
   assert.equal(tight.usedRatio, 1);
   assert.ok(tight.contentRatio < 0.2); // the empty tail below the content is not counted in usedRatio
 });
+
+// harness-viz-controls-wait: a flow step can name a longer wait for its condition; the default stays 12 s, and the panel flows use the long one for the render.
+test("a flow step may name a longer wait; the add-panel Apply step does", async () => {
+  const { Task } = await import("../../scripts/lib/ux-flows.mjs");
+  const waits = [];
+  const page = { locator: () => ({ first: () => ({ click: async () => {}, fill: async () => {}, waitFor: async (o) => { waits.push(o.timeout); } }), waitFor: async () => {} }), waitForTimeout: async () => {}, screenshot: async () => Buffer.alloc(0), url: () => "" };
+  const t = new Task(page);
+  await t.click("a", "plain", "b");
+  await t.click("a", "slow", "b", 40000);
+  assert.deepEqual(waits, [12000, 40000]);
+  const src = readFileSync(new URL("../../scripts/lib/ux-flows.mjs", import.meta.url), "utf8");
+  assert.match(src, /data-state=ready\]', 40000\)/, "the Apply step waits for the rendered panel for 40 s");
+});

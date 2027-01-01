@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -376,5 +377,29 @@ func TestLocalInstallRunsTheGateAndTheChecks(t *testing.T) {
 	})
 	if _, err := s.Install(admin(), InstallRequest{ID: "t.perm", GrantPermissions: []string{"kv"}}, false); code(err) != "viz_id_clash" || ran == 0 {
 		t.Fatalf("install checks did not run: %v ran=%d", err, ran)
+	}
+}
+
+// X25.p38-6: an extension whose manifest the catalog refused is answered with that problem, not "is not in any registry"; an id nobody knows still is.
+func TestInstallOfARefusedManifestSaysTheManifestProblem(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "good", `{"id":"t.good","name":"Good","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"}}`)
+	write(t, dir, "bad", `{"id":"t.bad","name":"Bad","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"permissions":["not a permission!"]}`)
+	cat, _ := manifest.Scan(dir) // the bad one is dropped, the scan goes on
+	s := New(store.NewMemory(), cat, Config{AllowUnsigned: true, BasePath: "/base"})
+	_, err := s.Install(admin(), InstallRequest{ID: "t.bad"}, true)
+	var e *apierr.Error
+	if !errors.As(err, &e) || e.Status != http.StatusNotFound {
+		t.Fatalf("a refused manifest: %v", err)
+	}
+	if strings.Contains(e.Message, "not in any registry") || !strings.Contains(e.Message, "manifest has a problem") || !strings.Contains(e.Message, "t.bad") || !strings.Contains(e.Hint, "nebula ext validate") {
+		t.Errorf("message %q hint %q", e.Message, e.Hint)
+	}
+	if len(e.Message) > 400 {
+		t.Errorf("the text is bounded: %d", len(e.Message))
+	}
+	_, err = s.Install(admin(), InstallRequest{ID: "t.nobody"}, true)
+	if !errors.As(err, &e) || !strings.Contains(e.Message, "is not in any registry") {
+		t.Errorf("an unknown id: %v", err)
 	}
 }

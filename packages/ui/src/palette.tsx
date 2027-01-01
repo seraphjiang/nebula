@@ -25,6 +25,9 @@ export interface Command {
 }
 export interface ScoredMatch { score: number; marks: number[] }
 
+/** Scattered-letter matches are for titles, not sentences (X25.p38-5). */
+const SCATTER_MAX_TEXT = 40;
+
 /** Subsequence match: every query character must appear in order. Prefix, word start and run bonuses; null when it does not match. */
 export function fuzzy(query: string, text: string): ScoredMatch | null {
   const q = query.toLowerCase().replace(/\s+/g, ""), t = text.toLowerCase();
@@ -42,6 +45,7 @@ export function fuzzy(query: string, text: string): ScoredMatch | null {
     marks.push(at); ti = at + 1;
   }
   if (marks.length > 1 && marks[marks.length - 1] - marks[0] + 1 > q.length * 2 + 4) return null;
+  if (t.length > SCATTER_MAX_TEXT || !(marks[0] === 0 || /\W/.test(t[marks[0]! - 1] ?? " "))) return null; // X25.p38-5: scattered letters only match a short title, and only from the start of a word: a sentence always has the letters somewhere
   return { score: Math.min(score, 899), marks };
 }
 
@@ -64,10 +68,12 @@ export function CommandPalette(p: {
   recent?: string[]; onRan?: (c: Command) => void;
   /** A last row for a query nothing matched (for example "Ask the agent"). */
   fallback?: (query: string) => Command | undefined;
+  /** Where focus goes on close when nothing useful had it at open (the page body, a shortcut): the button that opens the palette (X25.p38-5). */
+  returnTo?: () => HTMLElement | null | undefined;
 }) {
   const [q, setQ] = useState(""); const [idx, setIdx] = useState(0);
   const [form, setForm] = useState<{ c: Command; vals: Record<string, unknown>; busy: boolean; out?: string; err?: string } | null>(null);
-  const uid = useId(); const prev = useRef<Element | null>(null); const listRef = useRef<HTMLUListElement>(null); const inputRef = useRef<HTMLInputElement | null>(null);
+  const uid = useId(); const prev = useRef<Element | null>(null); const wasOpen = useRef(false); const listRef = useRef<HTMLUListElement>(null); const inputRef = useRef<HTMLInputElement | null>(null);
   const rows = useMemo<Row[]>(() => {
     const s = q.trim();
     if (!s) {
@@ -92,9 +98,13 @@ export function CommandPalette(p: {
   if (p.open && !prev.current) prev.current = document.activeElement;
   useEffect(() => { setIdx(0); }, [q]);
   useEffect(() => {
-    if (p.open) { setForm(null); return; }
+    if (p.open) { wasOpen.current = true; setForm(null); return; }
     setQ(""); setForm(null);
-    const el = prev.current as HTMLElement | null; prev.current = null; if (el?.focus) el.focus();
+    const was = wasOpen.current; wasOpen.current = false;
+    let el = prev.current as HTMLElement | null; prev.current = null;
+    if (!was) return; // first render, closed: nothing to give back
+    if (!el || el === document.body || el === document.documentElement || !el.isConnected) el = p.returnTo?.() ?? null;
+    if (el?.focus) el.focus();
   }, [p.open]);
   useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [idx, rows]);
   // The list never ends in a half row: its height is the bottom of the last option that fits under the cap (the cap is the CSS max-height).

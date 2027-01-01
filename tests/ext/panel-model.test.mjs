@@ -471,3 +471,13 @@ test("R184-03: with 100 or more plain panels a repeating panel is still drawn on
   assert.equal(out.notes[0].shown, 1);
   assert.match(P.repeatNoteText(out.notes[0]), /shows 1 of 3 values of \$env: a dashboard draws at most 100 panels, so only the first value is drawn\./);
 });
+
+test("X25.p38-2: while editing, a repeating panel reads the first value of its variable, so it is not given all of them", () => {
+  const panels = [{ id: "a", title: "A", repeat: { variable: "svc" }, x: 0, y: 0, w: 6, h: 4 }, { id: "b", title: "B", x: 6, y: 0, w: 6, h: 4 }, { id: "c", title: "C", repeat: { variable: "svc" }, x: 0, y: 4, w: 6, h: 4 }];
+  const own = P.editOwn(panels, { svc: ["api", "web"], env: "prod" });
+  assert.deepEqual(own.a, { svc: "api", env: "prod" });
+  assert.equal(own.b, undefined, "a panel that does not repeat keeps the picked values");
+  assert.deepEqual(own.c, { svc: "api", env: "prod" });
+  assert.deepEqual(P.editOwn(panels, { svc: [] }), {}, "nothing picked: nothing to bind");
+  assert.deepEqual(P.editOwn(panels, { svc: "" }), {});
+});
