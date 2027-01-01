@@ -61,6 +61,10 @@ type Manifest struct {
 		Points map[string][]json.RawMessage `json:"points"`
 	} `json:"contributes"`
 	Raw json.RawMessage `json:"-"`
+	// readSize is the size of the manifest as it was read (Raw is smaller when the lenient reader clamped it) and navOver says which nav cap the lenient reader
+	// clamped ("" when none). Only CheckInstallRules reads them (R198-03).
+	readSize int
+	navOver  string
 	// Settings is contributes.settings parsed and validated (G9.1); nil when the extension declares none.
 	Settings *SettingsSchema `json:"-"`
 	// Objects is contributes.objects parsed and validated (G10.1); nil when the extension declares no kinds.
@@ -188,13 +192,15 @@ func parse(raw []byte, checkName bool) (*Manifest, error) {
 	if checkName && len(raw) > MaxManifestBytes {
 		return nil, fmt.Errorf("manifest invalid: a manifest is at most %d KB (this one is %d KB)", MaxManifestBytes>>10, len(raw)>>10)
 	}
+	size, over := len(raw), ""
 	if !checkName {
-		raw = clampNav(raw)
+		raw, over = clampNav(raw)
 	}
 	m, err := parseJSON(raw, checkName)
 	if err != nil {
 		return nil, err
 	}
+	m.readSize, m.navOver = size, over // R198-03: what the install gate needs to judge a leniently read manifest (Raw is the clamped form)
 	// R177-02b: an extension id is at most MaxExtensionIDLen characters, so no dialog, notice, key or list has to cope with a huge one. It is an install rule like
 	// the name check: what is already installed under a longer id still loads (Scan and the store read it leniently) and the administrators get a notice.
 	if checkName && len(m.ID) > MaxExtensionIDLen {
@@ -1420,7 +1426,18 @@ func ValidIconName(name string) bool { return iconName.MatchString(name) && name
 
 // CheckInstallRules holds a manifest to the rules a NEW install must meet but an installed extension is not held to at load time (R195-01: icon names). Parse applies
 // them to a manifest read for install; the extension service applies them again to one the local registry scan read leniently, at the install gate.
-func (m *Manifest) CheckInstallRules() error { return m.validateIcons() }
+//
+// R198-03: the size limit and the nav caps are install rules too. Parse refuses them when it reads a manifest; a manifest read leniently (an operator directory, an extension
+// already installed) is clamped so it still loads, and is refused here when someone tries to install it.
+func (m *Manifest) CheckInstallRules() error {
+	if m.readSize > MaxManifestBytes {
+		return fmt.Errorf("a manifest is at most %d KB (this one is %d KB)", MaxManifestBytes>>10, m.readSize>>10)
+	}
+	if m.navOver != "" {
+		return errors.New(m.navOver)
+	}
+	return m.validateIcons()
+}
 
 // validateIcons checks the icon names of contributes.nav, contributes.topbar and contributes.visualizations (framed pages included: their nav reaches the shell).
 func (m *Manifest) validateIcons() error {

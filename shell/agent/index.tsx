@@ -46,7 +46,7 @@ export interface InstallDeps {
   commands?: { runnable(): { id: string; description: string; input: Record<string, unknown>; destructive: boolean }[]; ui(id: string, input?: unknown): Promise<unknown> };
 }
 
-export function install(d: InstallDeps): Disposable & { controller: ReturnType<typeof createController> } {
+export function install(d: InstallDeps): Disposable & { controller: ReturnType<typeof createController>; submit(text: string): void; lastSent(): LastSent | undefined } {
   const host = document.createElement("div");
   host.id = "nb-agent";
   const shadow = host.attachShadow({ mode: "closed" }); // closed (R190-01): hides the dock's DOM from querySelector and keeps a script from driving the Approve button (approvals also need event.isTrusted). It does NOT hide the conversation from a realm extension: composed keydown/input events from a closed root still reach a document listener (typed composer text is readable) and streamed answers are readable because the Response/ReadableStream prototypes are not frozen (S-006 / X32.7; docs/ISOLATION.md limitation 9). Tests read it through window.__root(host)
@@ -102,7 +102,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
 
   const slashHost = {
     registry: d.registry, reset: () => controller.reset(), toggleMaximize: () => setUi(ui.maximized ? { maximized: false } : { open: true, maximized: true }),
-    ask: (p: string, origin: string) => { setUi({ open: true }); void controller.send(`[sent by extension ${origin}] ${p}`); },
+    ask: (p: string, origin: string) => { setUi({ open: true }); sendPrepared(`[sent by extension ${origin}] ${p}`); },
     notify: (m: string) => d.notify({ level: "info", title: "Agent", body: m }),
   };
   // What went with the most recent message (and what did not), shown under the chips. Cleared with the conversation.
@@ -110,13 +110,16 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   let userMsgs = 0; // R115-03: every message the person sends begins a turn, so the automatic action count starts again
   controller.subscribe(() => { const n = controller.state.entries.filter((e) => e.type === "user").length; if (n > userMsgs) actions.newTurn(); userMsgs = n; });
   controller.subscribe(() => { if (controller.state.entries.length === 0 && lastSent) { lastSent = undefined; uiSubs.forEach((f) => f()); } });
-  const onSend = (t: string) => {
-    if (t.trim().startsWith("/")) { void runSlash(slashHost, t).then((handled) => { if (!handled) void controller.send(t); }); return; }
-    // R197-02: one build per message; the wire body and the "went with the message" line both come from it.
+  // R198-01: the one way a message reaches the model (typed, a slash command's ask(), an unknown /word): build the context once, set the "Last message" line from that build, send that object.
+  function sendPrepared(t: string) {
     const msg = prepareMessage(contextInput(), { page: pageName(d.currentPath()) });
     lastSent = msg.summary;
     uiSubs.forEach((f) => f());
     void controller.send(t, msg.sent);
+  }
+  const onSend = (t: string) => {
+    if (t.trim().startsWith("/")) { void runSlash(slashHost, t).then((handled) => { if (!handled) sendPrepared(t); }); return; }
+    sendPrepared(t);
   };
   // What the agent is told, shown as one chip per top-level key of the very object buildContext sends (shell/agent/context.ts buildContextParts), with its real value.
   const pageName = (path: string) => { const e = d.navEntries?.().find((n) => n.route === path) ?? nav().find((n) => n.route === path); return path === "/" ? "Home" : e?.title ?? path; };
@@ -209,6 +212,9 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
 
   return {
     controller,
+    /** What the input box does with a line of text (tests drive it; the dock calls the same function). */
+    submit: onSend,
+    lastSent: () => lastSent,
     dispose() {
       setFocusFallback(null);
       document.removeEventListener("keydown", onKey, true);

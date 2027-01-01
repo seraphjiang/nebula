@@ -25,10 +25,11 @@ function clipNav<T extends NavLike>(n: T): T {
   return { ...n, title: clip(n.title, NAV_MAX_TITLE), ...(longSec ? { section: clip(sec as string, NAV_MAX_SECTION) } : {}) };
 }
 
-/** The entries that can be listed safely (string id, title, route starting with a slash and ext; finite order or none), each checked on its own. */
+/** The entries that can be listed safely (de-duplicated by extension and id first, then capped; string id, title, route starting with a slash and ext; finite order or none), each checked on its own. */
 export function usableNav<T extends NavLike>(list: readonly T[], log?: (m: string) => void): T[] {
   const out: T[] = [];
   const perExt = new Map<string, number>();
+  const seen = new Set<string>(); // R198-02: (extension, id) pairs already listed; the first one wins (the manifest entry comes before the registered one)
   for (const n of list) {
     try {
       if (typeof n.id !== "string" || typeof n.ext !== "string") { reportOnce(n.ext, n.id, "id and extension must be strings", log); continue; }
@@ -37,8 +38,11 @@ export function usableNav<T extends NavLike>(list: readonly T[], log?: (m: strin
       if (n.order !== undefined && (typeof n.order !== "number" || !Number.isFinite(n.order))) { reportOnce(n.ext, n.id, "order must be a finite number", log); continue; }
       // R197-01: second line behind the manifest caps (schema and manifest.Parse): at most NAV_MAX_PER_EXT entries per extension, a route over the cap is skipped, a long title or section is clipped.
       if (n.route.length > NAV_MAX_ROUTE || n.id.length > NAV_MAX_ID) { reportOnce(n.ext, n.id, "id or route is too long", log); continue; }
+      const key = n.ext + "\u0000" + n.id;
+      if (seen.has(key)) continue; // R198-02: a duplicate is not an entry, so it is not counted against the cap
       const c = (perExt.get(n.ext) ?? 0) + 1; perExt.set(n.ext, c);
       if (c > NAV_MAX_PER_EXT) { reportOnce(n.ext, "*", `more than ${NAV_MAX_PER_EXT} navigation entries; the rest are left out`, log); continue; }
+      seen.add(key);
       out.push(clipNav(n));
     } catch (e) { reportOnce("?", "?", "could not be read: " + String((e as Error)?.message ?? e), log); }
   }
