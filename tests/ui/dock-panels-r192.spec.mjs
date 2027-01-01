@@ -81,7 +81,9 @@ test("Panels menu keyboard: Arrow Down opens and moves, Home/End jump, Enter ope
     await expect(btn).toBeFocused();
     await expect(page.locator("#nb-agent-dock")).toBeVisible(); // Escape closed the menu only
     await page.keyboard.press("ArrowDown");
+    await expect(items.nth(0)).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(agent.getByTestId("dup-body")).toHaveText("panel body B");
     await context.close();
