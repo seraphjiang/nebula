@@ -223,6 +223,15 @@ func TestAToolThatNeedsMoreThanItsScopeIsOfferedOnlyToWhoCanUseIt(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "write") {
 		t.Errorf("a viewer's agent called it: %v", err)
 	}
+	// R180-05: the person's own signed-in session is offered it (the handler lets a session write what is theirs); a read only token or OAuth grant is not
+	sess := tenant.Principal{TenantID: "A", UserID: "ro", Scopes: []string{"read"}, AuthMethod: tenant.AuthSession}
+	tok := tenant.Principal{TenantID: "A", UserID: "ro", Scopes: []string{"read"}, AuthMethod: tenant.AuthToken}
+	if !has(sess) || has(tok) {
+		t.Errorf("agent tools: a viewer's session %v, a read only token %v", has(sess), has(tok))
+	}
+	if _, err := e.srv.CallTool(tenant.WithPrincipal(context.Background(), sess), "putExtSettings", map[string]any{"id": "t.plain", "values": map[string]any{"a": 1}}, true); err != nil && strings.Contains(err.Error(), "insufficient_scope") {
+		t.Errorf("a viewer's own session is refused for its scope: %v", err)
+	}
 	// a tool without minScope is still decided by its scope alone
 	found := false
 	for _, ti := range e.srv.ListTools(ro) {

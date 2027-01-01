@@ -566,8 +566,22 @@ func identifierField(n string) bool {
 		}
 		return false
 	}
-	return isID
+	// R180-04: a name of several words is an identifier when it ends in id and every word before it is an identifier stem (order_id, x-request-id, key_id). A
+	// capability noun (invite_id, reset_id, magic_link_id, share_id, download_id) names a UUID that is a single use link or a key, whatever it ends in.
+	if !isID {
+		return false
+	}
+	for _, w := range words[:len(words)-1] {
+		if capabilityNouns[w] || !(idStems[w] || w == "x" || w == "key") {
+			return false
+		}
+	}
+	return true
 }
+
+// capabilityNouns are words that make a name hold a capability (an invitation, a reset or download link, a share, a verification) rather than an identifier.
+var capabilityNouns = map[string]bool{"invite": true, "invitation": true, "reset": true, "magic": true, "link": true, "share": true, "download": true, "verification": true, "verify": true,
+	"access": true, "confirm": true, "confirmation": true, "recovery": true, "activation": true, "activate": true, "token": true, "secret": true, "session": true}
 
 // keyLikeField reports whether a field name says its value is a key, a token, a secret or another credential (api_key, x-api-key, accessToken,
 // session_id, Authorization). A UUID is the shape of many such keys (Heroku, Snyk), so it is not let through in these fields (R177-07). A name that

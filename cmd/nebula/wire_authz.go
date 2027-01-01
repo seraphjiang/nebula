@@ -81,7 +81,10 @@ func init() {
 				}
 				return env.Services.KV.ResolveManaged(ctx, p, typ, id)
 			}
-			mod := accessapi.Module(eng, namer, resolve)
+			provisioned := func(ctx context.Context, tenantID, typ, id string) bool {
+				return env.Services != nil && env.Services.KV != nil && env.Services.KV.Provisioned(ctx, tenantID, typ, id)
+			}
+			mod := accessapi.Module(eng, namer, resolve, accessapi.WithProvisioned(provisioned))
 			return mod, eng, nil
 		}
 	}})

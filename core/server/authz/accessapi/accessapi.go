@@ -45,8 +45,39 @@ type policyOut struct {
 // It returns id unchanged when there is no alias.
 type Resolver func(ctx context.Context, p tenant.Principal, typ, id string) string
 
+// ProvisionedFunc reports whether the resource (by its stored id) is marked as written by provisioning.
+type ProvisionedFunc func(ctx context.Context, tenantID, typ, id string) bool
+
+// Option changes how the module is built.
+type Option func(*options)
+
+type options struct{ provisioned ProvisionedFunc }
+
+// WithProvisioned makes the grant operations refuse (409 dashboard_provisioned) a resource that provisioning wrote, unless the request is a
+// provisioning request: who may see a provisioned object is as fixed as its content (R180-03).
+func WithProvisioned(f ProvisionedFunc) Option { return func(o *options) { o.provisioned = f } }
+
 // Module returns the handlers. namer and resolve may be nil.
-func Module(eng *authz.Engine, namer Namer, resolve Resolver) httpapi.Module {
+func Module(eng *authz.Engine, namer Namer, resolve Resolver, opts ...Option) httpapi.Module {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	// provisionedGuard refuses a change of the grants of a provisioned resource. It runs only for someone who holds the right to share it, so the
+	// mark is told to the person who could have changed it and to nobody else; a provisioning request passes.
+	provisionedGuard := func(ctx context.Context, ap authz.Principal, rf authz.Ref) error {
+		if o.provisioned == nil || tenant.Provisioning(ctx) {
+			return nil
+		}
+		if d := eng.Can(ctx, ap, authz.Share, rf); !d.Allow {
+			return nil
+		}
+		if o.provisioned(ctx, rf.Tenant, rf.Type, rf.ID) {
+			return apierr.Conflict("dashboard_provisioned", "this object is managed by provisioning and who may see it cannot be changed here",
+				"Change it in the provisioning file and run `nebula provision`; a change made here would be undone by the next run.")
+		}
+		return nil
+	}
 	ref := func(ctx context.Context, r *httpapi.Request) (authz.Principal, authz.Ref, error) {
 		p, ok := tenant.PrincipalFrom(ctx)
 		if !ok {
@@ -108,6 +139,9 @@ func Module(eng *authz.Engine, namer Namer, resolve Resolver) httpapi.Module {
 			if err := sessionOnly(ctx, eng, ap, rf, "access.grant"); err != nil {
 				return nil, err
 			}
+			if err := provisionedGuard(ctx, ap, rf); err != nil {
+				return nil, err
+			}
 			spec := authz.GrantSpec{Kind: authz.Kind(b.Kind), ID: strings.TrimSpace(b.Principal), Level: b.Level}
 			if spec.Kind != authz.KindEveryone && spec.ID == "" {
 				return nil, apierr.Validation("principal is required for a person or a group", "Name the person or the group.")
@@ -129,6 +163,9 @@ func Module(eng *authz.Engine, namer Namer, resolve Resolver) httpapi.Module {
 				return nil, err
 			}
 			if err := sessionOnly(ctx, eng, ap, rf, "access.revoke"); err != nil {
+				return nil, err
+			}
+			if err := provisionedGuard(ctx, ap, rf); err != nil {
 				return nil, err
 			}
 			kind, id := authz.Kind(r.Query.Get("kind")), strings.TrimSpace(r.Query.Get("principal"))
