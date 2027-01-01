@@ -688,7 +688,11 @@ func (s *Service) Module() httpapi.Module {
 			if err != nil {
 				return nil, err
 			}
-			return s.objectExport(ctx, p, r.Path["kind"], r.Query.Get("scope"))
+			limit := 0
+			if v := r.Query.Get("limit"); v != "" {
+				fmt.Sscanf(v, "%d", &limit)
+			}
+			return s.objectExport(ctx, p, r.Path["kind"], r.Query.Get("scope"), r.Query.Get("after"), limit)
 		},
 		"extObjectImport": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := who(ctx)

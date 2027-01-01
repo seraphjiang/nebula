@@ -2256,11 +2256,13 @@ paths:
       x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
-      summary: The objects of one kind the caller may read as one JSON bundle (G10.2), at most 500 objects and 768 KiB of values (truncated says when there are more). Each object is included only when the authorization engine allows the caller to read it, as for the list. The bundle holds ids and values only. Audited (extobjects.export); another extension needs kv:read:<owner>.
+      summary: The objects of one kind the caller may read as one JSON bundle (G10.2), a page of at most 500 objects and 768 KiB of values; when there are more, next is the token for the next page (after), G10.3. Each object is included only when the authorization engine allows the caller to read it, as for the list. The bundle holds ids and values only. Audited (extobjects.export); another extension needs kv:read:<owner>.
       parameters:
         - { name: scope, in: query, schema: { enum: [user, tenant] } }
+        - { name: after, in: query, description: "The next token of the previous page; leave it out for the first page. Objects come in key order (the caller's own first, then the workspace's); each page is a new access decision.", schema: { type: string, maxLength: 120, pattern: "^[A-Za-z0-9_-]+$" } }
+        - { name: limit, in: query, description: Most objects in this page, schema: { type: integer, minimum: 1, maximum: 500, default: 500 } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectBundle" } } } }
+        "200": { description: "One page of the bundle; next asks for the following one", content: { application/json: { schema: { $ref: "#/components/schemas/ObjectBundle" } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/ext-objects/{kind}/import:
     parameters:
@@ -2271,11 +2273,11 @@ paths:
       x-nebula-authz: { check: self }
       x-nebula-scope: write
       tags: [extensions]
-      summary: Import a bundle of objects of one kind (G10.2). Every object is checked first as a put would be (the kind's schema, sizes, limits, the caller's right to create or change it, the provisioning mark) and the whole bundle together against the room of the kind; one invalid object refuses the import and nothing is written. An id that exists is skipped unless replace is true. Scope user (default) imports as the caller's private objects, scope tenant as the workspace's (administrators). With dryRun the answer is the same report and nothing is written. An extension imports only its own kinds. Audited (extobjects.import).
+      summary: Import a bundle of objects of one kind (G10.2). Every object is checked first as a put would be (the kind's schema, sizes, limits, the caller's right to create or change it, the provisioning mark) and the whole bundle together against the room of the kind; one invalid object refuses the import and nothing is written. An id that exists is skipped unless replace is true. Scope user (default) imports as the caller's private objects, scope tenant as the workspace's (administrators). With dryRun the answer is the same report and nothing is written. A bundle larger than one request is imported in pages (each page is checked and applied as its own all-or-nothing import) and a dry run of the later pages carries what the earlier ones would add. An extension imports only its own kinds. Audited (extobjects.import).
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [bundle], additionalProperties: false, properties: { bundle: { $ref: "#/components/schemas/ObjectBundle" }, scope: { enum: [user, tenant] }, replace: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, required: [bundle], additionalProperties: false, properties: { bundle: { $ref: "#/components/schemas/ObjectBundle" }, scope: { enum: [user, tenant] }, replace: { type: boolean }, carry: { type: object, additionalProperties: false, required: [objects, bytes], description: "Dry run of a later page of a paged import only: the created and createdBytes of the earlier pages, so the room of the kind is checked for all pages together", properties: { objects: { type: integer, minimum: 0, maximum: 10000 }, bytes: { type: integer, minimum: 0, maximum: 67108864 } } } } } } }
       responses:
         "200": { description: Imported (or rehearsed, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ObjectImportReport" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -5888,13 +5890,15 @@ components:
         format: { type: string, enum: ["nebula.objects/1"] }
         kind: { type: object, required: [id, version], properties: { id: { type: string }, version: { type: integer } } }
         exportedAt: { type: string }
-        truncated: { type: boolean, description: There were more objects than one bundle holds }
+        truncated: { type: boolean, description: There are more objects than this page holds (next is set) }
+        next: { type: string, description: The token of the next page of an export (the after parameter); absent on the last page. An import ignores it. }
         items: { type: array, maxItems: 500, items: { type: object, required: [id, value], properties: { id: { type: string, maxLength: 80 }, value: { type: object } } } }
     ObjectImportReport:
       type: object
-      required: [dryRun, applied, created, updated, skipped, invalid, items]
+      required: [dryRun, applied, created, createdBytes, updated, skipped, invalid, items]
       properties:
         dryRun: { type: boolean }
+        createdBytes: { type: integer, description: The size of the values of the objects this import creates; the next page of a paged dry run carries it }
         applied: { type: boolean }
         created: { type: integer }
         updated: { type: integer }

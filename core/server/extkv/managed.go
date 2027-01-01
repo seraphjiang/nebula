@@ -220,6 +220,11 @@ func scopeMatches(scope, owner, me string) bool {
 }
 
 func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, scope, prefix string, limit int, sharedOnly bool) ([]Item, error) {
+	return s.mListAfter(ctx, p, m, scope, prefix, "", limit, sharedOnly)
+}
+
+// mListAfter is mList from the key after `after` (empty: from the start), in the same order; the rows before it are not read (G10.3 paging).
+func (s *Service) mListAfter(ctx context.Context, p tenant.Principal, m ManagedKey, scope, prefix, after string, limit int, sharedOnly bool) ([]Item, error) {
 	if s.acl == nil {
 		return nil, errNoAccess
 	}
@@ -254,7 +259,7 @@ func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, s
 		if it.Owner == p.UserID && back[it.ID] != "" {
 			shown = back[it.ID]
 		}
-		if strings.HasPrefix(shown, prefix) && scopeMatches(scope, it.Owner, p.UserID) {
+		if strings.HasPrefix(shown, prefix) && shown > after && scopeMatches(scope, it.Owner, p.UserID) {
 			ps = append(ps, pair{shown, it.ID, it.Owner})
 		}
 	}
@@ -299,6 +304,13 @@ func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey,
 
 // mPut creates or replaces a managed document. dry validates only.
 func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, value json.RawMessage, shared *bool, dry bool) (*Item, error) {
+	return s.mPutMode(ctx, p, m, scope, key, value, shared, dry, false)
+}
+
+// mPutMode is mPut for the caller of a batch (G10.2 import): with bulk the caller holds the kind's lock and has counted the person's objects and the
+// room once for the whole batch, so this call does not list the person's objects and count the kind again for every item (R180-01). Everything else
+// (the schema, the access decision, the provisioning mark, the key) is checked as for any put.
+func (s *Service) mPutMode(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, value json.RawMessage, shared *bool, dry, bulk bool) (*Item, error) {
 	if s.acl == nil {
 		return nil, errNoAccess
 	}
@@ -316,10 +328,15 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		if len(key) <= len(m.Prefix) {
 			return nil, apierr.Validation("the key must be \""+m.Prefix+"\" followed by the object's id", "Name the object after the kind id and a colon.")
 		}
+		if len(key) > MaxObjectKey { // the storage key is 128 characters at most, as the path of a put says (R180-02): an id that makes it longer is refused here, for a put, its dry run and an import alike
+			return nil, apierr.Validation("this id makes the key longer than "+strconv.Itoa(MaxObjectKey)+" characters", "Use a shorter object id; the key is the kind id, a colon and the id.")
+		}
 		if probs := m.Kind.Validate(value); len(probs) > 0 {
 			return nil, apierr.Validation("the object does not fit the kind "+m.Kind.ID+": "+strings.Join(probs, "; "), "Fix the fields named; GET /v1/ext-objects/kinds shows the schema.")
 		}
-		defer s.lockKind(p.TenantID, m.Kind.ID)() // the count of a kind and the write are one step: two writers cannot both take the last place
+		if !bulk {
+			defer s.lockKind(p.TenantID, m.Kind.ID)() // the count of a kind and the write are one step: two writers cannot both take the last place
+		}
 	}
 	ap := authz.FromTenant(p)
 	asked := key // what the caller named; the answer always names it (R51-03)
@@ -361,24 +378,17 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			value = rewriteValueID(value, "", s.ownerID(ctx, p.TenantID, m, owner, key))
 		}
 	case scope == "user":
-		mine, err := s.acl.Filter(ctx, ap, authz.Read, m.Type)
-		if err != nil {
-			return nil, apierr.Internal()
-		}
-		n, own := 0, 0
-		for _, it := range mine {
-			if it.Owner == p.UserID && (m.Kind == nil || strings.HasPrefix(it.ID, m.Prefix)) { // an object kind counts its own, not another extension's
-				n++
-				if m.Kind != nil && strings.HasPrefix(it.ID, m.Kind.Prefix()) {
-					own++
-				}
+		if !bulk { // a batch counted once, for all of its items (importLimits)
+			n, own, err := s.ownCounts(ctx, p, m)
+			if err != nil {
+				return nil, err
 			}
-		}
-		if n >= maxKeys {
-			return nil, fmt.Errorf("%w: limit %d", errFull, maxKeys)
-		}
-		if err := s.kindRoom(ctx, p, m, len(value), own, true); err != nil {
-			return nil, err
+			if n >= maxKeys {
+				return nil, fmt.Errorf("%w: limit %d", errFull, maxKeys)
+			}
+			if err := s.kindRoom(ctx, p, m, len(value), own, true); err != nil {
+				return nil, err
+			}
 		}
 		if d := s.acl.Can(ctx, ap, authz.Create, ref); !d.Allow {
 			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason, Err: d.Err})
@@ -405,8 +415,10 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			}
 			return nil, apierr.Forbidden("tenant_storage_admin_only", "only an admin may write tenant-wide extension storage", "Use scope user for personal data.")
 		}
-		if err := s.kindRoom(ctx, p, m, len(value), 0, false); err != nil {
-			return nil, err
+		if !bulk {
+			if err := s.kindRoom(ctx, p, m, len(value), 0, false); err != nil {
+				return nil, err
+			}
 		}
 		if !dry {
 			if err := s.acl.Create(ctx, ap, ref, authz.CreateOpts{Workspace: true, Grants: []authz.GrantSpec{{Kind: authz.KindEveryone, Level: authz.Read}}}); err != nil {
@@ -455,6 +467,9 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	return &Item{Key: asked, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, asked, sh), Provisioned: pv == 1, KindVersion: kv}, nil
 }
 
+// MaxObjectKey is the longest storage key of an object ("<kind id>:<object id>"), as the ext-storage path says.
+const MaxObjectKey = 128
+
 var (
 	errKindFull = errors.New("the kind has as many objects as it may have in this workspace")
 )
@@ -476,6 +491,23 @@ func reservedObjects(k *manifest.ObjectKind) int {
 
 // kindRoom checks the limits of a kind before a create. own is the number of the person's own objects of the kind; personal is true for a create
 // in the person's own scope, which is held to the per-person share and leaves the reserve free.
+// ownCounts counts the person's own objects of the extension (n) and of the kind (own) with one read of what the engine lets them see.
+func (s *Service) ownCounts(ctx context.Context, p tenant.Principal, m ManagedKey) (n, own int, err error) {
+	mine, e := s.acl.Filter(ctx, authz.FromTenant(p), authz.Read, m.Type)
+	if e != nil {
+		return 0, 0, apierr.Internal()
+	}
+	for _, it := range mine {
+		if it.Owner == p.UserID && (m.Kind == nil || strings.HasPrefix(it.ID, m.Prefix)) { // an object kind counts its own, not another extension's
+			n++
+			if m.Kind != nil && strings.HasPrefix(it.ID, m.Kind.Prefix()) {
+				own++
+			}
+		}
+	}
+	return n, own, nil
+}
+
 func (s *Service) kindRoom(ctx context.Context, p tenant.Principal, m ManagedKey, size, own int, personal bool) error {
 	return s.kindRoomFor(ctx, p, m, size, own, personal, 1)
 }
