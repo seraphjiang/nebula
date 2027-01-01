@@ -30,6 +30,12 @@ export interface Disposable {
   dispose(): void;
 }
 
+/**
+ * G5.1: one entry of the manifest's `activationEvents`. Absent or `"*"` loads the extension at boot; otherwise the shell loads it on the first event:
+ * a page under the path opens, the command is chosen, or a data source of the type is selected.
+ */
+export type ActivationEvent = "*" | `onRoute:/${string}` | `onCommand:${string}` | `onDatasourceType:${string}`;
+
 /** An extension's web entry (ESM default export). */
 export interface ExtensionModule {
   /** Called once when the extension is enabled for the current user. Register everything here. */

@@ -14,6 +14,7 @@ import { bindThemeSource } from "../packages/ui/src/themesource";
 import { createThemeManager } from "./theme/manager";
 import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
+import type { Trigger } from "./ext/activation";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
 import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, firstRunText, ownerText, clip } from "./ext/frameroute";
@@ -21,7 +22,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; firstParty?: boolean; vizOnly?: boolean; pageFrame?: boolean; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { activationEvents?: unknown; engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -545,6 +546,15 @@ function whenGate(path: string): "show" | "hide" | "wait" {
 async function route() {
   const path = currentPath();
   let hit = bestRoute(registry.routes.values(), path);
+  if (!hit && extsLoaded && deferred.size) { // G5.1: no route answers this path; an extension that said `onRoute:` for it is loaded now, then the path is tried again
+    const id = [...deferred].find(([, ts]) => ts.some((t) => t.kind === "route" && activation!.routeMatches(t.prefix, path)))?.[0];
+    if (id) {
+      deferred.delete(id); // one attempt: a failure is reported by loadExtension and the path then reads as not found
+      try { await activateOnDemand(id); } catch { /* reported */ }
+      if (currentPath() !== path) return route(); // the person went elsewhere while it loaded
+      hit = bestRoute(registry.routes.values(), path);
+    }
+  }
   // X25.p30-1: a route whose every nav entry is hidden by `when` answers like a route that does not exist, in the bar and the body alike (the server still decides who may call what)
   if (hit) { const g = whenGate(path); if (g === "wait") return; if (g === "hide") hit = null; }
   if (!hit && (!views || !extsLoaded)) return; // not found is drawn only once the extension list is in (a cold deep link would flash it); the final route() call below renders it
@@ -698,6 +708,9 @@ const sealPreact = () => sealing ??= (async () => {
   sealPreactInstance(p);
 })();
 const active = new Map<string, HostContext>();
+/** G5.1: extensions whose manifest lists `activationEvents`: their web code is not loaded at boot, but on the first event that names them (shell/ext/activation.ts). */
+const deferred = new Map<string, Trigger[]>();
+let activation: typeof import("./ext/activation") | undefined; // loaded only when some enabled extension lists activationEvents
 const extDisposables = new Map<string, Disposable>();
 async function loadExtension(e: BootExt, suffix = "") {
   const url = boot.importMap.imports["@ext/" + e.id];
@@ -836,9 +849,38 @@ async function loadFramePages() {
     if (entry) for (const r of routes) addFrameRoute(registry.routes, e.id, r, (path) => ({ path, extensionId: e.id, mount: (p) => m.mountPageFrame(deps, { id: e.id, version: e.version, name: e.name ?? e.id, entry, commands: cmds.map((c) => c.id) }, routes, path, p) }), (w) => console.warn("[nebula] frame page", w));
   }
 }
-const loadExtensions = () => Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined))]);
+/** G5.1: a deferred extension with `onCommand:` events is listed from its manifest (contributes.commands gives the title); choosing it loads the code, which registers the real command over this one. */
+function deferExtension(e: BootExt, triggers: Trigger[]) {
+  deferred.set(e.id, triggers);
+  const declared = ((e.manifest?.contributes as { commands?: { id?: unknown; title?: unknown }[] } | undefined)?.commands ?? []).filter((c) => c && typeof c === "object");
+  for (const t of triggers) {
+    if (t.kind !== "command" || registry.commands.has(t.id)) continue;
+    const title = declared.find((c) => c.id === t.id && typeof c.title === "string" && c.title.trim())?.title as string | undefined;
+    const stub = { id: t.id, title: (title ?? t.id).trim().slice(0, 80), extensionId: e.id,
+      run: async () => {
+        deferred.delete(e.id);
+        await activateOnDemand(e.id);
+        const real = registry.commands.get(t.id);
+        if (!real || real === (stub as unknown)) throw new Error(`${e.name ?? e.id} did not provide "${stub.title}".`);
+        await real.run();
+      } };
+    registry.commands.set(t.id, stub as never);
+  }
+}
+/** G5.1: the first event of a kind that names a deferred extension loads it (once; a failure is reported by loadExtension). */
+function fireActivation(match: (t: Trigger) => boolean) {
+  for (const [id, ts] of [...deferred]) if (ts.some(match)) { deferred.delete(id); void activateOnDemand(id).catch(() => undefined); }
+}
+const loadExtensions = async () => {
+  if (boot.extensions.some((e) => e.manifest?.activationEvents !== undefined)) activation = await import("./ext/activation"); // a deployment where nobody lists activation events pays nothing
+  await Promise.all([loadFramePages().catch((err) => console.error("[nebula] frame pages failed to load", err)), ...boot.extensions.filter((e) => !e.pageFrame && !(vizLoader && vizOnly(e))).map((e) => {
+    const plan = activation?.planOf(e.manifest?.activationEvents, (e.manifest?.provides?.points ?? []).length > 0);
+    if (plan && !plan.eager && boot.importMap.imports["@ext/" + e.id]) { deferExtension(e, plan.triggers); return Promise.resolve(); }
+    return loadExtension(e).catch(() => undefined);
+  })]);
+};
 let selectedDatasource: string | null = null;
-bus.on("core.datasource.selected", (v) => { const o = v as { id?: string; type?: unknown } | null, x = typeof v === "string" ? v : o?.id; selectedDatasource = x ? x.slice(0, 128) : null; selectedDsType = typeof o?.type === "string" && o.type ? o.type.slice(0, 64) : undefined; renderNav(); renderTopbarExt(); route(); /* R174-02: an open page whose `when` stopped holding is decided again */ });
+bus.on("core.datasource.selected", (v) => { const o = v as { id?: string; type?: unknown } | null, x = typeof v === "string" ? v : o?.id; selectedDatasource = x ? x.slice(0, 128) : null; selectedDsType = typeof o?.type === "string" && o.type ? o.type.slice(0, 64) : undefined; if (selectedDsType && deferred.size) { const ty = selectedDsType; fireActivation((t) => t.kind === "datasource" && t.type === ty); } renderNav(); renderTopbarExt(); route(); /* R174-02: an open page whose `when` stopped holding is decided again */ });
 views = await installViews({ emitTopic: (t, v) => { if (/^[a-z0-9][a-z0-9.-]*\.settings\.changed$/.test(t) && !/^core\./.test(t)) bus.emit(t, v); }, bell: bellBtn, fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: shownTitle(n), route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });

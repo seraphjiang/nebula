@@ -24,6 +24,11 @@
       "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" }, "viz": { "type": "string", "maxLength": 128, "description": "semver range of the visualization contract (VIZ_API_VERSION) the extension was built for." }, "ui": { "type": "string", "maxLength": 128, "description": "semver range of the shared @nebula/ui kit this extension was built against (the kit version the shell serves; docs/PERF.md, Shared kit). Out of range: the shell loads web.bundledEntry when there is one, otherwise refuses with a clear error. Absent: any kit." } }
     },
     "coreExtension": { "type": "boolean", "default": false, "description": "A required core extension: part of every deployment although it ships separately from the binary (docs/PROVISIONING.md). `nebula provision`, the dev server and the test harness install it with the default-on policy; bootstrap (X17.2) lists it. Only first-party extensions of the repository set it." },
+    "activationEvents": {
+      "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
+      "description": "When the extension's web code is needed (G5.1). Absent, or containing \"*\", loads it at boot, as before. Otherwise the shell loads it on the first matching event: onRoute:/path (that page, or one under it, is opened), onCommand:<id> (that command is chosen; list it under contributes.commands for a title), onDatasourceType:<type> (a data source of that type is selected). Ignored for an extension that provides extension points, and for one that runs in a sandboxed frame (it is loaded when its page opens anyway). Declare it only when everything the extension adds is reached by those events: its top bar buttons, home widgets and panels appear only after it has loaded.",
+      "items": { "type": "string", "maxLength": 160, "pattern": "^(\\*|onRoute:/[A-Za-z0-9._~:{}-]+(/[A-Za-z0-9._~:{}-]+)*|onCommand:[a-z0-9][a-z0-9_.-]{0,63}|onDatasourceType:[a-z0-9][a-z0-9_-]{0,63})$" }
+    },
     "web": {
       "type": "object",
       "required": ["entry"],
