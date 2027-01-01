@@ -203,7 +203,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
                       { id: "open", label: "Open", icon: "external", onSelect: () => ctx.ui.navigate("/dashboards/" + d.id) },
                       ...(d.provisioned ? [] : [{ id: "edit", label: "Edit layout", icon: "settings", onSelect: () => ctx.ui.navigate("/dashboards/" + d.id + "?edit=1") }]),
                       { id: "export", label: "Export JSON", icon: "copy", onSelect: () => exportOne(d) },
-                      ...(d.scope === "user" || isAdmin(ctx) ? [{ id: "share", label: "Share…", icon: "user", testId: `db-share-${d.id}`, onSelect: () => setSharing(d) }] : []),
+                      ...(!d.provisioned && (d.scope === "user" || isAdmin(ctx)) ? [{ id: "share", label: "Share…", icon: "user", testId: `db-share-${d.id}`, onSelect: () => setSharing(d) }] : []),
                       "separator",
                       ...(!d.provisioned && (d.scope === "user" || isAdmin(ctx)) ? [{ id: "delete", label: "Delete", icon: "trash", danger: true, testId: `db-delete-${d.id}`, onSelect: () => setDel(d) }] : []),
                     ]} />
@@ -351,7 +351,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const admin = isAdmin(ctx);
   // The server decides (owner, grants, the admin's role on workspace dashboards); the old rule only stands in when it could not be asked.
   const readOnly = provisioned || (access ? !access.mine.includes("write") : scope === "tenant" && !admin);
-  const canShare = !!access && (access.mine.includes("share") || access.mine.includes("admin"));
+  const canShare = !provisioned && !!access && /* X25.p34-5: a provisioned dashboard is managed by the file, so it is not shared from here */ (access.mine.includes("share") || access.mine.includes("admin"));
   return (
     <div class="db" data-testid="dashboard">
       <PageHeader title={dash.name} breadcrumbs={[{ label: "Dashboards", onClick: () => ctx.ui.navigate("/dashboards") }]}
@@ -372,7 +372,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
             <Button variant={editing ? "secondary" : "outline"} aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
             {(editing || dirty) && <Button onClick={() => void save()} disabled={!dirty}>Save</Button>}</>}
         </>} />
-      {provisioned && <div data-testid="db-provisioned"><Alert tone="info">This dashboard is managed by provisioning, so it is read only here. Change it in the provisioning file and run <code>nebula provision</code>; a change made here would be undone by the next run. Copy it to make a version of your own.</Alert></div>}
+      {provisioned && <div data-testid="db-provisioned"><Alert tone="info">This dashboard is managed by provisioning, so it is read only here. {admin ? <>Change it in the provisioning file and run <code>nebula provision</code>; a change made here would be undone by the next run. </> : <>Ask an administrator to change it; a change made here would be undone by the next provisioning run. </>}Copy it to make a version of your own.</Alert></div>}
       <DataToolbar label="Dashboard options" actions={<>
         {dirty && <Badge tone="warning" dot>Unsaved changes</Badge>}
         {/* X25.57: the edit buttons share the row of Refresh, so the card is two rows on a phone, not four */}

@@ -66,6 +66,7 @@ export function addFrameRoute<T extends { extensionId: string }>(routes: Map<str
 export function plainPermission(p: string): string {
   const m = /^([a-z][a-z:-]*?)(?::(.{1,120}))?$/.exec(p);
   const k = m?.[1] ?? "", a = m?.[2];
+  if (p.startsWith("kv:read:") && p.length > 8) return `read the stored data of ${p.slice(8, 68)}`; // R179-03: another extension's data, said in words
   if (p === "kv") return "keep its own small data in this workspace";
   if (p === "settings") return "read and change its own settings, as you";
   if (k === "datasource") return a === "*" ? "query all data sources" : `query the data source "${a}"`;
@@ -80,7 +81,7 @@ export function plainPermission(p: string): string {
 export function plainPermissions(perms: readonly string[], max = 150): string {
   if (!perms.length) return "nothing beyond showing its own page";
   // R178-05: the list is sorted by risk before it is cut (secrets, network, data sources, agent first), so what a person most needs to know is never behind "and N more".
-  const risk = (p: string) => (p.startsWith("secret:") ? 0 : p.startsWith("http:") ? 1 : p.startsWith("datasource:") ? 2 : p.startsWith("agent:") ? 3 : 4);
+  const risk = (p: string) => (p.startsWith("secret:") ? 0 : p.startsWith("http:") ? 1 : p.startsWith("datasource:") || p.startsWith("kv:read:") ? 2 : p.startsWith("agent:") ? 3 : 4);
   const sorted = perms.map((p, i) => ({ p, i })).sort((a, b) => risk(a.p) - risk(b.p) || a.i - b.i).map((x) => x.p);
   let out = "", used = 0;
   for (const p of sorted) {
@@ -90,16 +91,21 @@ export function plainPermissions(perms: readonly string[], max = 150): string {
   }
   const rest = sorted.slice(used);
   if (!rest.length) return out;
-  const names: [number, string][] = [[0, "secret access"], [1, "network access"], [2, "data source access"], [3, "the AI assistant"]];
-  const inc = names.filter(([r]) => rest.some((p) => risk(p) === r)).map(([, n]) => n);
+  const inc = [rest.some((p) => p.startsWith("secret:")) && "secret access", rest.some((p) => p.startsWith("http:")) && "network access", rest.some((p) => p.startsWith("datasource:")) && "data source access",
+    rest.some((p) => p.startsWith("kv:read:")) && "other extensions' data", rest.some((p) => p.startsWith("agent:")) && "the AI assistant"].filter((x): x is string => !!x);
   return `${out}, and ${rest.length} more${inc.length ? " including " + inc.join(" and ") : ""}`;
 }
 /** R177-02: a part of a sentence cut on its own (an extension id has no length limit on the wire), so cutting the whole text can never remove the facts after it. */
-export const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+export const clip = (s: string, n: number): string => {
+  if (s.length <= n) return s;
+  // X25.p34-1: cut at a word boundary when there is one in the last third, so a name is never left as "fixt…"; an id with no spaces is cut where it must be
+  const cut = s.slice(0, n - 1), sp = s[n - 1] === " " ? cut.length : cut.lastIndexOf(" ");
+  return (sp >= (n * 2) / 3 ? cut.slice(0, sp).trimEnd() : cut) + "…";
+};
 
 /** R177-02: the first-run question. The question and the permissions come first; every part is cut on its own, so no id or name can push them out of the dialog's text. */
 export function firstRunText(name: string, id: string, perms: readonly string[]): string {
-  return `Run it? It may: ${plainPermissions(perms)}. It is code of ${clip(name, 40)} (${clip(id, 60)}), a third-party page; the name of a command says nothing about what it does. You are asked once for each command.`;
+  return `It may: ${plainPermissions(perms)}. It is code of ${clip(name, 40)} (${clip(id, 60)}), a third-party page; the name of a command says nothing about what it does. You are asked once for each command.`;
 }
 /** R177-02: the description of a framed command in the script and agent dialog (the dialog shows the title and the automation id itself). */
 export function ownerText(title: string, name: string, id: string, perms: readonly string[]): string {

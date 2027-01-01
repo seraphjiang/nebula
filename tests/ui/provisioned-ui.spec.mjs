@@ -35,6 +35,7 @@ test("dashboards: a provisioned one is marked, offers no Edit layout or Delete, 
   await expect(page.getByTestId("db-managed-plain")).toHaveCount(0);
   await page.getByTestId("db-menu-managed").click();
   await expect(page.getByRole("menuitem", { name: "Export JSON" })).toBeVisible();
+  await expect(page.getByTestId("db-share-managed")).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Edit layout" })).toHaveCount(0);
   await expect(page.getByTestId("db-delete-managed")).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -47,11 +48,20 @@ test("dashboards: a provisioned one is marked, offers no Edit layout or Delete, 
   await page.goto(srv.url + "/dashboards/managed?edit=1");
   await expect(page.getByTestId("db-provisioned")).toContainText("nebula provision");
   await expect(page.getByTestId("db-copy")).toBeVisible();
+  await expect(page.getByTestId("db-share")).toHaveCount(0); // X25.p34-5: managed by the file, not shared from here
   await expect(page.getByRole("button", { name: "Done editing" })).toHaveCount(0);
   await expect(page.getByTestId("db-add-panel")).toHaveCount(0);
   await page.goto(srv.url + "/dashboards/plain");
   await expect(page.getByTestId("dashboard")).toBeVisible();
   await expect(page.getByTestId("db-provisioned")).toHaveCount(0);
+  await context.close();
+});
+
+test("X25.p34-5: a viewer is told to ask an administrator, not to run nebula provision, and is not offered Share", async ({ browser }) => {
+  const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/dashboards/managed");
+  await expect(page.getByTestId("db-provisioned")).toContainText("Ask an administrator");
+  await expect(page.getByTestId("db-provisioned")).not.toContainText("nebula provision");
+  await expect(page.getByTestId("db-share")).toHaveCount(0);
   await context.close();
 });
 

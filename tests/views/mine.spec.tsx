@@ -73,3 +73,16 @@ test("R140-02: a Retry-After on a 503 or 404 does not turn Try again off; only a
     assert.doesNotMatch(m.text(), /Available in/);
   }
 });
+
+// X25.p34-3: Your settings sit below all the cards, so a link at the top jumps to them.
+test("X25.p34-3: a link at the top leads to Your settings, and the section heading can take focus", async () => {
+  const api = fakeApi({ "GET /v1/extensions": { items: [e({})] }, "GET /v1/ext-settings/a.b": { extId: "a.b", schema: [], values: {}, set: [], stale: [] } });
+  const m = await mountShadow(<MyExtensions api={api} isAdmin={false} reload={() => undefined} />);
+  await settle();
+  const link = m.q<HTMLAnchorElement>('[data-testid="mine-settings-link"]');
+  assert.match(link.textContent!, /your settings/i);
+  assert.equal(m.q("#mine-settings-h").getAttribute("tabindex"), "-1");
+  const before = m.q("main, .nbv")!.innerHTML.indexOf("mine-settings-link"), after = m.q(".nbv")!.innerHTML.indexOf("nbv-ext-grid");
+  assert.ok(before >= 0 && before < after, "the link comes before the cards");
+  m.unmount();
+});

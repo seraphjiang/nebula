@@ -16,7 +16,7 @@ import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
-import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, firstRunText, ownerText } from "./ext/frameroute";
+import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, firstRunText, ownerText, clip } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -827,7 +827,7 @@ async function loadFramePages() {
           let running: HTMLElement | undefined; // X25.p32-2: one toast stays up while it runs (a framed command may take up to its timeout), gone when the answer comes
           const slow = setTimeout(() => { running = showToast({ level: "info", title: "Running " + c.title + "...", hold: true }); }, 1000);
           try { await direct(); } finally { clearTimeout(slow); running?.remove(); }
-          notify({ level: "success", title: `${(e.name ?? e.id).slice(0, 40)} reports it is done`, body: c.title }); // R177-07: the page said so; the shell only relays it
+          notify({ level: "success", title: `${clip(e.name ?? e.id, 40)} reports it is done`, body: c.title }); // R177-07: the page said so; the shell only relays it
         },
         runConfirmed: direct, // the agent or a script path asks the person already (the command is destructive for automation): one dialog, not two
       } as never);

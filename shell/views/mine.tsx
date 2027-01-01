@@ -31,6 +31,8 @@ function Mine(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean;
     <div class="nbv" data-view="my-extensions">
       <PageHeader title="My extensions" description="Extensions your administrator approved. Turn on the ones you want." actions={<ShellHelpLink help={p.help} topic="extensions" section="mine" />} />
       {changed && <UiAlert tone="info" actions={<Button size="sm" onClick={p.reload}>Reload now</Button>}>Your changes apply after the page reloads.</UiAlert>}
+      {/* X25.p34-3: Your settings sit below every card (25 cards is about 2,000 px), so a link at the top jumps there */}
+      {!list.error && (list.data ?? []).length > 0 && <p style="margin:0 0 8px"><Button variant="outline" data-testid="mine-settings-link" onClick={(ev) => { const h = ((ev.currentTarget as HTMLElement).getRootNode() as Document | ShadowRoot).querySelector<HTMLElement>("#mine-settings-h"); h?.scrollIntoView({ block: "start" }); h?.focus(); }}>Go to your settings</Button></p>}
       {list.error ? <LoadError a={list} /> : list.loading && !list.data ? <Loading rows={5} /> : (list.data ?? []).length === 0 ? (
         <EmptyState icon="puzzle" title="No extensions yet"
           description={p.isAdmin ? "No extensions have been approved for you yet. Install and approve some under Extensions." : "No extensions have been approved for you yet. Ask an administrator."} />
@@ -83,7 +85,7 @@ function MySettings(p: { api: Api; emit?(topic: string, v: unknown): void }) {
   const E = m.data.ExtSettings;
   return (
     <section class="nbv-mysettings" data-testid="mine-settings" aria-labelledby="mine-settings-h">
-      <h2 id="mine-settings-h" class="nbv-h2" style="margin:24px 0 4px;font-size:var(--nb-text-lg)">Your settings</h2>
+      <h2 id="mine-settings-h" tabIndex={-1} class="nbv-h2" style="margin:24px 0 4px;font-size:var(--nb-text-lg)">Your settings</h2>
       <p class="nbv-muted" style="margin:0 0 8px">Settings your extensions let each person choose. Only you see and change yours.</p>
       <E api={p.api} mine emit={p.emit} />
     </section>

@@ -238,6 +238,7 @@ test("p113a: when the server says a session may not change a value, the control 
   const m = await mountShadow(<ExtSettings api={fakeApi({ ...routes(st), "GET /v1/extensions": { items: [mineExt], nextCursor: null } })} mine />);
   assert.match(m.q('[data-testid="xs-readonly-note"]').textContent!, /may read these settings but not change them/);
   assert.equal((m.q("#xs-refreshSeconds") as HTMLInputElement).disabled, true);
-  assert.equal((m.q('[data-testid="xs-save"]') as HTMLButtonElement).disabled, true);
+  assert.equal(m.qa('[data-testid="xs-save"]').length, 0, "X25.p34-4: nothing can be changed, so no Save");
+  assert.equal(m.qa('[data-testid="xs-revert"]').length, 0, "and no Discard");
   m.unmount();
 });

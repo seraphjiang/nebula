@@ -198,11 +198,11 @@ function FormBody(p: { mine?: boolean; saved: boolean; setSaved(v: boolean): voi
           needsDatasource={x.scope === "datasource" && !p.ds} onDraft={(v) => { setSaved(false); setErrors((e) => { if (!(x.key in e)) return e; const { [x.key]: _gone, ...rest } = e; return rest; }); setDrafts((d) => ({ ...d, [x.key]: v })); }}
           onReset={() => { void (async () => { await save({ [x.key]: null }); })(); }} />
       ))}
-      <div class="nbx-actions">
+      {props.some((x) => x.writable) && <div class="nbx-actions">
         <Button type="submit" data-testid="xs-save" loading={busy} disabled={busy || dirty.length === 0 || invalid}>Save changes</Button>
         <Button variant="outline" data-testid="xs-revert" disabled={busy || dirty.length === 0} onClick={() => { setDrafts(Object.fromEntries(props.map((x) => [x.key, toDraft(x, s.values[x.key])]))); setErrors({}); setTop(undefined); }}>Discard changes</Button>
         {dirty.length > 0 && <span class="nbv-muted" aria-live="polite">{dirty.length} unsaved{invalid ? ". Correct the marked settings to save." : ""}</span>}
-      </div>
+      </div>}
       {props.length === 0 && <p class="nbv-muted">This extension declares no settings you can change here.</p>}
     </form>
   );
