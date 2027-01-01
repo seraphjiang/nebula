@@ -37,6 +37,12 @@ test("edit, save, reload and reset to the default", async ({ browser }) => {
   await page.locator("#xs-labels").fill("alpha\nbeta");
   await page.getByTestId("xs-save").click();
   await expect(page.getByTestId("xs-saved")).toBeVisible();
+  // X25.p36-2: the notice sits beside the Save button (same row, within a line of it), and is still a status announcement
+  await expect(page.getByTestId("xs-saved")).toHaveAttribute("role", "status");
+  await expect(async () => { // the form reloads after a save; measure once both are drawn
+    const [nb, sb] = [await page.getByTestId("xs-saved").boundingBox(), await page.getByTestId("xs-save").boundingBox()];
+    expect(Math.abs(nb.y + nb.height / 2 - (sb.y + sb.height / 2))).toBeLessThan(sb.height);
+  }).toPass({ timeout: 5000 });
   await page.reload();
   await expect(page.locator("#xs-refreshSeconds")).toHaveValue("90");
   await expect(page.locator("#xs-mode")).toHaveValue("exact");

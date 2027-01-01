@@ -4,7 +4,7 @@
 // an administrator session (or the extension itself, through ctx.storage) reach an extension's objects; a person without that scope has no page here. A file is DATA from outside: ids and
 // problem texts are drawn as text, never as HTML. Each page of an import is all or nothing, but a later page may fail after earlier
 // ones were written, and the page says so before and after.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Alert as UiAlert, Button, FormField, Select, Switch } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Loading, useAsync } from "./kit";
@@ -128,6 +128,7 @@ export function ObjectsTransfer(p: { api: Api }) {
   const [file, setFile] = useState<{ name: string; items: Item[]; version: number; pages: Item[][] }>();
   const [fileErr, setFileErr] = useState("");
   const [check, setCheck] = useState<{ key: string; t: Totals }>();
+  const fileRef = useRef<HTMLInputElement>(null);
   const kinds = ks.data ?? [];
   const kind = kinds.find((k) => k.id === kindId) ?? kinds[0];
   const label = (k: Kind) => kinds.filter((x) => x.title === k.title).length > 1 ? `${k.title} (${nm.data?.[k.ext] ?? "another extension"})` : k.title;
@@ -167,11 +168,12 @@ export function ObjectsTransfer(p: { api: Api }) {
     const o = await importPages(p.api, kind, f.version, f.pages, scope, replace, (n) => setProgress(`Importing page ${n} of ${f.pages.length}`));
     setNote(o.failed ? { tone: "danger", text: stoppedText(o, replace) }
       : { tone: "success", text: `Imported: ${plural(o.created, "object", "objects")} added, ${o.updated.toLocaleString("en-US")} replaced, ${o.skipped.toLocaleString("en-US")} left as they were (already there).` });
+    if (!o.failed) { setFile(undefined); setCheck(undefined); if (fileRef.current) fileRef.current.value = ""; } // X25.p36-4: done with this file: no stale "check first" hint, nothing left loaded
   });
 
   return (
     <div data-testid="objects-transfer">
-      <p class="nbv-muted" style="margin:0 0 8px">Save the objects of an extension to a file, or bring a file back in. Nothing is changed until you choose Import.</p>
+      <p class="nbv-muted" style="margin:0 0 8px">Nothing is changed until you choose Import.</p>
       <Select label="What to export or import" value={kind.id} options={opts} data-testid="objects-kind" onChange={(e) => { setKind((e.target as HTMLSelectElement).value); setFile(undefined); setFileErr(""); reset(); }}
         hint={kind.description} />
       <Select label="Whose objects" value={scope} data-testid="objects-scope" onChange={(e) => { setScope(((e.target as HTMLSelectElement).value) as Scope); reset(); }}
@@ -180,7 +182,12 @@ export function ObjectsTransfer(p: { api: Api }) {
         <Button data-testid="objects-export" disabled={!!busy} onClick={doExport}>{busy === "export" ? "Exporting…" : "Export to a file"}</Button>
       </div>
       <FormField label="File to import" htmlFor="objects-file" hint="An export file saved from this page.">
-        <input id="objects-file" type="file" accept=".json,application/json" data-testid="objects-file" disabled={!!busy} onChange={(e) => void pick((e.target as HTMLInputElement).files?.[0])} />
+        {/* X25.p36-3: the browser's own control is hidden (still the real input, still named by the label); the kit button opens it */}
+        <input ref={fileRef} id="objects-file" type="file" accept=".json,application/json" data-testid="objects-file" tabIndex={-1} style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none" disabled={!!busy} onChange={(e) => void pick((e.target as HTMLInputElement).files?.[0])} />
+        <div class="nbx-actions" style="margin:0">
+          <Button variant="secondary" data-testid="objects-choose" disabled={!!busy} onClick={() => fileRef.current?.click()}>Choose a file</Button>
+          <span class="nbv-muted" data-testid="objects-file-name">{file ? file.name : "No file chosen"}</span>
+        </div>
       </FormField>
       {fileErr && <UiAlert tone="danger"><span data-testid="objects-file-error">{fileErr}</span></UiAlert>}
       {file && (

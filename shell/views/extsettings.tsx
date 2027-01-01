@@ -192,7 +192,6 @@ function FormBody(p: { mine?: boolean; saved: boolean; setSaved(v: boolean): voi
       )}
       {p.mine && props.length > 0 && props.some((x) => !x.writable) && <p class="nbv-muted" data-testid="xs-readonly-note">{props.every((x) => !x.writable) ? "This sign-in may read these settings but not change them. Sign in as yourself in the browser to change yours." : "Some of these settings may be read here but not changed with this sign-in."}</p>}
       {top && <div role="alert" data-testid="xs-top-error"><Alert>{top}</Alert></div>}
-      {saved && <p role="status" class="nbx-ok" data-testid="xs-saved">Saved.</p>}
       {props.map((x) => (
         <Prop key={x.key} prop={x} value={s.values[x.key]} stored={s.set.includes(x.key)} stale={s.stale.includes(x.key)} draft={drafts[x.key] ?? ""} error={shown[x.key]} busy={busy}
           needsDatasource={x.scope === "datasource" && !p.ds} onDraft={(v) => { setSaved(false); setErrors((e) => { if (!(x.key in e)) return e; const { [x.key]: _gone, ...rest } = e; return rest; }); setDrafts((d) => ({ ...d, [x.key]: v })); }}
@@ -200,6 +199,7 @@ function FormBody(p: { mine?: boolean; saved: boolean; setSaved(v: boolean): voi
       ))}
       {props.some((x) => x.writable) && <div class="nbx-actions">
         <Button type="submit" data-testid="xs-save" loading={busy} disabled={busy || dirty.length === 0 || invalid}>Save changes</Button>
+        {saved && <span role="status" class="nbx-ok" style="margin:0" data-testid="xs-saved">Saved.</span>}{/* X25.p36-2: beside the button that was pressed, not above a long form; still announced */}
         {dirty.length > 0 && <Button variant="outline" data-testid="xs-revert" disabled={busy} onClick={() => { setDrafts(Object.fromEntries(props.map((x) => [x.key, toDraft(x, s.values[x.key])]))); setErrors({}); setTop(undefined); }}>Discard changes</Button>}
         {dirty.length > 0 && <span class="nbv-muted" aria-live="polite">{dirty.length} unsaved{invalid ? ". Correct the marked settings to save." : ""}</span>}
       </div>}

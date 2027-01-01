@@ -65,6 +65,9 @@ test("the page lists kinds by title with the extension name, never an id", async
   const opts = m.qa("option").map((o) => o.textContent);
   assert.ok(opts.includes("Saved notes (Notes)") && opts.includes("Saved notes (Other)"));
   assert.ok(!m.text().includes("acme.notes.note"));
+  assert.equal(m.q('[data-testid="objects-file-name"]').textContent, "No file chosen"); // X25.p36-3
+  assert.ok(m.q('[data-testid="objects-choose"]'));
+  assert.ok(!/bring a file back in/.test(m.text()), "X25.p36-1: the tab says the intro, the page does not repeat it");
   m.unmount();
 });
 
