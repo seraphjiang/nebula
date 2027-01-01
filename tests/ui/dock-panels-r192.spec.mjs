@@ -84,8 +84,9 @@ test("Panels menu keyboard: Arrow Down opens and moves, Home/End jump, Enter ope
     await expect(items.nth(0)).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(items.nth(1)).toBeFocused();
+    const key = await items.nth(1).getAttribute("data-panel"); // entry order is the extensions' activation order, so the second entry is either one
     await page.keyboard.press("Enter");
-    await expect(agent.getByTestId("dup-body")).toHaveText("panel body B");
+    await expect(agent.getByTestId("dup-body")).toHaveText(key.includes("dup-b") ? "panel body B" : "panel body A");
     await context.close();
   } finally { await srv.stop(); }
 });
