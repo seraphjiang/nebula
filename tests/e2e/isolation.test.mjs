@@ -747,10 +747,10 @@ test("a hostile framed panel cannot read the shell DOM, cookies or storage, cann
     // the shell draws the third-party line, the dock header carries the marker, and nothing moved the top window
     const dock = await page.evaluate(() => window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext")?.getAttribute("aria-label") ?? "");
     assert.equal(dock, "Hostile panel (third-party)");
-    const bar = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[data-testid=panel-frame-bar]")?.textContent ?? ""; });
+    const bar = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child > div"); const root = h && window.__root(h); return root?.querySelector("[data-testid=panel-frame-bar]")?.textContent ?? ""; });
     assert.match(bar, /^Third-party panel from Sandboxed hostile panel \(test fixture\) \(acme\.panel-sbx-hostile\), sandboxed$/);
     // X25.p42-1: the line wraps with side padding and is never cut (the id is the part that matters)
-    const fit = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child"); const b = h && window.__root(h)?.querySelector("[data-testid=panel-frame-bar]"); if (!b) return null; const cs = getComputedStyle(b); return { ellipsis: cs.textOverflow, ws: cs.whiteSpace, pl: parseFloat(cs.paddingLeft), pr: parseFloat(cs.paddingRight), cut: b.scrollWidth > b.clientWidth }; });
+    const fit = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child > div"); const b = h && window.__root(h)?.querySelector("[data-testid=panel-frame-bar]"); if (!b) return null; const cs = getComputedStyle(b); return { ellipsis: cs.textOverflow, ws: cs.whiteSpace, pl: parseFloat(cs.paddingLeft), pr: parseFloat(cs.paddingRight), cut: b.scrollWidth > b.clientWidth }; });
     assert.ok(fit && fit.ellipsis !== "ellipsis" && fit.ws === "normal" && fit.pl >= 8 && fit.pr >= 8 && !fit.cut, "panel line: " + JSON.stringify(fit));
     // X25.p42-3: the dock header has a Panels menu listing the same panel with the marker; a keyboard Enter on it opens the view
     const menu = () => page.evaluate(() => { const r = window.__root(document.getElementById("nb-agent")); const b = r?.querySelector('[data-testid="agent-panels"]'); return { has: !!b, items: [...(r?.querySelectorAll('[data-testid="agent-panel-item"]') ?? [])].map((x) => x.textContent) }; });
@@ -766,7 +766,7 @@ test("a hostile framed panel cannot read the shell DOM, cookies or storage, cann
     assert.equal(own.status, 200);
     // the schema-breaking call ends the frame: the panel shows the shell's notice and the frame is gone; the shell page still works
     for (let i = 0; frameOf(); i++) { if (i > 100) throw new Error("the frame was not stopped"); await sleep(100); }
-    const note = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child"); const root = h && window.__root(h); return root?.querySelector("[role=alert]")?.textContent ?? ""; });
+    const note = await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child > div"); const root = h && window.__root(h); return root?.querySelector("[role=alert]")?.textContent ?? ""; });
     assert.match(note, /did something Nebula does not allow/);
     assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-ready")), true);
   } finally { await page.close(); }
