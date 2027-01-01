@@ -253,5 +253,8 @@ func mapErr(err error) error {
 	if errors.As(err, &ae) {
 		return err
 	}
+	if errors.Is(err, context.Canceled) { // R182-03: the client left; a quiet close, not an internal error and a log line
+		return apierr.New(499, "canceled", "the request was canceled", "")
+	}
 	return apierr.Internal()
 }

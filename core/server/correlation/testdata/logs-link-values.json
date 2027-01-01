@@ -1,0 +1,11 @@
+[
+  {"value": "plain", "accepted": true},
+  {"value": "checkout", "accepted": true},
+  {"value": "a\\", "accepted": true},
+  {"value": "a\\b", "accepted": true},
+  {"value": "checkout) OR (service:*", "accepted": true},
+  {"value": "checkout\" OR service:\"x", "accepted": false},
+  {"value": "a\" OR *", "accepted": false},
+  {"value": "a\"", "accepted": false},
+  {"value": "a\\\"b", "accepted": false}
+]

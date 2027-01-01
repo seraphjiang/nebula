@@ -427,3 +427,5 @@ export function fillRoute(template: string, row: Record<string, unknown>): strin
 
 /** R181-04b: how long the list waits before asking for correlation links again after a failed call (the 1st, 2nd and 3rd failure); then it stops until the list or the range changes. */
 export const corrRetryMs = (failures: number): number | undefined => [2000, 6000, 15000][failures - 1];
+/** R182-02: a failed correlation call is asked again only when asking again can change the answer: a refusal the server meant (400, 401, 403, 404, 422 and the like) is final; a lost connection, a 5xx, a timeout or a rate limit is not. */
+export const corrRetryable = (e: unknown): boolean => { const st = (e as { status?: unknown } | null)?.status; return typeof st !== "number" || st < 400 || st >= 500 || st === 408 || st === 429; };

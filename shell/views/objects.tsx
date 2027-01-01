@@ -14,7 +14,7 @@ export interface Kind { id: string; ext: string; version: number; title: string;
 export interface Item { id: string; value: unknown }
 export type Scope = "user" | "tenant";
 export interface Bundle { format: string; kind: { id: string; version: number }; exportedAt?: string; truncated?: boolean; next?: string; items: Item[] }
-interface Line { id: string; status: "create" | "update" | "skip" | "invalid"; problems?: string[] }
+interface Line { id: string; pos?: number; status: "create" | "update" | "skip" | "invalid"; problems?: string[] }
 interface Report { dryRun: boolean; applied: boolean; created: number; createdBytes: number; updated: number; skipped: number; invalid: number; items?: Line[] }
 export interface Totals { created: number; updated: number; skipped: number; invalid: number; lines: Line[] }
 
@@ -45,9 +45,13 @@ export function parseFile(text: string, kind: Kind): { ok: true; items: Item[]; 
   const b = j as Partial<Bundle> | null;
   if (!b || typeof b !== "object" || b.format !== FORMAT || !Array.isArray(b.items) || !b.kind || typeof b.kind.id !== "string") return { ok: false, msg: "This is not an export file from Nebula." };
   if (b.kind.id !== kind.id) return { ok: false, msg: "This file holds a different kind of object than the one chosen above." };
+  const seen = new Map<string, number>(); // R182-03: one name twice in a file would be counted twice by the check (the server checks each page on its own)
   for (let i = 0; i < b.items.length; i++) {
     const it = b.items[i] as Partial<Item> | null;
     if (!it || typeof it !== "object" || typeof it.id !== "string" || it.id === "" || !("value" in it)) return { ok: false, msg: `Item ${i + 1} in the file has no name or no content, so nothing can be checked.` };
+    const first = seen.get(it.id);
+    if (first !== undefined) return { ok: false, msg: `Item ${i + 1} has the same name as item ${first}. Each name may appear once in a file, so nothing can be checked.` };
+    seen.set(it.id, i + 1);
   }
   return { ok: true, items: b.items as Item[], version: Number(b.kind.version) || kind.version };
 }
@@ -73,13 +77,14 @@ const body = (kind: Kind, version: number, items: Item[], scope: Scope, replace:
 
 /** The dry run of every page; from the second page the totals of the earlier pages go along as `carry` so the limits are judged for the whole file. */
 export async function checkPages(api: Api, kind: Kind, version: number, pages: Item[][], scope: Scope, replace: boolean, onPage?: (n: number) => void): Promise<Totals> {
-  const t: Totals = { created: 0, updated: 0, skipped: 0, invalid: 0, lines: [] }; let objects = 0, bytes = 0;
+  const t: Totals = { created: 0, updated: 0, skipped: 0, invalid: 0, lines: [] }; let objects = 0, bytes = 0, base = 0;
   for (let i = 0; i < pages.length; i++) {
     onPage?.(i + 1);
     const r = await api.request<Report>("POST", `/v1/ext-objects/${enc(kind.id)}/import`, { query: { dryRun: "true" }, body: body(kind, version, pages[i]!, scope, replace, i ? { objects, bytes } : undefined) });
     t.created += r.created; t.updated += r.updated; t.skipped += r.skipped; t.invalid += r.invalid;
     objects += r.created; bytes += r.createdBytes;
-    for (const l of r.items ?? []) if (l.status === "invalid" && t.lines.length < 200) t.lines.push(l);
+    (r.items ?? []).forEach((l, j) => { if (l.status === "invalid" && t.lines.length < 200) t.lines.push({ ...l, pos: base + j + 1 }); }); // the server blanks a bad id: the place in the file says which object
+    base += pages[i]!.length;
   }
   return t;
 }
@@ -102,11 +107,14 @@ export const stoppedText = (o: Outcome, replace: boolean): string => o.done === 
   ? `Nothing was imported. The first page failed: ${o.failed}`
   : `Stopped at page ${o.done + 1} of ${o.of}: ${o.failed} Pages 1 to ${o.done} were imported and stay in place. Nothing from page ${o.done + 1} or later was imported. Run the import again to carry on: objects already there are ${replace ? "replaced" : "skipped"}.`;
 
+/** Which object a problem is about: its name when the server kept one, always its place in the file (a bad name comes back blank). */
+export const lineName = (l: { id: string; pos?: number }): string => (l.pos ? `Item ${l.pos}` : "An item") + (l.id ? ` (${l.id})` : " (no usable name)");
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "objects";
 
+/** Compact on purpose: the same page refuses a file over 64 MB, and an extension may hold that much, so the export must not grow it with indentation. */
 function download(name: string, data: unknown) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
   const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -194,7 +202,7 @@ export function ObjectsTransfer(p: { api: Api }) {
             <>
               <p style="margin:4px 0">One object with a problem stops its whole page. Fix the file and check again.</p>
               <ul data-testid="objects-problems">
-                {checked.lines.slice(0, SHOWN).map((l) => <li key={l.id}>{l.id}: {(l.problems ?? ["not valid"]).join("; ")}</li>)}
+                {checked.lines.slice(0, SHOWN).map((l) => <li key={l.pos ?? l.id}>{lineName(l)}: {(l.problems ?? ["not valid"]).join("; ")}</li>)}
                 {checked.invalid > SHOWN && <li>and {(checked.invalid - SHOWN).toLocaleString("en-US")} more</li>}
               </ul>
             </>

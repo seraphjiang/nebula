@@ -51,7 +51,9 @@ test("export walks every page into one file", async ({ browser }) => {
   page.on("request", (r) => { if (r.url().includes("/export")) asked.push(r.url()); });
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("objects-export").click()]);
   const path = await dl.path();
-  const b = JSON.parse(await readFile(path, "utf8"));
+  const txt = await readFile(path, "utf8");
+  expect(txt, "compact, so a full export stays inside what the page imports back").not.toContain("\n  ");
+  const b = JSON.parse(txt);
   expect(b.format).toBe("nebula.objects/1"); expect(b.kind.id).toBe(KIND); expect(b.items.length).toBe(520);
   expect(asked.length).toBe(2);
   await expect(page.getByTestId("objects-note")).toContainText("Exported 520 items");

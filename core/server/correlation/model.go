@@ -223,7 +223,7 @@ func plainText(s string) error {
 type piece struct {
 	lit   string // literal text, when name is empty
 	name  string // a substitution name
-	quote bool   // {{name|q}}: escape \ and " (R181-02)
+	quote bool   // {{name|q}}: the value goes inside a quoted string of the Explorer search; a value with a double quote is refused (R182-01)
 }
 
 // parseTemplate splits a template into literal text and named substitutions. Only {{name}} with a known name is a substitution; a stray {{ or }} is an
@@ -264,7 +264,7 @@ func parseTemplate(t string) ([]piece, []string) {
 			break
 		}
 		quote := false
-		if n, ok := strings.CutSuffix(name, "|q"); ok { // R181-02: {{value|q}} puts the value inside a quoted string: \ and " are escaped
+		if n, ok := strings.CutSuffix(name, "|q"); ok { // {{value|q}} puts the value inside a quoted string. The Explorer search has no escape for a quote (R34-02, R182-01), so a value with one is refused, never escaped
 			name, quote = n, true
 		}
 		if !knownName(name) {
@@ -495,8 +495,8 @@ func (r *Input) ExpandMemo(v Values, memo SecretMemo) (map[string]string, error)
 			if err != nil {
 				return nil, err
 			}
-			if p.quote {
-				s = quoteEscaper.Replace(s)
+			if p.quote && strings.Contains(s, `"`) { // R182-01: the Explorer reads a quote as the end of the string and has no escape; a backslash is plain text there and stays as it is
+				return nil, fmt.Errorf("the value of %s holds a double quote, which a quoted search term cannot hold", shown(p.name))
 			}
 			b.WriteString(s)
 		}
@@ -507,8 +507,6 @@ func (r *Input) ExpandMemo(v Values, memo SecretMemo) (map[string]string, error)
 	}
 	return out, nil
 }
-
-var quoteEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 // nameWords splits a field name into lower case words at _ - . and spaces and at camel case (requestId is request, id).
 func nameWords(n string) []string {

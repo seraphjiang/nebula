@@ -19,6 +19,10 @@ const (
 	// many (row, record, field) matches are expanded, and the answer is at most this many bytes. The page sends at most 50 rows with a handful of links.
 	MaxExpandLinks       = 2000
 	MaxExpandAnswerBytes = 2 << 20
+	// R182-02: a row takes at most this many matches and this share of the answer; past it the row stops with one note and the other rows carry on, so a
+	// workspace with many records on a common field loses a few links on a row, never every link of the call. 100 rows x 20 matches stays under MaxExpandLinks.
+	MaxRowMatches = 20
+	MaxRowBytes   = MaxExpandAnswerBytes / MaxExpandRows
 )
 
 // ExpandRequest is what a page sends.
@@ -112,15 +116,22 @@ func (s *Service) Expand(ctx context.Context, body []byte) ([]ExpandedRow, error
 			fields = append(fields, f)
 		}
 		sort.Strings(fields)
+		matches, rowSize := 0, 0
+		capped := false
+	row:
 		for _, r := range recs {
 			for _, f := range fields {
 				if !r.Input.Matches(req.Datasource, f, row[f]) {
 					continue
 				}
+				if matches++; matches > MaxRowMatches || rowSize > MaxRowBytes {
+					capped = true
+					break row
+				}
 				if work++; work > MaxExpandLinks {
 					return nil, tooMuch(fmt.Sprintf("more than %d links to build (rows x matching records)", MaxExpandLinks))
 				}
-				if work%64 == 0 {
+				if work%8 == 0 {
 					if err := ctx.Err(); err != nil {
 						return nil, err
 					}
@@ -129,7 +140,9 @@ func (s *Service) Expand(ctx context.Context, body []byte) ([]ExpandedRow, error
 				params, err := in.ExpandMemo(Values{Datasource: req.Datasource, Field: f, Value: row[f], From: req.From, To: req.To, Row: row}, memo)
 				if err != nil {
 					out[i].Refused = append(out[i].Refused, Refusal{Name: r.Name, Title: r.Title, Field: f, Reason: err.Error()})
-					if size += len(r.Name) + len(r.Title) + len(f) + len(err.Error()) + 64; size > MaxExpandAnswerBytes {
+					n := len(r.Name) + len(r.Title) + len(f) + len(err.Error()) + 64
+					rowSize += n
+					if size += n; size > MaxExpandAnswerBytes {
 						return nil, tooMuch("the answer would be over 2 MB")
 					}
 					continue
@@ -139,10 +152,14 @@ func (s *Service) Expand(ctx context.Context, body []byte) ([]ExpandedRow, error
 				for pk, pv := range params {
 					sz += 2*len(pv) + len(pk) // the params and the href that holds them again
 				}
+				rowSize += sz
 				if size += sz; size > MaxExpandAnswerBytes {
 					return nil, tooMuch("the answer would be over 2 MB")
 				}
 			}
+		}
+		if capped {
+			out[i].Refused = append(out[i].Refused, Refusal{Name: "more-records", Title: "the remaining records", Reason: fmt.Sprintf("too many records match this row, so only the first %d matches were used", MaxRowMatches)})
 		}
 	}
 	return out, nil

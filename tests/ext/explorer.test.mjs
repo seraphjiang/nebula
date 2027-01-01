@@ -627,8 +627,31 @@ test("R165-01: the manifest route schema refuses dot segments, encoded dots and 
   for (const r of ["/..//evil.example", "/a/%2e%2e//e", "/a/%2E/b", "/a/./b", "/a/..", "/..", "/a/..?x", "/a/../b", "/a\\b", "/a/%5cb", "//evil", "/ x"]) assert.equal(v(c(r)), false, r);
 });
 
-test("R181-04b: correlate gives undefined (not empty links) when the call fails, so the list can ask again", async () => {
-  const { x } = await fresh();
-  assert.equal(await x.correlate([{ service: "a" }]), undefined); // the fake api answers 404 for the expand route
+test("R181-04b / R182-02: correlate gives undefined when asking again may help (no connection, 5xx, 408, 429) and empty links when the server meant its refusal (404, 422)", async () => {
+  const { x, ctx } = await fresh();
+  const real = ctx.api.fetch;
+  const answer = (status) => { ctx.api.fetch = async (path, init) => (path === "/v1/correlations/expand" ? new Response(JSON.stringify({ message: "no" }), { status }) : real(path, init)); };
+  for (const st of [500, 502, 503, 408, 429]) { answer(st); assert.equal(await x.correlate([{ service: "a" }]), undefined, String(st)); }
+  for (const st of [400, 403, 404, 422]) { answer(st); assert.deepEqual(await x.correlate([{ service: "a" }]), [{ links: [] }], String(st)); }
+  ctx.api.fetch = async (path, init) => { if (path === "/v1/correlations/expand") throw new TypeError("network"); return real(path, init); };
+  assert.equal(await x.correlate([{ service: "a" }]), undefined);
   assert.deepEqual(await x.correlate([]), []);
+});
+
+// R182-01: the server's default logs link writes service:"<value>" and refuses a value with a double quote. The table is the one the Go test reads
+// (core/server/correlation/testdata/logs-link-values.json): each accepted value, put into that query, is read by the Explorer's own parser as exactly
+// one field term with exactly that value; each refused value holds a quote (which the Explorer cannot hold inside quotes).
+test("R182-01: an accepted logs link value is one service term with that exact value in the Explorer's parser; a refused one holds a quote", async () => {
+  const { readFileSync } = await import("node:fs");
+  const table = JSON.parse(readFileSync(join(root, "core/server/correlation/testdata/logs-link-values.json"), "utf8"));
+  assert.ok(table.length >= 8);
+  for (const { value, accepted } of table) {
+    if (!accepted) { assert.ok(value.includes('"'), value); continue; }
+    const terms = L.parseSearch(`service:"${value}"`);
+    assert.equal(terms.length, 1, value);
+    assert.equal(terms[0].kind, "field"); assert.equal(terms[0].field, "service"); assert.deepEqual(terms[0].values, [value], value);
+  }
+  // and the quote is what breaks it: the old escaped form is read as more than one term
+  assert.notEqual(L.parseSearch('service:"checkout\\" OR service:\\"x"').length, 1);
+  assert.equal(L.corrRetryable({ status: 422 }), false); assert.equal(L.corrRetryable(new Error("x")), true);
 });
