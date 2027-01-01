@@ -49,13 +49,14 @@ export async function runAgent(page, policy, { maxSteps = 25, tree = false } = {
 }
 
 /** A page signed in on any server (not only the harness one), with extension roots visible to locators. */
-export async function openOn(browser, url, role = "admin", tenant = "acme", path = "/") {
+export async function openOn(browser, url, role = "admin", tenant = "acme", path = "/", before = null) {
   const { storageState, token } = await httpLogin(url, role, tenant);
   const context = await browser.newContext({ baseURL: url, storageState, viewport: { width: 1280, height: 800 } });
   if (token) await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
   await context.addInitScript({ path: axePath }); // before shell/boot.js freezes the built-ins, so a11y(page) works on these pages too
   await captureRoots(context, { forceOpen: true });
   const page = await context.newPage();
+  if (before) before(page); // a spec that counts requests must listen before the first one
   await page.goto(url + path);
   await page.waitForSelector("html[data-ready]");
   return { page, context };

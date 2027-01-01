@@ -32,6 +32,8 @@ type Manifest struct {
 	Categories  []string `json:"categories"`
 	Keywords    []string `json:"keywords"`
 	Permissions []string `json:"permissions"`
+	// ActivationEvents says when the web code is needed (G5.1); empty means at boot. The shell reads it from the raw manifest; core only checks it.
+	ActivationEvents []string `json:"activationEvents"`
 	// CoreExtension marks a required core extension (installed default-on by provisioning, the dev server and the test harness).
 	CoreExtension bool `json:"coreExtension"`
 	Web           *struct {
@@ -289,6 +291,15 @@ func (m *Manifest) validateGraphFields(checkName bool) error {
 		}
 		if _, err := CompilePointSchema(p.Schema); err != nil {
 			return fmt.Errorf("provides.points[%d].schema: %w", i, err)
+		}
+	}
+	for i, ev := range m.ActivationEvents { // G5.1: the schema checks the shape; a dot segment is a path the router would never give out
+		if v, ok := strings.CutPrefix(ev, "onRoute:"); ok {
+			for _, seg := range strings.Split(v, "/") {
+				if seg == "." || seg == ".." {
+					return fmt.Errorf("activationEvents[%d]: the route %q has a dot segment", i, v)
+				}
+			}
 		}
 	}
 	if err := m.validateNotifications(); err != nil {
