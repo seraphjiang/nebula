@@ -179,7 +179,10 @@ test("closed roots, no test hook: a real mouse click on a Panels entry opens the
     await page.mouse.click(e.x, e.y);
     await expect.poll(() => d.label()).toMatch(/^Notes [AB]$/);
     const first = await d.label();
-    await page.mouse.click(b.x, b.y); // the other entry: a different panel opens (entry order is the extensions' activation order, so no fixed name here)
+    await expect.poll(() => d.count("agent-panel-item")).toBe(0);
+    await page.waitForTimeout(300);
+    const b2 = await d.centre("agent-panels");
+    await page.mouse.click(b2.x, b2.y); // the other entry: a different panel opens (entry order is the extensions' activation order, so no fixed name here)
     await expect.poll(() => d.count("agent-panel-item")).toBe(2);
     const e0 = await d.centre("agent-panel-item", 0);
     await page.mouse.click(e0.x, e0.y);
