@@ -32,7 +32,7 @@ test("settings hub: grouped sections open on Account, Data sources is not a sect
   const api = fakeApi(routes([ext("a.alpha")]));
   const user = { id: "u1", roles: ["admin"], scopes: ["admin"] };
   const m = await mountShadow(<Settings api={api} tenant="acme" user={user} navigate={() => {}} entries={[{ title: "Alerts settings", route: "/alerts/settings", ext: "x.alerts" }]} />);
-  assert.deepEqual(m.qa('[role="tab"]').map((t) => t.textContent), ["Account", "API tokens", "Appearance and density", "Agent provider", "Workspace", "Extension settings", "From extensions"]);
+  assert.deepEqual(m.qa('[role="tab"]').map((t) => t.textContent), ["Account", "API tokens", "Appearance and density", "Agent provider", "Workspace", "Extension settings", "Export and import", "From extensions"]);
   assert.equal(m.q('[role="tab"][aria-selected="true"]').textContent, "Account", "opens on the first section");
   assert.match(m.q('[data-testid="settings-account"]').textContent!, /acme/);
   await click(byText(m, '[role="tab"]', "Workspace")!);

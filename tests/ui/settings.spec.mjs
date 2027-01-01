@@ -190,7 +190,7 @@ test("settings hub: grouped sections, opens on Account, appearance works, tokens
   await withServer(async (srv) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings");
     const tabs = page.getByRole("tablist", { name: "Settings" }).getByRole("tab");
-    await expect(tabs).toHaveText(["Account", "API tokens", "Appearance and density", "Agent provider", "Workspace", "Extension settings", "From extensions"]);
+    await expect(tabs).toHaveText(["Account", "API tokens", "Appearance and density", "Agent provider", "Workspace", "Extension settings", "Export and import", "From extensions"]);
     await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("settings-account")).toContainText("acme");
     await a11yCheck(page);
