@@ -2618,3 +2618,39 @@ None.
 2. Refusal hints fit the id kind (p41-3).
 3. Walk Developer tools on a real-auth server with `ui.devtools.enabled` on, and the three unseen notice kinds once an operator center exists.
 4. Zero serious axe, ratchet holds.
+
+## Pass 42 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 4105228a (bundles rebuilt), real-auth mode with UI automation on, never port 8210. Re-ran `scripts/ux-metrics.mjs --out` and the axe sweep (96 views). Walked: print media of a provisioned dashboard with a multi value variable and of Settings > Export and import (1000 px, light, dark, 390 px); the nav-id refusal texts; the third-party sidebar panel (fixture `panel-sbx-hostile`) in light and dark at 1440 and at 390. Limits: the fixture is hostile on purpose, so it only shows the refusal state, not a working third-party panel; print was emulated, not sent to a printer; refusal texts were read from the API because the install dialog needs an operator registry.
+
+### Scorecard vs pass 41 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 px at 1440 and 40 px at 390; clipped titles 0; axe serious 0, sideways 0; bad responses only the hostile fixture's expected 403/404.
+
+### Closed (verified)
+
+- X25.p41-1: a printed dashboard starts with one line, "Time range: Last hour. Cluster: metrics. Service: svc-1, svc-2, svc-3.", so the printout says what it shows.
+- X25.p41-2: Export and import prints the chosen values ("Saved notes", "Only mine") under their labels.
+- X25.p41-3: the nav id refusal now has its own hint: `The nav id "nebula.future.nav" is in a reserved namespace (nebula. and core. belong to the platform).` with `Give each nav entry an id of your own that does not start with nebula. or core., for example "reports" or "acme.reports.home" ...`.
+- Framed sidebar panel: the panel is titled "Hostile panel (third-party)", carries a line "Third-party panel from <name> (<id>), sandboxed", and a refused action shows a plain red block: "... did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved. Reload the page to try again. If it keeps happening, tell the person who installed it." It reads the same in dark and at 390 and has a close button.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p42-1 | minor | The third-party line of the panel has no side padding (it starts at the panel's edge) and is cut with an ellipsis before the extension id: "Third-party panel from Sandboxed hostile panel (test fixture) (..." at 1440 and "(a..." at 390. The id is the part that identifies the code, and a long name pushes it out first. Wrap the line, or show the id first. | `shots/p42-1-third-party-panel-line.jpg` |
+| X25.p42-2 | nit | Print still carries the per-panel "..." menus on a dashboard and the left tab list of Settings. | `shots/p42-2-print-verified-residue.jpg` |
+| X25.p42-3 | nit | The only way to open a third-party sidebar panel is the palette command named after the panel (group Agent); the Agent sidebar itself shows no list or tab strip, so a person who installed one has no visible way to find it. A line in the empty Agent view ("Panels from extensions: ...") or a button would do. | `shots/p42-3-panel-only-in-palette.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 43
+
+1. The third-party panel line has padding and shows the id (p42-1).
+2. A visible way to open extension panels (p42-3); print leaves out the "..." menus (p42-2).
+3. Walk a well-behaved framed panel, Developer tools on a real-auth server, and the three unseen notice kinds once an operator center exists.
+4. Zero serious axe, ratchet holds.
