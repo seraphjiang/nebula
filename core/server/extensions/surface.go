@@ -57,6 +57,9 @@ func (o surfaceView) label() string {
 func refusalOf(err error) *apierr.Error {
 	msg := err.Error()
 	hint := "Name your command ids <extension id>.<name>, for example \"acme.reports.export\" for the extension \"acme.reports\"; pages use plain paths such as /reports."
+	if strings.HasPrefix(msg, "contributes.nav: the nav id ") { // X25.p41-3
+		hint = "Give each nav entry an id of your own that does not start with nebula. or core., for example \"reports\" or \"acme.reports.home\" for the extension \"acme.reports\"."
+	}
 	if m := manifestPath.FindStringSubmatch(msg); m != nil {
 		rest := strings.TrimPrefix(msg, m[0])
 		if rest != "" {

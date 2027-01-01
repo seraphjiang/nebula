@@ -399,6 +399,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         ))}
         {editing && <ToolbarGroup label="Name" grow><Input aria-label="Dashboard name" value={dash.name} onInput={(e) => change((d) => ({ ...d, name: (e.currentTarget as HTMLInputElement).value }))} /></ToolbarGroup>}
       </DataToolbar>
+      <p class="db-print-summary" data-testid="db-print-summary">{[`Time range: ${rangeLabel(dash.timeRange)}`, ...dash.variables.map((v) => { const x = values[v.name]; const a = (Array.isArray(x) ? x : [x ?? ""]).map((i) => labels[v.name]?.[String(i)] ?? String(i)); return `${v.label ?? v.name}: ${a.join(", ") || "none"}`; })].join(". ")}.</p>
       <div aria-live="polite" class="db-live">{err && <Alert tone="danger">{humanError(err).summary}</Alert>}{msg && !err && <span class="nb-hint db-saved"><Icon name="check" size={14} />{msg}</span>}</div>
       {needs.length > 0 && (
         <div class="db-banner db-banner-viz" role="status" data-testid="db-needs">
