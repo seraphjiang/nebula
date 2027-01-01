@@ -7,7 +7,7 @@ import { ApprovalCard } from "./approval";
 import { componentNames, makeBlockRenderers } from "./blocks";
 import type { ActionHost } from "./actions";
 import type { Controller } from "./controller";
-import type { ContextEntry, SentSummary } from "./context";
+import { lastMessageText, type ContextEntry, type SentSummary } from "./context";
 
 export interface Starter { text: string; /** The prompt is about what is on the page: it works best with Send page data on. */ needsData?: boolean }
 const S = (text: string, needsData?: boolean): Starter => (needsData ? { text, needsData } : { text });
@@ -139,8 +139,7 @@ function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendP
             : " Off: query text and result rows stay in your browser. Only the page and the data source go."}</span></span></label>
       {p.lastSent && (
         <p class="nb-agent-last" data-testid="agent-last-sent" role="status">
-          <span><strong>Last message</strong> sent {p.lastSent.sent.length ? p.lastSent.sent.join(", ") : "nothing extra"}{p.lastSent.bytes ? ` (${p.lastSent.bytes < 1024 ? p.lastSent.bytes + " B" : (p.lastSent.bytes / 1024).toFixed(1) + " KB"})` : ""}.</span>
-          {p.lastSent.withheld.length > 0 && <span class="nb-agent-withheld"> Withheld: {p.lastSent.withheld.join(", ")}.</span>}
+          <span><strong>Last message</strong>{lastMessageText(p.lastSent).slice("Last message".length)}</span>
         </p>
       )}
     </div>

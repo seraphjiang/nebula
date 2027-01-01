@@ -28,6 +28,8 @@ test("R198 nav caps: shell, SDK registration and manifest schema agree with the 
   assert.equal(num(/export const MAX_NAV_PER_EXT = (\d+)/), T.registration.maxPerExt);
   assert.equal(num(/const ROUTE_MAX = (\d+)/), T.registration.maxRoute);
   assert.equal(num(/ID_MAX = (\d+)/), T.registration.maxId);
+  assert.equal(num(/NAV_ID_MAX = (\d+)/), T.registration.maxNavId, "R199-01: registerNav holds the id to the same number as the manifest");
+  assert.equal(T.registration.maxNavId, T.nav.maxId);
   assert.equal(num(/const TEXT_MAX = (\d+)/), T.registration.maxTitle);
   assert.equal(T.registration.maxPerExt, T.nav.maxEntries, "registration and manifest allow the same number of entries");
   const nav = JSON.parse(readFileSync(join(root, "schema/extension.manifest.schema.json"), "utf8")).properties.contributes.properties.nav;

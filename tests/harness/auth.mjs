@@ -37,15 +37,15 @@ function parseSetCookie(line, host) {
   return c;
 }
 
-/** Log in over HTTP and return { storageState, token }. Throws with a readable message on refusal. */
-export async function httpLogin(base, role, tenant) {
+/** Log in over HTTP (optional creds {user, password} instead of the environment) and return { storageState, token }. Throws with a readable message on refusal. */
+export async function httpLogin(base, role, tenant, creds) {
   const host = new URL(base).hostname;
-  const kind = credentialKind(role);
+  const kind = creds?.user && creds?.password ? "password" : credentialKind(role); // R199-02: explicit credentials need no process.env
   if (!kind) throw new Error(`no credential for role "${role}" on ${base} (set NEBULA_UI_TOKEN[_${role.toUpperCase()}], NEBULA_UI_USER/NEBULA_UI_PASSWORD or NEBULA_UI_TEST_LOGIN=1)`);
   if (kind === "token") return { storageState: { cookies: [], origins: [] }, token: envFor(role, "NEBULA_UI_TOKEN") };
   const origin = new URL(base).origin;
   const res = kind === "password"
-    ? await fetch(base + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify({ username: envFor(role, "NEBULA_UI_USER"), password: envFor(role, "NEBULA_UI_PASSWORD") }) })
+    ? await fetch(base + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify({ username: creds?.user ?? envFor(role, "NEBULA_UI_USER"), password: creds?.password ?? envFor(role, "NEBULA_UI_PASSWORD") }) })
     : await fetch(base + "/_test/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, tenant }) });
   if (!res.ok) throw new Error(`${kind} login as ${role} failed: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   const body = await res.json().catch(() => ({}));

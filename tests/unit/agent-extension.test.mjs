@@ -464,3 +464,11 @@ test("R198-01 typed, slash ask() and unknown-slash messages all set the Last mes
     }
   } finally { inst.dispose(); win.Element.prototype.attachShadow = realAttach; globalThis.fetch = realFetch; }
 });
+
+test("R199-01: registerNav refuses an id over the 64 the shell draws (commands and panels keep their own cap)", () => {
+  const a = mount("ext.a", {});
+  const ok = "n".repeat(64), bad = "n".repeat(65);
+  assert.doesNotThrow(() => a.h.ctx.ui.registerNav({ id: ok, title: "Fine", route: "/x" }));
+  assert.throws(() => a.h.ctx.ui.registerNav({ id: bad, title: "Too long", route: "/y" }), /id must be a non-empty string of at most 64/);
+  assert.doesNotThrow(() => a.h.ctx.ui.registerCommand({ id: "c".repeat(100), title: "Cmd", run() {} }));
+});

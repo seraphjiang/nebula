@@ -662,3 +662,23 @@ test("usableNav: at most 24 entries per extension and long strings are clipped o
   assert.equal(long.length, 1, "a route over 200 is skipped");
   assert.ok(long[0].title.length <= 120, "a long title is clipped");
 });
+
+// ---------- X25.p50-1: the "Last message" line is plain sentences ----------
+test("context: lastMessageText reads as sentences (all sent, shortened to the page, some withheld, none) and never lists an item as sent and withheld (X25.p50-1)", () => {
+  const mk = (over) => ({ sent: [], withheld: [], bytes: 0, pageData: false, kinds: [], shortened: false, ...over });
+  assert.equal(CX.lastMessageText(mk({ sent: ["Metrics", "Trace state"], kinds: ["page", "ext"], bytes: 120 })),
+    "Last message sent the Metrics page and the Trace state extension data (120 B).");
+  const cut = CX.lastMessageText(mk({ sent: ["Metrics"], kinds: ["page"], withheld: ["Metrics", "Trace state"], shortened: true, bytes: 38 }));
+  assert.equal(cut, "Last message sent the Metrics page (38 B). The context was too large, so the agent got only the page. Left out: the Metrics extension data and the Trace state extension data.");
+  assert.ok(!/Notice that/.test(cut));
+  assert.equal(CX.lastMessageText(mk({ sent: ["Metrics"], kinds: ["page"], withheld: ["Trace state"] })), "Last message sent the Metrics page. Left out: the Trace state extension data.");
+  assert.equal(CX.lastMessageText(mk({})), "Last message sent nothing extra.");
+});
+test("context: prepareMessage marks a shortened context and keeps the notice out of the sent names (X25.p50-1)", () => {
+  const big = "x".repeat(60000), query = "q=" + big;
+  const reg = { contexts: new Map(), providers: new Map([["e:p", { extensionId: "e", id: "p", sensitive: false, provide: () => ({ big }) }]]) };
+  const { summary } = CX.prepareMessage({ path: "/", query, registry: reg, actions: [], components: [], sendPageData: true }, { page: "Metrics" });
+  assert.equal(summary.shortened, true);
+  assert.ok(!summary.sent.some((s) => /Notice/.test(s)));
+  assert.deepEqual(summary.kinds, ["page"]);
+});

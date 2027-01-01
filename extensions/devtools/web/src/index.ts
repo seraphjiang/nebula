@@ -16,7 +16,7 @@ export default defineExtension({
     // Dev mode: only `nebula dev` answers /__dev/status with {"dev":true}.
     const devP: Promise<boolean> = shellReady().then(() => (document.cookie.split("; ").includes("nebula-dev=1") ? fetch("/__dev/status", { credentials: "omit" }).then((r) => r.json()).then((j) => j?.dev === true, () => false) : false));
     // The page is always routable (a deep link says why it is empty); the nav entry, the commands and the page context exist only for administrators with devtools on.
-    ctx.ui.registerRoute({ path: "/devtools", mount: (props) => {
+    ctx.ui.registerRoute({ path: "/devtools", title: "Developer tools", mount: (props) => {
       const q = props.route.query.get("panel") as Panel | null;
       return mountApp(props, () => h(Gate, { ctx, base: basePath, devP, initial: q && PANELS.includes(q) ? q : "extensions" }));
     } });

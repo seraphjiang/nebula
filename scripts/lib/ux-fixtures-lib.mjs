@@ -8,6 +8,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { root } from "../../tests/harness/env.mjs";
 import { startServer, installExtension, installCoreExtensions, buildBinary } from "../../tests/harness/server.mjs";
@@ -53,7 +54,7 @@ export async function startUxFixtures({ bin, password, seed = true, smtpPort } =
   let fx = null, srv = null;
   const stop = async () => { await srv?.stop().catch(() => {}); await fx?.stop().catch(() => {}); rmSync(dir, { recursive: true, force: true }); };
   try {
-    const pw = password ?? "Fx-" + Math.random().toString(36).slice(2) + "-9Z";
+    const pw = password ?? "Fx-" + randomBytes(16).toString("hex") + "-9Z";
     fx = await startFixtureProcess(dir, smtpPort);
     const { smtp, center, cert } = fx.ready;
     srv = await startServer({
@@ -64,8 +65,7 @@ export async function startUxFixtures({ bin, password, seed = true, smtpPort } =
     const setup = /"token":"([^"]+)"/.exec(srv.stdout())?.[1];
     const res = await fetch(srv.url + "/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: setup, username: FIXTURE_USER, password: pw }) });
     if (res.status !== 201) throw new Error("setup failed: HTTP " + res.status);
-    process.env.NEBULA_UI_USER_ADMIN = FIXTURE_USER; process.env.NEBULA_UI_PASSWORD_ADMIN = pw;
-    const cookie = (await httpLogin(srv.url, "admin", "acme")).storageState.cookies.map((x) => `${x.name}=${x.value}`).join("; ");
+    const cookie = (await httpLogin(srv.url, "admin", "acme", { user: FIXTURE_USER, password: pw })).storageState.cookies.map((x) => `${x.name}=${x.value}`).join("; ");
     const origin = new URL(srv.url).origin;
     /** A signed-in session call (the notify and user calls are session only). */
     const api = async (method, path, body) => {

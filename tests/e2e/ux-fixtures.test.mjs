@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { connect as tlsConnect } from "node:tls";
 import { connect as netConnect } from "node:net";
 import { request } from "node:https";
+import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { startUxFixtures } from "../../scripts/lib/ux-fixtures-lib.mjs";
 import { chromiumPath } from "../../scripts/lib/ux-env.mjs";
@@ -75,7 +76,7 @@ test("in a real browser the Notices page shows both", { skip: !process.env.NEBUL
   const { captureRoots } = await import("./lib.mjs");
   const browser = await chromium.launch({ executablePath: chromiumPath() });
   try {
-    const { storageState } = await httpLogin(f.url, "admin", "acme");
+    const { storageState } = await httpLogin(f.url, "admin", "acme", { user: f.user, password: f.password });
     const ctx = await browser.newContext({ baseURL: f.url, storageState, viewport: { width: 1440, height: 900 } });
     await captureRoots(ctx, { forceOpen: true }); // open shadow roots so the locators reach the page (the fixture server itself has nothing forced open)
     const page = await ctx.newPage();
@@ -86,6 +87,17 @@ test("in a real browser the Notices page shows both", { skip: !process.env.NEBUL
     assert.ok(kinds.includes("notify.channel_no_recipients") && kinds.includes("store.version_blocked"), JSON.stringify(kinds));
     await ctx.close();
   } finally { await browser.close(); }
+});
+
+test("R199-02: the throwaway certificate is a leaf, not a CA, and the password is not exported into process.env", () => {
+  const c = new X509Certificate(readFileSync(f.center.cert));
+  assert.equal(c.ca, false, "a self-signed end-entity certificate is its own trust anchor; it must not be able to sign for other names");
+  assert.ok(!/CA:TRUE|Certificate Sign/i.test(c.toString() + JSON.stringify(c.keyUsage ?? [])), "no CA basic constraint, no certSign key usage");
+  assert.ok(c.checkHost("localhost") && c.checkIP("127.0.0.1"));
+  assert.ok(!c.checkHost("example.com"));
+  assert.ok(f.password.length >= 20 && !/^Fx-0\./.test(f.password));
+  assert.notEqual(process.env.NEBULA_UI_PASSWORD_ADMIN, f.password);
+  assert.notEqual(process.env.NEBULA_UI_USER_ADMIN, f.user);
 });
 
 test("stop ends exactly what was started and removes the certificate", async () => {
