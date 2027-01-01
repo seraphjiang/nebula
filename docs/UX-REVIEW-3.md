@@ -2654,3 +2654,42 @@ None.
 2. A visible way to open extension panels (p42-3); print leaves out the "..." menus (p42-2).
 3. Walk a well-behaved framed panel, Developer tools on a real-auth server, and the three unseen notice kinds once an operator center exists.
 4. Zero serious axe, ratchet holds.
+
+## Pass 43 (2027-01-01)
+
+### Method and limits
+
+Own server built from main bf16fcb4 (bundles rebuilt), real-auth mode with UI automation on, never port 8210. Re-ran `scripts/ux-metrics.mjs --out`. Walked the closed-roots surfaces by keyboard and mouse in light and dark at 1440 and in dark at 390: sign-in (type, Tab, Enter), the agent dock (open by mouse and keyboard, focus, Tab, Escape), the palette (Ctrl K, typing, Enter, and a mouse click on a row). Re-checked X25.p42-1..3. Limits: the axe sweep was not re-run this pass (the roots change leaves the markup the sweep measures as it was; run it in pass 44); agent approvals need a configured model provider, which this harness has none of, so the approval cards were not reached; the palette mouse click at 390 was not possible with the dock open (it covers the top bar, see p43-1).
+
+### Scorecard vs pass 42 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 px at 1440 and 40 px at 390; clipped titles 0.
+
+### Closed (verified)
+
+- Sign-in: the first field has focus on load, Tab moves to the password field, Enter signs in and lands on Home; title "Nebula". Same in dark and at 390.
+- Agent dock: opens by mouse and by keyboard, shows the same content as before, has Close, New chat and Expand controls, Tab order reaches the page controls after it.
+- Palette: Ctrl K, typing, Enter navigates (/metrics); a mouse click on a result navigates (/traces) at 1440 in light and dark. Escape returns focus to the button that opened it (pass 39 fix holds).
+- No console errors beyond the expected 401 before sign-in.
+
+### Still open as recorded
+
+- X25.p42-1: the third-party panel line is still flush to the panel edge and cut before the extension id ("...(test fixture) (..." at 1440, "(a..." at 390). `shots/p43-2-p42-1-still-open.jpg`.
+- X25.p42-2: print still carries the per-panel "..." menus and the Settings tab list. `shots/p43-3-p42-2-still-open.jpg`.
+- X25.p42-3: the Agent view still shows no list or button for extension panels; the palette command is the only way.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p43-1 | minor | The agent dock at 390 is a full-screen overlay, but Escape does not close it (focus stays on the Close button, the page behind does not change), and opening it by mouse or keyboard puts focus on Close, not on the message box, so typing after opening goes nowhere ("hello" typed, nothing received). A full-screen layer should close on Escape and open with the cursor in the message box. While it is open the top bar search button cannot be clicked (covered); Ctrl K still works and navigates underneath, leaving the overlay on top of the new page. | `shots/p43-1-dock-390-no-escape.jpg`, `video/p43-dock-390-keyboard.webm` |
+
+### Regressions
+
+None found; p43-1 is the same at 1440 (Escape does not close the docked panel there either), so it is not new with the roots change as far as I can tell (no earlier baseline for keyboard close was recorded).
+
+### Raised bar for pass 44
+
+1. p42-1, p42-2, p42-3 closed (lane p139a); p43-1: Escape closes the dock, focus goes to the message box on open.
+2. Re-run the axe sweep; walk agent approvals once a model provider can be configured in the harness.
+3. Walk the three unseen notice kinds once an operator center exists; Developer tools on a real-auth server.
