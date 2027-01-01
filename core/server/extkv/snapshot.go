@@ -2,6 +2,7 @@ package extkv
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -73,16 +74,17 @@ func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error 
 	}
 	drop := map[authz.Ref]bool{}
 	for _, o := range owned {
-		for _, m := range managedKeys {
-			if o.Ref.Type == m.Type && !o.Shared && !o.OwnerOnly {
-				drop[o.Ref] = true
-				if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, tenantID, m.Ext, managedOwner, o.Ref.ID); err != nil {
-					return err
-				}
-				if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND ext=? AND internal=?`, tenantID, m.Ext, o.Ref.ID); err != nil {
-					return err
-				}
-			}
+		ext, ok := managedExt(o.Ref)
+		if !ok || o.Shared || o.OwnerOnly {
+			continue
+		}
+		// a private managed document (a dashboard, or a typed object of any extension, R178-07) nobody else can reach is deleted with its data
+		drop[o.Ref] = true
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, tenantID, ext, managedOwner, o.Ref.ID); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND ext=? AND internal=?`, tenantID, ext, o.Ref.ID); err != nil {
+			return err
 		}
 	}
 	_, _, err = s.acl.ReleaseOwned(ctx, tenantID, userID, succ, func(o authz.Owned) bool { return drop[o.Ref] })
@@ -109,11 +111,10 @@ func (s *Service) CountUser(ctx context.Context, tenantID, userID string) (map[s
 		if o.OwnerOnly {
 			continue // deleted from the engine; its data is counted by the module that owns it (service identities)
 		}
-		managed := false
-		for _, m := range managedKeys {
-			managed = managed || o.Ref.Type == m.Type
-		}
+		_, managed := managedExt(o.Ref)
 		switch {
+		case managed && !o.Shared && o.Ref.Type == ObjectType:
+			out["privateObjects"]++
 		case managed && !o.Shared:
 			out["privateDashboards"]++
 		case managed:
@@ -138,4 +139,26 @@ func (s *Service) PurgeTenant(ctx context.Context, tenantID string) error {
 func (s *Service) SeedSnapshotForTest(run string) error {
 	_, err := s.db.Exec(`INSERT INTO ext_kv_snapshot(run,tenant,ext,owner,key,value,updated_at,shared) VALUES(?,'A','x','u:a','k','{}','x',0)`, run)
 	return err
+}
+
+// managedExt names the extension whose storage holds the data of a managed resource: the table entry of a first party type, or, for a typed object
+// (ObjectType), the extension that the key's kind id starts with ("<extension id>.<name>:<id>", G10.1). ok is false for any other resource.
+func managedExt(ref authz.Ref) (string, bool) {
+	for _, m := range managedKeys {
+		if ref.Type == m.Type {
+			return m.Ext, true
+		}
+	}
+	if ref.Type != ObjectType {
+		return "", false
+	}
+	i := strings.IndexByte(ref.ID, ':')
+	if i <= 0 {
+		return "", false
+	}
+	j := strings.LastIndexByte(ref.ID[:i], '.')
+	if j <= 0 {
+		return "", false
+	}
+	return ref.ID[:j], true
 }

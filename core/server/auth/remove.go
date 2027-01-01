@@ -51,7 +51,7 @@ func (s *Service) ConfirmPassword(ctx context.Context, p tenant.Principal, passw
 
 // RemovalCounts are the names under which the dry run of a removal reports what the real call would do. Numbers only, never a name. The modules
 // fill in their own (OnUserCount); a name that no module reports is simply absent.
-var RemovalCounts = []string{"sessions", "tokens", "agentConversations", "feedbackItems", "personalStorage", "privateDashboards", "sharedDashboardsHandedOver", "otherObjectsHandedOver", "serviceIdentitiesRevoked", "channelRecipientEntries"}
+var RemovalCounts = []string{"sessions", "tokens", "agentConversations", "feedbackItems", "personalStorage", "privateDashboards", "privateObjects", "sharedDashboardsHandedOver", "otherObjectsHandedOver", "serviceIdentitiesRevoked", "channelRecipientEntries"}
 
 // CountRemoval is what removing the person would erase or hand over, per RemovalCounts name. It changes nothing.
 func (s *Service) countRemoval(ctx context.Context, tenantID, id string) (map[string]int, error) {

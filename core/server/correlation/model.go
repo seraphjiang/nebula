@@ -491,9 +491,16 @@ func keyLikeField(n string) bool {
 		}
 	}
 	j := strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(n))
-	for _, w := range []string{"apikey", "accesskey", "secretkey", "privatekey", "authtoken", "accesstoken", "sessiontoken", "bearertoken"} {
+	for _, w := range []string{"apikey", "authkey", "licensekey", "licencekey", "signingkey", "encryptionkey", "accesskey", "secretkey", "privatekey", "authtoken", "accesstoken", "sessiontoken", "bearertoken"} {
 		if strings.Contains(j, w) {
 			joinedKey = true
+		}
+	}
+	// R178-04: lower case names run the words together (apitoken, sessionid, clientsecret, dbpassword, licensekey), so the joined form is searched too.
+	// "monkey" and "turkey" stay fine: a bare "key" counts only as a whole word.
+	for _, w := range []string{"token", "secret", "password", "passwd", "credential", "session", "cookie", "passphrase"} {
+		if strings.Contains(j, w) {
+			strong = true
 		}
 	}
 	idLast := len(words) > 0 && (words[len(words)-1] == "id" || words[len(words)-1] == "ids")

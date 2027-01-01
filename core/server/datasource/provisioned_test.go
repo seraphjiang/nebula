@@ -118,3 +118,34 @@ func TestDefaultSwitchIsFreeWhenNoProvisionedDatasourceHoldsIt(t *testing.T) {
 	e.want(e.do("PATCH", "/v1/datasources/"+b, "admin-a", map[string]any{"default": true}), 200, "")
 	e.want(e.do("PATCH", "/v1/datasources/"+a, "admin-a", map[string]any{"default": true}), 200, "")
 }
+
+// R178-01: an ordinary create with default:true must not take the default flag from a provisioned datasource (Update is guarded the same way).
+func TestOrdinaryCreateCannotTakeTheDefaultFromAProvisionedDatasource(t *testing.T) {
+	e := newEnv(t, nil)
+	prov := []string{"X-Nebula-Source", "provision"}
+	body := func(name string, def bool) map[string]any {
+		return map[string]any{"name": name, "type": "fake", "default": def, "config": map[string]any{"url": "http://x"}, "secrets": map[string]any{"password": canary}}
+	}
+	r := e.do("POST", "/v1/datasources", "admin-a", body("managed", true), prov...)
+	e.want(r, 201, "")
+	id := r.JSON["id"].(string)
+	for _, path := range []string{"/v1/datasources", "/v1/datasources?dryRun=true"} {
+		r := e.do("POST", path, "admin-a", body("takeover", true))
+		e.want(r, 409, "datasource_provisioned")
+		if strings.Contains(string(r.Raw), canary) || !strings.Contains(string(r.Raw), "managed") {
+			t.Fatalf("%s", r.Raw)
+		}
+	}
+	if g := e.do("GET", "/v1/datasources/"+id, "user-a", nil); g.JSON["default"] != true {
+		t.Fatalf("the provisioned datasource lost the default: %s", g.Raw)
+	}
+	// without default:true the create is free, and so is another type or another workspace; a provisioning request may take it
+	e.want(e.do("POST", "/v1/datasources", "admin-a", body("plain", false)), 201, "")
+	e.want(e.do("POST", "/v1/datasources", "admin-a", body("again", true), prov...), 201, "")
+	if g := e.do("GET", "/v1/datasources/"+id, "user-a", nil); g.JSON["default"] != false {
+		t.Fatalf("a provisioning request may take the default: %s", g.Raw)
+	}
+	// the new default is provisioned too, so an ordinary request is refused again; and tenant b has its own
+	e.want(e.do("POST", "/v1/datasources", "admin-a", body("takeover2", true)), 409, "datasource_provisioned")
+	e.want(e.do("POST", "/v1/datasources", "admin-b", body("b", true)), 201, "")
+}

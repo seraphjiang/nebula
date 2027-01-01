@@ -296,13 +296,13 @@ func TestUUIDInAKeyLikeFieldIsRefused(t *testing.T) {
 		_, err := in.Expand(v)
 		return err
 	}
-	for _, f := range []string{"api_key", "x-api-key", "apiKey", "ApiKey", "apikey", "access_key", "accessToken", "access_token", "secret", "client_secret", "session_id", "sessionId", "key", "keys", "primaryKey", "auth", "authorization", "bearer", "cookie", "signature", "x.api.key", "passwd", "credential", "private_key", "aws_access_key"} {
+	for _, f := range []string{"api_key", "x-api-key", "apiKey", "ApiKey", "apikey", "access_key", "accessToken", "access_token", "secret", "client_secret", "session_id", "sessionId", "key", "keys", "primaryKey", "auth", "authorization", "bearer", "cookie", "signature", "x.api.key", "passwd", "credential", "private_key", "aws_access_key", "apitoken", "refreshtoken", "x-apitoken", "licensekey", "authkey", "sessionid", "clientsecret", "apisecret", "dbpassword"} {
 		// a name the template check already refuses as a credential name never gets as far as the value; both are a refusal
 		if err := try(f); err == nil {
 			t.Errorf("a UUID in the field %s was put into a link", f)
 		}
 	}
-	for _, f := range []string{"id", "request_id", "requestId", "span_id", "user_id", "order", "correlation_id", "key_id", "keyId", "api_key_id", "monkey", "turkey", "hockey"} {
+	for _, f := range []string{"id", "request_id", "requestId", "span_id", "user_id", "order", "correlation_id", "key_id", "keyId", "api_key_id", "monkey", "turkey", "hockey", "license_key_id"} {
 		if err := try(f); err != nil {
 			t.Errorf("a UUID in the field %s was refused: %v", f, err)
 		}

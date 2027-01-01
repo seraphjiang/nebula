@@ -8,7 +8,7 @@ import type { RemovalCounts, Store } from "./store";
 
 const KINDS: [keyof RemovalCounts, string, string][] = [
   ["sessions", "sign-in", "sign-ins"], ["tokens", "API token", "API tokens"], ["agentConversations", "assistant conversation", "assistant conversations"], ["feedbackItems", "feedback item", "feedback items"],
-  ["personalStorage", "saved query or setting", "saved queries and settings"], ["privateDashboards", "private dashboard", "private dashboards"], ["serviceIdentitiesRevoked", "service identity (revoked)", "service identities (revoked)"],
+  ["personalStorage", "saved query or setting", "saved queries and settings"], ["privateDashboards", "private dashboard", "private dashboards"], ["privateObjects", "private object of an extension", "private objects of extensions"], ["serviceIdentitiesRevoked", "service identity (revoked)", "service identities (revoked)"],
   ["channelRecipientEntries", "notification recipient", "notification recipients"], ["sharedDashboardsHandedOver", "shared dashboard handed over", "shared dashboards handed over"], ["otherObjectsHandedOver", "other object handed over", "other objects handed over"],
 ];
 /** The counts the server gave for the removal, as plain phrases. Zero kinds are left out. */

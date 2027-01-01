@@ -319,8 +319,7 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		if probs := m.Kind.Validate(value); len(probs) > 0 {
 			return nil, apierr.Validation("the object does not fit the kind "+m.Kind.ID+": "+strings.Join(probs, "; "), "Fix the fields named; GET /v1/ext-objects/kinds shows the schema.")
 		}
-		s.objMu.Lock() // the count of a kind and the write are one step: two writers cannot both take the last place
-		defer s.objMu.Unlock()
+		defer s.lockKind(p.TenantID, m.Kind.ID)() // the count of a kind and the write are one step: two writers cannot both take the last place
 	}
 	ap := authz.FromTenant(p)
 	asked := key // what the caller named; the answer always names it (R51-03)
@@ -366,16 +365,19 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		if err != nil {
 			return nil, apierr.Internal()
 		}
-		n := 0
+		n, own := 0, 0
 		for _, it := range mine {
 			if it.Owner == p.UserID && (m.Kind == nil || strings.HasPrefix(it.ID, m.Prefix)) { // an object kind counts its own, not another extension's
 				n++
+				if m.Kind != nil && strings.HasPrefix(it.ID, m.Kind.Prefix()) {
+					own++
+				}
 			}
 		}
 		if n >= maxKeys {
 			return nil, fmt.Errorf("%w: limit %d", errFull, maxKeys)
 		}
-		if err := s.kindRoom(ctx, p, m, len(value)); err != nil {
+		if err := s.kindRoom(ctx, p, m, len(value), own, true); err != nil {
 			return nil, err
 		}
 		if d := s.acl.Can(ctx, ap, authz.Create, ref); !d.Allow {
@@ -403,7 +405,7 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			}
 			return nil, apierr.Forbidden("tenant_storage_admin_only", "only an admin may write tenant-wide extension storage", "Use scope user for personal data.")
 		}
-		if err := s.kindRoom(ctx, p, m, len(value)); err != nil {
+		if err := s.kindRoom(ctx, p, m, len(value), 0, false); err != nil {
 			return nil, err
 		}
 		if !dry {
@@ -460,7 +462,17 @@ var (
 // kindRoom checks the quotas a new object of a declared kind must fit (G10.1): the kind's own count in the workspace (maxObjects of the kind), and the
 // extension's whole share of the workspace (the same keys and bytes limit as its plain storage, R167-03). Objects that are changed need no room. It
 // does nothing for a first party table key.
-func (s *Service) kindRoom(ctx context.Context, p tenant.Principal, m ManagedKey, size int) error {
+// PerPersonObjects is the number of objects of one kind that one person may hold: a quarter of the kind's limit, at least 2 (or the whole limit when
+// that is smaller), so one person cannot fill a workspace's room for the kind (R178-06). ReservedObjects is the room that ordinary people leave for
+// workspace objects (administrators, provisioning): a fifth of the limit, none for a kind of fewer than 5.
+func perPersonObjects(k *manifest.ObjectKind) int { return min(k.MaxObjects, max(2, k.MaxObjects/4)) }
+func reservedObjects(k *manifest.ObjectKind) int {
+	return k.MaxObjects / 5
+}
+
+// kindRoom checks the limits of a kind before a create. own is the number of the person's own objects of the kind; personal is true for a create
+// in the person's own scope, which is held to the per-person share and leaves the reserve free.
+func (s *Service) kindRoom(ctx context.Context, p tenant.Principal, m ManagedKey, size, own int, personal bool) error {
 	if m.Kind == nil {
 		return nil
 	}
@@ -473,6 +485,14 @@ func (s *Service) kindRoom(ctx context.Context, p tenant.Principal, m ManagedKey
 	}
 	if mine >= m.Kind.MaxObjects {
 		return fmt.Errorf("%w: at most %d", errKindFull, m.Kind.MaxObjects)
+	}
+	if personal {
+		if own >= perPersonObjects(m.Kind) {
+			return fmt.Errorf("%w: one person may hold at most %d of this kind", errKindFull, perPersonObjects(m.Kind))
+		}
+		if mine+reservedObjects(m.Kind) >= m.Kind.MaxObjects {
+			return fmt.Errorf("%w: the last %d places are kept for workspace objects", errKindFull, reservedObjects(m.Kind))
+		}
 	}
 	if all >= maxKeys*ExtTotalKeysFactor || bytes+size > ExtTotalBytes {
 		return fmt.Errorf("%w: at most %d keys and %d MB", errTotal, maxKeys*ExtTotalKeysFactor, ExtTotalBytes>>20)

@@ -11,7 +11,7 @@ export interface Ui { mode: "person" | "resource"; pick: { kind: "user" | "group
 export interface State { ui: Ui; loading: boolean; error: Plain | null; dir: Directory; actor: Actor; busy: boolean; loaded: boolean; truncated: boolean; identities: SvcIdentity[]; svc: { createBlocked: string; credentials: boolean } }
 type Json = Record<string, unknown>;
 /** R150-01: what removing a person erases or hands over, as numbers (DELETE /v1/auth/users/{id} answers `{ dryRun, counts }`). */
-export type RemovalCounts = Partial<Record<"sessions" | "tokens" | "agentConversations" | "feedbackItems" | "personalStorage" | "privateDashboards" | "sharedDashboardsHandedOver" | "otherObjectsHandedOver" | "serviceIdentitiesRevoked" | "channelRecipientEntries", number>>;
+export type RemovalCounts = Partial<Record<"sessions" | "tokens" | "agentConversations" | "feedbackItems" | "personalStorage" | "privateDashboards" | "privateObjects" | "sharedDashboardsHandedOver" | "otherObjectsHandedOver" | "serviceIdentitiesRevoked" | "channelRecipientEntries", number>>;
 
 export function createStore(ctx: ExtensionContext) {
   const mine = (): readonly string[] => ctx.user.scopes ?? [];
