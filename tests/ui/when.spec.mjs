@@ -51,19 +51,19 @@ test("commands list their condition and whether it holds; one that does not hold
   const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/when-always");
   await expect(nav(page, "When always")).toBeVisible();
   let c = await infos(page);
-  expect(c["when.plain"]).toMatchObject({ available: true });
-  expect(c["when.plain"].when).toBeUndefined();
-  expect(c["when.shown"]).toMatchObject({ when: "route == '/when-always'", whenHolds: true, available: true });
-  expect(c["when.hidden"]).toMatchObject({ when: "route == '/nowhere'", whenHolds: false, available: false });
-  expect(c["when.hidden"].reason).toMatch(/condition does not hold/);
+  expect(c["acme.when-demo.plain"]).toMatchObject({ available: true });
+  expect(c["acme.when-demo.plain"].when).toBeUndefined();
+  expect(c["acme.when-demo.shown"]).toMatchObject({ when: "route == '/when-always'", whenHolds: true, available: true });
+  expect(c["acme.when-demo.hidden"]).toMatchObject({ when: "route == '/nowhere'", whenHolds: false, available: false });
+  expect(c["acme.when-demo.hidden"].reason).toMatch(/condition does not hold/);
   const runnable = await page.evaluate(() => window.nebula.commands.list().map((x) => x.id));
-  expect(runnable).toContain("ext.acme.when-demo.when.shown");
-  expect(runnable).not.toContain("ext.acme.when-demo.when.hidden");
-  await expect(page.evaluate(() => window.nebula.commands.run("ext.acme.when-demo.when.hidden", {}))).rejects.toThrow(/unavailable|condition does not hold/);
+  expect(runnable).toContain("ext.acme.when-demo.acme.when-demo.shown");
+  expect(runnable).not.toContain("ext.acme.when-demo.acme.when-demo.hidden");
+  await expect(page.evaluate(() => window.nebula.commands.run("ext.acme.when-demo.acme.when-demo.hidden", {}))).rejects.toThrow(/unavailable|condition does not hold/);
   // the page changes: the same command now holds or not as the route says
   await page.evaluate(() => window.nebula.commands.run("nav.go", { path: "/when-admin" }));
   c = await infos(page);
-  expect(c["when.shown"]).toMatchObject({ whenHolds: false, available: false });
+  expect(c["acme.when-demo.shown"]).toMatchObject({ whenHolds: false, available: false });
   await context.close();
 });
 

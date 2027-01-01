@@ -13,12 +13,12 @@
       { "id": "prom", "title": "When prom", "route": "/when-prom", "when": "datasource.type == 'prometheus'" },
       { "id": "here", "title": "When here", "route": "/when-here", "when": "route == '/when-here'" }
     ],
-    "topbar": [{ "id": "wd", "title": "When button", "command": "when.cmd", "icon": "sparkles", "when": "route == '/when-always'" }],
+    "topbar": [{ "id": "wd", "title": "When button", "command": "acme.when-demo.cmd", "icon": "sparkles", "when": "route == '/when-always'" }],
     "commands": [
-      { "id": "when.cmd", "title": "When button command" },
-      { "id": "when.shown", "title": "Shown on the always page", "when": "route == '/when-always'" },
-      { "id": "when.hidden", "title": "Never shown", "when": "route == '/nowhere'" },
-      { "id": "when.plain", "title": "Plain command" }
+      { "id": "acme.when-demo.cmd", "title": "When button command" },
+      { "id": "acme.when-demo.shown", "title": "Shown on the always page", "when": "route == '/when-always'" },
+      { "id": "acme.when-demo.hidden", "title": "Never shown", "when": "route == '/nowhere'" },
+      { "id": "acme.when-demo.plain", "title": "Plain command" }
     ]
   }
 }

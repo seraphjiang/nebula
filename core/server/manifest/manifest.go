@@ -1292,6 +1292,9 @@ func frameCommandProblems(cmds []struct {
 // and opens these before the extension's code runs, so two extensions must not declare the same one (R184-01, extensions.Service.CheckSurfaceClash).
 func (m *Manifest) Surfaces() (commands, routes []string) {
 	commands, raw := m.rawSurfaces()
+	if PageFrameJSON(m.Raw) {
+		commands = nil // a framed page's commands are keyed "<extension>/<command>" by the shell, so their ids cannot meet another extension's
+	}
 	for _, r := range raw {
 		routes = append(routes, CanonRoute(r))
 	}

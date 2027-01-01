@@ -117,3 +117,15 @@ func TestBundledExtensionsPassTheSurfaceRules(t *testing.T) {
 		}
 	}
 }
+
+// A framed page's commands are keyed "<extension>/<command>" by the shell: their ids are free and cannot clash, so the namespace rule does not apply to them.
+func TestFramedPageCommandsAreNotInTheNamespaceRule(t *testing.T) {
+	m := surfaceManifest(t, "acme.framed", `,"contributes":{"commands":[{"id":"free.id","title":"Go"}],"nav":[{"id":"n","title":"N","route":"/framed"}]}`)
+	m.Raw = []byte(`{"id":"acme.framed","web":{"entry":"web/index.js","isolation":"iframe"},"contributes":{"commands":[{"id":"free.id","title":"Go"}],"nav":[{"id":"n","title":"N","route":"/framed"}]}}`)
+	if c, _ := m.Surfaces(); len(c) != 0 {
+		t.Errorf("framed commands listed as surfaces: %v", c)
+	}
+	if err := m.CheckSurfaceRules(); err != nil {
+		t.Error(err)
+	}
+}

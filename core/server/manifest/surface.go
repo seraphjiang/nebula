@@ -69,7 +69,8 @@ func RouteUnder(route, base string) bool {
 // the extension keeps loading) requires of the surfaces a manifest declares: plain nav routes; for a third party (not IsReservedID) every command id in the
 // extension's own namespace; every `onRoute:` event at or under one of the extension's own nav routes.
 func (m *Manifest) CheckSurfaceRules() error {
-	cmds, raw := m.rawSurfaces()
+	_, raw := m.rawSurfaces()
+	cmds, _ := m.Surfaces() // none for a framed page: the shell keys its commands by extension
 	for _, r := range raw {
 		if !RouteClean(r) {
 			return fmt.Errorf("contributes.nav: the route %q must be a plain path (letters, digits and ._~:*{}- in each segment, no dot segment, ?, #, backslash or space)", r)
