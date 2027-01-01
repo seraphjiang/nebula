@@ -56,7 +56,7 @@ func (o surfaceView) label() string {
 // refusalOf leads a manifest rule refusal with its plain sentence and moves the manifest path ("contributes.commands:") to the detail (X25.p39-6).
 func refusalOf(err error) *apierr.Error {
 	msg := err.Error()
-	hint := "Command ids belong in the extension's own namespace, and pages in plain paths."
+	hint := "Name your command ids <extension id>.<name>, for example \"acme.reports.export\" for the extension \"acme.reports\"; pages use plain paths such as /reports."
 	if m := manifestPath.FindStringSubmatch(msg); m != nil {
 		rest := strings.TrimPrefix(msg, m[0])
 		if rest != "" {

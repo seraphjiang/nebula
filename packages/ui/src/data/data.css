@@ -151,3 +151,8 @@
 @media (min-width: 641px) and (pointer: fine) { .nbd-legend button { min-height: 24px; box-sizing: border-box; } }
 .nbd-error-wait { margin-left: 8px; font-size: var(--nb-text-sm, 12px); color: var(--nb-muted-fg); }
 .nbd-seg-btn:hover,.nbd-menu-btn:hover,.nbd-chip:hover{ transition: background var(--nb-dur-1), color var(--nb-dur-1), border-color var(--nb-dur-1); }
+
+/* X25.p40-1: print. The data toolbar (range, filters, refresh) is controls, not data. */
+@media print {
+  .nbd-toolbar { display: none !important; }
+}
