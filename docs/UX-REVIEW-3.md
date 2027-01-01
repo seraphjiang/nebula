@@ -2956,3 +2956,46 @@ None.
 ### Harness note for pass 50 (X25.p47-3)
 
 The two unseen notice kinds can be looked at without a cloud: `node scripts/ux-fixtures.mjs` (docs/TESTING.md, "UX fixtures") starts a server from the current build on a loopback port with real sign-in, a loopback https center (throwaway certificate) and a loopback SMTP relay, and prints the URL and the sign-in. `/notices` then lists `notify.channel_no_recipients` ("Ops mail") and `store.version_blocked` (`acme.reports` 1.1.0); `/store` shows the blocked version. Stop it with Ctrl-C. The server holds no forced-open roots; attach the browser the way pass 49 did for closed-root checks.
+
+## Pass 51 (2027-01-01)
+
+### Method and limits
+
+Own server built from main 83141c08, real-auth mode, UI automation on, never port 8210. For the two notice kinds that need an operator setup I used `scripts/ux-fixtures.mjs --json` (real server, real sign-in as `root`, tenant acme, loopback email relay, local https center); I stopped only the pids it started.
+
+**Closed roots (no forceOpen):** confirm decline focus (Escape and real Cancel click, light 1440 and dark 390) and the dock "Last message" recheck. **Forced-open roots:** the metrics tool, the axe sweep (96 views) and the notice walk on the fixture server (notices page, the two See details flows, the channel page), light 1440 and dark 390 for the notices.
+
+### Scorecard vs pass 50 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 and 40 px; clipped titles 0. Axe 0 serious, 0 sideways, no failed responses or console errors outside the hostile fixture.
+
+### The two notice kinds, seen for the first time
+
+Both raise as cards on the Notices page and Home (title, New badge, time, text, See details, Mark as read). They render without clipping in light 1440 and dark 390 (`shots/p51-1-two-notices-light-1440.jpg`, `shots/p51-2-two-notices-dark-390.jpg`).
+
+- `store.version_blocked` "An extension was blocked": "acme.reports 1.1.0 was blocked because a source you subscribed to revoked it. Open the store to see why." See details goes to Extensions, Revocations tab, which lists extension, version, registry and the reason ("fixture: the publisher withdrew this version"). The reason is there, so the notice does its job. Gap: the text says "the store" but the person lands on the Revocations tab, and the row has no link to the installed extension or a way to see what stopped working. Evidence: `shots/p51-3-blocked-destination.jpg`, `video/p51-blocked-flow.webm`.
+- `notify.channel_no_recipients` "A notification channel has no recipient left": "The channel Ops mail lost its last recipient because a person was removed, so it sends to nobody. Open the notifications page to add recipients." See details goes to Access, Notifications. That page cannot add recipients: the channel card shows only "Email (SMTP)", "Needs approval", "Sends to example.com. No secret yet", with the only actions Set secret, Add a channel and Change (routing). No recipient list, count or control appears anywhere, and clicking the card does nothing. The remedy the notice names is not possible from the page it sends the person to. Evidence: `shots/p51-4-no-recipients-destination.jpg`, `video/p51-no-recipients-flow.webm`.
+
+### Closed (verified)
+
+- Confirm decline focus (p45-2) still holds on closed roots.
+- Both previously unseen notice kinds now seen (p47-3).
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p51-1 | major | `notify.channel_no_recipients` tells an administrator to "add recipients" on the notifications page, but that page has no recipients control, list or count for a channel (only Set secret, Add a channel, Change). The notice's own action is a dead end. | `shots/p51-4-no-recipients-destination.jpg`, `video/p51-no-recipients-flow.webm` |
+| X25.p51-2 | nit | `store.version_blocked` says "Open the store to see why" but See details opens the Revocations tab; the row has no link to the extension. | `shots/p51-3-blocked-destination.jpg`, `video/p51-blocked-flow.webm` |
+| X25.p50-1 (still open) | minor | Dock "Last message" line still reads "sent Metrics, Notice that the context was shortened (38 B). Withheld: Metrics, Trace state." | `shots/p51-5-dock-last-message-still.jpg` |
+| X25.p50-2 (still open) | nit | /devtools (off) still titles the top bar "Not found" under the heading "Developer tools". | `shots/p50-3-devtools-off-not-found-title.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 52
+
+1. A channel page shows its recipients (or a count) and a way to add them, so the no-recipients notice can be acted on (p51-1); the blocked notice points at the place it lands (p51-2).
+2. p50-1 and p50-2 fixed.
+3. Agent approvals with a model provider and Developer tools on still unseen; keep dock, Panels, confirm, approval and sign-in on closed roots only.
