@@ -74,7 +74,18 @@ func (s *Service) records(ctx context.Context) ([]Record, error) {
 			all = append(all, d)
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Name < all[j].Name })
+	// The defaults come first, then the rest by name, so the per-row cap (MaxRowMatches) never cuts the default Open trace and Logs links
+	// because a workspace record happens to sort before "default-" (R183-01).
+	first := map[string]bool{}
+	for _, r := range all {
+		first[r.Name] = isDefault(r.Name)
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if first[all[i].Name] != first[all[j].Name] {
+			return first[all[i].Name]
+		}
+		return all[i].Name < all[j].Name
+	})
 	return all, nil
 }
 

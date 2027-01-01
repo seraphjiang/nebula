@@ -625,6 +625,8 @@ func mapErr(err error) error {
 		return apierr.Conflict("too_many_objects", err.Error(), "Delete objects of this kind you no longer need; the kind declares the limit (maxObjects).")
 	case errors.Is(err, errFull):
 		return apierr.Conflict("too_many_keys", err.Error(), "Delete keys you no longer need; the limit is the config key "+KeyMaxKeys+".")
+	case errors.Is(err, context.DeadlineExceeded):
+		return apierr.New(http.StatusGatewayTimeout, "storage_timeout", "the storage did not answer in time", "Try again; if it keeps happening, ask for fewer objects or smaller values per call.")
 	}
 	return apierr.Internal()
 }

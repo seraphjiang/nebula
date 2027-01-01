@@ -150,7 +150,9 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
       <div class="nbh-head">
         <div>
           <h1 class="nb-page-title">{greeting(p.name)}</h1>
-          <p class="nb-page-desc">{p.tenant ? <>Workspace <strong>{p.tenant}</strong>. </> : null}{fresh ? "Nothing is connected yet. Start with a data source." : "Here is where things stand."}{alerts && !fresh && (() => { const l = alertLine(alerts, !!p.isAdmin), to = l.link === "approvals" && p.isAdmin ? "/access/approvals" : "/alerting"; return <> <a class="nbh-firing" data-testid="home-firing" data-firing={alerts.firing} data-tone={l.tone} href={to} onClick={go(to)}>{l.text}</a>.</>; })()}</p>
+          <p class="nb-page-desc">{p.tenant ? <>Workspace <strong>{p.tenant}</strong>. </> : null}{fresh ? "Nothing is connected yet. Start with a data source." : "Here is where things stand."}{alerts && !fresh && (() => { const l = alertLine(alerts, !!p.isAdmin), to = l.link === "approvals" && p.isAdmin ? "/access/approvals" : "/alerting"; const at = l.word ? l.text.lastIndexOf(l.word) : -1;
+      if (l.word && at >= 0) return <> <span class="nbh-firing" data-testid="home-firing" data-firing={alerts.firing} data-tone={l.tone}>{l.text.slice(0, at)}<a class="nbh-firing-word" data-testid="home-firing-link" href={to} onClick={go(to)}>{l.word}</a>{l.text.slice(at + l.word.length)}</span>{l.text.endsWith(".") ? null : "."}</>;
+      return <> <a class="nbh-firing" data-testid="home-firing" data-firing={alerts.firing} data-tone={l.tone} href={to} onClick={go(to)}>{l.text}</a>.</>; })()}</p>
         </div>
         <div class="nbh-actions">
           <Button variant="outline" onClick={() => void run("palette.open")} data-testid="home-palette"><Icon name="search" size={15} />Search or run<Kbd>{mac() ? "⌘ K" : "Ctrl K"}</Kbd></Button>

@@ -491,6 +491,7 @@ function renderCrumbs(items = allNav()) {
   const tp = !!here && path !== "/" && framedExt.has(here.ext); // X25.p30-2: the third-party marker is its own element, so a long title is cut and the marker is not
   const trail: { label: string; route?: string }[] = [{ label: path === "/" ? "Home" : here ? shownTitle(here) : "Not found" }];
   crumbs.textContent = "";
+  crumbs.dataset.own = tp ? "" : "heading"; // X25.p37-1: on a phone the bar keeps its room for the buttons when the page draws its own heading (never for a third-party page: its marker must stay)
   const ol = el("ol");
   trail.forEach((c, i) => {
     const li = el("li");

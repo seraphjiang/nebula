@@ -124,3 +124,15 @@ test("X25.p18-8: Install an app is ticked by an app that reads data, not by Acce
   assert.equal(some.q('[data-testid="step-ext"]').getAttribute("data-done"), "true", "Explorer is installed: ticked");
   some.unmount();
 });
+
+test("X25.p37-2: on the first-group sentence only the word Alerting is the link, not the whole sentence", async () => {
+  const a = fakeApi({ "GET /v1/datasources": { items: ds }, "GET /v1/datasources/health": { items: [] }, "GET /v1/extensions": { items: [] }, "GET /v1/alerting/groups": { items: [] }, "GET /v1/alerting/instances": { items: [] } });
+  const m = await mountShadow(<Home items={[{ title: "Alerting", route: "/alerting", icon: "bell" }]} name="Una" navigate={() => {}} api={a} isAdmin hasQuery />);
+  await new Promise((r) => setTimeout(r, 50));
+  const line = m.q('[data-testid="home-firing"]'), link = m.q('[data-testid="home-firing-link"]');
+  assert.equal(line.tagName, "SPAN", "the sentence is not itself a link");
+  assert.equal(link.tagName, "A"); assert.equal(link.textContent, "Alerting"); assert.equal(link.getAttribute("href"), "/alerting");
+  assert.match(line.textContent ?? "", /^Nothing is being checked yet: no alert group exists\. Create the first one in Alerting\.$/);
+  assert.doesNotMatch(m.q(".nb-page-desc").textContent ?? "", /\.\./, "one full stop, not two");
+  m.unmount();
+});

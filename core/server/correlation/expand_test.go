@@ -417,3 +417,34 @@ func TestACanceledRequestIsNotAnInternalError(t *testing.T) {
 		t.Fatalf("an unknown error must stay internal: %v", ae)
 	}
 }
+
+// R183-01: the per-row cap takes the default records first. 25 workspace records named a00..a24 sort before "default-" and match the same field; the row still
+// gets the default Open trace and Logs links, and the note that the rest were left out.
+func TestPerRowCapKeepsTheDefaultLinks(t *testing.T) {
+	e := newEnv(t, Options{})
+	for i := 0; i < 25; i++ {
+		rec := map[string]any{"title": "mine", "source": map[string]any{"field": "service", "match": map[string]any{"type": "any"}},
+			"target": map[string]any{"page": "/explorer", "params": map[string]any{"q": "{{value}}"}}}
+		e.want(e.do("PUT", fmt.Sprintf("/v1/correlations/a%02d", i), "admin-a", rec), 200)
+	}
+	raw, _ := json.Marshal(map[string]any{"datasource": "loki", "rows": []map[string]string{{"service": "api", "trace_id": "t1"}}})
+	out, err := e.svc.Expand(readCtx(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := out[0]
+	var trace, logs, mine int
+	for _, l := range r.Links {
+		switch {
+		case l.Name == "default-trace-1":
+			trace++
+		case l.Name == "default-logs-1":
+			logs++
+		default:
+			mine++
+		}
+	}
+	if trace != 1 || logs != 1 || len(r.Links) != MaxRowMatches || mine != MaxRowMatches-2 || !hasTooManyNote(r) {
+		t.Fatalf("trace %d logs %d mine %d of %d links, refused %v", trace, logs, mine, len(r.Links), r.Refused)
+	}
+}

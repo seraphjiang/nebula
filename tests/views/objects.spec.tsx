@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "../../shell/views/api";
-import { ObjectsTransfer, checkPages, lineName, importPages, pagesOf, parseFile, stoppedText, walkExport, PAGE_ITEMS, type Kind } from "../../shell/views/objects";
+import { ObjectsTransfer, checkPages, lineName, importPages, MAX_FILE, TOO_LARGE, pagesOf, parseFile, stoppedText, walkExport, PAGE_ITEMS, type Kind } from "../../shell/views/objects";
 import { fakeApi, mountShadow, settle } from "./harness";
 
 const K: Kind = { id: "acme.notes.note", ext: "acme.notes", version: 1, title: "Saved notes" };
@@ -86,4 +86,10 @@ test("R182-03: a problem line names the place in the file when the server blanke
   assert.equal(lineName(t.lines[0]!), "Item 2 (no usable name)"); assert.equal(lineName({ id: "n1", pos: 7 }), "Item 7 (n1)");
   const dup = parseFile(JSON.stringify({ format: "nebula.objects/1", kind: { id: K.id, version: 1 }, items: [...items(2), { id: "n0", value: 1 }] }), K) as { msg: string };
   assert.match(dup.msg, /Item 3 has the same name as item 1/);
+});
+
+test("R183-02: the file limit leaves room over the 64 MiB an extension may hold, and the words name it", () => {
+  assert.equal(MAX_FILE, 72 * 1024 * 1024);
+  assert.ok(MAX_FILE > 64 * 1024 * 1024 + 4 * 1024 * 1024, "a full export plus ids and braces must fit");
+  assert.match(TOO_LARGE, /over 72 MB/);
 });
