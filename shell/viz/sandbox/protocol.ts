@@ -11,6 +11,8 @@ export const LIMITS = {
   apiBodyBytes: 256 * 1024, apiResponseBytes: 1024 * 1024, apiInFlight: 6, apiParams: 8, apiQuery: 16, apiParamChars: 128, apiDenied: 5, apiTimeoutMs: 20_000, apiCallsPerMin: 300, apiWritesPerMin: 60, apiWriteBytesPerMin: 1024 * 1024,
   // page frames, slice 2: a command the shell asks the page to run (one at a time, a short deadline, three silences end the frame)
   commandMs: 10_000, commandSilences: 3,
+  // G3.1 slice 4: a panel asks the shell to run one of its own declared commands (few, small, plain; the person says yes in the shell's dialog)
+  runArgsKeys: 8, runArgsChars: 256, runArgsBytes: 1024, runResultChars: 1000, runsPerMin: 6,
 } as const;
 
 export type FromFrame =
@@ -25,7 +27,8 @@ export type FromFrame =
   | { t: "exported"; id: number; kind: ExportKind; mime?: string; bytes?: ArrayBuffer; error?: string }
   | { t: "storage"; id: number; op: "get" | "put" | "delete" | "list"; key?: string; value?: unknown; prefix?: string; shared?: boolean }
   | { t: "link"; url: string }
-  | { t: "command.done"; id: number; ok: boolean; error?: string }
+  | { t: "command.done"; id: number; ok: boolean; error?: string; result?: string }
+  | { t: "command.run"; id: number; cmd: string; args?: Record<string, string | number | boolean | null> }
   | { t: "api"; id: number; op: string; params?: Record<string, string>; query?: Record<string, string | number | boolean>; body?: unknown };
 export type ExportKind = "png" | "svg" | "csv" | "json";
 export type Verdict = { ok: true; msg: FromFrame } | { ok: false; reason: string; fatal: boolean };
@@ -66,6 +69,7 @@ const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 export const OPID = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 export const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 /** A path parameter value: one segment of the characters the spec allows for ids and keys. No slash, no dot segment, no percent. */
+export const CMD_ID = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const PARAM_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 /** Closed per type check of the fields; `m` has already been measured (plain, capped). Unknown fields are refused. */
@@ -112,7 +116,19 @@ function shape(m: Record<string, unknown>): Verdict {
       return { ok: true, msg: m as never };
     }
     // G3.1 slice 2: the answer to a command the shell sent. Only the id the shell chose, a yes or no, and a short plain reason.
-    case "command.done": return only("id", "ok", "error") && isInt(m.id) && typeof m.ok === "boolean" && (m.error === undefined || (typeof m.error === "string" && m.error.length <= 200)) ? { ok: true, msg: m as never } : bad("bad command.done");
+    case "command.done": return only("id", "ok", "error", "result") && isInt(m.id) && typeof m.ok === "boolean" && (m.error === undefined || (typeof m.error === "string" && m.error.length <= 200)) && (m.result === undefined || (typeof m.result === "string" && m.result.length <= LIMITS.runResultChars)) ? { ok: true, msg: m as never } : bad("bad command.done");
+    // G3.1 slice 4: a panel asks to run one of its own extension's commands. A declared-command id shape, and a few small plain arguments; nothing names another extension.
+    case "command.run": {
+      if (!only("id", "cmd", "args") || !isInt(m.id) || typeof m.cmd !== "string" || !CMD_ID.test(m.cmd)) return bad("bad command.run");
+      if (m.args !== undefined) {
+        const a = m.args as Record<string, unknown> | null;
+        if (!a || typeof a !== "object" || Array.isArray(a)) return bad("bad command.run args");
+        const ks = Object.keys(a);
+        if (ks.length > LIMITS.runArgsKeys || !ks.every((k) => { const v = a[k]; return PARAM_NAME.test(k) && (v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= LIMITS.runArgsChars)); })) return bad("bad command.run args");
+        const n = measure(a); if (n < 0 || n > LIMITS.runArgsBytes) return bad("command.run args too large");
+      }
+      return { ok: true, msg: m as never };
+    }
     case "link": return only("url") && typeof m.url === "string" && m.url.length <= LIMITS.linkChars ? { ok: true, msg: m as never } : bad("bad link");
     default: return bad("unknown message type");
   }
@@ -129,8 +145,7 @@ export function validateFromFrame(raw: unknown, lastSeq: number): Verdict {
   // ArrayBuffer is allowed in exported.bytes only; measure the rest with it removed.
   const { bytes, ...rest } = m;
   if (bytes !== undefined && m.t !== "exported") return bad("unexpected bytes");
-  if (measure(rest) < 0) return bad("not plain data within limits");
-  return shape(m);
+  try { if (measure(rest) < 0) return bad("not plain data within limits"); return shape(m); } catch { return bad("not plain data within limits"); } // a getter or Proxy that throws is refused, never run through
 }
 
 /** Token bucket for messages and bytes plus a separate bucket for events. */
