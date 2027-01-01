@@ -3,7 +3,7 @@
 //   node scripts/build.mjs package sdk|ui   -> dist/<name>/index.js
 //   node scripts/build.mjs ext <dir> [--bundle-kit] -> <dir>/web/index.js (+ type check is separate: tsc-ext); the kit is shared unless --bundle-kit;
 //                                             --with-fallback also writes web/index.bundled.js (self contained, for manifest web.bundledEntry)
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { requireEsbuild } from "./lib/esbuild-check.mjs";
 import { writeFileSync, cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync, copyFileSync } from "node:fs";
 import { join, dirname, resolve, basename } from "node:path";
@@ -31,6 +31,9 @@ const kitAlias = (rootDir) => ({ "@nebula/ui/palette": join(rootDir, "packages/u
 const kitName = (spec) => spec.replace(/^@nebula\//, "").replace(/\//g, "-");
 /** The shell bundles the kit's stylesheet text once, as the page's own shell.css (shell/kit/pagecss.ts), instead of a second 59 KB copy (X48.1). */
 const shellKitCss = (rootDir) => ({ name: "shell-kit-css", setup(b) { b.onResolve({ filter: /(^|\/)styles\.css$/ }, (a) => (a.importer.endsWith("packages/ui/src/styles.ts") ? { path: join(rootDir, "shell/kit/pagecss.ts") } : undefined)); } });
+/** p130a (shell-gzip-diet): a stylesheet the shell or the kit embeds as text is minified first (comments and white space out, same rules); the bundler's text loader keeps it byte for byte otherwise. */
+const minifyCss = async (css) => (await transform(css, { loader: "css", minify: true, legalComments: "none" })).code;
+const cssMin = { name: "css-min", setup(b) { b.onLoad({ filter: /\.css$/ }, async (a) => ({ contents: await minifyCss(readFileSync(a.path, "utf8")), loader: "text" })); } };
 const common = { bundle: true, format: "esm", target: "es2022", minify: true, legalComments: "none", logLevel: "silent" };
 
 export function sizes(dir) {
@@ -60,7 +63,7 @@ export async function buildShell(rootDir = root, opts = {}) {
   //    a content hash (kit-<name>-<hash>.js), so the server can cache them as immutable and a kit change renames exactly what changed.
   const kit = await build({ ...common, entryPoints: Object.fromEntries(Object.entries(KIT_ENTRIES).map(([spec, p]) => ["kit-" + kitName(spec), join(rootDir, p)])), outdir: out, splitting: true,
     entryNames: "[name]-[hash]", chunkNames: "kit-chunk-[hash]", metafile: true, jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
-    alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")] });
+    alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")], plugins: [cssMin] });
   const kitMap = {};
   for (const [file, m] of Object.entries(kit.metafile.outputs)) {
     if (!m.entryPoint) continue;
@@ -72,7 +75,7 @@ export async function buildShell(rootDir = root, opts = {}) {
   // 2. The shell. @nebula/sdk is supplied through the import map. preact and the kit are NOT shared with extensions: the shell bundles a private copy
   //    (shell/kit/private.ts seals it), so no extension can hook the rendering of sign-in, token, confirm and settings views (docs/ISOLATION.md, "Shared kit").
   //    app, login and the lazily loaded agent panel share their code through chunk-*.js; the admin and "my extensions" screens are lazy chunks.
-  await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]", plugins: [shellKitCss(rootDir)],
+  await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]", plugins: [shellKitCss(rootDir), cssMin],
     external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")] });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
@@ -87,7 +90,7 @@ export async function buildShell(rootDir = root, opts = {}) {
   // views share one source of truth) followed by the few shell-only rules.
   const kitSheet = readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8"), shellSheet = readFileSync(join(rootDir, "shell/shell.css"), "utf8");
   if (!kitSheet.trim() || !shellSheet.trim()) throw new Error("the build would ship unstyled views: packages/ui/src/styles.css or shell/shell.css is empty or missing (the Go check core/server/shellassets.Check needs both sides of .nb-shell-rules{})");
-  writeFileSync(join(out, "shell.css"), kitSheet + "\n.nb-shell-rules{}\n" + shellSheet);
+  writeFileSync(join(out, "shell.css"), (await minifyCss(kitSheet)) + "\n.nb-shell-rules{}\n" + (await minifyCss(shellSheet)));
   // The bundled UI font (Inter, SIL OFL, latin subset, about 28 KB woff2): same origin, referenced from shell.css with a relative URL.
   mkdirSync(join(out, "fonts"), { recursive: true });
   for (const f of readdirSync(join(rootDir, "shell/fonts"))) copyFileSync(join(rootDir, "shell/fonts", f), join(out, "fonts", f));
