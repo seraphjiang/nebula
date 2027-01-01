@@ -55,3 +55,9 @@ test("every test the job requires exists in the package it names", () => {
     assert.match(src, new RegExp(`^func ${name}\\(`, "m"), `${n} does not exist`);
   }
 });
+
+test("G12.1: the live alerting test runs in the job and a skip of it fails the job", () => {
+  assert.match(job, /\.\/core\/server\/alerting\/\.\.\./, "the alerting package is in the go test list");
+  const req = job.slice(job.indexOf("require-ran.mjs"), job.indexOf("|| status=1"));
+  assert.match(req, /core\/server\/alerting:TestLiveAlertPromQLRuleFiresToWebhookSink/);
+});

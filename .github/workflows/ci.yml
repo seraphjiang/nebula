@@ -207,13 +207,13 @@ jobs:
           mkdir -p reports
           set +e # the steps below must run after a failure; the exit code is the test run's, kept in $status
           go test -count=1 -json \
-            ./core/server/connector/devdata/... ./core/server/sampledata/... ./core/server/datasource/... ./core/migrate/... \
+            ./core/server/connector/devdata/... ./core/server/sampledata/... ./core/server/datasource/... ./core/server/alerting/... ./core/migrate/... \
             -run '^(TestOpenSearch|TestPrometheus|TestClickHouse|TestLive.*|TestDevData.*)$' | tee reports/devdata.json
           status=${PIPESTATUS[0]}
           node scripts/ci/gotest2junit.mjs reports/devdata.xml reports/devdata.json
           node scripts/ci/require-ran.mjs reports/devdata.json \
             core/server/connector/devdata:TestOpenSearch core/server/connector/devdata:TestPrometheus core/server/connector/devdata:TestClickHouse \
-            core/server/sampledata:TestLiveDevStack \
+            core/server/sampledata:TestLiveDevStack core/server/alerting:TestLiveAlertPromQLRuleFiresToWebhookSink \
             core/server/datasource:TestDevDataPPLAndTraceShapeAgainstOpenSearch core/server/datasource:TestDevDataPromQLAgainstPrometheus \
             core/server/datasource:TestDevDataSQLAgainstClickHouse core/server/datasource:TestDevDataClickHouseStringParametersRoundTrip \
             core/server/datasource:TestDevDataCorrelationsTraceIdAndSpanLeadToTraceAndLogsOnOpenSearch \

@@ -365,6 +365,38 @@
     [
       "",
       false
+    ],
+    [
+      "nebula\u0085",
+      true
+    ],
+    [
+      "\u0085nebula.x",
+      true
+    ],
+    [
+      "nebula\ufeff",
+      true
+    ],
+    [
+      "\ufeffcore.x",
+      true
+    ],
+    [
+      "core\u00a0",
+      true
+    ],
+    [
+      "\u0085",
+      false
+    ],
+    [
+      "\ufeff",
+      false
+    ],
+    [
+      "acme\u0085.nebula",
+      false
     ]
   ]
 }
