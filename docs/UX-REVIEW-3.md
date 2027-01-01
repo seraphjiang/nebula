@@ -2953,3 +2953,6 @@ None.
 1. The "Last message" line names what went and what did not in plain words, with no duplicate entry, and says when the context was cut to the page only (p50-1).
 2. The top bar title matches the heading on the Developer tools off page (p50-2).
 3. The two unseen notice kinds with the coordinator's fixtures, agent approvals with a provider, Developer tools on; keep dock, Panels, confirm, approval and sign-in checks on closed roots only.
+### Harness note for pass 50 (X25.p47-3)
+
+The two unseen notice kinds can be looked at without a cloud: `node scripts/ux-fixtures.mjs` (docs/TESTING.md, "UX fixtures") starts a server from the current build on a loopback port with real sign-in, a loopback https center (throwaway certificate) and a loopback SMTP relay, and prints the URL and the sign-in. `/notices` then lists `notify.channel_no_recipients` ("Ops mail") and `store.version_blocked` (`acme.reports` 1.1.0); `/store` shows the blocked version. Stop it with Ctrl-C. The server holds no forced-open roots; attach the browser the way pass 49 did for closed-root checks.
