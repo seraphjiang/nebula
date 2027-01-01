@@ -6,8 +6,8 @@ import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
 import {
-  CHANNEL_TYPES, channelState, checkChannel, createBody, deliveryText, describeEscalation, describeRoute, emptyChannel, refusalText, said, splitList, typeLabel, typeOf, withDefaultChannel,
-  type Channel, type ChannelForm, type Delivery, type NotifyApi, type Policy,
+  CHANNEL_TYPES, EXPIRY_DAYS, addRecipient, channelState, checkChannel, createBody, deliveryText, describeEscalation, describeRoute, emptyChannel, recipientCount, recipientsOf, refusalText, removeRecipient, said, splitList, typeLabel, typeOf, withDefaultChannel,
+  type Channel, type ChannelForm, type Delivery, type NotifyApi, type Policy, type RecipientSet,
 } from "./notifications-model";
 
 const Err = ({ e, id }: { e: string; id: string }) => (e ? <p class="ac-err" role="alert" data-testid={id}>{e}</p> : null);
@@ -109,6 +109,36 @@ function RouteDialog({ api, channels, policy, onClose, onDone }: { api: NotifyAp
   );
 }
 
+// X25.p51-1: who an email channel may mail. The allowlist belongs to the channel; an empty one sends to nobody, which is what the notice after a removal says.
+function Recipients({ c, busy, save }: { c: Channel; busy: boolean; save: (set: RecipientSet, done: string) => Promise<boolean> }) {
+  const [kind, setKind] = useState<"domain" | "address">("domain"); const [v, setV] = useState(""); const [days, setDays] = useState(String(EXPIRY_DAYS[1])); const [err, setErr] = useState("");
+  const set = recipientsOf(c); const n = recipientCount(c);
+  const add = async () => {
+    const r = addRecipient(set, kind, v, Number(days));
+    if ("error" in r && r.error) { setErr(r.error); return; }
+    setErr(""); if (await save((r as { set: RecipientSet }).set, `${v.trim().toLowerCase()} can now receive mail from "${c.name}".`)) setV("");
+  };
+  const row = (key: string, text: string, what: string, go: () => void) => (
+    <li key={key} class="ac-n-rec-row"><span class="ac-n-grow">{text}</span><Button size="sm" variant="ghost" disabled={busy} onClick={go} aria-label={`Remove ${what} from ${c.name}`} data-testid="recipient-remove">Remove</Button></li>);
+  return (
+    <div class="ac-n-rec" data-testid={`recipients-${c.id}`} data-count={n}>
+      <h4 class="ac-h4" id={`rec-${c.id}`}>Recipients <span data-testid="recipients-count">({n})</span></h4>
+      {n === 0 && <p class="ac-note" data-testid="recipients-none"><Badge tone="warning" dot>No recipients</Badge> Nothing is mailed until you allow a domain or an address below.</p>}
+      {n > 0 && <ul class="ac-plain" aria-labelledby={`rec-${c.id}`} data-testid="recipients-list">
+        {set.domains.map((d) => row("d" + d, `Anyone at ${d}`, d, () => void save(removeRecipient(set, "domain", d), `${d} is removed from "${c.name}".`)))}
+        {set.external.map((e) => row("a" + e.address, `${e.address}, until ${e.until.slice(0, 10)}`, e.address, () => void save(removeRecipient(set, "address", e.address), `${e.address} is removed from "${c.name}".`)))}
+        {set.users.map((u, i) => row("u" + u, u.includes("@") ? u : `A person in this workspace (${u})`, u.includes("@") ? u : `person ${i + 1}`, () => void save(removeRecipient(set, "user", u), `A person is removed from "${c.name}".`)))}
+      </ul>}
+      <div class="ac-n-rec-add">
+        <Select label="Allow" value={kind} onChange={(e: Event) => { setKind((e.target as HTMLSelectElement).value as "domain" | "address"); setErr(""); }} options={[{ value: "domain", label: "A domain" }, { value: "address", label: "One address" }]} data-testid="recipient-kind" />
+        <Input label={kind === "domain" ? "Domain" : "Mail address"} hint={kind === "domain" ? "For example example.com" : "For example ops@example.com"} value={v} onInput={(e: Event) => { setV((e.target as HTMLInputElement).value); setErr(""); }} error={err || undefined} data-testid="recipient-value" />
+        {kind === "address" && <Select label="Allowed for" value={days} onChange={(e: Event) => setDays((e.target as HTMLSelectElement).value)} options={EXPIRY_DAYS.map((d) => ({ value: String(d), label: d === 365 ? "1 year" : `${d} days` }))} data-testid="recipient-days" />}
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void add()} aria-label={`Add a recipient to ${c.name}`} data-testid="recipient-add">Add</Button>
+      </div>
+    </div>
+  );
+}
+
 export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string) => void }) {
   const [chs, setChs] = useState<Channel[] | null>(null);
   const [policy, setPolicy] = useState<Policy | null>(null); const [policyErr, setPolicyErr] = useState("");
@@ -127,7 +157,7 @@ export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string)
   useEffect(() => { void load(); }, []);
   const act = async (id: string, f: () => Promise<unknown>, done?: string) => {
     setBusy(id); setRowErr(null); setNote("");
-    try { await f(); if (done) setNote(done); await load(); } catch (e) { setRowErr({ id, text: said(e).text }); } finally { setBusy(""); }
+    try { await f(); if (done) setNote(done); await load(); return true; } catch (e) { setRowErr({ id, text: said(e).text }); return false; } finally { setBusy(""); }
   };
   const test = async (c: Channel) => {
     setBusy(c.id); setRowErr(null); setTests((t) => ({ ...t, [c.id]: { tone: "info", text: "Sending the test..." } }));
@@ -155,6 +185,7 @@ export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string)
               <div class="ac-n-grow"><strong>{c.name}</strong> <Badge>{typeLabel(c.type)}</Badge> <Badge tone={s.tone} dot>{s.label}</Badge>
                 <p class="ac-note">{c.egressHost ? `Sends to ${c.egressHost}. ` : ""}{set ? "Secret stored." : "No secret yet."} {s.text}{c.health?.lastError ? ` Last error ${c.health.lastErrorAt ? ago(c.health.lastErrorAt) : ""}: ${c.health.lastError}.` : ""}{c.recipients?.domains?.length ? ` Mail only to ${c.recipients.domains.join(", ")}.` : ""}</p>
                 {tr && <p class={tr.tone === "danger" ? "ac-err" : "ac-note"} role="status" data-testid={`test-result-${c.id}`}>{tr.text}</p>}
+                {c.type === "nebula.notify.email" && <Recipients c={c} busy={busy === c.id} save={(r, done) => act(c.id, () => api.setRecipients(c.id, c.version, r), done + (c.state === "active" ? " The channel needs approval before it sends again." : ""))} />}
                 {rowErr?.id === c.id && <Err e={rowErr.text} id="channel-row-error" />}</div>
               <div class="ac-n-acts">
                 {c.state === "active" && <Button size="sm" variant="outline" loading={busy === c.id} onClick={() => void test(c)} aria-label={`Send a test through ${c.name}`} data-testid={`test-${c.id}`}>Send a test</Button>}

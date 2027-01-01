@@ -114,7 +114,7 @@ function UninstallDialog(p: { o: Ops; row: Row; onClose(): void; onDone(): void 
 
 type Dlg = { kind: "approve" | "update" | "rollback" | "uninstall" | "center-update"; row: Row };
 
-function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
+function InstalledTab(p: { o: Ops; version: number; changed(): void; focus?: string }) {
   const { toast } = useToast();
   const list = useAsync<Row[]>(async () => {
     const items = await p.o.extensions();
@@ -124,7 +124,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
   const [dlg, setDlg] = useState<Dlg | null>(null);
   const centers = useCenters(p.o, p.version);
   const narrow = useNarrow();
-  const [filter, setFilter] = useState(""), [chip, setChip] = useState<"all" | "attention" | "active" | "blocked">("all");
+  const [filter, setFilter] = useState(p.focus ?? ""), [chip, setChip] = useState<"all" | "attention" | "active" | "blocked">("all");
   const done = (msg: string) => { setDlg(null); toast({ title: msg, variant: "success" }); p.changed(); list.reload(); };
   const revoked = (list.data ?? []).filter((r) => r.e.state === "revoked");
   const changePolicy = async (r: Row, policy: Policy) => {
@@ -340,7 +340,7 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
   );
 }
 
-function RevocationsTab(p: { o: Ops }) {
+function RevocationsTab(p: { o: Ops; open(id: string): void }) {
   const rev = useAsync(() => p.o.revocations(), []);
   const act = useAction();
   const { toast } = useToast();
@@ -355,7 +355,7 @@ function RevocationsTab(p: { o: Ops }) {
       {rev.error ? <LoadError a={rev} /> : rev.loading && !rev.data ? <Loading /> : (rev.data ?? []).length === 0 ? <EmptyState icon="check-circle" title="No revocations" description="No registry has revoked any version you use." /> : (
         <div class="nbv-wrap"><Table caption="Revocations">
           <thead><tr><th scope="col">Extension</th><th scope="col">Version</th><th scope="col">Registry</th><th scope="col">Reason</th></tr></thead>
-          <tbody>{rev.data!.map((r) => <tr key={r.registry + r.id + r.version}><td>{r.id}</td><td>{r.version === "*" ? "all versions" : r.version}</td><td>{r.registry}</td><td>{r.reason ?? ""}</td></tr>)}</tbody>
+          <tbody>{rev.data!.map((r) => <tr key={r.registry + r.id + r.version}><td><Button variant="ghost" data-testid="revocation-ext" onClick={() => p.open(r.id)}>{r.id}</Button></td><td>{r.version === "*" ? "all versions" : r.version}</td><td>{r.registry}</td><td>{r.reason ?? ""}</td></tr>)}</tbody>
         </Table></div>
       )}
     </div>
@@ -439,7 +439,7 @@ function SettingsTab(p: { o: Ops }) {
 export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const [tab, setTab] = useState(() => { let kept: string | undefined; try { kept = sessionStorage.getItem(TAB) ?? undefined; sessionStorage.removeItem(TAB); } catch { /* storage blocked */ } return p.initialTab ?? kept ?? "installed"; }); // R172-05: a tab the link asked for beats the one kept for a reload
-  const [version, setVersion] = useState(0);
+  const [version, setVersion] = useState(0), [focus, setFocus] = useState<string | undefined>();
   const [newNav, setNewNav] = useState(false); // an extension was turned on: its page joins the navigation at the next page load, which the person chooses
   // the scan mode is an operator setting; it is read once and shown above the Installed and Store tabs (the Trust tab shows it with the policy)
   const policy = useAsync(() => o.storePolicy(), []);
@@ -453,12 +453,12 @@ export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api;
         {modeNotice && tab !== "settings" && <ScanModeNotice text={modeNotice} testId="scan-mode-bar" />}
         {newNav && p.reload && <div data-testid="reload-for-nav"><UiAlert tone="info">The new extension joins the navigation after the page loads again. <Button size="sm" variant="outline" data-testid="reload-now" onClick={() => { try { sessionStorage.setItem(TAB, tab); } catch { /* storage blocked */ } p.reload!(); }}>Reload now</Button></UiAlert></div>}
         <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
-          { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
+          { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} focus={focus} /> },
           { id: "store", label: "Store", content: <StoreTab scanMode={mode} o={o} version={version} onInstalled={(r) => {
             bump(); // stay on the Store tab: the row is marked Installed and the place in the list is kept (P10-10, P11-02: also after "Install and enable", no page load)
             if (r.ok && r.active && r.page !== false && p.reload) setNewNav(true); // X25.p12-06: no reload notice for an extension without a page
           }} /> },
-          { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} /> },
+          { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} open={(id) => { setFocus(id); setTab("installed"); }} /> },
           { id: "audit", label: "Audit log", content: <AuditTab o={o} /> },
           { id: "settings", label: "Trust", content: <SettingsTab o={o} /> },
         ]} />
