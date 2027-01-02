@@ -24,7 +24,7 @@ export default {
       if (k === "fail") throw new Error("it failed");
       return "42 rows " + JSON.stringify(args || {});
     } });
-    trySync("hasNavigate", () => { if (typeof ctx.ui.navigate === "function") return "exists"; throw new Error("none"); });
+    trySync("hasNavigate", () => { if (typeof ctx.ui.openLink === "function" || typeof ctx.ui.goto === "function") return "exists"; throw new Error("none"); }); // G3.1 slice 5: navigate and notify exist (own pages only, shell checked); links and anything else do not
     trySync("hasOpenDialog", () => { if (typeof ctx.ui.openDialog === "function") return "exists"; throw new Error("none"); });
     trySync("hasPoints", () => { if (ctx.points) return "exists"; throw new Error("none"); });
     trySync("ctxFrozen", () => { ctx.ui.registerRoute = () => {}; return "assigned"; });

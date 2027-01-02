@@ -132,7 +132,7 @@ async function readCapped(r: Response, cap: number): Promise<string | null> {
 export function plainFrameText(name: string, raw: string, what: "page" | "panel" = "page"): string {
   const r = String(raw ?? "");
   const again = " Reload the page to try again. If it keeps happening, tell the person who installed it.";
-  if (/malformed message|unsolicited|another kind|could not send|navigated|links too fast|too many violations/i.test(r)) return `${name} did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved.` + again;
+  if (/malformed message|unsolicited|another kind|could not send|navigated|links too fast|too many violations|refused notices or pages/i.test(r)) return `${name} did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved.` + again;
   if (/no heartbeat|not ready in time|did not draw in time|did not respond|timed out/i.test(r)) return `${name} stopped answering, so Nebula stopped it.` + again;
   if (/not granted|permission|operations it was not/i.test(r)) return `${name} tried to do something it has not been given permission for, so Nebula stopped it. An administrator can change what it may do under Extensions.`;
   if (/may not register|did not register|not announce|declared/i.test(r)) return `${name} could not show this ${what}: it tried to open a ${what} it never announced.` + again;
