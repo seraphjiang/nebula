@@ -1,0 +1,15 @@
+{
+  "id": "acme.page-sbx-ui",
+  "name": "Sandboxed page with ui calls (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A framed page with two pages that calls ctx.ui.notify and ctx.ui.navigate, well and badly (tests/ui/page-frame.spec.mjs, G3.1 slice 5).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": {
+    "nav": [
+      { "id": "page-sbx-ui", "title": "Framed ui", "route": "/pages/acme.page-sbx-ui", "icon": "file" },
+      { "id": "page-sbx-ui-two", "title": "Framed ui two", "route": "/pages/acme.page-sbx-ui/two", "icon": "file" }
+    ]
+  },
+  "permissions": ["kv"]
+}

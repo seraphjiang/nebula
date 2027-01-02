@@ -460,7 +460,7 @@ test("source guards: the panel door is the panel's only, goes through the approv
   const src = readFileSync(join(root, "shell/ext/pageframe.ts"), "utf8");
   assert.match(src, /case "command\.run":[\s\S]{0,200}isPage/, "a page never asks to run");
   assert.match(src, /panelRunCheck\(ext\.commands/);
-  assert.match(src, /d\.confirm\(/, "the person's yes comes from the shell's dialog");
+  assert.match(src, /const confirm = d\.confirm/, "the person's yes comes from the shell's dialog");
   assert.match(src, /if \(!d\.confirm \|\|/, "no dialog, no run (fails closed)");
   assert.match(src, /panelRunBudget/);
   const rt = readFileSync(join(root, "core/server/sbx/frame-runtime.js"), "utf8");
@@ -469,4 +469,130 @@ test("source guards: the panel door is the panel's only, goes through the approv
   assert.match(rt, /function coerceResult/);
   const app = readFileSync(join(root, "shell/app.ts"), "utf8");
   assert.match(app, /confirm: confirmReq, notify, registry,/);
+});
+
+// ---- G3.1 slice 5: ctx.ui.notify and ctx.ui.navigate from a frame (page and panel) ----
+const BIDI = "\u202e\u2066\u200f\u0000\u001b\u009f\u2028";
+test("ui.notify / ui.navigate: the message shapes are closed and small (shape only; levels and routes are the host's to judge)", () => {
+  const ok = (m) => P.validateFromFrame(cenv(m), 0);
+  assert.equal(ok({ t: "ui.notify", level: "info", text: "hi" }).ok, true);
+  assert.equal(ok({ t: "ui.notify", level: "bogus", text: "hi" }).ok, true, "an unknown level is a host refusal (counted), not a validator kill");
+  for (const bad of [
+    { t: "ui.notify", level: "info" }, { t: "ui.notify", text: "x" }, { t: "ui.notify", level: 1, text: "x" }, { t: "ui.notify", level: "info", text: { a: 1 } },
+    { t: "ui.notify", level: "info", text: "x", html: "<b>" }, { t: "ui.notify", level: "info", text: "x".repeat(2001) }, { t: "ui.notify", level: "x".repeat(21), text: "x" },
+    { t: "ui.navigate", route: "/pages/a" }, { t: "ui.navigate", id: 1 }, { t: "ui.navigate", id: -1, route: "/pages/a" }, { t: "ui.navigate", id: 1, route: "/pages/a", replace: true },
+    { t: "ui.navigate", id: 1, route: "/".repeat(201) }, { t: "ui.navigate", id: 1, route: 5 }, { t: "ui.navigate", id: 1, route: ["/pages/a"] },
+  ]) assert.equal(ok(bad).ok, false, JSON.stringify(bad).slice(0, 80));
+  assert.equal(ok({ t: "ui.navigate", id: 1, route: "/pages/acme.page" }).ok, true);
+});
+
+test("noticeCheck: only the four levels; text is plain, stripped of control and bidi characters, links removed, clipped to 200", () => {
+  for (const l of ["info", "success", "warning", "error"]) assert.equal(PF.noticeCheck(l, "Saved").ok, true);
+  for (const l of ["INFO", "Info ", "debug", "fatal", "__proto__", "constructor", "toString", "", 5, null, undefined, {}, ["info"], "info\u0000"]) assert.equal(PF.noticeCheck(l, "x").ok, false, String(l));
+  const r = PF.noticeCheck("info", "Done" + BIDI + " now");
+  assert.equal(r.ok, true); assert.doesNotMatch(r.text, /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069]/); assert.match(r.text, /^Done/);
+  assert.equal(PF.noticeCheck("info", "a".repeat(5000)).text.length, 200);
+  assert.equal(PF.noticeCheck("info", "   ").ok, false); assert.equal(PF.noticeCheck("info", BIDI).ok, false);
+  for (const t of [undefined, null, 5, {}, [], () => 1, Symbol("x")]) assert.equal(PF.noticeCheck("info", t).ok, false);
+  const link = PF.noticeCheck("info", "Go to https://evil.example/x?y=1 or www.evil.example or javascript:alert(1) now");
+  assert.equal(link.ok, true); assert.doesNotMatch(link.text, /evil|https?:|javascript:/i);
+  const html = PF.noticeCheck("info", "<a href=x>click</a>");
+  assert.equal(html.ok, true, "markup is just text here (the toast uses textContent)"); assert.equal(typeof html.text, "string");
+});
+
+test("noticeCheck: a getter or Proxy text is never read (structured clone removes them; the function still never calls one)", () => {
+  let ran = false;
+  const px = new Proxy({}, { get() { ran = true; throw new Error("trap"); }, has() { ran = true; throw new Error("trap"); }, ownKeys() { ran = true; throw new Error("trap"); } });
+  assert.equal(PF.noticeCheck("info", px).ok, false);
+  assert.equal(PF.noticeCheck(px, "x").ok, false);
+  assert.equal(PF.noticeCheck("info", { toString() { ran = true; return "x"; } }).ok, false);
+  assert.equal(ran, false);
+});
+
+test("noticeTitle: the extension's name with the (third-party) marker, control characters gone, at most 40 characters of name", () => {
+  const t = PF.noticeTitle("Acme" + BIDI + "Reports " + "x".repeat(80));
+  assert.match(t, / \(third-party\)$/); assert.doesNotMatch(t, /[\u202e\u2066\u200f\u0000]/); assert.ok(t.length <= 40 + " (third-party)".length + 1);
+  assert.match(PF.noticeTitle(""), /\(third-party\)$/);
+});
+
+test("UiBudget: five notices a minute, then dropped; the minute passes; ten navigations a minute", () => {
+  let t = 1000; const now = () => t;
+  const b = new PF.UiBudget(5, now);
+  for (let i = 0; i < 5; i++) assert.equal(b.take(), true);
+  assert.equal(b.take(), false); assert.equal(b.take(), false);
+  t += 59_000; assert.equal(b.take(), false);
+  t += 2_000; assert.equal(b.take(), true);
+  assert.equal(P.LIMITS.notifiesPerMin, 5); assert.equal(P.LIMITS.navsPerMin, 10);
+});
+
+const OWN = new Map([["/pages/acme.page", { extensionId: "acme.page" }], ["/pages/acme.page/two", { extensionId: "acme.page" }], ["/settings", { extensionId: "core" }], ["/pages/other.ext", { extensionId: "other.ext" }]]);
+const DECL = ["/pages/acme.page", "/pages/acme.page/two"];
+test("navCheck: only a route this extension declared, that the host's registry gives to this extension; nothing else", () => {
+  assert.equal(PF.navCheck("acme.page", DECL, OWN, "/pages/acme.page").ok, true);
+  assert.equal(PF.navCheck("acme.page", DECL, OWN, "/pages/acme.page/two").ok, true);
+  for (const r of ["/pages/other.ext", "/settings", "/", "/admin/extensions", "https://evil.example/", "//evil.example/x", "/pages/acme.page/../../settings", "/pages/acme.page/..", "/pages/acme.page//two", "/pages/acme.page/", "/pages/acme.page?x=1", "/pages/acme.page#x",
+    "javascript:alert(1)", "\\\\evil", "/pages/acme.page\\two", "constructor", "__proto__", "toString", "hasOwnProperty", "/pages/acme.page/%2e%2e/x", "/PAGES/acme.page", "/pages/acme.page/three", "", "/pages/acme.page\u0000", 5, null, undefined, {}, ["/pages/acme.page"]]) {
+    const c = PF.navCheck("acme.page", DECL, OWN, r);
+    assert.equal(c.ok, false, String(r)); assert.equal(c.strike, true);
+  }
+  // declared but not held by this extension in the registry (another extension took it): refused
+  assert.equal(PF.navCheck("acme.page", ["/pages/other.ext"], OWN, "/pages/other.ext").ok, false);
+  assert.equal(PF.navCheck("acme.page", DECL, undefined, "/pages/acme.page").ok, false, "no registry, no navigation");
+  assert.equal(PF.navCheck("acme.page", undefined, OWN, "/pages/acme.page").ok, false);
+});
+
+test("navGate: never while a dialog is open, never on a hidden page, never without a user gesture", () => {
+  assert.equal(PF.navGate({ dialogOpen: false, visible: true, activated: true }), null);
+  assert.match(PF.navGate({ dialogOpen: true, visible: true, activated: true }), /dialog/i);
+  assert.match(PF.navGate({ dialogOpen: false, visible: false, activated: true }), /./);
+  assert.match(PF.navGate({ dialogOpen: false, visible: true, activated: false }), /click/i);
+});
+
+test("source guards: notify and navigate go through the checks, the budgets and the own-registry route; the runtime coerces without reading objects; no ctx.ui.openDialog or links", async () => {
+  const src = readFileSync(join(root, "shell/ext/pageframe.ts"), "utf8");
+  assert.match(src, /case "ui\.notify"/); assert.match(src, /case "ui\.navigate"/);
+  assert.match(src, /noticeCheck\(m\.level, m\.text\)/); assert.match(src, /navCheck\(ext\.id, routes, d\.registry\?\.routes, m\.route\)/);
+  assert.match(src, /uiDenied/); assert.match(src, /noticeTitle\(ext\.name\)/);
+  assert.match(src, /navGate\(/); assert.match(src, /d\.dialogOpen/);
+  const rt = readFileSync(join(root, "core/server/sbx/frame-runtime.js"), "utf8");
+  assert.match(rt, /notify: function \(level, text\)/); assert.match(rt, /navigate: function \(route\)/); assert.match(rt, /"ui\.notify"/); assert.match(rt, /"ui\.navigate"/);
+  assert.match(rt, /case "ui\.navigate\.reply"/);
+  assert.doesNotMatch(rt, /openDialog/);
+  const app = readFileSync(join(root, "shell/app.ts"), "utf8");
+  assert.match(app, /navigate, dialogOpen/);
+});
+
+// ---- R201-01: the approval dialog must show exactly what runs ----
+test("R201-01: command.run refuses secret-looking key names and arguments the dialog would cut", () => {
+  const v = (args) => P.validateFromFrame(cenv({ t: "command.run", id: 1, cmd: "export.csv", args }), 0);
+  for (const k of ["token", "apikey", "api_key", "Password", "secret", "credential", "bearer", "dsn", "connection_string", "private_key", "myToken"]) assert.equal(v({ target: "db", [k]: "drop all tables" }).ok, false, k);
+  const big = { target: "production-database" }; for (let i = 0; i < 7; i++) big["k" + i] = "x".repeat(125);
+  assert.ok(JSON.stringify(big).length <= 1024, "a valid message under the old limit");
+  assert.equal(v(big).ok, false, "pretty JSON longer than the dialog draws is refused");
+  const fits = { target: "production-database", a: "x".repeat(200), b: true };
+  assert.ok(JSON.stringify(fits, null, 2).length <= P.LIMITS.runArgsShown);
+  assert.equal(v(fits).ok, true);
+  assert.equal(P.LIMITS.runArgsShown, 600);
+});
+test("R201-01 (source guard): the confirm dialog says when it cuts", () => {
+  const src = readFileSync(join(root, "shell/automation/confirm.ts"), "utf8");
+  assert.match(src, /more characters/);
+});
+
+// ---- R201-06: a run and its timeout agree ----
+test("R201-06: an approval that arrives after the panel's wait is over runs nothing", async () => {
+  let t = 0; const now = () => t;
+  const late = (ms, yes) => new Promise((r) => { setTimeout(() => { t += ms; r(yes); }, 1); });
+  const ok = await PF.awaitApproval(() => late(10_000, true), now);
+  assert.deepEqual(ok, { yes: true, late: false });
+  const l = await PF.awaitApproval(() => late(PF.PANEL_APPROVAL_MS + 1, true), now);
+  assert.deepEqual(l, { yes: false, late: true }, "a yes after the time is up is not a yes");
+  const no = await PF.awaitApproval(() => late(1000, false), now);
+  assert.deepEqual(no, { yes: false, late: false });
+  const thr = await PF.awaitApproval(() => Promise.reject(new Error("x")), now);
+  assert.deepEqual(thr, { yes: false, late: false });
+  const rt = readFileSync(join(root, "core/server/sbx/frame-runtime.js"), "utf8");
+  const ms = Number(/runPending = \{[\s\S]{0,400}?/.test(rt) && /\}, (\d+)\);\s*\n\s*runPending = \{/.exec(rt)?.[1]);
+  assert.ok(ms >= PF.PANEL_APPROVAL_MS + 10_000 + 1000, "the frame waits longer than approval plus the command deadline: " + ms);
+  assert.match(readFileSync(join(root, "shell/ext/pageframe.ts"), "utf8"), /awaitApproval\(/);
 });

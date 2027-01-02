@@ -491,7 +491,7 @@ function renderNav() {
 function routeTitle(path: string): string | undefined {
   const hit = bestRoute(registry.routes.values(), path);
   if (!hit || whenGate(path) === "hide") return undefined;
-  const d = hit.def as { title?: unknown; extensionId?: unknown }; // R200-01/02: coerced here, so a bad stored value cannot throw in the bar; a third party's title carries the marker like its nav entries
+  const d = hit.def as { title?: unknown; extensionId?: unknown }; // R200-01/02: coerced here, so a bad stored value cannot throw in the bar; a framed extension's title carries the marker like its nav entries (a realm extension's does not, as its nav entries do not)
   const t = chromeTitle(d.title);
   return t && typeof d.extensionId === "string" ? shownTitle({ title: t, ext: d.extensionId }) : t || undefined;
 }
@@ -843,7 +843,8 @@ async function loadFramePages() {
   const frameUrl = (await m.sandboxFrameUrl(base, G.headers, f)) ?? "";
   const deps = { base, headers: G.headers, fetchImpl: f, frameUrl, audit: (x: string, id: string, ev: string, why?: string) => console.warn("[nebula] frame page", x, id, ev, why ?? ""),
     // G3.1 slice 4 (pageframe.ts): what a panel's run needs: the confirm dialog, the toast, the registry (for the shown title) and the owner text
-    confirm: confirmReq, notify, registry, owner: framedOwnerText };
+    confirm: confirmReq, notify, registry, owner: framedOwnerText,
+    navigate, dialogOpen }; // G3.1 slice 5: ctx.ui.navigate of a frame: the router (own paths only) and the open-dialog test
   for (const e of fx) {
     const entry = boot.importMap.imports["@ext/" + e.id], routes = frameNav(e.id, e.manifest?.contributes?.nav).map((n) => n.route);
     const cmds = frameCommands((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands);

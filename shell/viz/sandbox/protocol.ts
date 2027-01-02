@@ -2,6 +2,8 @@
 // place that decides what is accepted. Closed schema per message type, depth/size/array caps, plain objects only, per sender sequence.
 // Pure functions, no DOM: the fuzz test (tests/unit/sbx-bridge.test.mjs) drives them with random garbage.
 
+import { SECRET_KEY } from "../../automation/mask";
+
 export const V = 1;
 export const LIMITS = {
   depth: 8, string: 64 * 1024, array: 100_000, eventBytes: 4096, stateBytes: 8192, storageValueBytes: 256 * 1024, exportBytes: 20 * 1024 * 1024,
@@ -12,7 +14,9 @@ export const LIMITS = {
   // page frames, slice 2: a command the shell asks the page to run (one at a time, a short deadline, three silences end the frame)
   commandMs: 10_000, commandSilences: 3,
   // G3.1 slice 4: a panel asks the shell to run one of its own declared commands (few, small, plain; the person says yes in the shell's dialog)
-  runArgsKeys: 8, runArgsChars: 256, runArgsBytes: 1024, runResultChars: 1000, runsPerMin: 6,
+  runArgsKeys: 8, runArgsChars: 256, runArgsBytes: 1024, runArgsShown: 600, runResultChars: 1000, runsPerMin: 6,
+  // G3.1 slice 5: ctx.ui.notify and ctx.ui.navigate from a frame (a short plain notice, a route of the extension's own; both few a minute)
+  noticeIn: 2000, noticeChars: 200, levelChars: 20, routeChars: 200, notifiesPerMin: 5, navsPerMin: 10,
 } as const;
 
 export type FromFrame =
@@ -29,6 +33,8 @@ export type FromFrame =
   | { t: "link"; url: string }
   | { t: "command.done"; id: number; ok: boolean; error?: string; result?: string }
   | { t: "command.run"; id: number; cmd: string; args?: Record<string, string | number | boolean | null> }
+  | { t: "ui.notify"; level: string; text: string }
+  | { t: "ui.navigate"; id: number; route: string }
   | { t: "api"; id: number; op: string; params?: Record<string, string>; query?: Record<string, string | number | boolean>; body?: unknown };
 export type ExportKind = "png" | "svg" | "csv" | "json";
 export type Verdict = { ok: true; msg: FromFrame } | { ok: false; reason: string; fatal: boolean };
@@ -126,9 +132,15 @@ function shape(m: Record<string, unknown>): Verdict {
         const ks = Object.keys(a);
         if (ks.length > LIMITS.runArgsKeys || !ks.every((k) => { const v = a[k]; return PARAM_NAME.test(k) && (v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= LIMITS.runArgsChars)); })) return bad("bad command.run args");
         const n = measure(a); if (n < 0 || n > LIMITS.runArgsBytes) return bad("command.run args too large");
+        // R201-01: the approval dialog must show exactly what runs: no key the dialog would mask, and nothing the dialog would cut (it draws LIMITS.runArgsShown characters of the pretty text)
+        if (ks.some((k) => SECRET_KEY.test(k))) return bad("command.run args name a secret");
+        if (JSON.stringify(a, null, 2).length > LIMITS.runArgsShown) return bad("command.run args too long to show");
       }
       return { ok: true, msg: m as never };
     }
+    // G3.1 slice 5: shape only. Which level, which route and how often is the host's decision (a refusal there is counted, five stop the frame).
+    case "ui.notify": return only("level", "text") && typeof m.level === "string" && m.level.length <= LIMITS.levelChars && typeof m.text === "string" && m.text.length <= LIMITS.noticeIn ? { ok: true, msg: m as never } : bad("bad ui.notify");
+    case "ui.navigate": return only("id", "route") && isInt(m.id) && typeof m.route === "string" && m.route.length <= LIMITS.routeChars ? { ok: true, msg: m as never } : bad("bad ui.navigate");
     case "link": return only("url") && typeof m.url === "string" && m.url.length <= LIMITS.linkChars ? { ok: true, msg: m as never } : bad("bad link");
     default: return bad("unknown message type");
   }

@@ -110,6 +110,7 @@
         case "api.reply": return apiReply(m);
         case "command": return runCommand(m);
         case "command.reply": return runReply(m);
+        case "ui.navigate.reply": return navReply(m);
       }
     } catch (err) { fail(err); }
   }
@@ -147,6 +148,10 @@
           types["panel:" + def.id] = { mount: function (r, p) { return mountPanel(def, r, p); } };
           return freeze({ dispose: function () {} });
         },
+        // G3.1 slice 5: a short plain notice (the shell checks the level, cleans and clips the text, attributes it to this extension and limits how many) and a move
+        // to one of this extension's own declared routes (the shell checks it against its own registry). Only strings are sent; an object is never read.
+        notify: function (level, text) { uiNotify(level, text); },
+        navigate: function (route) { return uiNavigate(route); },
       }),
       api: freeze({ call: apiCall }),
       storage: storageApi,
@@ -265,6 +270,29 @@
       runPending = { id: id, ok: ok, bad: bad, timer: timer };
       send("command.run", req);
     });
+  }
+  // G3.1 slice 5: notify sends two strings (anything else becomes an empty text, which the shell refuses); navigate sends one string and waits for the shell's answer, one at a time.
+  function uiText(v) { return typeof v === "string" ? v.slice(0, 2000) : typeof v === "number" || typeof v === "boolean" ? String(v) : ""; }
+  function uiNotify(level, text) {
+    if (!port) return;
+    send("ui.notify", { level: typeof level === "string" ? level.slice(0, 20) : "", text: uiText(text) });
+  }
+  var navPending = null, navSeq = 0;
+  function uiNavigate(route) {
+    return new Promise(function (ok, bad) {
+      if (!port) return bad(new Error("not connected"));
+      if (typeof route !== "string" || route.length > 200) return bad(new Error("navigate(route): a route of this extension's own pages"));
+      if (navPending) return bad(new Error("a page change is already in progress"));
+      var id = ++navSeq;
+      var timer = setTimeout_(function () { if (navPending && navPending.id === id) { navPending = null; bad(new Error("the page change timed out")); } }, 10000);
+      navPending = { id: id, ok: ok, bad: bad, timer: timer };
+      send("ui.navigate", { id: id, route: route });
+    });
+  }
+  function navReply(m) {
+    var p = navPending; if (!p || p.id !== m.id) return;
+    navPending = null; clearTimeout_(p.timer);
+    if (m.ok === true) p.ok(undefined); else p.bad(new Error(typeof m.error === "string" ? m.error.slice(0, 200) : "the page change was refused"));
   }
   function runReply(m) {
     var p = runPending; if (!p || p.id !== m.id) return;
