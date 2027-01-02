@@ -265,7 +265,7 @@ func hashOf(ct ChannelType, c *Channel) string {
 	slices.Sort(ds)
 	ex := make([]string, 0, len(rec.External))
 	for _, e := range rec.External {
-		ex = append(ex, e.Address)
+		ex = append(ex, e.Address+"|"+e.Until+"|"+e.ApprovedBy) // R201-04: a change of the expiry or of the approver is a change to review
 	}
 	slices.Sort(ex)
 	cfg, _ := json.Marshal(c.Config) // map keys are sorted by the encoder
@@ -570,6 +570,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 	}
 	s.guard(ctx, c, ct)
 	old := c.Hash
+	var delta map[string]any
 	if req.Name != nil {
 		if err := PlainName(*req.Name); err != nil {
 			return nil, apierr.Validation("name: "+err.Error(), "")
@@ -595,10 +596,29 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 		c.SecretsSet = []string{} // a secret written for another host must not follow the channel to a new one (a stored URL secret names its host)
 	}
 	if req.Recipients != nil {
-		if err := checkRecipients(*req.Recipients, s.o.Now()); err != nil {
+		nr := *req.Recipients
+		nr.Domains = slices.Clone(nr.Domains)
+		for i, d := range nr.Domains {
+			nr.Domains[i] = strings.ToLower(d)
+		}
+		if err := checkRecipients(nr, s.o.Now()); err != nil {
 			return nil, apierr.Validation(err.Error(), "")
 		}
-		c.Recipients = *req.Recipients
+		// R201-03: the approver is the signed-in person, whatever the client sent; an entry whose address and expiry are unchanged keeps its approver
+		prior := map[string]External{}
+		for _, e := range c.Recipients.External {
+			prior[e.Address] = e
+		}
+		nr.External = slices.Clone(nr.External)
+		for i, e := range nr.External {
+			if o, ok := prior[e.Address]; ok && o.Until == e.Until && o.ApprovedBy != "" {
+				nr.External[i].ApprovedBy = o.ApprovedBy
+			} else {
+				nr.External[i].ApprovedBy = p.UserID
+			}
+		}
+		delta = recipientDelta(c.Recipients, nr)
+		c.Recipients = nr
 	}
 	c.Hash = hashOf(ct, c)
 	if c.Hash != c.ApprovedHash && (c.State == ChannelActive || c.State == ChannelFailing) { // R88-01: health state is no way around the review
@@ -609,7 +629,11 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 	if req.DryRun {
 		return c, nil
 	}
-	err = s.auditThen(ctx, audit.Entry{Action: "notify.channel.update", Target: "channel/" + id, Detail: map[string]any{"name": c.Name, "host": c.EgressHost, "hashBefore": old, "hashAfter": c.Hash, "state": string(c.State)}}, func() error {
+	detail := map[string]any{"name": c.Name, "host": c.EgressHost, "hashBefore": old, "hashAfter": c.Hash, "state": string(c.State)}
+	if delta != nil {
+		detail["recipients"] = delta
+	}
+	err = s.auditThen(ctx, audit.Entry{Action: "notify.channel.update", Target: "channel/" + id, Detail: detail}, func() error {
 		if len(c.SecretsSet) == 0 && s.o.Secrets != nil {
 			_ = s.deleteSecrets(ctx, c.ID)
 		}
@@ -624,25 +648,83 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 	return c, nil
 }
 
+// maxExternalDays is how far ahead an outside address may be approved: a year, with one day for a leap year (the UI offers 30, 90 and 365 days).
+const maxExternalDays = 366
+
+// checkRecipients refuses a whole request with a text that names the place and never echoes the value (R201-03).
 func checkRecipients(r Recipients, now time.Time) error {
 	if len(r.Users)+len(r.Domains)+len(r.External) > 200 {
 		return errors.New("at most 200 allowed recipients")
 	}
+	for _, u := range r.Users {
+		if !authz.ValidID(u) {
+			return errors.New("users: an entry is not a user id (letters, digits, . _ : -, at most 128 characters; an address goes under outside addresses)")
+		}
+	}
 	for _, d := range r.Domains {
-		if ValidHost(strings.ToLower(d)) != nil {
-			return errors.New("a recipient domain must be a public domain name")
+		if len(d) > 253 || ValidHost(strings.ToLower(d)) != nil {
+			return errors.New("domains: an entry must be a public domain name")
 		}
 	}
 	for _, e := range r.External {
-		if !ValidAddress(e.Address) {
-			return errors.New("an external recipient must be an address")
+		if len(e.Address) > 254 || !ValidAddress(e.Address) {
+			return errors.New("external: an entry must be an address")
 		}
 		t, err := time.Parse(time.RFC3339, e.Until)
 		if err != nil || !t.After(now) {
-			return errors.New("an external recipient needs an expiry in the future")
+			return errors.New("external: an outside address needs an expiry in the future")
+		}
+		if t.After(now.Add(maxExternalDays * 24 * time.Hour)) {
+			return errors.New("external: an expiry is at most one year away")
 		}
 	}
 	return nil
+}
+
+// recipientDelta counts what a recipient edit added and removed, by kind. Never an address: the audit row says how much changed, the hashes
+// say that it did (R201-04).
+func recipientDelta(old, cur Recipients) map[string]any {
+	diff := func(a, b []string) (added, removed int) {
+		in := map[string]bool{}
+		for _, x := range a {
+			in[x] = true
+		}
+		for _, x := range b {
+			if !in[x] {
+				added++
+			}
+		}
+		in = map[string]bool{}
+		for _, x := range b {
+			in[x] = true
+		}
+		for _, x := range a {
+			if !in[x] {
+				removed++
+			}
+		}
+		return
+	}
+	ua, ur := diff(old.Users, cur.Users)
+	da, dr := diff(old.Domains, cur.Domains)
+	oe, ce := map[string]string{}, map[string]string{}
+	var oa, ca []string
+	for _, e := range old.External {
+		oe[e.Address] = e.Until
+		oa = append(oa, e.Address)
+	}
+	for _, e := range cur.External {
+		ce[e.Address] = e.Until
+		ca = append(ca, e.Address)
+	}
+	ea, er := diff(oa, ca)
+	changed := 0
+	for a, u := range ce {
+		if o, ok := oe[a]; ok && o != u {
+			changed++
+		}
+	}
+	return map[string]any{"usersAdded": ua, "usersRemoved": ur, "domainsAdded": da, "domainsRemoved": dr, "externalAdded": ea, "externalRemoved": er, "externalChanged": changed}
 }
 
 // RecipientAllowed says whether an address or user id may receive a message of the channel now: on the user list, in an allowed domain, or an

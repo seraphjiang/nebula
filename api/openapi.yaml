@@ -3534,7 +3534,7 @@ paths:
         content: { application/json: { schema: { type: object, additionalProperties: false, properties: {
           name: { type: string, minLength: 3, maxLength: 80 }, host: { type: string, maxLength: 253 },
           config: { type: object, additionalProperties: { type: string, maxLength: 200 } },
-          recipients: { type: object, additionalProperties: false, properties: { users: { type: array, maxItems: 200, items: { type: string, maxLength: 128 } }, domains: { type: array, maxItems: 200, items: { type: string, maxLength: 253 } },
+          recipients: { type: object, additionalProperties: false, description: "users holds user ids only (letters, digits, . _ : -, at most 128 characters); an address goes under external, with an expiry at most one year ahead. approvedBy is ignored and set from the signed-in person. A change, including of an expiry, sends an active channel back to review. A refused list is a 400 that names the place and never echoes the value.", properties: { users: { type: array, maxItems: 200, items: { type: string, maxLength: 128 } }, domains: { type: array, maxItems: 200, items: { type: string, maxLength: 253 } },
             external: { type: array, maxItems: 200, items: { type: object, additionalProperties: false, required: [address, until], properties: { address: { type: string, maxLength: 254 }, approvedBy: { type: string, maxLength: 128 }, until: { type: string, format: date-time } } } } } },
           version: { type: integer, description: The version you read; a different one is a 409 } } } } }
       responses:
