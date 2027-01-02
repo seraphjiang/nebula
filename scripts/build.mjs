@@ -30,7 +30,8 @@ export const KIT_SPECIFIERS = Object.keys(KIT_ENTRIES);
 const kitAlias = (rootDir) => ({ "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui/viz": join(rootDir, "packages/ui/src/viz.ts"), "@nebula/ui/data": join(rootDir, "packages/ui/src/data.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") });
 const kitName = (spec) => spec.replace(/^@nebula\//, "").replace(/\//g, "-");
 /** The shell bundles the kit's stylesheet text once, as the page's own shell.css (shell/kit/pagecss.ts), instead of a second 59 KB copy (X48.1). */
-const shellKitCss = (rootDir) => ({ name: "shell-kit-css", setup(b) { b.onResolve({ filter: /(^|\/)styles\.css$/ }, (a) => (a.importer.endsWith("packages/ui/src/styles.ts") ? { path: join(rootDir, "shell/kit/pagecss.ts") } : undefined)); } });
+const shellKitCss = (rootDir) => ({ name: "shell-kit-css", setup(b) { b.onResolve({ filter: /(^|\/)styles\.css$/ }, (a) => (a.importer.endsWith("packages/ui/src/styles.ts") ? { path: join(rootDir, "shell/kit/pagecss.ts") } : undefined));
+  b.onResolve({ filter: /(^|\/)data\.css$/ }, (a) => (a.importer.endsWith("packages/ui/src/data/styles.ts") ? { path: join(rootDir, "shell/kit/datacss.ts") } : undefined)); } });
 /** p130a (shell-gzip-diet): a stylesheet the shell or the kit embeds as text is minified first (comments and white space out, same rules); the bundler's text loader keeps it byte for byte otherwise. */
 const minifyCss = async (css) => (await transform(css, { loader: "css", minify: true, legalComments: "none" })).code;
 const cssMin = { name: "css-min", setup(b) { b.onLoad({ filter: /\.css$/ }, async (a) => ({ contents: await minifyCss(readFileSync(a.path, "utf8")), loader: "text" })); } };
@@ -75,16 +76,16 @@ export async function buildShell(rootDir = root, opts = {}) {
   // 2. The shell. @nebula/sdk is supplied through the import map. preact and the kit are NOT shared with extensions: the shell bundles a private copy
   //    (shell/kit/private.ts seals it), so no extension can hook the rendering of sign-in, token, confirm and settings views (docs/ISOLATION.md, "Shared kit").
   //    app, login and the lazily loaded agent panel share their code through chunk-*.js; the admin and "my extensions" screens are lazy chunks.
-  await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]", plugins: [shellKitCss(rootDir), cssMin],
+  await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts"), app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]", plugins: [shellKitCss(rootDir), cssMin],
     external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")] });
-  await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
   // boot.js carries the kit's file names (no extra request before the import map can be installed) and preloads the entries a page with extensions needs.
   const kitInfo = { version: uiVersion, files: kitMap };
   writeFileSync(join(out, "kit.json"), JSON.stringify(kitInfo));
   const bootSrc = readFileSync(join(rootDir, "shell/boot.js"), "utf8");
   if (!bootSrc.includes('"__NEBULA_KIT__"')) throw new Error("shell/boot.js lost its __NEBULA_KIT__ placeholder");
-  writeFileSync(join(out, "boot.js"), bootSrc.replace('"__NEBULA_KIT__"', JSON.stringify(kitInfo)));
+  // p153a (shell-gzip-diet): the classic script is minified like the other shell scripts (same code; top level names of a script are kept by the transform), the kit names are put in first.
+  writeFileSync(join(out, "boot.js"), (await transform(bootSrc.replace('"__NEBULA_KIT__"', JSON.stringify(kitInfo)), { minify: true, legalComments: "none", target: "es2022" })).code);
   copyFileSync(join(rootDir, "shell/index.html"), join(out, "index.html"));
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
   // views share one source of truth) followed by the few shell-only rules.
