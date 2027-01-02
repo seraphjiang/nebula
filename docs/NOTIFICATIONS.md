@@ -63,7 +63,7 @@ export interface Channel {
 ```
 
 - Secrets are in the vault by slot, written once by an admin (a dedicated write only route), never returned, never in exports, config diff, audit or logs (`none` on the secret field). Rotation is an audited write; an old value is destroyed.
-- Create and update need `write` on `core.channel` and **step-up** (four eyes at `hardened`); the egress host change counts as a new approval. A hash over type, host, recipients allowlist and format changes the state to `pending_review` (the channel stops sending until re-approved), so a compromised editor cannot silently redirect traffic.
+- Create and update need `write` on `core.channel` and **step-up** (four eyes at `hardened`); the egress host change counts as a new approval. A hash over type, host, recipients allowlist (each outside address with its expiry and approver) and format changes the state to `pending_review` (the channel stops sending until re-approved), so a compromised editor cannot silently redirect traffic.
 - Lifetimes follow C14: review at `reviewPeriod(level)`, a channel past it becomes `pending_review`.
 - `external: true` (third party egress) is allowed only when the tenant policy `notify.third_party` is on (off by default), the host statement is approved, and the level allows it (C24; refused at `hardened` unless the operator allowlists the host).
 - A channel cannot be deleted while a receiver in the routing policy references it (409 with the list); disabling is allowed and audited and shows on Home.
@@ -139,7 +139,7 @@ Order in the pipeline: template render, **content cap**, **redaction**, size lim
 | list channels (metadata) | `read` on the channel (a sender sees only channels it may `use`) |
 | create, edit, rotate secret, change recipients, delete | `write` on `core.channel` plus step-up (four eyes at `hardened`); secrets are write only |
 | route a policy receiver to a channel, send a test, use from a workflow or extension | `use` on the channel (never implied by `write` or `admin`, never granted to everyone; like service identities) |
-| approve an external recipient or host | `approve` on the channel, `alerts:admin` or admin, step-up, with an expiry |
+| approve an external recipient or host | **today `write` plus step-up** (the `core.channel` type has no `approve` action yet; a separate one is a BACKLOG follow-up, R201-04). Intended: `approve` on the channel, `alerts:admin` or admin, step-up, with an expiry |
 | send through `notify.Send` (token or extension) | scope `notify:send`, `use` on the target channel, template id declared in the sender's manifest (`contributes.notifyUse`: templates, purposes, rate) |
 | provide a channel type | `notify:provide` (implied by `contributes.notifications`, shown at install) |
 
