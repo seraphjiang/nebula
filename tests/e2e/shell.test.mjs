@@ -5,7 +5,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, cpSync, rmSync, existsSync, readdirSync } from "node:fs";
-import { createServer } from "node:net";
+import { startOnFreePort, waitHealthy } from "../harness/ports.mjs";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,11 +23,6 @@ const skip = !chromePath || !existsSync(chromePath) ? "no Chromium found in ~/.c
 // CI sets NEBULA_REQUIRE_BROWSER=1 so a missing browser is a failure, never a silent skip.
 if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA_REQUIRE_BROWSER is set)");
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
-  s.on("error", rej);
-});
 const sha = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
 
 let tmp, bin, browser;
@@ -52,7 +47,9 @@ async function startServer(basePath = "") {
   const extDir = join(dir, "extensions");
   cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
   rmSync(join(extDir, "hello-ext/web/index.js"), { force: true }); // the extension is built only after the server runs
-  const port = await freePort();
+  return startOnFreePort((port) => startServerOn(port, { dir, extDir, basePath }));
+}
+async function startServerOn(port, { dir, extDir, basePath }) {
   const args = ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir];
   if (basePath) args.push("--base-path", basePath);
   const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, NEBULA_DEV_LOCAL_ONLY: "1" } }); // --dev behind a base path needs the local-only statement (R49-03b)
@@ -60,11 +57,7 @@ async function startServer(basePath = "") {
   let log = "";
   p.stderr.on("data", (d) => (log += d));
   const url = `http://127.0.0.1:${port}${basePath}`;
-  for (let i = 0; ; i++) {
-    try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log);
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  await waitHealthy(url, p, () => log);
   return { url, extDir, dir, stop: () => p.kill("SIGTERM") };
 }
 

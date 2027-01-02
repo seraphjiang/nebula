@@ -302,3 +302,33 @@ test("X25.p51-2: a revocation row links its extension to the Installed list, fil
   assert.equal((m.q('[data-testid="installed-search"]') as HTMLInputElement).value, "nebula.hello");
   m.unmount();
 });
+
+test("X25.p52-1: the address follows the tab and the filter (reload and shared links land right)", async () => {
+  const other = { ...hello, id: "acme.other", name: "Other" };
+  const api = fakeApi({ "GET /v1/extensions": page([hello, other]), "GET /v1/extensions/nebula.hello/versions": noVersions, "GET /v1/extensions/acme.other/versions": noVersions,
+    "GET /v1/store/revocations": { items: [{ registry: "acme", id: "nebula.hello", version: "0.1.0", reason: "bad" }] } });
+  const before = location.href;
+  try {
+    const m = await mountShadow(<AdminExtensions api={api} initialTab="revocations" />);
+    await settle();
+    await click(m.q('[data-testid="revocation-ext"]') as HTMLElement); await settle();
+    let u = new URL(location.href);
+    assert.equal(u.searchParams.get("tab"), "installed", "the address says Installed, not Revocations");
+    assert.equal(u.searchParams.get("filter"), "nebula.hello", "and the filter the link set");
+    await click(m.qa('[role="tab"]').find((t) => t.textContent === "Store") as HTMLElement); await settle();
+    u = new URL(location.href);
+    assert.equal(u.searchParams.get("tab"), "store");
+    assert.equal(u.searchParams.has("filter"), false, "a tab without a filter drops it");
+    m.unmount();
+  } finally { history.replaceState(null, "", before); }
+});
+
+test("X25.p52-1: a filter in the address opens the Installed tab already filtered", async () => {
+  const other = { ...hello, id: "acme.other", name: "Other" };
+  const api = fakeApi({ "GET /v1/extensions": page([hello, other]), "GET /v1/extensions/nebula.hello/versions": noVersions, "GET /v1/extensions/acme.other/versions": noVersions });
+  const m = await mountShadow(<AdminExtensions api={api} initialFilter="nebula.hello" />);
+  await settle();
+  assert.equal(m.qa('tr[data-ext="acme.other"]').length, 0);
+  assert.equal((m.q('[data-testid="installed-search"]') as HTMLInputElement).value, "nebula.hello");
+  m.unmount();
+});

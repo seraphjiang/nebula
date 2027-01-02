@@ -6,7 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, cpSync, rmSync, existsSync, readdirSync } from "node:fs";
-import { createServer } from "node:net";
+import { startOnFreePort, waitHealthy } from "../harness/ports.mjs";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,11 +20,6 @@ const chromePath = chromeDir && join(pw, chromeDir, "chrome-linux64/chrome");
 const skip = !chromePath || !existsSync(chromePath) ? "no Chromium found in ~/.cache/ms-playwright" : false;
 if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA_REQUIRE_BROWSER is set)");
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
-  s.on("error", rej);
-});
 
 let tmp, bin, browser;
 const procs = [];
@@ -48,7 +43,9 @@ async function startServer(basePath = "") {
   const dir = mkdtempSync(join(tmp, "srv-"));
   const extDir = join(dir, "extensions");
   cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
-  const port = await freePort();
+  return startOnFreePort((port) => startServerOn(port, { dir, extDir, basePath }));
+}
+async function startServerOn(port, { dir, extDir, basePath }) {
   const args = ["serve", "--auth", "--auth-insecure-cookies", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--allow-unsigned"]; // operator ceiling for unsigned extensions: the settings test flips the tenant policy
   if (basePath) args.push("--base-path", basePath);
   const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -57,11 +54,7 @@ async function startServer(basePath = "") {
   p.stdout.on("data", (d) => (out += d));
   p.stderr.on("data", (d) => (log += d));
   const url = `http://127.0.0.1:${port}${basePath}`;
-  for (let i = 0; ; i++) {
-    try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log);
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  await waitHealthy(url, p, () => log);
   const token = /"token":"([^"]+)"/.exec(out)?.[1];
   assert.ok(token, "the server prints a setup token on stdout");
   return { url, token, stop: () => p.kill("SIGTERM") };

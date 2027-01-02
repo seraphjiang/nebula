@@ -714,3 +714,13 @@ test("R201-05: nav titles lose every invisible and bidi character (allow list), 
   assert.equal(out[0].title, "Settings", "usableNav cleans once for every surface");
   assert.equal(NS.usableNav([{ id: "y", title: "Caf\u00e9 \u65e5\u672c \u{1F600}", route: "/y", ext: "e.f" }], () => {})[0].title, "Caf\u00e9 \u65e5\u672c \u{1F600}", "honest text stays");
 });
+
+test("context: the line above the last message uses the same plain names as the Last message line (X25.p52-2)", () => {
+  const e = (id, label, sent) => ({ id, label, sent, bytes: 1, preview: "" });
+  const line = CX.contextSummary([e("route", "/metrics", true), e("extensions.nebula.metrics:view", "Metrics", false), e("extensions.nebula.trace:state", "Trace state", false)]);
+  assert.equal(line, "Sent to the model: page (/metrics). Withheld: the Metrics extension data, the Trace state extension data");
+  assert.doesNotMatch(line, /metrics, trace state/);
+  const last = CX.lastMessageText({ sent: ["Metrics"], kinds: ["page"], withheld: ["Metrics", "Trace state"], shortened: false, bytes: 0, pageData: true });
+  for (const n of ["the Metrics extension data", "the Trace state extension data"]) assert.ok(line.includes(n) && last.includes(n), n);
+  assert.equal(CX.contextSummary([]), "Sent to the model: nothing about the page");
+});

@@ -99,8 +99,15 @@ export function buildContext(i: ContextInput): Record<string, unknown> { return 
 export interface SentSummary { sent: string[]; withheld: string[]; bytes: number; pageData: boolean; /** what each name in `sent` is, so "Metrics" the page differs from "Metrics" the extension data (withheld names are always extension data) */ kinds: ("page" | "ext" | "other")[]; /** the context was cut down to the page because the rest was too large */ shortened: boolean; /** R200-03: extension data was replaced by the omitted marker (the page and the rest still went), so the line says so instead of "sent" */ partial?: boolean }
 
 /** X25.p50-1: the "Last message" line as plain sentences: what was sent, one sentence when the context was shortened, what was left out. An item is never both sent and left out: the page and the extension data carry distinct names. */
+const nm = (l: string, k?: string) => (k === "ext" ? `the ${l} extension data` : k === "page" ? `the ${l} page` : l);
+/** X25.p52-2: the line above the last message (what the next message carries) names things the way the "Last message" line does: "the Metrics extension data", not the lowercase label. */
+export function contextSummary(entries: readonly ContextEntry[]): string {
+  const META = new Set(["frontendActions", "uiComponents", "howToUse", "note"]);
+  const names = (xs: readonly ContextEntry[]) => xs.map((e) => (e.id === "route" ? `page (${e.label})` : nm(e.label, e.id.startsWith("extensions.") ? "ext" : undefined))).join(", ");
+  const sent = entries.filter((e) => e.sent && !META.has(e.id)), held = entries.filter((e) => !e.sent);
+  return `Sent to the model: ${sent.length ? names(sent) : "nothing about the page"}${held.length ? `. Withheld: ${names(held)}` : ""}`;
+}
 export function lastMessageText(s: SentSummary): string {
-  const nm = (l: string, k?: string) => (k === "ext" ? `the ${l} extension data` : k === "page" ? `the ${l} page` : l);
   const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
   const sz = s.bytes ? ` (${s.bytes < 1024 ? s.bytes + " B" : (s.bytes / 1024).toFixed(1) + " KB"})` : "";
   let t = `Last message sent ${s.sent.length ? list(s.sent.map((l, i) => nm(l, s.kinds[i]))) : "nothing extra"}${sz}.`;

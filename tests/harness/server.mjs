@@ -1,6 +1,7 @@
 // Build and launch the real nebula binary on an ephemeral loopback port. Used by the global setup and by tests
 // that need a second server (OIDC, remote-mode self test).
 import { spawn, execFileSync } from "node:child_process";
+import { waitHealthy } from "./ports.mjs";
 import { mkdtempSync, mkdirSync, cpSync, rmSync, statSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -130,12 +131,10 @@ async function startServerOnce({ bin = process.env.NEBULA_UI_BIN, basePath = "",
       if (onSpawn && p.pid) onSpawn(p.pid); // the caller records the pid at once (a caller that is stopped while the server boots can still stop it)
       p.stdout.on("data", (d) => (out += d)); // the auth module prints its one-time setup token here
       p.stderr.on("data", (d) => (log += d));
-      for (let i = 0; ; i++) {
-        try { if ((await fetch(url + "/healthz")).ok) { bootMs = performance.now() - t0; break; } } catch { /* not up yet */ }
-        // up to 60 s (it was 15): a cold start takes 10 s or more when nine browser groups share the box (the parallel runner); a server that is up answers at once
-        if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log.slice(-2000));
-        await new Promise((r) => setTimeout(r, 100));
-      }
+      // up to 60 s (it was 15): a cold start takes 10 s or more when nine browser groups share the box (the parallel runner); a server that is up answers at once.
+      // waitHealthy also refuses an answer from another process on a port our server failed to bind (flake-b217).
+      await waitHealthy(url, p, () => log);
+      bootMs = Math.max(0, performance.now() - t0 - 250); // minus the grace wait of waitHealthy
       // an extension the harness copied that the server skipped at its scan will never be installable: say so now, not as a 404 later (flake-22)
       const skipped = (log + out).split("\n").filter((l) => /extension skipped/.test(l) && ids.some((id) => l.includes(join(extDir, id))));
       if (skipped.length) { await end(p); throw new Error("the server skipped an extension at start: " + skipped.join("; ")); }

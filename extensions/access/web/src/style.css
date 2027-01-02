@@ -110,7 +110,7 @@
 .ac-n-rec { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; min-width: 0; }
 .ac-n-rec .ac-h4 { margin: 0; }
 .ac-n-rec-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; }
-.ac-n-rec-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.ac-n-rec-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; } /* X25.p53-1: a wide refusal text keeps a gap to the "Allowed for" select */
 .ac-n-rec-add > * { min-width: 0; }
 @media (max-width: 640px) { .ac-n-acts .nb-btn, .ac-n-rec .nb-btn { min-height: 40px; } .ac-n-rec-add { flex-direction: column; align-items: stretch; } }
 

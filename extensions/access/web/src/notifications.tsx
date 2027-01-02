@@ -110,10 +110,11 @@ function RouteDialog({ api, channels, policy, onClose, onDone }: { api: NotifyAp
 }
 
 // X25.p51-1: who an email channel may mail. The allowlist belongs to the channel; an empty one sends to nobody, which is what the notice after a removal says.
-function Recipients({ c, busy, save }: { c: Channel; busy: boolean; save: (set: RecipientSet, done: string) => Promise<boolean> }) {
+function Recipients({ c, busy, save, clear }: { c: Channel; busy: boolean; clear(): void; save: (set: RecipientSet, done: string) => Promise<boolean> }) {
   const [kind, setKind] = useState<"domain" | "address">("domain"); const [v, setV] = useState(""); const [days, setDays] = useState(String(EXPIRY_DAYS[1])); const [err, setErr] = useState("");
   const set = recipientsOf(c); const n = recipientCount(c);
   const add = async () => {
+    clear(); // X25.p53-1: the earlier "can now receive mail" line goes as soon as a new add is tried, also when it is refused here
     const r = addRecipient(set, kind, v, Number(days));
     if ("error" in r && r.error) { setErr(r.error); return; }
     setErr(""); if (await save((r as { set: RecipientSet }).set, `${v.trim().toLowerCase()} can now receive mail from "${c.name}".`)) setV("");
@@ -185,7 +186,7 @@ export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string)
               <div class="ac-n-grow"><strong>{c.name}</strong> <Badge>{typeLabel(c.type)}</Badge> <Badge tone={s.tone} dot>{s.label}</Badge>
                 <p class="ac-note">{c.egressHost ? `Sends to ${c.egressHost}. ` : ""}{set ? "Secret stored." : "No secret yet."} {s.text}{c.health?.lastError ? ` Last error ${c.health.lastErrorAt ? ago(c.health.lastErrorAt) : ""}: ${c.health.lastError}.` : ""}{c.recipients?.domains?.length ? ` Mail only to ${c.recipients.domains.join(", ")}.` : ""}</p>
                 {tr && <p class={tr.tone === "danger" ? "ac-err" : "ac-note"} role="status" data-testid={`test-result-${c.id}`}>{tr.text}</p>}
-                {c.type === "nebula.notify.email" && <Recipients c={c} busy={busy === c.id} save={(r, done) => act(c.id, () => api.setRecipients(c.id, c.version, r), done + (c.state === "active" ? " The channel needs approval before it sends again." : ""))} />}
+                {c.type === "nebula.notify.email" && <Recipients c={c} busy={busy === c.id} clear={() => setNote("")} save={(r, done) => act(c.id, () => api.setRecipients(c.id, c.version, r), done + (c.state === "active" ? " The channel needs approval before it sends again." : ""))} />}
                 {rowErr?.id === c.id && <Err e={rowErr.text} id="channel-row-error" />}</div>
               <div class="ac-n-acts">
                 {c.state === "active" && <Button size="sm" variant="outline" loading={busy === c.id} onClick={() => void test(c)} aria-label={`Send a test through ${c.name}`} data-testid={`test-${c.id}`}>Send a test</Button>}
