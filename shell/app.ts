@@ -838,7 +838,9 @@ async function loadFramePages() {
   if (!fx.length) return;
   const m = await import("./ext/pageframe"), f = diag.fetch("shell");
   const frameUrl = (await m.sandboxFrameUrl(base, G.headers, f)) ?? "";
-  const deps = { base, headers: G.headers, fetchImpl: f, frameUrl, audit: (x: string, id: string, ev: string, why?: string) => console.warn("[nebula] frame page", x, id, ev, why ?? "") };
+  const deps = { base, headers: G.headers, fetchImpl: f, frameUrl, audit: (x: string, id: string, ev: string, why?: string) => console.warn("[nebula] frame page", x, id, ev, why ?? ""),
+    // G3.1 slice 4 (pageframe.ts): what a panel's run needs: the confirm dialog, the toast, the registry (for the shown title) and the owner text
+    confirm: confirmReq, notify, registry, owner: framedOwnerText };
   for (const e of fx) {
     const entry = boot.importMap.imports["@ext/" + e.id], routes = frameNav(e.id, e.manifest?.contributes?.nav).map((n) => n.route);
     const cmds = frameCommands((e.manifest?.contributes as { commands?: unknown[] } | undefined)?.commands);

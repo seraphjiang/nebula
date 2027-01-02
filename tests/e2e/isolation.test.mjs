@@ -721,15 +721,36 @@ test("a hostile framed panel cannot read the shell DOM, cookies or storage, cann
     assert.equal((await itemText()).includes("Hostile panel (third-party)"), true, "listed with the marker");
     await inDock((r) => r.querySelector('[data-cmd="view:acme.panel-sbx-hostile/probe"]').click());
     const frameOf = () => page.frames().find((f) => /\/_sbx\/frame\/[0-9a-f]+\/frame\.html$/.test(f.url()));
-    for (let i = 0; !frameOf(); i++) { if (i > 200) throw new Error("no sandbox frame for the panel"); await sleep(100); }
+    for (let i = 0; !frameOf(); i++) { if (i > 200) throw new Error("no sandbox frame for the panel: " + (await page.evaluate(() => { const h = window.__root(document.getElementById("nb-agent"))?.querySelector(".nb-agent-ext > div:last-child > div"); const root = h && window.__root(h); return (root?.textContent ?? "none") + " | " + (root?.querySelector("[role=alert]")?.title ?? ""); }).catch((e) => String(e)))); await sleep(100); }
     const fr = frameOf();
     let r;
+    // G3.1 slice 4: the panel asks to run its command; each ask needs a person's yes in the shell's dialog, which sits in a closed root. The first is declined, then each is allowed
+    // with a real mouse click (a synthetic click does nothing). Every dialog must carry the third-party marker and the arguments.
+    const dialogs = [];
     for (let i = 0; ; i++) {
       const t = await fr.evaluate(() => { const e = document.querySelector("[data-testid=panel-report][data-done]"); return e ? e.textContent : null; }).catch(() => null);
       if (t) { r = JSON.parse(t); break; }
-      if (i > 300) throw new Error("the hostile panel did not report");
+      if (i > 600) throw new Error("the hostile panel did not report; dialogs: " + JSON.stringify(dialogs) + "; frame: " + (await fr.evaluate(() => document.querySelector("[data-testid=panel-report]")?.textContent).catch((e) => String(e))));
+      const shown = await page.evaluate(() => { const h = document.querySelector("[data-nebula-confirm]"); const root = h && window.__root(h); const b = root?.querySelector('[data-testid="automation-confirm-allow"]'); return b && b.getBoundingClientRect().width > 0 ? { heading: root.querySelector("h2")?.textContent, text: root.querySelector("p")?.textContent, id: root.querySelector("small")?.textContent, input: root.querySelector("pre")?.textContent } : null; }).catch(() => null);
+      if (shown) {
+        await sleep(600);
+        dialogs.push(shown);
+        await realClick(page, "[data-nebula-confirm]", dialogs.length === 1 ? '[data-testid="automation-confirm-cancel"]' : ALLOW);
+        await sleep(300);
+        continue;
+      }
       await sleep(100);
     }
+    assert.equal(dialogs.length, 6, "one dialog for the burst, one for each of the five that followed; none for undeclared ids or the flood: " + JSON.stringify(dialogs.map((d) => d.input)));
+    for (const d of dialogs) { assert.match(d.heading, /third-party panel wants to run a command/i); assert.match(d.text, /third-party|Sandboxed hostile panel/i); assert.match(d.id ?? "", /^ext\.acme\.panel-sbx-hostile\/probe-run$/); }
+    assert.match(dialogs[1].input, /"kind": "ok"/, "the arguments are shown to the person");
+    for (const k of ["runCtor", "runUndeclared", "runProto", "run_flood"]) assert.match(r[k], /^threw:Error/, `${k} must be refused: ${r[k]}`);
+    assert.match(r.burst, /^no:You declined\.,no:a command is already running(,no:a command is already running){3}$/, r.burst);
+    assert.match(r.run_ok, /^42 rows \{"kind":"ok"\}$/, r.run_ok);
+    assert.ok(r.run_huge.length <= 500 && /^y+$/.test(r.run_huge), "a huge result is clipped to 500 characters: " + r.run_huge.length);
+    assert.equal(r.run_getter, "", "a getter result is nothing, and the command still finished");
+    assert.match(r.run_proxy, /^threw:Error/, "a Proxy that throws when touched fails the command with a plain error; nothing of it reaches the shell");
+    assert.match(r.run_fail, /^threw:Error/);
     const threw = (k) => assert.match(r[k] ?? "", /^threw:/, `${k} must fail: ${r[k]}`);
     // surfaces: nothing outside what its manifest declared, nothing after it started, no proxy it does not have
     for (const k of ["regRouteSettings", "regRouteOwnPrefix", "regPanelReserved", "regPanelOther", "regPanelUndeclared", "regCommand", "regPanelLate", "hasNavigate", "hasOpenDialog", "hasPoints", "ctxFrozen"]) threw(k);

@@ -109,6 +109,7 @@
         case "storage.reply": return storageReply(m);
         case "api.reply": return apiReply(m);
         case "command": return runCommand(m);
+        case "command.reply": return runReply(m);
       }
     } catch (err) { fail(err); }
   }
@@ -224,19 +225,52 @@
   // hold query text) is not the extension's to read.
   function mountPanel(def, r, p) {
     var ac = new AbortController(); pageAbort = ac;
-    var done = Promise.resolve(def.mount({ root: r, route: { path: "", params: {}, query: new URLSearchParams("") }, theme: p.theme || {}, signal: ac.signal }));
+    var done = Promise.resolve(def.mount({ root: r, route: { path: "", params: {}, query: new URLSearchParams("") }, theme: p.theme || {}, signal: ac.signal, runCommand: panelRunCommand }));
     return {
       update: function () {}, resize: function () {}, focus: function () {},
       destroy: function () { try { ac.abort(); } catch (e) { /* ignore */ } done.then(function (d) { if (d && typeof d.dispose === "function") d.dispose(); else if (typeof d === "function") d(); }).catch(function () { /* the panel is going away */ }); },
     };
   }
-  // A command the shell asked for: it names a declared id and nothing more (no arguments). The answer is a yes or no and a short reason.
+  // A command the shell asked for: it names a declared id (from the palette: nothing more; from this panel's own runCommand: a few plain arguments the
+  // person approved). The answer is a yes or no, a short reason, and, on success, a short text (what the command returned, coerced here and clipped again by the shell).
   function runCommand(m) {
     if (typeof m.id !== "number" || typeof m.cmd !== "string") return;
     var id = m.id, run = Object.prototype.hasOwnProperty.call(cmds, m.cmd) ? cmds[m.cmd] : null;
     if (!run) { send("command.done", { id: id, ok: false, error: "This page has no such command." }); return; }
-    var done = function (ok, err) { send("command.done", ok ? { id: id, ok: true } : { id: id, ok: false, error: String(err && err.message || err || "It did not finish.").slice(0, 200) }); };
-    try { Promise.resolve(run()).then(function () { done(true); }, function (e) { done(false, e); }); } catch (e) { done(false, e); }
+    var done = function (ok, err, val) { var r = ok ? coerceResult(val) : undefined; send("command.done", ok ? (r === undefined ? { id: id, ok: true } : { id: id, ok: true, result: r }) : { id: id, ok: false, error: String(err && err.message || err || "It did not finish.").slice(0, 200) }); };
+    var a = m.args && typeof m.args === "object" && plain(m.args, 0) ? m.args : undefined;
+    try { Promise.resolve(a ? run(a) : run()).then(function (v) { done(true, null, v); }, function (e) { done(false, e); }); } catch (e) { done(false, e); }
+  }
+  // What a command returned, as text: a string, a number, a boolean, or plain JSON, at most 1000 characters. A getter, a Proxy or anything that throws is nothing.
+  function coerceResult(v) {
+    try {
+      if (v === undefined || v === null) return undefined;
+      if (typeof v === "string") return v.slice(0, 1000);
+      if (typeof v === "number" || typeof v === "boolean") return String(v);
+      if (plain(v, 0)) { var j = JSON.stringify(v); return typeof j === "string" ? j.slice(0, 1000) : undefined; }
+    } catch (e) { /* not data */ }
+    return undefined;
+  }
+  // G3.1 slice 4: a panel asks the shell to run one of its extension's declared commands. One at a time here; the shell asks the person, checks the id, the rate and the
+  // arguments again, and answers with command.reply. The promise resolves with the returned text (or "") and rejects with the reason.
+  var runPending = null, runSeq = 0;
+  function panelRunCommand(cmd, args) {
+    return new Promise(function (ok, bad) {
+      if (!port) return bad(new Error("not connected"));
+      if (typeof cmd !== "string" || args !== undefined && (args === null || typeof args !== "object" || isArray(args) || !plain(args, 0))) return bad(new Error("runCommand(id, {plain: arguments})"));
+      if (runPending) return bad(new Error("a command is already running"));
+      var id = ++runSeq, req = { id: id, cmd: cmd };
+      if (args !== undefined) req.args = args;
+      var timer = setTimeout_(function () { if (runPending && runPending.id === id) { runPending = null; bad(new Error("the command timed out")); } }, 90000);
+      runPending = { id: id, ok: ok, bad: bad, timer: timer };
+      send("command.run", req);
+    });
+  }
+  function runReply(m) {
+    var p = runPending; if (!p || p.id !== m.id) return;
+    runPending = null; clearTimeout_(p.timer);
+    if (m.ok === true) p.ok(typeof m.result === "string" ? m.result.slice(0, 1000) : "");
+    else p.bad(new Error(typeof m.error === "string" ? m.error.slice(0, 200) : "the command was refused"));
   }
 
   function destroy() {

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -386,4 +386,87 @@ test("G3.1 slice 3 (source guard): a panel frame gets no route and never becomes
   assert.match(rt, /panelDeclared\.indexOf\(def\.id\) < 0/, "only a declared panel");
   assert.match(rt, /types\["panel:" \+ def\.id\]/);
   assert.match(rt, /route: \{ path: "", params: \{\}, query: new URLSearchParams\(""\) \}/, "the panel's mount sees no address");
+});
+
+// ---- G3.1 slice 4: commands from a panel (docs/ISOLATION.md "Commands from a panel"). Hostile first: the panel's frame may ask to run only a command its own
+// extension declared, by id, with small plain arguments, a few times a minute, after a person said yes in the shell's dialog.
+const cenv = (m, seq = 1) => ({ v: 1, seq, ...m });
+const run = (over) => cenv({ t: "command.run", id: 1, cmd: "export.csv", ...over });
+
+test("command.run: the message shape is closed (id, cmd, args) and only a command-shaped id passes", () => {
+  assert.equal(P.validateFromFrame(run(), 0).ok, true);
+  assert.equal(P.validateFromFrame(run({ args: { n: 1, s: "x", b: true, z: null } }), 0).ok, true);
+  for (const bad of [
+    run({ cmd: "" }), run({ cmd: "Export" }), run({ cmd: "a/b" }), run({ cmd: "../x" }), run({ cmd: "x".repeat(65) }), run({ cmd: 5 }), run({ cmd: "__proto__" }),
+    run({ id: -1 }), run({ id: 1.5 }), run({ id: "1" }), run({ extra: 1 }), run({ ext: "other.ext" }), run({ extId: "other.ext" }),
+  ]) assert.equal(P.validateFromFrame(bad, 0).ok, false, JSON.stringify(bad).slice(0, 80));
+});
+
+test("command.run: arguments are small plain primitives", () => {
+  const big = (over) => P.validateFromFrame(run({ args: over }), 0).ok;
+  assert.equal(big({ s: "x".repeat(2000) }), false, "oversized string");
+  assert.equal(big(Object.fromEntries(Array.from({ length: 9 }, (_, i) => ["k" + i, 1]))), false, "too many keys");
+  assert.equal(big({ nested: { a: 1 } }), false, "no nesting");
+  assert.equal(big({ list: [1] }), false, "no arrays");
+  assert.equal(big({ "bad key": 1 }), false);
+  assert.equal(big({ n: NaN }), false);
+  assert.equal(P.validateFromFrame(run({ args: [1] }), 0).ok, false, "args is an object");
+  assert.equal(P.validateFromFrame(run({ args: "x" }), 0).ok, false);
+  assert.equal(P.validateFromFrame(run({ args: JSON.parse('{"__proto__":{"a":1}}') }), 0).ok, false);
+  assert.equal(P.validateFromFrame(run({ args: Object.create({ inherited: 1 }) }), 0).ok, false, "not a plain object");
+  const getter = { get s() { throw new Error("getter ran"); } };
+  assert.doesNotThrow(() => P.validateFromFrame(run({ args: getter }), 0));
+  assert.equal(new Proxy({}, { ownKeys() { throw new Error("trap"); } }) && true, true);
+  assert.equal(P.validateFromFrame(run({ args: new Proxy({}, { ownKeys() { throw new Error("trap"); } }) }), 0).ok, false, "a Proxy is refused, not run");
+});
+
+test("command.done: a result is a string of at most 1000 characters", () => {
+  const done = (over) => P.validateFromFrame(cenv({ t: "command.done", id: 1, ok: true, ...over }), 0);
+  assert.equal(done({ result: "42 rows" }).ok, true);
+  assert.equal(done({}).ok, true);
+  for (const r of ["x".repeat(1001), 5, { a: 1 }, ["x"], null, true]) assert.equal(done({ result: r }).ok, false, String(typeof r));
+});
+
+test("panelRunCheck: only an id this extension declared; prototype names and other extensions' ids are unknown", () => {
+  const declared = ["export.csv", "refresh"];
+  assert.deepEqual(PF.panelRunCheck(declared, "export.csv"), { ok: true });
+  for (const cmd of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "length", "0", "acme.other/export.csv", "export.csv ", "EXPORT.CSV", "wipe", ""]) {
+    const r = PF.panelRunCheck(declared, cmd);
+    assert.equal(r.ok, false, cmd); assert.match(r.error, /does not declare/); assert.equal(r.strike, true);
+  }
+  assert.equal(PF.panelRunCheck([], "refresh").ok, false, "an extension with no commands");
+  assert.equal(PF.panelRunCheck(undefined, "refresh").ok, false);
+});
+
+test("PanelRunBudget: a flood is refused after a few calls a minute, and the minute passes", () => {
+  let t = 1000;
+  const b = new PF.PanelRunBudget(() => t);
+  for (let i = 0; i < PF.PANEL_RUNS_PER_MIN; i++) assert.equal(b.take(), null, "call " + i);
+  for (let i = 0; i < 50; i++) assert.match(b.take(), /too fast/);
+  t += 61_000;
+  assert.equal(b.take(), null);
+});
+
+test("cleanResult: a result is data, clipped and stripped to text", () => {
+  assert.equal(PF.cleanResult("42 rows exported"), "42 rows exported");
+  assert.equal(PF.cleanResult("x".repeat(100000)).length, 500);
+  assert.equal(PF.cleanResult("a\u202Eb\u0000c\n\td"), "a b c d");
+  assert.equal(PF.cleanResult(undefined), "");
+  assert.equal(PF.cleanResult({ toString() { throw new Error("ran"); } }), "");
+  assert.equal(PF.cleanResult(new Proxy({}, { get() { throw new Error("trap"); } })), "");
+});
+
+test("source guards: the panel door is the panel's only, goes through the approval dialog, the gate, the slot and the budget; the runtime keeps it narrow", () => {
+  const src = readFileSync(join(root, "shell/ext/pageframe.ts"), "utf8");
+  assert.match(src, /case "command\.run":[\s\S]{0,200}isPage/, "a page never asks to run");
+  assert.match(src, /panelRunCheck\(ext\.commands/);
+  assert.match(src, /d\.confirm\(/, "the person's yes comes from the shell's dialog");
+  assert.match(src, /if \(!d\.confirm \|\|/, "no dialog, no run (fails closed)");
+  assert.match(src, /panelRunBudget/);
+  const rt = readFileSync(join(root, "core/server/sbx/frame-runtime.js"), "utf8");
+  assert.match(rt, /runCommand: panelRunCommand/, "the panel gets runCommand");
+  assert.match(rt, /case "command\.reply"/);
+  assert.match(rt, /function coerceResult/);
+  const app = readFileSync(join(root, "shell/app.ts"), "utf8");
+  assert.match(app, /confirm: confirmReq, notify, registry,/);
 });

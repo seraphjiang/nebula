@@ -12,14 +12,22 @@ import type { Disposable, MountProps } from "@nebula/sdk";
 import { acquireFrame, bindFrame, bundleOf, createFrame, releaseFrame, storageCall, tokenFor, type BoundFrame, type ExtOp, type SandboxDeps } from "../viz/sandbox/host";
 import { readTheme } from "../../packages/ui/src/viz/theme";
 import { LIMITS, type FromFrame } from "../viz/sandbox/protocol";
+import { framedAutomationId, framedCommandKey } from "./frameroute";
 
 export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string; /** the command ids its manifest declares (G3.1 slice 2) */ commands?: string[]; /** the panel ids its manifest declares (G3.1 slice 3) */ panels?: string[] }
 /** What one frame shows: a page at a route, or a panel of the agent side panel (G3.1 slice 3). The frame registers all of the extension's declared surfaces; the shell mounts this one. */
 type Surface = { kind: "page"; path: string; routes: string[] } | { kind: "panel"; id: string; routes: string[] };
 /** The frame's key of a panel: never a route (routes start with "/"). */
 export const panelTypeId = (id: string): string => "panel:" + id;
-export type PageFrameDeps = SandboxDeps;
-
+export type PageFrameDeps = SandboxDeps & {
+  /** G3.1 slice 4: what a panel's run needs from the shell. `confirm` is the shell-owned dialog (a trusted click answers it); absent: no panel runs anything. */
+  confirm?(r: { id: string; label?: string; heading?: string; description: string; input: Record<string, unknown> }): Promise<boolean>;
+  notify?(n: { level: "success"; title: string; body?: string }): void;
+  /** The shell's command registry: the title shown for a framed command (with the "(third-party)" marker) is read from it by key; a command the shell did not register is refused. */
+  registry?: { commands: Map<string, unknown> };
+  /** The owner text of a command for the dialog: name, id and granted permissions. */
+  owner?(extId: string, title: string): string;
+};
 /** Where the frame document lives: the server tells it with the visualization list; absent when the sandbox runtime is off. */
 export async function sandboxFrameUrl(base: string, headers: () => Record<string, string>, fetchImpl: typeof fetch): Promise<string | undefined> {
   try {
@@ -132,7 +140,7 @@ export function plainFrameText(name: string, raw: string, what: "page" | "panel"
  * G3.1 slice 2: commands of a framed page. The shell owns the command (id and title come from the manifest); the page's code runs only while its page
  * is open, in the frame. `runFramedCommand` is the one door: it finds the open frame of the extension, and that frame's gate, one at a time, a deadline.
  */
-type CmdResult = { ok: true } | { ok: false; error: string };
+type CmdResult = { ok: true; result?: string } | { ok: false; error: string };
 /** One command in flight at most. `answer` is true only for the id the shell chose and only while it waits: a reply nobody asked for is a violation. */
 export class CommandSlot {
   private seq = 0;
@@ -162,6 +170,33 @@ export class CommandSlot {
   /** The deadline passed or the frame closed: settle what waits. */
   abandon(id: number | undefined, r: CmdResult): boolean { const w = this.wait; if (!w || (id !== undefined && w.id !== id)) return false; this.wait = undefined; w.settle(r); return true; }
 }
+/**
+ * G3.1 slice 4: what a panel's frame may ask for. The id must be one this extension's manifest declared (an array lookup: "constructor" or "__proto__" are
+ * not in it, and no other extension's id can be, because the list is the mounting extension's own). `strike` counts toward the same five-refusals rule as
+ * api calls. Pure: the unit test drives it with hostile names.
+ */
+export function panelRunCheck(declared: readonly string[] | undefined, cmd: string): { ok: true } | { ok: false; error: string; strike: true } {
+  return Array.isArray(declared) && declared.includes(cmd) ? { ok: true } : { ok: false, error: "This extension does not declare that command.", strike: true };
+}
+export const PANEL_RUNS_PER_MIN = LIMITS.runsPerMin;
+/** At most `PANEL_RUNS_PER_MIN` panel-started runs a minute per extension in this tab, counted when asked (a refused or declined run counts too, so a flood of dialogs is not possible). */
+export class PanelRunBudget {
+  private at: number[] = [];
+  constructor(private now: () => number = Date.now) {}
+  take(): string | null {
+    const t = this.now();
+    this.at = this.at.filter((x) => t - x < 60_000);
+    if (this.at.length >= PANEL_RUNS_PER_MIN) return "This panel is asking to run commands too fast; wait a moment and try again.";
+    this.at.push(t); return null;
+  }
+}
+const panelRunBudgets = new Map<string, PanelRunBudget>();
+const panelRunBudget = (id: string) => panelRunBudgets.get(id) ?? panelRunBudgets.set(id, new PanelRunBudget()).get(id)!;
+/** What a command returned, as text the shell may show: data, never markup. Clipped to 500 characters; anything that is not a string (or whose conversion throws) is empty. */
+export function cleanResult(raw: unknown): string {
+  try { return typeof raw === "string" ? cleanPageText(raw.slice(0, 2000)).slice(0, 500) : ""; } catch { return ""; }
+}
+
 const liveRunners = new Map<string, (cmd: string) => Promise<{ ok: true } | { ok: false; error: string }>>();
 export const framedLive = (ext: string): boolean => liveRunners.has(ext);
 export async function runFramedCommand(ext: string, cmd: string): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -298,7 +333,7 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
   // commands: one at a time; the answer must carry the id the shell chose; silence is counted and ends the frame (the unsolicited and the late are refused)
   const slot = new CommandSlot();
   let silences = 0;
-  const runner = async (cmd: string): Promise<CmdResult> => {
+  const runner = async (cmd: string, args?: Record<string, unknown>): Promise<CmdResult> => {
     if (done || !mounted || !(ext.commands ?? []).includes(cmd)) return { ok: false, error: "Open its page first: this command runs while the page is open." };
     if (slot.busy) return { ok: false, error: "It is still running the last command. Try again in a moment." };
     const out = await gate.run(false, 0, () => new Promise<CmdResult>((settle) => {
@@ -306,13 +341,39 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
       const id = slot.begin((r) => { clearTimeout(t); settle(r); });
       if (id === null) { settle({ ok: false, error: "It is still running the last command. Try again in a moment." }); return; }
       t = setTimeout(() => { if (!slot.expire(id, { ok: false, error: ext.name + " did not answer in time." })) return; d.audit?.(ext.id, routePath, "denied", "command " + cmd.slice(0, 64) + ": did not respond in time"); if (++silences >= LIMITS.commandSilences) chan()?.kill("did not respond to commands"); }, LIMITS.commandMs);
-      chan()?.send("command", { id, cmd });
+      chan()?.send("command", args ? { id, cmd, args } : { id, cmd });
     }));
     const res: CmdResult = out.ok ? out.value : { ok: false, error: out.error.startsWith("too many") ? "It is busy. Try again in a moment." : "Slow down: " + out.error };
     d.audit?.(ext.id, routePath, "ran", "command " + cmd.slice(0, 64) + (res.ok ? "" : ": " + res.error.slice(0, 120)));
     return res;
   };
   const reply = (t: string, body: Record<string, unknown>) => chan()?.send(t, body);
+
+  // G3.1 slice 4: a panel asks to run one of its extension's declared commands, in its own frame. The door: declared id (else a strike), a few a minute, one at a time,
+  // the person's yes in the shell's dialog (it shows the arguments; only a trusted click answers it), then the same gate, slot, deadline and silences as any command.
+  let panelBusy = false, runDenied = 0; // refusals of panel-started runs have their own count, with the same limit as api refusals
+  const panelRun = async (m: Extract<FromFrame, { t: "command.run" }>) => {
+    const no = (error: string) => reply("command.reply", { id: m.id, ok: false, error });
+    const chk = panelRunCheck(ext.commands, m.cmd);
+    if (!chk.ok) { no(chk.error); d.audit?.(ext.id, routePath, "denied", "panel command " + m.cmd.slice(0, 64) + ": not declared"); if (++runDenied >= LIMITS.apiDenied) chan()?.kill("commands it did not declare"); return; }
+    const title = (d.registry?.commands.get(framedCommandKey(ext.id, m.cmd)) as { title?: string } | undefined)?.title;
+    if (!d.confirm || !d.owner || title === undefined) { no("This shell cannot ask you to approve it."); return; }
+    if (panelBusy || slot.busy) { no("It is still running the last command. Try again in a moment."); return; }
+    const wait = panelRunBudget(ext.id).take();
+    if (wait) { no(wait); return; }
+    panelBusy = true;
+    try {
+      const args = m.args ?? {};
+      let yes = false;
+      try { yes = await d.confirm({ id: framedAutomationId(ext.id, m.cmd), label: title, heading: "A third-party panel wants to run a command", description: d.owner(ext.id, title), input: args }); } catch { yes = false; }
+      if (done) return;
+      if (!yes) { no("You declined."); d.audit?.(ext.id, routePath, "denied", "panel command " + m.cmd.slice(0, 64) + ": declined"); return; }
+      const r = await runner(m.cmd, m.args);
+      if (done) return;
+      if (r.ok) { const result = r.result ?? ""; reply("command.reply", { id: m.id, ok: true, ...(result ? { result } : {}) }); d.notify?.({ level: "success", title: `${ext.name.slice(0, 40)} reports it is done`, body: result || title }); }
+      else no(r.error);
+    } finally { panelBusy = false; }
+  };
 
   const apiCall = async (m: Extract<FromFrame, { t: "api" }>) => {
     let map: Map<string, ExtOp>;
@@ -369,12 +430,13 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
       case "api": void apiCall(m); break;
       case "command.done":
         {
-          const a = slot.answer(m.id, m.ok ? { ok: true } : { ok: false, error: plainCommandError(ext.name, m.error) });
+          const a = slot.answer(m.id, m.ok ? { ok: true, result: cleanResult(m.result) } : { ok: false, error: plainCommandError(ext.name, m.error) });
           if (a === "unsolicited") chan()?.kill("unsolicited command reply");
           else if (a === "ok") silences = 0;
           else { silences = Math.max(0, silences - 1); d.audit?.(ext.id, routePath, "denied", "command reply after its deadline, ignored"); } // R174-04: an answer, however late, undoes the silence it caused // R173-03: counted in the audit, the silence was already counted when the deadline passed
         }
         break;
+      case "command.run": if (isPage) chan()?.kill("unsolicited command request"); else void panelRun(m); break; // only a panel asks; a page's commands come from the shell
       case "exported": chan()?.kill("unsolicited export"); break; // a page asks for no export
       default: break; // heartbeat is handled by the channel; events, state and links mean nothing to a page and are dropped
     }
