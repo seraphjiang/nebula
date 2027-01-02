@@ -53,9 +53,11 @@ test("the relay records mail, with and without STARTTLS", async () => {
   const plain = netConnect({ host: f.smtp.host, port: f.smtp.port });
   await talk(plain, ["EHLO t", "MAIL FROM:<a@fixture.test>", "RCPT TO:<b@fixture.test>", "DATA", "Subject: plain\r\n\r\nhello\r\n.", "QUIT"]);
   const s = netConnect({ host: f.smtp.host, port: f.smtp.port });
-  await new Promise((r) => s.once("data", r));
-  s.write("EHLO t\r\n"); await new Promise((r) => s.once("data", r));
-  s.write("STARTTLS\r\n"); await new Promise((r) => s.once("data", r));
+  // read until the reply that ends the step (a final "NNN " line); one data event is not one reply under load, and starting TLS early gives "wrong version number"
+  const reply = (sock, code) => new Promise((res) => { let buf = ""; const on = (d) => { buf += d; if (new RegExp("(^|\\r\\n)" + code + " [^\\r\\n]*\\r\\n$").test(buf)) { sock.off("data", on); res(buf); } }; sock.on("data", on); });
+  await reply(s, "220");
+  s.write("EHLO t\r\n"); await reply(s, "250");
+  s.write("STARTTLS\r\n"); await reply(s, "220");
   const t = tlsConnect({ socket: s, ca, servername: "localhost" });
   await talk(t, ["EHLO t", "AUTH PLAIN AHVzZXIAcGFzcw==", "MAIL FROM:<a@fixture.test>", "RCPT TO:<c@fixture.test>", "DATA", "Subject: tls\r\n\r\nhello\r\n.", "QUIT"]);
   const mail = JSON.parse(await f.fixtureCmd("mail"));
