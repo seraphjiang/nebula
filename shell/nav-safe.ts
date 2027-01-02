@@ -17,6 +17,12 @@ export const _resetReported = () => reported.clear();
 
 export const NAV_MAX_PER_EXT = 24, NAV_MAX_TITLE = 120, NAV_MAX_SECTION = 60, NAV_MAX_ROUTE = 200, NAV_MAX_ID = 64;
 const clip = (v: string, n: number) => (v.length > n ? v.slice(0, n - 1) + "…" : v);
+/** R200-01/02: the text the top bar shows for a page title. Anything that is not a string gives "" (a Symbol, a vnode, a Proxy never throws here); control and bidi characters are
+ * removed so a runtime title cannot reorder the bar; the length is capped. */
+export function chromeTitle(x: unknown, max = NAV_MAX_TITLE): string {
+  if (typeof x !== "string") return "";
+  return x.slice(0, max * 4).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "").trim().slice(0, max);
+}
 /** A copy with a long title or section clipped (the original object is not touched). */
 function clipNav<T extends NavLike>(n: T): T {
   const sec = (n as { section?: unknown }).section;

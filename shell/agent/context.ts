@@ -70,7 +70,7 @@ export function buildContextParts(i: ContextInput, labels: { page?: string } = {
   let sent: Record<string, unknown>;
   // Too big: drop schemas first, then extension snapshots, never the route.
   const slim = { ...full, frontendActions: full.frontendActions.map(({ schema: _s, ...r }) => r) };
-  const slimmer = { ...slim, extensions: Object.fromEntries(Object.keys(extensions).map((k) => [k, "(omitted: too large)"])) };
+  const slimmer = { ...slim, extensions: Object.fromEntries(Object.keys(extensions).map((k) => [k, OMITTED])) };
   if (size(full) <= MAX_CONTEXT_CHARS) sent = full;
   else if (size(slim) <= MAX_CONTEXT_CHARS) sent = slim;
   else if (size(slimmer) <= MAX_CONTEXT_CHARS) sent = slimmer;
@@ -78,6 +78,7 @@ export function buildContextParts(i: ContextInput, labels: { page?: string } = {
   return { sent, entries: describeSent(sent, withheld, labels) };
 }
 
+const OMITTED = "(omitted: too large)";
 function describeSent(sent: Record<string, unknown>, withheld: { id: string; label: string }[], labels: { page?: string }): ContextEntry[] {
   const out: ContextEntry[] = [];
   const add = (id: string, label: string, v: unknown, sensitive = false) => {
@@ -95,7 +96,7 @@ function describeSent(sent: Record<string, unknown>, withheld: { id: string; lab
 export function buildContext(i: ContextInput): Record<string, unknown> { return buildContextParts(i).sent; }
 
 /** What went with a message, for the line under the chips: derived from the entries of ONE build (the one that is sent). */
-export interface SentSummary { sent: string[]; withheld: string[]; bytes: number; pageData: boolean; /** what each name in `sent` is, so "Metrics" the page differs from "Metrics" the extension data (withheld names are always extension data) */ kinds: ("page" | "ext" | "other")[]; /** the context was cut down to the page because the rest was too large */ shortened: boolean }
+export interface SentSummary { sent: string[]; withheld: string[]; bytes: number; pageData: boolean; /** what each name in `sent` is, so "Metrics" the page differs from "Metrics" the extension data (withheld names are always extension data) */ kinds: ("page" | "ext" | "other")[]; /** the context was cut down to the page because the rest was too large */ shortened: boolean; /** R200-03: extension data was replaced by the omitted marker (the page and the rest still went), so the line says so instead of "sent" */ partial?: boolean }
 
 /** X25.p50-1: the "Last message" line as plain sentences: what was sent, one sentence when the context was shortened, what was left out. An item is never both sent and left out: the page and the extension data carry distinct names. */
 export function lastMessageText(s: SentSummary): string {
@@ -103,7 +104,7 @@ export function lastMessageText(s: SentSummary): string {
   const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
   const sz = s.bytes ? ` (${s.bytes < 1024 ? s.bytes + " B" : (s.bytes / 1024).toFixed(1) + " KB"})` : "";
   let t = `Last message sent ${s.sent.length ? list(s.sent.map((l, i) => nm(l, s.kinds[i]))) : "nothing extra"}${sz}.`;
-  if (s.shortened) t += " The context was too large, so the agent got only the page.";
+  if (s.shortened) t += s.partial ? " The context was too large." : " The context was too large, so the agent got only the page.";
   if (s.withheld.length) t += ` Left out: ${list(s.withheld.map((l) => nm(l, "ext")))}.`;
   return t;
 }
@@ -113,5 +114,8 @@ export function lastMessageText(s: SentSummary): string {
 export function prepareMessage(i: ContextInput, labels: { page?: string } = {}): { sent: Record<string, unknown>; entries: ContextEntry[]; summary: SentSummary } {
   const { sent, entries } = buildContextParts(i, labels);
   const es = entries.filter((e) => !["uiComponents", "frontendActions", "howToUse", "note"].includes(e.id));
-  return { sent, entries, summary: { sent: es.filter((e) => e.sent).map((e) => e.label), withheld: es.filter((e) => !e.sent).map((e) => e.label), bytes: es.reduce((n, e) => n + e.bytes, 0), pageData: i.sendPageData === true, kinds: es.filter((e) => e.sent).map((e) => (e.id === "route" ? "page" : e.id.startsWith("extensions.") ? "ext" : "other")), shortened: entries.some((e) => e.id === "note") } };
+  const exts = (sent.extensions ?? {}) as Record<string, unknown>;
+  const left = (e: ContextEntry) => !e.sent || (e.id.startsWith("extensions.") && exts[e.id.slice(11)] === OMITTED); // R200-03: an entry carrying the omitted marker was left out, not sent
+  const partial = es.some((e) => e.sent && left(e));
+  return { sent, entries, summary: { sent: es.filter((e) => !left(e)).map((e) => e.label), withheld: es.filter(left).map((e) => e.label), bytes: es.filter((e) => !left(e)).reduce((n, e) => n + e.bytes, 0), pageData: i.sendPageData === true, kinds: es.filter((e) => !left(e)).map((e) => (e.id === "route" ? "page" : e.id.startsWith("extensions.") ? "ext" : "other")), shortened: partial || entries.some((e) => e.id === "note"), ...(partial ? { partial } : {}) } };
 }

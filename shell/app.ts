@@ -22,7 +22,7 @@ import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
 import { addFrameRoute, frameCommands, frameNav, framedAutomationId, framedCommandKey, framedConsentKey, firstRunText, ownerText, clip } from "./ext/frameroute";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
-import { ownerRouteOf, sortNav, usableNav } from "./nav-safe";
+import { chromeTitle, ownerRouteOf, sortNav, usableNav } from "./nav-safe";
 
 interface BootExt {
   id: string; firstParty?: boolean; reserved?: boolean; vizOnly?: boolean; pageFrame?: boolean; version: string; name?: string; grantedPermissions: string[];
@@ -376,7 +376,7 @@ interface NavEntry { id: string; title: string; route: string; order?: number; n
 const manifestNav: NavEntry[] = [];
 /** R171-05: a page that runs in a frame is named as third-party on every surface that names a page (sidebar chip, palette and agent lists, the crumb, recent pages, the tab title). */
 const framedExt = new Set(boot.extensions.filter((e) => e.pageFrame === true).map((e) => e.id));
-const shownTitle = (n: { title: string; ext?: string }) => (n.ext && framedExt.has(n.ext) ? n.title + " (third-party)" : n.title);
+const shownTitle = (n: { title: string; ext?: string }) => { const t = chromeTitle(n.title); return n.ext && framedExt.has(n.ext) ? t + " (third-party)" : t; }; // R200-02: control and bidi characters never reach the bar
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.pageFrame === true ? frameNav(e.id, e.manifest?.contributes?.nav) : e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id } as NavEntry); // R167-01/02: a framed page's nav is its own routes only
 
@@ -490,7 +490,10 @@ function renderNav() {
 /** X25.p50-2: a page that is routable but has no nav entry (Developer tools off) names itself in the bar; not in the nav or the palette. A route hidden by `when` stays Not found. */
 function routeTitle(path: string): string | undefined {
   const hit = bestRoute(registry.routes.values(), path);
-  return hit && whenGate(path) !== "hide" ? (hit.def as { title?: string }).title : undefined;
+  if (!hit || whenGate(path) === "hide") return undefined;
+  const d = hit.def as { title?: unknown; extensionId?: unknown }; // R200-01/02: coerced here, so a bad stored value cannot throw in the bar; a third party's title carries the marker like its nav entries
+  const t = chromeTitle(d.title);
+  return t && typeof d.extensionId === "string" ? shownTitle({ title: t, ext: d.extensionId }) : t || undefined;
 }
 function renderCrumbs(items = allNav()) {
   const path = currentPath();
@@ -506,7 +509,7 @@ function renderCrumbs(items = allNav()) {
     const li = el("li");
     const last = i === trail.length - 1;
     if (last) {
-      const s = el("span", undefined, tp ? here!.title : c.label); s.setAttribute("aria-current", "page"); s.title = c.label; li.append(s);
+      const s = el("span", undefined, tp ? chromeTitle(here!.title) : c.label); s.setAttribute("aria-current", "page"); s.title = c.label; li.append(s);
       if (tp) { li.dataset.tp = "1"; const t = el("span", "nb-crumb-tp", " (third-party)"); t.title = "A third-party page: it runs in a sandboxed frame and is not part of Nebula."; li.append(t); }
     }
     else if (c.route) {
