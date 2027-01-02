@@ -619,3 +619,39 @@ test("G3.1 slice 5: five refused notices or moves stop the frame", async ({ brow
     await context.close();
   } finally { await b.srv.stop(); }
 });
+
+// R202-01: the browser tells a click anywhere in the shell apart from none (userActivation is top-document wide for 5 s), so the move also needs the frame's own iframe to have focus.
+test("R202-01: a click outside the frame does not allow a move, a click inside the frame does", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-ui")] });
+  try {
+    await approve(b, "acme.page-sbx-ui", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-ui");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("ui-out")).toContainText("page=one", { timeout: 20000 });
+    // the frame asks 1.2 s after its own click; meanwhile the person clicks on the shell, far from the frame (the tab is now activated, the frame is not focused)
+    await f.getByTestId("nav-later").click();
+    await page.mouse.click(2, 2);
+    await expect(f.getByTestId("ui-out")).toContainText("nav-later refused: Moving to another page needs a click on this page first", { timeout: 10000 });
+    await expect(page).toHaveURL(/\/pages\/acme\.page-sbx-ui$/);
+    expect(sandboxFrames(page).length, "a 'not now' is not a strike").toBe(1);
+    // the same request with the click left in the frame moves
+    await f.getByTestId("nav-later").click();
+    await expect(page).toHaveURL(/\/pages\/acme\.page-sbx-ui\/two$/, { timeout: 10000 });
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+// R202-03: a burst over the notice budget is dropped without a strike.
+test("R202-03: several bursts of eight notices do not stop the frame", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-ui")] });
+  try {
+    await approve(b, "acme.page-sbx-ui", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-ui");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("ui-out")).toContainText("page=one", { timeout: 20000 });
+    for (let i = 0; i < 4; i++) { await f.getByTestId("notify-flood").click(); await page.waitForTimeout(150); }
+    await page.waitForTimeout(500);
+    expect(sandboxFrames(page).length, "32 notices in a few seconds: the frame is still there").toBe(1);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});

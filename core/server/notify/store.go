@@ -445,6 +445,16 @@ func (d *db) setState(ctx context.Context, tn, id string, from, to ChannelState)
 	return n > 0, nil
 }
 
+// rehashApproved replaces an approved hash by the same approval in the current hash format (compare and set: only if it still is `from`).
+func (d *db) rehashApproved(ctx context.Context, tn, id, from, to string) (bool, error) {
+	res, err := d.ExecContext(ctx, `UPDATE nt_channel SET approved_hash=? WHERE tenant=? AND id=? AND approved_hash=?`, to, tn, id, from)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // adoptApproved gives a channel from before the approved hash existed its first approved hash (once).
 func (d *db) adoptApproved(ctx context.Context, tn, id, hash string) (bool, error) {
 	res, err := d.ExecContext(ctx, `UPDATE nt_channel SET approved_hash=? WHERE tenant=? AND id=? AND approved_hash=''`, hash, tn, id)

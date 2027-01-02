@@ -27,6 +27,8 @@ export type PageFrameDeps = SandboxDeps & {
   navigate?(path: string): Promise<void>;
   dialogOpen?(): boolean;
   gesture?(doc: Document): boolean;
+  /** Test seam: whether the frame's own iframe has focus (default: `frameFocused`). */
+  focused?(): boolean;
   /** The shell's command registry: the title shown for a framed command (with the "(third-party)" marker) is read from it by key; a command the shell did not register is refused. */
   registry?: { commands: Map<string, unknown>; routes?: ReadonlyMap<string, { extensionId: string }> };
   /** The owner text of a command for the dialog: name, id and granted permissions. */
@@ -242,11 +244,19 @@ export function navCheck(extId: string, declared: readonly string[] | undefined,
   if (typeof route !== "string" || route.length > LIMITS.routeChars || !Array.isArray(declared) || !declared.includes(route) || !frameRouteOk(extId, route)) return no;
   return owned?.get(route)?.extensionId === extId ? { ok: true, route } : no;
 }
+/** R202-02/R202-01: `navigator.userActivation.isActive` is true for the whole top document after a click anywhere in the shell, so the gate also asks that the frame's OWN iframe
+ * is the active element of the root it sits in (the document, or the closed shadow root of its page or panel): a click inside the frame focuses it, a click on the chrome does not. */
+export function frameFocused(iframe: { getRootNode(): unknown }): boolean {
+  try { const r = iframe.getRootNode() as { activeElement?: unknown } | undefined; return !!r && r.activeElement === iframe; } catch { return false; }
+}
+/** R202-03: over-budget notices are dropped silently and never a strike (an honest burst is not abuse); only this many drops in the life of one frame stop it. */
+export const NOTICE_DROP_CAP = 200;
+export class NoticeDrops { private n = 0; /** true when the frame has dropped too many and should be stopped */ drop(): boolean { return ++this.n >= NOTICE_DROP_CAP; } }
 /** Not a refusal of the frame, only "not now": a dialog is open, the page is hidden, or the person has not just clicked. */
-export function navGate(s: { dialogOpen: boolean; visible: boolean; activated: boolean }): string | null {
+export function navGate(s: { dialogOpen: boolean; visible: boolean; activated: boolean; focused?: boolean }): string | null {
   if (s.dialogOpen) return "A dialog is open. Answer it first.";
   if (!s.visible) return "This page is not in view.";
-  if (!s.activated) return "Moving to another page needs a click on this page first.";
+  if (!s.activated || s.focused !== true) return "Moving to another page needs a click on this page first.";
   return null;
 }
 
@@ -429,13 +439,14 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
     } finally { panelBusy = false; }
   };
 
-  // G3.1 slice 5: ctx.ui.notify and ctx.ui.navigate. Refusals (an unknown level, an empty notice, a flood, a route that is not the extension's own) count toward their own five, which stop the frame.
+  // G3.1 slice 5: ctx.ui.notify and ctx.ui.navigate. Refusals (an unknown level, an empty notice, a route that is not the extension's own) count toward their own five, which stop the frame.
   let uiDenied = 0;
+  const noticeDrops = new NoticeDrops();
   const uiRefuse = (what: string) => { d.audit?.(ext.id, routePath, "denied", "ui " + what); if (++uiDenied >= LIMITS.apiDenied) chan()?.kill("too many refused notices or pages"); };
   const uiNotify = (m: Extract<FromFrame, { t: "ui.notify" }>) => {
     const chk = noticeCheck(m.level, m.text);
     if (!chk.ok) { uiRefuse("notify: " + chk.error); return; }
-    if (!uiBudget("notify", ext.id).take()) { uiRefuse("notify: too many"); return; } // dropped without a word to the person or the page
+    if (!uiBudget("notify", ext.id).take()) { if (noticeDrops.drop()) { d.audit?.(ext.id, routePath, "denied", "ui notify: flood"); chan()?.kill("a flood of notices"); } return; } // dropped without a word and without a strike (R202-03)
     d.notify?.({ level: chk.level, title: noticeTitle(ext.name), body: chk.text });
   };
   const uiNavigate = async (m: Extract<FromFrame, { t: "ui.navigate" }>) => {
@@ -445,7 +456,7 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
     if (!d.navigate) { no("This shell cannot open pages for it."); return; }
     if (!uiBudget("nav", ext.id).take()) { no("Too many page changes; wait a moment."); uiRefuse("navigate: too many"); return; }
     const nav = typeof navigator === "undefined" ? undefined : navigator as Navigator & { userActivation?: { isActive?: boolean } };
-    const why = navGate({ dialogOpen: panelBusy || !!d.dialogOpen?.(), visible: doc.visibilityState === "visible", activated: d.gesture ? d.gesture(doc) : nav?.userActivation?.isActive === true });
+    const why = navGate({ dialogOpen: panelBusy || !!d.dialogOpen?.(), visible: doc.visibilityState === "visible", activated: d.gesture ? d.gesture(doc) : nav?.userActivation?.isActive === true, focused: d.focused ? d.focused() : frameFocused(iframe) });
     if (why) { no(why); return; }
     try { await d.navigate(chk.route); if (!done) reply("ui.navigate.reply", { id: m.id, ok: true }); } catch { no("It could not open that page."); }
   };

@@ -10,7 +10,8 @@
 //   key   := route | datasource.type | user.roles | selection.kind
 //   string := 'text' or "text"  (a backslash escapes a backslash or a quote)
 
-export const WHEN_KEYS = ["route", "datasource.type", "user.roles", "selection.kind"] as const;
+// Frozen (R202-02): the built sdk.js is what extensions import, so a writable array here could be emptied or extended by any of them.
+export const WHEN_KEYS = Object.freeze(["route", "datasource.type", "user.roles", "selection.kind"] as const);
 export type WhenKey = (typeof WHEN_KEYS)[number];
 export const WHEN_MAX_LENGTH = 512, WHEN_MAX_TOKENS = 128, WHEN_MAX_DEPTH = 16, WHEN_MAX_LIST = 32;
 
