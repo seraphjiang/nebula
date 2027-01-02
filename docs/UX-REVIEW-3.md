@@ -3035,3 +3035,43 @@ None.
 
 1. Tab changes from an in-page link update the address (p52-1); one wording for what the dock withheld (p52-2).
 2. Agent approvals with a model provider and Developer tools in its on state are still unseen (no provider; the setting is operator config). Keep dock, Panels, confirm, approval and sign-in checks on closed roots only.
+
+## Pass 53 (2027-01-02)
+
+### Method and limits
+
+Own server built from main 69d06226, real-auth mode, UI automation on, never port 8210. Recipients and notices were walked on `scripts/ux-fixtures.mjs --json` (stopped by SIGINT when done).
+
+**Closed roots (no forceOpen):** confirm decline focus (Escape and real Cancel click, light 1440 and dark 390), the panel-run confirm (Hostile panel opened by real click, dialog read through the closed root), the dock "Last message" line. **Forced-open roots:** the metrics tool, the axe sweep (96 views), the recipients and revocation walks, the nav title check (page DOM).
+
+### Scorecard vs pass 52 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 and 40 px; clipped titles 0. Axe 0 serious, 0 sideways, no failed responses or console errors outside the hostile fixture.
+
+### Closed (verified)
+
+- Recipients after the server checks (p156a): a bad domain ("not a domain", "localhost", "a@b") is refused with the text "Give a domain name without an @, for example example.com." beside the field, red field border; a bad address ("nope", "x@y", "a b@example.com") with "Give one mail address, for example ops@example.com." A valid domain gives "Anyone at example.com"; an address with 30 days gives "ops@example.com, until 2027-02-01" (30 days from today, correct); the no-recipients notice shows Resolved. Light 1440 and dark 390. Evidence: `shots/p53-1-bad-address-light-1440.jpg`, `shots/p53-2-bad-address-dark-390.jpg`, `shots/p53-3-address-30-days-light-1440.jpg`, `video/p53-recipients-validation.webm`.
+- Panel-run confirm: opening the Hostile panel raises "A third-party panel wants to run a command" with the panel name and id, the command title "Probe run (third-party)", the automation id, and the whole input (`{ "kind": "ok" }`); no "... and N more characters" line, as the input is not cut. A frame cannot send arguments longer than the dialog draws (the frame is refused first, R201-01), so the cut line cannot be produced from a panel; I did not see it (`shots/p53-4-panel-run-confirm.jpg`).
+- Sidebar titles: the panel heading reads "Hostile panel (third-party)" and the third-party line and body follow; in the nav, clipped third-party titles keep the full title as tooltip and the screen-reader name ("... , third-party page").
+- Confirm decline focus (p45-2) still holds on closed roots.
+
+### Still open
+
+- X25.p52-1 (nit): the revocation row link opens the Installed tab filtered to the extension, but the address bar stays `?tab=revocations`; a reload returns to Revocations (measured: after link "Installed" with `?tab=revocations`, after reload "Revocations"). Evidence: `shots/p53-6-revrow-installed-tab.jpg`, `video/p53-revrow-address-bar.webm`.
+- X25.p52-2 (nit): the dock still says "Withheld: metrics, trace state" above and "Left out: the Metrics extension data and the Trace state extension data" in the last message. Evidence: `shots/p53-5-dock-two-wordings.jpg`.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p53-1 | nit | In the recipients form, the red refusal text runs right up to the "Allowed for" select at 1440 (no gap), and the green "example.com can now receive mail ..." line from the earlier add stays at the top while a later add is refused, so success and refusal show together. | `shots/p53-1-bad-address-light-1440.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 54
+
+1. The address follows the tab after the row link (p52-1); one wording for what the dock left out (p52-2).
+2. The earlier success line clears when a new add is refused, and the error text has room beside the next field (p53-1).
+3. Agent approvals with a model provider and Developer tools in its on state are still unseen (no provider; operator config). Keep dock, Panels, confirm, approval and sign-in on closed roots only.
