@@ -102,7 +102,7 @@ async function openWithoutEvaluator(browser, how, path) {
   await captureRoots(context, { forceOpen: true });
   await context.route(/\/_shell\/chunk-[A-Z0-9]+\.js$/, async (r) => {
     const res = await r.fetch();
-    if (!(await res.text()).includes("parseWhen as")) return r.fulfill({ response: res }); // only the evaluator chunk
+    if (!(await res.text()).includes("the condition is too long")) return r.fulfill({ response: res }); // only the evaluator chunk (R202-02: the shell bundles the parser itself, so it is found by one of the parser's own messages, not by an import of it)
     if (how === "fail") return r.abort();
     return new Promise(() => {}); // never answers
   });

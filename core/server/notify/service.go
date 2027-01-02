@@ -258,13 +258,23 @@ type UpdateRequest struct {
 	DryRun     bool           `json:"-"`
 }
 
-func hashOf(ct ChannelType, c *Channel) string {
+func hashOf(ct ChannelType, c *Channel) string { return hashFormat(ct, c, false) }
+
+// legacyHashOf is the hash as it was computed before R201-04, when an outside address counted by its address alone. A channel approved under that
+// format and not edited since is migrated by guard (R202-04): its approved hash is replaced by the current format after this one matched.
+func legacyHashOf(ct ChannelType, c *Channel) string { return hashFormat(ct, c, true) }
+
+func hashFormat(ct ChannelType, c *Channel, legacy bool) string {
 	rec := c.Recipients
 	us, ds := slices.Clone(rec.Users), slices.Clone(rec.Domains)
 	slices.Sort(us)
 	slices.Sort(ds)
 	ex := make([]string, 0, len(rec.External))
 	for _, e := range rec.External {
+		if legacy {
+			ex = append(ex, e.Address)
+			continue
+		}
 		ex = append(ex, e.Address+"|"+e.Until+"|"+e.ApprovedBy) // R201-04: a change of the expiry or of the approver is a change to review
 	}
 	slices.Sort(ex)
@@ -301,6 +311,14 @@ func (s *Service) guard(ctx context.Context, c *Channel, ct ChannelType) bool {
 	if c.ApprovedHash == "" && sending {
 		if ok, _ := s.db.adoptApproved(ctx, c.Tenant, c.ID, c.Hash); ok {
 			s.auditSystem(c.Tenant, "notify.channel.approve_legacy", "channel/"+c.ID, "ok", map[string]any{"hash": c.Hash})
+		}
+		c.ApprovedHash = c.Hash
+	}
+	if sending && c.Hash != c.ApprovedHash && len(c.Recipients.External) > 0 && c.ApprovedHash == legacyHashOf(ct, c) {
+		// R202-04: approved under the hash format before R201-04 and not edited since (the old hash still describes it exactly): only the format changed,
+		// so the approval carries over. One audit row says so, without an address. Anything edited since fails the comparison and goes to review below.
+		if ok, _ := s.db.rehashApproved(ctx, c.Tenant, c.ID, c.ApprovedHash, c.Hash); ok {
+			s.auditSystem(c.Tenant, "notify.channel.rehash", "channel/"+c.ID, "ok", map[string]any{"from": c.ApprovedHash, "to": c.Hash, "external": len(c.Recipients.External)})
 		}
 		c.ApprovedHash = c.Hash
 	}
@@ -601,7 +619,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 		for i, d := range nr.Domains {
 			nr.Domains[i] = strings.ToLower(d)
 		}
-		if err := checkRecipients(nr, s.o.Now()); err != nil {
+		if err := checkRecipients(nr, s.o.Now(), c.Recipients); err != nil {
 			return nil, apierr.Validation(err.Error(), "")
 		}
 		// R201-03: the approver is the signed-in person, whatever the client sent; an entry whose address and expiry are unchanged keeps its approver
@@ -611,8 +629,8 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 		}
 		nr.External = slices.Clone(nr.External)
 		for i, e := range nr.External {
-			if o, ok := prior[e.Address]; ok && o.Until == e.Until && o.ApprovedBy != "" {
-				nr.External[i].ApprovedBy = o.ApprovedBy
+			if o, ok := prior[e.Address]; ok && o.Until == e.Until {
+				nr.External[i].ApprovedBy = o.ApprovedBy // even an empty one (a row from before R201-03): the editor did not approve an address they did not add (R202-04)
 			} else {
 				nr.External[i].ApprovedBy = p.UserID
 			}
@@ -651,31 +669,40 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 // maxExternalDays is how far ahead an outside address may be approved: a year, with one day for a leap year (the UI offers 30, 90 and 365 days).
 const maxExternalDays = 366
 
-// checkRecipients refuses a whole request with a text that names the place and never echoes the value (R201-03).
-func checkRecipients(r Recipients, now time.Time) error {
+// checkRecipients refuses a whole request with a text that names the place (the list and the entry number) and never echoes the value (R201-03).
+// An entry that is exactly as stored in `stored` is not checked again (R202-04): a row written before these rules stays valid at send, and it must not
+// stop an unrelated edit of the list. A new or changed entry is always checked.
+func checkRecipients(r Recipients, now time.Time, stored ...Recipients) error {
 	if len(r.Users)+len(r.Domains)+len(r.External) > 200 {
 		return errors.New("at most 200 allowed recipients")
 	}
-	for _, u := range r.Users {
-		if !authz.ValidID(u) {
-			return errors.New("users: an entry is not a user id (letters, digits, . _ : -, at most 128 characters; an address goes under outside addresses)")
+	var old Recipients
+	if len(stored) > 0 {
+		old = stored[0]
+	}
+	for i, u := range r.Users {
+		if !authz.ValidID(u) && !slices.Contains(old.Users, u) {
+			return fmt.Errorf("users: entry %d is not a user id (letters, digits, . _ : -, at most 128 characters; an address goes under outside addresses)", i+1)
 		}
 	}
-	for _, d := range r.Domains {
-		if len(d) > 253 || ValidHost(strings.ToLower(d)) != nil {
-			return errors.New("domains: an entry must be a public domain name")
+	for i, d := range r.Domains {
+		if (len(d) > 253 || ValidHost(strings.ToLower(d)) != nil) && !slices.Contains(old.Domains, d) {
+			return fmt.Errorf("domains: entry %d must be a public domain name", i+1)
 		}
 	}
-	for _, e := range r.External {
+	for i, e := range r.External {
+		if slices.ContainsFunc(old.External, func(o External) bool { return o.Address == e.Address && o.Until == e.Until }) {
+			continue
+		}
 		if len(e.Address) > 254 || !ValidAddress(e.Address) {
-			return errors.New("external: an entry must be an address")
+			return fmt.Errorf("external: entry %d must be an address", i+1)
 		}
 		t, err := time.Parse(time.RFC3339, e.Until)
 		if err != nil || !t.After(now) {
-			return errors.New("external: an outside address needs an expiry in the future")
+			return fmt.Errorf("external: entry %d, an outside address needs an expiry in the future", i+1)
 		}
 		if t.After(now.Add(maxExternalDays * 24 * time.Hour)) {
-			return errors.New("external: an expiry is at most one year away")
+			return fmt.Errorf("external: entry %d, an expiry is at most one year away", i+1)
 		}
 	}
 	return nil
@@ -782,6 +809,15 @@ func (s *Service) Review(ctx context.Context, id, expectHash string, dry bool) (
 		c.External = ext
 	}
 	now := s.o.Now().UTC()
+	if _, ok := s.channelType(ctx, c.Type); ok && len(c.Recipients.External) > 0 {
+		// R202-04c: the person who approves the channel is the approver of its outside addresses (the editor's name stays in the audit row of the edit).
+		// The stamp is part of the hash, so the approved hash is the one after it.
+		c.Recipients.External = slices.Clone(c.Recipients.External)
+		for i := range c.Recipients.External {
+			c.Recipients.External[i].ApprovedBy = p.UserID
+		}
+		c.Hash = hashOf(ct, c)
+	}
 	c.State, c.ApprovedAt, c.LastReviewedAt, c.ApprovedHash = ChannelActive, now, now, c.Hash
 	prev := c.Version
 	c.Version++

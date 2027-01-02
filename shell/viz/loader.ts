@@ -4,7 +4,7 @@
 // onChange; no impl accessor, security finding R41-01). The implementation is reachable only through `host.impl`, which is handed to the kit's
 // VizHost by the shell (see shell/app.ts bindVizHost) and never appears on a ctx. `load(id)` (activation) is likewise a host-only function.
 import type { VizDeclaration, VizTypeInfo } from "@nebula/sdk";
-import { VIZ_API_VERSION } from "@nebula/sdk";
+import { VIZ_API_VERSION } from "../../packages/sdk/src/viz"; // relative, not "@nebula/sdk" (R202-02)
 import type { VizRegistry } from "../../packages/sdk/src/viz-registry";
 import type { VizHostApi, VizInfoLike, VizInstanceLike, VizTypeLike } from "../../packages/ui/src/viz/types";
 import type { VizInstance, VizType } from "@nebula/sdk";

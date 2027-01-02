@@ -10,6 +10,7 @@ export default {
         btn("notify-bad-level", () => ctx.ui.notify("fatal", "x"));
         btn("notify-flood", () => { for (let i = 0; i < 8; i++) ctx.ui.notify("info", "flood " + i); });
         btn("nav-own", () => ctx.ui.navigate("/pages/acme.page-sbx-ui/two"));
+        btn("nav-later", () => new Promise((res) => setTimeout(res, 1200)).then(() => ctx.ui.navigate("/pages/acme.page-sbx-ui/two"))); // R202-01: asks a moment after the click, so a test can move the focus first
         btn("nav-core", () => ctx.ui.navigate("/settings"));
         btn("nav-abs", () => ctx.ui.navigate("https://evil.example/"));
         root.append(out);

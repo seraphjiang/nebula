@@ -55,7 +55,7 @@ export interface Channel {
   config: Record<string, unknown>;          // validated by the type's configSchema, no secrets inside
   egressHost: string;                       // the resolved exact host (webhook) or the SMTP host; shown, approved
   external: boolean;                        // true for a host that is not on the operator's internal list
-  recipients: { users: string[]; domains: string[]; external: { address: string; approvedBy: string; until: string }[] };   // allowlists, empty by default
+  recipients: { users: string[]; domains: string[]; external: { address: string; approvedBy: string; until: string }[] };   // allowlists, empty by default. approvedBy is the person who added the address, and is replaced by the reviewer when the channel is reviewed (R202-04); an entry stored before R201-03 keeps an empty approvedBy and is not checked again while unchanged
   state: "active" | "disabled" | "failing" | "blocked" | "pending_review";
   health: { lastOk?: string; lastError?: string; consecutiveFailures: number };
   approvedAt: string; lastReviewedAt: string; version: number; hash: string;

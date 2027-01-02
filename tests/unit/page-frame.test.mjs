@@ -541,11 +541,41 @@ test("navCheck: only a route this extension declared, that the host's registry g
   assert.equal(PF.navCheck("acme.page", undefined, OWN, "/pages/acme.page").ok, false);
 });
 
-test("navGate: never while a dialog is open, never on a hidden page, never without a user gesture", () => {
-  assert.equal(PF.navGate({ dialogOpen: false, visible: true, activated: true }), null);
-  assert.match(PF.navGate({ dialogOpen: true, visible: true, activated: true }), /dialog/i);
-  assert.match(PF.navGate({ dialogOpen: false, visible: false, activated: true }), /./);
-  assert.match(PF.navGate({ dialogOpen: false, visible: true, activated: false }), /click/i);
+test("navGate: never while a dialog is open, never on a hidden page, never without a user gesture, never when the frame's own iframe has no focus (R202-01)", () => {
+  assert.equal(PF.navGate({ dialogOpen: false, visible: true, activated: true, focused: true }), null);
+  assert.match(PF.navGate({ dialogOpen: true, visible: true, activated: true, focused: true }), /dialog/i);
+  assert.match(PF.navGate({ dialogOpen: false, visible: false, activated: true, focused: true }), /./);
+  assert.match(PF.navGate({ dialogOpen: false, visible: true, activated: false, focused: true }), /click/i);
+  assert.match(PF.navGate({ dialogOpen: false, visible: true, activated: true, focused: false }), /click on this page first/i, "a click elsewhere in the shell activates the whole tab, but the frame is not focused");
+  assert.match(PF.navGate({ dialogOpen: false, visible: true, activated: true }), /click on this page first/i, "a missing focus answer fails closed");
+});
+
+test("frameFocused: true only when the iframe is the active element of the root it sits in (document or the page's closed shadow root)", () => {
+  const iframe = {}, other = {};
+  const inRoot = (active) => ({ getRootNode: () => ({ activeElement: active }) });
+  const f = (active) => PF.frameFocused(Object.assign(iframe, inRoot(active)));
+  assert.equal(f(iframe), true);
+  assert.equal(f(other), false);
+  assert.equal(f(null), false);
+  assert.equal(PF.frameFocused({ getRootNode() { throw new Error("x"); } }), false);
+  assert.equal(PF.frameFocused({ getRootNode: () => undefined }), false);
+  assert.equal(PF.frameFocused({ getRootNode: () => ({}) }), false);
+});
+
+test("NoticeDrops: over-budget notices are dropped without a strike; only a truly abusive count stops the frame (R202-03)", () => {
+  const drops = new PF.NoticeDrops();
+  let t = 1000; const budget = new PF.UiBudget(5, () => t);
+  let shown = 0, killed = false;
+  for (let i = 0; i < 20; i++) { if (budget.take()) shown++; else if (drops.drop()) killed = true; }
+  assert.equal(shown, 5); assert.equal(killed, false, "an honest burst of twenty does not stop the frame");
+  for (let i = 0; i < PF.NOTICE_DROP_CAP; i++) if (drops.drop()) killed = true;
+  assert.equal(killed, true, "a frame that keeps flooding for its whole life is stopped");
+});
+
+test("source guard: an over-budget notice does not count as a refusal (R202-03)", () => {
+  const src = readFileSync(join(root, "shell/ext/pageframe.ts"), "utf8");
+  assert.doesNotMatch(src, /uiRefuse\("notify: too many"\)/);
+  assert.match(src, /noticeDrops\.drop\(\)/);
 });
 
 test("source guards: notify and navigate go through the checks, the budgets and the own-registry route; the runtime coerces without reading objects; no ctx.ui.openDialog or links", async () => {
@@ -553,7 +583,7 @@ test("source guards: notify and navigate go through the checks, the budgets and 
   assert.match(src, /case "ui\.notify"/); assert.match(src, /case "ui\.navigate"/);
   assert.match(src, /noticeCheck\(m\.level, m\.text\)/); assert.match(src, /navCheck\(ext\.id, routes, d\.registry\?\.routes, m\.route\)/);
   assert.match(src, /uiDenied/); assert.match(src, /noticeTitle\(ext\.name\)/);
-  assert.match(src, /navGate\(/); assert.match(src, /d\.dialogOpen/);
+  assert.match(src, /navGate\(/); assert.match(src, /d\.dialogOpen/); assert.match(src, /focused: d\.focused \? d\.focused\(\) : frameFocused\(iframe\)/);
   const rt = readFileSync(join(root, "core/server/sbx/frame-runtime.js"), "utf8");
   assert.match(rt, /notify: function \(level, text\)/); assert.match(rt, /navigate: function \(route\)/); assert.match(rt, /"ui\.notify"/); assert.match(rt, /"ui\.navigate"/);
   assert.match(rt, /case "ui\.navigate\.reply"/);

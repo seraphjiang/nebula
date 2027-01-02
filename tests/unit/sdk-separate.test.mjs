@@ -27,7 +27,7 @@ test("every chunk shared by sdk.js and a shell entry is on the allow-list of pur
   const shell = new Set(["app.js", "login.js", "agent.js"].flatMap((e) => [...closure(e)]));
   const shared = [...sdk].filter((f) => shell.has(f) || ["app.js", "login.js", "agent.js"].includes(f));
   for (const f of shared) assert.ok(SHARED_ALLOW.some((marker) => src(f).includes(marker)), `${f} is imported by sdk.js and by the shell and is not an allow-listed pure module`);
-  // the shell never imports sdk.js itself (the bare specifier is external, the import map serves it to extensions only)
+  // the shell never imports sdk.js through a relative chunk name; the bare specifier is covered by the next test (R202-02)
   for (const e of ["app.js", "login.js", "agent.js"]) assert.ok(![...closure(e)].includes("sdk.js"), e + " imports sdk.js");
 });
 
@@ -66,4 +66,45 @@ test("patching the SDK's exported VizRegistry prototype does not change the shel
     sdk.VizRegistry.prototype.setResolved = () => { throw new Error("patched by an extension"); };
     for (const k of classes) { assert.notEqual(k, sdk.VizRegistry); assert.notEqual(k.prototype, sdk.VizRegistry.prototype); assert.notEqual(k.prototype.setResolved, sdk.VizRegistry.prototype.setResolved); }
   } finally { sdk.VizRegistry.prototype.setResolved = orig; }
+});
+
+// R202-02: the bare specifier "@nebula/sdk" is external in the shell build and the import map resolves it to sdk.js, the very instance extensions get.
+// So the shell must not import anything from it (it bundles its own copy of what it needs, by relative path).
+const bareImports = (text) => [...text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](@nebula\/sdk[^"']*|@ext\/[^"']*)["']/g)].map((m) => m[1]);
+
+test("no built shell chunk imports @nebula/sdk (or any import-map specifier of the extension side)", () => {
+  const js = readdirSync(out).filter((f) => f.endsWith(".js") && f !== "sdk.js" && !f.startsWith("kit-"));
+  assert.ok(js.length >= 3);
+  const offenders = js.flatMap((f) => bareImports(src(f)).filter((s) => s.startsWith("@nebula/")).map((s) => f + " imports " + s));
+  assert.deepEqual(offenders, []);
+});
+
+test("positive control: the import scan finds a bare @nebula/sdk import", () => {
+  assert.deepEqual(bareImports('import{evalWhen as o}from"@nebula/sdk";import("@nebula/sdk");import x from "./a.js"'), ["@nebula/sdk", "@nebula/sdk"]);
+});
+
+const frozenDeep = (v, seen = new Set()) => {
+  if (v === null || (typeof v !== "object" && typeof v !== "function")) return [];
+  if (seen.has(v)) return []; seen.add(v);
+  if (typeof v === "function") return [];
+  const bad = Object.isFrozen(v) ? [] : ["(not frozen)"];
+  for (const k of Reflect.ownKeys(v)) { const d = Object.getOwnPropertyDescriptor(v, k); if (d && "value" in d) for (const b of frozenDeep(d.value, seen)) bad.push(String(k) + (b === "(not frozen)" ? "" : "." + b)); }
+  return bad;
+};
+
+test("every exported non-function value of the built sdk.js is frozen, deeply", async () => {
+  const sdk = await imp("sdk.js");
+  const bad = [];
+  for (const [name, v] of Object.entries(sdk)) for (const b of frozenDeep(v)) bad.push(name + (b === "(not frozen)" ? "" : "." + b));
+  assert.deepEqual(bad, []);
+  assert.throws(() => { "use strict"; sdk.WHEN_KEYS.length = 0; }, TypeError);
+  assert.throws(() => { "use strict"; sdk.WHEN_KEYS.push("evil.key"); }, TypeError);
+  assert.equal(sdk.parseWhen("route == '/x'").ok, true);
+  assert.equal(sdk.parseWhen("evil.key == 'x'").ok, false);
+});
+
+test("positive control: frozenDeep reports an unfrozen export and a nested one", () => {
+  assert.deepEqual(frozenDeep([1]), ["(not frozen)"]);
+  assert.deepEqual(frozenDeep(Object.freeze({ a: [1] })), ["a"]);
+  assert.deepEqual(frozenDeep(Object.freeze({ a: Object.freeze([1]) })), []);
 });
