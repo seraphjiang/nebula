@@ -2999,3 +2999,39 @@ None.
 1. A channel page shows its recipients (or a count) and a way to add them, so the no-recipients notice can be acted on (p51-1); the blocked notice points at the place it lands (p51-2).
 2. p50-1 and p50-2 fixed.
 3. Agent approvals with a model provider and Developer tools on still unseen; keep dock, Panels, confirm, approval and sign-in on closed roots only.
+
+## Pass 52 (2027-01-02)
+
+### Method and limits
+
+Own server built from main 43c0a8e2, real-auth mode, UI automation on, never port 8210. The two operator-setup notices came from `scripts/ux-fixtures.mjs --json` (real sign-in, tenant acme, loopback relay and center); I stopped only the pids it started.
+
+**Closed roots (no forceOpen):** confirm decline focus (Escape and real Cancel click, light 1440 and dark 390) and the dock "Last message" sends (light 1440, dark 390). **Forced-open roots:** the metrics tool, the axe sweep (96 views), and the fixture walks (notices, recipients, revocations, Developer tools off page), which use page DOM and no dock.
+
+### Scorecard vs pass 51 (no change)
+
+74 screens, 75 task runs, 0 failed; median content 0.25 at 1440 and 0.55 at 390; steps median 2; min target 18 and 40 px; clipped titles 0. Axe 0 serious, 0 sideways, no failed responses or console errors outside the hostile fixture. The shell diet (shared sdk chunks, data styles) changed nothing visible: same metrics per screen, and the sweep over all routes in light, dark, 1440 and 390 is clean.
+
+### Closed (verified)
+
+- X25.p51-1: the channel card now has "Recipients (0)", a "No recipients" badge ("Nothing is mailed until you allow a domain or an address below."), an Allow selector (A domain or One address) with a labelled field, help text and an Add button (`shots/p52-1-recipients-control-light-1440.jpg`). Adding a domain (example.com) gives "Recipients (1)", the line "Anyone at example.com" with Remove, and "Mail only to example.com." under the channel (`shots/p52-2-domain-added-light-1440.jpg`). Adding an address gives "ops@example.com, until 2027-04-02" with Remove and an "Allowed for" choice (30 days, 90 days, 1 year), at 390 in dark and light (`shots/p52-3-address-added-dark-390.jpg`, `shots/p52-4-address-added-light-390.jpg`). After the first add, the notice on Notices shows Resolved with "Ended. First raised ... ago." (`shots/p52-5-notice-resolved-light-1440.jpg`). Flow video: `video/p52-add-recipient-flow.webm`.
+- X25.p51-2: the blocked notice now reads "acme.reports 1.1.0 was blocked because a source you subscribed to revoked it. Open Extensions, then the Revocations tab, to see why." and lands on that tab. The extension name in the revocation row is now a link: it opens the Installed tab filtered to acme.reports, with a red banner "Test acme.reports 1.1.0 was revoked by its registry. It is disabled for everyone. Roll back or uninstall it." (`shots/p52-6-revocation-row-landing.jpg`).
+- X25.p50-1: the dock line now reads "Last message sent the Metrics page (19 B). The context was too large, so the agent got only the page. Left out: the Metrics extension data and the Trace state extension data." Light 1440 and dark 390 (`shots/p52-7-dock-last-message-dark-390.jpg`).
+- X25.p50-2: with Developer tools off, the top bar title is "Developer tools" (`shots/p52-8-devtools-title.jpg`).
+- Confirm decline focus (p45-2) still holds on closed roots.
+
+### Findings
+
+| id | rank | what | evidence |
+|---|---|---|---|
+| X25.p52-1 | nit | After the revocation row link opens the Installed tab, the address bar still says `?tab=revocations`, so a reload or a shared link goes back to the Revocations tab, not to what the person was looking at. | `shots/p52-6-revocation-row-landing.jpg` |
+| X25.p52-2 | nit | The line above the dock's last message still says "Withheld: metrics, trace state" in lowercase extension ids while the new last-message line says "the Metrics extension data": two wordings for one thing. | `shots/p52-7-dock-last-message-dark-390.jpg` |
+
+### Regressions
+
+None.
+
+### Raised bar for pass 53
+
+1. Tab changes from an in-page link update the address (p52-1); one wording for what the dock withheld (p52-2).
+2. Agent approvals with a model provider and Developer tools in its on state are still unseen (no provider; the setting is operator config). Keep dock, Panels, confirm, approval and sign-in checks on closed roots only.
