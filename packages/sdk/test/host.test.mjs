@@ -961,3 +961,29 @@ test("R196-02: a third-party extension lists at most MAX_NAV_PER_EXT navigation 
     assert.equal(fp.registry.nav.size, cap + 5);
   } finally { console.warn = warn; }
 });
+
+// R200-01: RouteDef.title is read once; what was checked is what is stored.
+test("registerRoute reads title once: getter, Proxy, Symbol, vnode and huge titles never reach the registry unchecked (R200-01)", () => {
+  const stored = (title, path = "/t") => { const { hc, registry } = mk(); let err; const d = { path, mount() {} }; Object.defineProperty(d, "title", { get: () => title(), enumerable: true }); try { hc.ctx.ui.registerRoute(d); } catch (e) { err = e; } return { err, def: registry.routes.get(path) }; };
+  let n = 0;
+  const g = stored(() => (++n <= 2 ? "ok" : "x".repeat(5e6)));
+  assert.ok(!g.def || typeof g.def.title === "string" && g.def.title.length <= 80, "getter: " + g.def?.title?.length);
+  n = 0;
+  const v = stored(() => (++n <= 2 ? "ok" : { type: "div", props: { ref() {} } }));
+  assert.ok(!v.def || typeof v.def.title === "string", "vnode after two reads");
+  n = 0;
+  const s = stored(() => (++n <= 2 ? "ok" : Symbol("s")));
+  assert.ok(!s.def || typeof s.def.title === "string", "symbol after two reads");
+  for (const t of [Symbol("s"), { type: "div" }, new Proxy({}, { get: () => "x" }), 7]) { const r = stored(() => t); assert.ok(!r.def || r.def.title === undefined, "direct hostile title is not stored"); }
+  const big = stored(() => "x".repeat(5e6));
+  assert.ok(!big.def || (big.def.title ?? "").length <= 80);
+  const ok = stored(() => "Settings");
+  assert.equal(ok.def.title, "Settings");
+  let reads = 0; stored(() => (reads++, "ok"));
+  assert.equal(reads, 1, "title is read exactly once");
+  // other fields: path and mount are read once too
+  const { hc, registry } = mk(); let p = 0, m = 0;
+  hc.ctx.ui.registerRoute({ get path() { return ++p === 1 ? "/once" : "/twice"; }, get mount() { return ++m === 1 ? () => {} : "no"; } });
+  assert.ok(registry.routes.has("/once") && !registry.routes.has("/twice"));
+  assert.equal(typeof registry.routes.get("/once").mount, "function");
+});

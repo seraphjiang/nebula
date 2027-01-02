@@ -407,13 +407,14 @@ export function createHostContext(d: HostDeps): HostContext {
   const tooManyNav = (key: string): Disposable | undefined => { if (d.firstParty === true || reg.nav.has(key)) return undefined; let n = 0; for (const v of reg.nav.values()) if (v.extensionId === id) n++; return n >= MAX_NAV_PER_EXT ? (console.warn(`[nebula] ${id} did not register the navigation entry "${key}": at most ${MAX_NAV_PER_EXT} entries per extension.`), track({ dispose() { /* nothing registered */ } })) : undefined; };
   const ui: UiApi = {
     registerRoute: (def) => {
-      const rawPath = def.path;
+      const rawPath = def.path, title = def.title; // R200-01: each field is read once; the stored object is built from these locals
+      needText("ctx.ui.registerRoute", "title", title, 80, true);
       const path = String(rawPath).replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1"), c = canonRoute(path), own = (d.ownRoutes ?? []).map(canonRoute); // R169-04: the router drops empty segments, so `//pages/x` is the key `/pages/x`
       // R187-02: a third party's code registers a page at or under one of its own declared pages (the install rule held those against every other extension), and
       // below one of its own pages only where no other extension's page can answer the same address.
       const bad = d.firstParty !== true && (!own.some((r) => routeUnder(c, r)) || (!own.includes(c) && (d.takenRoutes ?? []).some((r) => routesOverlap(canonRoute(r), c))));
       const mount = def.mount;
-      return refuse("page", path, bad) ?? put(reg.routes, path, { path, mount, extensionId: id, ...(typeof def.title === "string" && def.title ? { title: def.title.slice(0, 80) } : {}) });
+      return refuse("page", path, bad) ?? put(reg.routes, path, { path, mount, extensionId: id, ...(typeof title === "string" && title ? { title } : {}) });
     },
     registerNav: (item) => {
       const nid = item.id, title = item.title, route = item.route, icon = item.icon, section = item.section, order = item.order;

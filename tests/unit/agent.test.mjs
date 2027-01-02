@@ -682,3 +682,26 @@ test("context: prepareMessage marks a shortened context and keeps the notice out
   assert.ok(!summary.sent.some((s) => /Notice/.test(s)));
   assert.deepEqual(summary.kinds, ["page"]);
 });
+
+test("context: an extension snapshot replaced by the omitted marker is reported as left out, and the wire and the summary agree (R200-03)", () => {
+  const ctx = (key, n) => [key, { extensionId: "e", key, sensitive: false, snapshot: { v: "y".repeat(n) } }];
+  for (const n of [9000, 200000]) {
+    const reg = { contexts: new Map([ctx("k", n), ctx("m", n)]), providers: new Map() };
+    const { sent, summary } = CX.prepareMessage({ path: "/", registry: reg, actions: [], components: [], sendPageData: true }, { page: "Metrics" });
+    assert.equal(sent.extensions["e:k"], "(omitted: too large)");
+    assert.equal(sent.extensions["e:m"], "(omitted: too large)");
+    assert.deepEqual(summary.sent, ["Metrics"]);
+    assert.deepEqual(summary.withheld, ["K", "M"]);
+    assert.equal(summary.shortened, true);
+    const t = CX.lastMessageText(summary);
+    assert.ok(!/K extension data and the M extension data \(/.test(t) && /Left out: the K extension data and the M extension data\./.test(t), t);
+    assert.ok(!/only the page/.test(t), t);
+  }
+});
+test("chromeTitle strips control and bidi characters and never throws (R200-01, R200-02)", async () => {
+  const NS = await load("shell/nav-safe.ts");
+  assert.equal(NS.chromeTitle("Set\u202Etings\u0007\n"), "Settings");
+  assert.equal(NS.chromeTitle(Symbol("x")), "");
+  assert.equal(NS.chromeTitle({ type: "div" }), "");
+  assert.equal(NS.chromeTitle("a".repeat(5e6)).length, 120);
+});
