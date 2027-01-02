@@ -21,10 +21,13 @@ const clip = (v: string, n: number) => (v.length > n ? v.slice(0, n - 1) + "…"
  * removed so a runtime title cannot reorder the bar; the length is capped. */
 export function chromeTitle(x: unknown, max = NAV_MAX_TITLE): string {
   if (typeof x !== "string") return "";
-  return x.slice(0, max * 4).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "").trim().slice(0, max);
+  // R201-05: an allow list in spirit: control, format (bidi, soft hyphen, tags, ALM), unassigned, private use and line separators go, and so do the blank looking fillers and variation selectors
+  return x.slice(0, max * 4).replace(/[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800\u034f\u17b4\u17b5\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, "").trim().slice(0, max);
 }
 /** A copy with a long title or section clipped (the original object is not touched). */
 function clipNav<T extends NavLike>(n: T): T {
+  const clean = chromeTitle(n.title, NAV_MAX_TITLE * 2); // R201-05: cleaned once here, so every surface that draws a nav title (the sidebar, its tooltip and aria-label included) gets clean text
+  if (clean !== n.title) n = { ...n, title: clean || n.id };
   const sec = (n as { section?: unknown }).section;
   const longSec = typeof sec === "string" && sec.length > NAV_MAX_SECTION;
   if (n.title.length <= NAV_MAX_TITLE && !longSec) return n;

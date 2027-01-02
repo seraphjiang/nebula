@@ -1,7 +1,7 @@
 // Masks credential values before anything shows an action's input to a person or keeps it in history (approval cards and diffs,
 // the confirmation dialog, tool-call blocks). Keys stay visible so a reviewer sees WHICH secret is touched; values become "***".
 // `null` (a secret being removed) is kept as it is. Pure and dependency free.
-const SECRET_KEY = /secret|passw|token|credential|api.?key|private.?key|bearer|connection.?string|dsn/i;
+export const SECRET_KEY = /secret|passw|token|credential|api.?key|private.?key|bearer|connection.?string|dsn/i;
 export const MASK = "***";
 
 export function maskSecrets(v: unknown, depth = 0, inSecret = false): unknown {

@@ -12,7 +12,7 @@ import type { Disposable, MountProps } from "@nebula/sdk";
 import { acquireFrame, bindFrame, bundleOf, createFrame, releaseFrame, storageCall, tokenFor, type BoundFrame, type ExtOp, type SandboxDeps } from "../viz/sandbox/host";
 import { readTheme } from "../../packages/ui/src/viz/theme";
 import { LIMITS, type FromFrame } from "../viz/sandbox/protocol";
-import { framedAutomationId, framedCommandKey } from "./frameroute";
+import { frameRouteOk, framedAutomationId, framedCommandKey } from "./frameroute";
 
 export interface FramedExt { id: string; version: string; name: string; /** URL of the extension's entry module (the import map's @ext/<id>) */ entry: string; /** the command ids its manifest declares (G3.1 slice 2) */ commands?: string[]; /** the panel ids its manifest declares (G3.1 slice 3) */ panels?: string[] }
 /** What one frame shows: a page at a route, or a panel of the agent side panel (G3.1 slice 3). The frame registers all of the extension's declared surfaces; the shell mounts this one. */
@@ -22,9 +22,13 @@ export const panelTypeId = (id: string): string => "panel:" + id;
 export type PageFrameDeps = SandboxDeps & {
   /** G3.1 slice 4: what a panel's run needs from the shell. `confirm` is the shell-owned dialog (a trusted click answers it); absent: no panel runs anything. */
   confirm?(r: { id: string; label?: string; heading?: string; description: string; input: Record<string, unknown> }): Promise<boolean>;
-  notify?(n: { level: "success"; title: string; body?: string }): void;
+  notify?(n: { level: string; title: string; body?: string }): void;
+  /** G3.1 slice 5: `ctx.ui.navigate` of a frame. The shell's own router (an own path only) and its test for an open dialog; absent: no navigation. `gesture` is a test seam. */
+  navigate?(path: string): Promise<void>;
+  dialogOpen?(): boolean;
+  gesture?(doc: Document): boolean;
   /** The shell's command registry: the title shown for a framed command (with the "(third-party)" marker) is read from it by key; a command the shell did not register is refused. */
-  registry?: { commands: Map<string, unknown> };
+  registry?: { commands: Map<string, unknown>; routes?: ReadonlyMap<string, { extensionId: string }> };
   /** The owner text of a command for the dialog: name, id and granted permissions. */
   owner?(extId: string, title: string): string;
 };
@@ -128,7 +132,7 @@ async function readCapped(r: Response, cap: number): Promise<string | null> {
 export function plainFrameText(name: string, raw: string, what: "page" | "panel" = "page"): string {
   const r = String(raw ?? "");
   const again = " Reload the page to try again. If it keeps happening, tell the person who installed it.";
-  if (/malformed message|unsolicited|another kind|could not send|navigated|links too fast|too many violations/i.test(r)) return `${name} did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved.` + again;
+  if (/malformed message|unsolicited|another kind|could not send|navigated|links too fast|too many violations|refused notices or pages/i.test(r)) return `${name} did something Nebula does not allow, so Nebula stopped it. Nothing it had open was saved.` + again;
   if (/no heartbeat|not ready in time|did not draw in time|did not respond|timed out/i.test(r)) return `${name} stopped answering, so Nebula stopped it.` + again;
   if (/not granted|permission|operations it was not/i.test(r)) return `${name} tried to do something it has not been given permission for, so Nebula stopped it. An administrator can change what it may do under Extensions.`;
   if (/may not register|did not register|not announce|declared/i.test(r)) return `${name} could not show this ${what}: it tried to open a ${what} it never announced.` + again;
@@ -178,6 +182,17 @@ export class CommandSlot {
 export function panelRunCheck(declared: readonly string[] | undefined, cmd: string): { ok: true } | { ok: false; error: string; strike: true } {
   return Array.isArray(declared) && declared.includes(cmd) ? { ok: true } : { ok: false, error: "This extension does not declare that command.", strike: true };
 }
+/**
+ * R201-06: the panel's frame gives up on a run after 90 s; the shell must agree. The person's answer counts only if it came within PANEL_APPROVAL_MS of the ask
+ * (the wait in the shared dialog queue included); later, nothing runs, so the panel is never told "timed out" and then run. 70 s plus the 10 s command deadline is under 90 s.
+ */
+export const PANEL_APPROVAL_MS = 70_000;
+export async function awaitApproval(ask: () => Promise<boolean>, now: () => number = Date.now): Promise<{ yes: boolean; late: boolean }> {
+  const t0 = now();
+  let yes = false;
+  try { yes = (await ask()) === true; } catch { yes = false; }
+  return now() - t0 > PANEL_APPROVAL_MS ? { yes: false, late: true } : { yes, late: false };
+}
 export const PANEL_RUNS_PER_MIN = LIMITS.runsPerMin;
 /** At most `PANEL_RUNS_PER_MIN` panel-started runs a minute per extension in this tab, counted when asked (a refused or declined run counts too, so a flood of dialogs is not possible). */
 export class PanelRunBudget {
@@ -195,6 +210,44 @@ const panelRunBudget = (id: string) => panelRunBudgets.get(id) ?? panelRunBudget
 /** What a command returned, as text the shell may show: data, never markup. Clipped to 500 characters; anything that is not a string (or whose conversion throws) is empty. */
 export function cleanResult(raw: unknown): string {
   try { return typeof raw === "string" ? cleanPageText(raw.slice(0, 2000)).slice(0, 500) : ""; } catch { return ""; }
+}
+
+/**
+ * G3.1 slice 5: `ctx.ui.notify(level, text)` and `ctx.ui.navigate(route)` of a frame. The frame is untrusted: the validator checked the shape, these check the content.
+ * A notice is plain text under the extension's own name with the third-party marker (so it cannot pass for a shell notice): one of four levels, control and bidi
+ * characters gone, links removed, 200 characters at most, five a minute per extension. A navigation goes only to a route this extension declared AND that the shell's
+ * own registry holds for it, a few a minute, never while a dialog is open, and only right after the person clicked in the visible page.
+ */
+export const NOTIFY_LEVELS: readonly string[] = ["info", "success", "warning", "error"];
+const LINKISH = /\b(?:[a-z][a-z0-9+.-]{1,20}:\/\/|www\.|(?:javascript|data|vbscript|file|blob|mailto|tel):)\S*/gi;
+export function noticeCheck(level: unknown, text: unknown): { ok: true; level: string; text: string } | { ok: false; error: string } {
+  if (typeof level !== "string" || !NOTIFY_LEVELS.includes(level)) return { ok: false, error: "unknown notice level" };
+  if (typeof text !== "string") return { ok: false, error: "a notice is plain text" };
+  const t = cleanPageText(text.slice(0, LIMITS.noticeIn)).replace(LINKISH, "[link removed]").slice(0, LIMITS.noticeChars).trim();
+  return t ? { ok: true, level, text: t } : { ok: false, error: "an empty notice" };
+}
+/** The toast title of a notice: the extension's name (from the reviewed manifest, cleaned again, 40 characters) and the marker. */
+export const noticeTitle = (name: string): string => `${cleanPageText(String(name ?? "")).slice(0, 40).trim() || "Extension"} (third-party)`;
+/** At most `limit` of something a minute per extension in this tab. `take` is false when the minute is full (nothing is recorded then). */
+export class UiBudget {
+  private at: number[] = [];
+  constructor(private limit: number, private now: () => number = Date.now) {}
+  take(): boolean { const t = this.now(); this.at = this.at.filter((x) => t - x < 60_000); if (this.at.length >= this.limit) return false; this.at.push(t); return true; }
+}
+const uiBudgets = new Map<string, UiBudget>();
+const uiBudget = (kind: "notify" | "nav", id: string) => { const k = kind + "\u0000" + id; return uiBudgets.get(k) ?? uiBudgets.set(k, new UiBudget(kind === "notify" ? LIMITS.notifiesPerMin : LIMITS.navsPerMin)).get(k)!; };
+/** A route the frame may be sent to: the exact string of a route its manifest declared (array lookup: no prototype names), shaped like an own framed route, and held by this extension in the shell's registry. */
+export function navCheck(extId: string, declared: readonly string[] | undefined, owned: ReadonlyMap<string, { extensionId: string }> | undefined, route: unknown): { ok: true; route: string } | { ok: false; error: string; strike: true } {
+  const no = { ok: false as const, error: "That is not a page of this extension.", strike: true as const };
+  if (typeof route !== "string" || route.length > LIMITS.routeChars || !Array.isArray(declared) || !declared.includes(route) || !frameRouteOk(extId, route)) return no;
+  return owned?.get(route)?.extensionId === extId ? { ok: true, route } : no;
+}
+/** Not a refusal of the frame, only "not now": a dialog is open, the page is hidden, or the person has not just clicked. */
+export function navGate(s: { dialogOpen: boolean; visible: boolean; activated: boolean }): string | null {
+  if (s.dialogOpen) return "A dialog is open. Answer it first.";
+  if (!s.visible) return "This page is not in view.";
+  if (!s.activated) return "Moving to another page needs a click on this page first.";
+  return null;
 }
 
 const liveRunners = new Map<string, (cmd: string) => Promise<{ ok: true } | { ok: false; error: string }>>();
@@ -347,7 +400,7 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
     d.audit?.(ext.id, routePath, "ran", "command " + cmd.slice(0, 64) + (res.ok ? "" : ": " + res.error.slice(0, 120)));
     return res;
   };
-  const reply = (t: string, body: Record<string, unknown>) => chan()?.send(t, body);
+  const reply = (t: string, body: Record<string, unknown>) => { try { chan()?.send(t, body); } catch { /* the frame is closing */ } };
 
   // G3.1 slice 4: a panel asks to run one of its extension's declared commands, in its own frame. The door: declared id (else a strike), a few a minute, one at a time,
   // the person's yes in the shell's dialog (it shows the arguments; only a trusted click answers it), then the same gate, slot, deadline and silences as any command.
@@ -364,15 +417,37 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
     panelBusy = true;
     try {
       const args = m.args ?? {};
-      let yes = false;
-      try { yes = await d.confirm({ id: framedAutomationId(ext.id, m.cmd), label: title, heading: "A third-party panel wants to run a command", description: d.owner(ext.id, title), input: args }); } catch { yes = false; }
+      const confirm = d.confirm, owner = d.owner;
+      const { yes, late } = await awaitApproval(() => confirm({ id: framedAutomationId(ext.id, m.cmd), label: title, heading: "A third-party panel wants to run a command", description: owner(ext.id, title), input: args }));
       if (done) return;
+      if (late) { no("The time to answer was over, so nothing ran."); d.audit?.(ext.id, routePath, "denied", "panel command " + m.cmd.slice(0, 64) + ": answered after the time was up, not run"); return; }
       if (!yes) { no("You declined."); d.audit?.(ext.id, routePath, "denied", "panel command " + m.cmd.slice(0, 64) + ": declined"); return; }
       const r = await runner(m.cmd, m.args);
       if (done) return;
       if (r.ok) { const result = r.result ?? ""; reply("command.reply", { id: m.id, ok: true, ...(result ? { result } : {}) }); d.notify?.({ level: "success", title: `${ext.name.slice(0, 40)} reports it is done`, body: result || title }); }
       else no(r.error);
     } finally { panelBusy = false; }
+  };
+
+  // G3.1 slice 5: ctx.ui.notify and ctx.ui.navigate. Refusals (an unknown level, an empty notice, a flood, a route that is not the extension's own) count toward their own five, which stop the frame.
+  let uiDenied = 0;
+  const uiRefuse = (what: string) => { d.audit?.(ext.id, routePath, "denied", "ui " + what); if (++uiDenied >= LIMITS.apiDenied) chan()?.kill("too many refused notices or pages"); };
+  const uiNotify = (m: Extract<FromFrame, { t: "ui.notify" }>) => {
+    const chk = noticeCheck(m.level, m.text);
+    if (!chk.ok) { uiRefuse("notify: " + chk.error); return; }
+    if (!uiBudget("notify", ext.id).take()) { uiRefuse("notify: too many"); return; } // dropped without a word to the person or the page
+    d.notify?.({ level: chk.level, title: noticeTitle(ext.name), body: chk.text });
+  };
+  const uiNavigate = async (m: Extract<FromFrame, { t: "ui.navigate" }>) => {
+    const no = (error: string) => { if (!done) reply("ui.navigate.reply", { id: m.id, ok: false, error }); };
+    const chk = navCheck(ext.id, routes, d.registry?.routes, m.route);
+    if (!chk.ok) { no(chk.error); uiRefuse("navigate: " + String(m.route).slice(0, 64)); return; }
+    if (!d.navigate) { no("This shell cannot open pages for it."); return; }
+    if (!uiBudget("nav", ext.id).take()) { no("Too many page changes; wait a moment."); uiRefuse("navigate: too many"); return; }
+    const nav = typeof navigator === "undefined" ? undefined : navigator as Navigator & { userActivation?: { isActive?: boolean } };
+    const why = navGate({ dialogOpen: panelBusy || !!d.dialogOpen?.(), visible: doc.visibilityState === "visible", activated: d.gesture ? d.gesture(doc) : nav?.userActivation?.isActive === true });
+    if (why) { no(why); return; }
+    try { await d.navigate(chk.route); if (!done) reply("ui.navigate.reply", { id: m.id, ok: true }); } catch { no("It could not open that page."); }
   };
 
   const apiCall = async (m: Extract<FromFrame, { t: "api" }>) => {
@@ -437,6 +512,8 @@ function mountFramed(d: PageFrameDeps, ext: FramedExt, surface: Surface, props: 
         }
         break;
       case "command.run": if (isPage) chan()?.kill("unsolicited command request"); else void panelRun(m); break; // only a panel asks; a page's commands come from the shell
+      case "ui.notify": uiNotify(m); break;
+      case "ui.navigate": void uiNavigate(m); break;
       case "exported": chan()?.kill("unsolicited export"); break; // a page asks for no export
       default: break; // heartbeat is handled by the channel; events, state and links mean nothing to a page and are dropped
     }

@@ -566,3 +566,56 @@ test("R175-03: the first-run yes survives a reload of the page for the same vers
     await context.close();
   } finally { await b.srv.stop(); }
 });
+
+// G3.1 slice 5: ctx.ui.notify and ctx.ui.navigate from a frame. The shell draws the notice (name and third-party marker, plain text, clipped, rate limited) and moves
+// only to a page of the same extension, only right after a click. Run on a closed-root page (captureRoots forceOpen only lets locators in).
+test("G3.1 slice 5: a framed page's notice is attributed and plain, a bad level is refused, a flood is dropped, and a move goes only to its own pages", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-ui")] });
+  try {
+    await approve(b, "acme.page-sbx-ui", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-ui");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("ui-out")).toContainText("page=one", { timeout: 20000 });
+    await f.getByTestId("notify-ok").click();
+    const toast = page.locator(".nb-toast").filter({ hasText: /Report saved/ });
+    await expect(toast).toBeVisible({ timeout: 10000 });
+    await expect(toast).toContainText("(third-party)");
+    await expect(toast).toContainText("Sandboxed page with ui calls");
+    const txt = await toast.textContent();
+    expect(txt).not.toMatch(/[\u0007\u202e]|evil\.example/); // control and bidi characters gone, the link removed
+    expect(await toast.locator("a").count()).toBe(0);
+    // a move to a page of its own after a click
+    await f.getByTestId("nav-own").click();
+    await expect(page).toHaveURL(/\/pages\/acme\.page-sbx-ui\/two$/, { timeout: 10000 });
+    const [f2] = await frameOf(page);
+    await expect(f2.getByTestId("ui-out")).toContainText("page=two", { timeout: 20000 });
+    // a core page, an absolute address: refused, the shell stays where it is
+    await f2.getByTestId("nav-core").click();
+    await expect(f2.getByTestId("ui-out")).toContainText("nav-core refused", { timeout: 10000 });
+    await f2.getByTestId("nav-abs").click();
+    await expect(f2.getByTestId("ui-out")).toContainText("nav-abs refused", { timeout: 10000 });
+    await expect(page).toHaveURL(/\/pages\/acme\.page-sbx-ui\/two$/);
+    expect(sandboxFrames(page).length, "two refusals do not stop the frame").toBe(1);
+    // a flood of eight: at most five notices are drawn
+    await page.evaluate(() => document.querySelectorAll(".nb-toast").forEach((t) => t.remove()));
+    await f2.getByTestId("notify-flood").click();
+    await expect.poll(() => page.locator(".nb-toast").filter({ hasText: /flood/ }).count(), { timeout: 10000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(800);
+    expect(await page.locator(".nb-toast").filter({ hasText: /flood/ }).count()).toBeLessThanOrEqual(5);
+    await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+test("G3.1 slice 5: five refused notices or moves stop the frame", async ({ browser }) => {
+  const b = await boot({ fixtures: [FIX("page-sbx-ui")] });
+  try {
+    await approve(b, "acme.page-sbx-ui", ["kv"]);
+    const { page, context } = await open(browser, b, "/pages/acme.page-sbx-ui");
+    const [f] = await frameOf(page);
+    await expect(f.getByTestId("ui-out")).toContainText("page=one", { timeout: 20000 });
+    for (let i = 0; i < 5 && sandboxFrames(page).length; i++) { await f.getByTestId("notify-bad-level").click().catch(() => undefined); await page.waitForTimeout(150); }
+    await expect.poll(() => sandboxFrames(page).length, { timeout: 10000 }).toBe(0);
+    await expect(page.getByRole("alert").filter({ hasText: /Nebula stopped it/ })).toBeVisible();
+    await context.close();
+  } finally { await b.srv.stop(); }
+});

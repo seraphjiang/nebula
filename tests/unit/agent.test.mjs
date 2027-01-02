@@ -705,3 +705,12 @@ test("chromeTitle strips control and bidi characters and never throws (R200-01, 
   assert.equal(NS.chromeTitle({ type: "div" }), "");
   assert.equal(NS.chromeTitle("a".repeat(5e6)).length, 120);
 });
+
+test("R201-05: nav titles lose every invisible and bidi character (allow list), so each surface draws clean text", async () => {
+  const NS = await load("shell/nav-safe.ts");
+  const dirty = "Set\u061c\u202E\u00ad\u3164\u115f\u{e0041}\u034f\u180e\ufff9\u200btings";
+  assert.equal(NS.chromeTitle(dirty), "Settings");
+  const out = NS.usableNav([{ id: "x", title: dirty, route: "/x", ext: "e.f" }], () => {});
+  assert.equal(out[0].title, "Settings", "usableNav cleans once for every surface");
+  assert.equal(NS.usableNav([{ id: "y", title: "Caf\u00e9 \u65e5\u672c \u{1F600}", route: "/y", ext: "e.f" }], () => {})[0].title, "Caf\u00e9 \u65e5\u672c \u{1F600}", "honest text stays");
+});

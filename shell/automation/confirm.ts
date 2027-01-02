@@ -17,6 +17,8 @@ const CSS = `:host{all:initial}${SCRIM_CSS}
 h2{margin:0;font-size:var(--nb-text-lg,16px)}p{margin:0}code,pre{font-family:var(--nb-mono,monospace);font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--nb-muted,#eee);border-radius:6px;padding:6px 8px;display:block;max-height:9rem;overflow:auto}
 .row{display:flex;gap:8px;justify-content:flex-end}`;
 
+/** R201-01: what the dialog draws of the input; a cut says so, so the person never reads less than is sent without knowing. */
+const shown = (t: string): string => (t.length > 600 ? t.slice(0, 600) + `\n... and ${t.length - 600} more characters` : t);
 export function createConfirm(deps: { base: string; attachShadow: (this: Element, init: ShadowRootInit) => ShadowRoot; timeoutMs?: number; /** True when an extension root holds an open popover or modal dialog (shell/app.ts). */ above?: () => boolean }) {
   let queue: Promise<unknown> = Promise.resolve();
   const ask = (req: ConfirmRequest) => new Promise<boolean>((resolve) => {
@@ -42,7 +44,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     // R177-02: the automation id is shown again (the label is the title); the shell's own first-run question has no id of its own to show
     const aid = req.label && req.label !== req.id && req.id.startsWith("ext.") ? document.createElement("small") : null;
     if (aid) { aid.textContent = req.id.slice(0, 160); aid.dataset.testid = "automation-confirm-id"; aid.style.cssText = "display:block;margin:0 0 8px;color:var(--nb-muted-fg);font-size:var(--nb-text-sm);overflow-wrap:anywhere"; }
-    const inp = document.createElement("pre"); inp.textContent = Object.keys(req.input ?? {}).length ? JSON.stringify(maskSecrets(req.input), null, 2).slice(0, 600) : "No input";
+    const inp = document.createElement("pre"); inp.textContent = Object.keys(req.input ?? {}).length ? shown(JSON.stringify(maskSecrets(req.input), null, 2)) : "No input";
     const row = document.createElement("div"); row.className = "row";
     const mk = (label: string, cls: string, testid: string, ok: boolean) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = testid;
