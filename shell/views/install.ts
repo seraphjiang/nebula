@@ -111,7 +111,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
     route("/admin/extensions", view(async (a) => {
       const [{ mountView }, { AdminExtensions }, { h }] = await Promise.all([import("./mountview"), import("./admin"), import("preact")]);
       const t = new URLSearchParams(location.search).get("tab"); // X25.p29-2: a notice links to one tab (?tab=revocations); an unknown name is the first tab
-      return (root) => mountView(root, h(AdminExtensions, { help, api: a, reload: () => location.reload(), initialTab: t && /^(installed|store|revocations|audit|settings)$/.test(t) ? t : undefined }));
+      return (root) => mountView(root, h(AdminExtensions, { help, api: a, reload: () => location.reload(), initialTab: t && /^(installed|store|revocations|audit|settings)$/.test(t) ? t : undefined, initialFilter: (t === "installed" ? new URLSearchParams(location.search).get("filter") : null)?.slice(0, 200) || undefined }));
     }));
     nav("shell.admin-extensions", "Extensions", "/admin/extensions", 910, { icon: "puzzle", section: "Workspace" });
   } else {

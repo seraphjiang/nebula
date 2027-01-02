@@ -6,7 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, cpSync, rmSync, existsSync, readdirSync, readFileSync, writeFileSync, symlinkSync, realpathSync } from "node:fs";
-import { createServer } from "node:net";
+import { startOnFreePort, waitHealthy } from "../harness/ports.mjs";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,11 +21,6 @@ const chromePath = chromeDir && join(pw, chromeDir, "chrome-linux64/chrome");
 const skip = !chromePath || !existsSync(chromePath) ? "no Chromium found in ~/.cache/ms-playwright" : false;
 if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA_REQUIRE_BROWSER is set)");
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
-  s.on("error", rej);
-});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const skipDirs = new Set(["node_modules", ".git", ".claude", "dist", "bin", ".nebula", "reports", "test-results"]); // reports/ is written by the other test groups while this copy runs (docs/TEST-RUNNER.md)
 
@@ -66,12 +61,14 @@ before(async () => {
   bin = join(tmp, "nebula");
   execFileSync("go", ["build", "-o", bin, "./cmd/nebula"], { cwd: root, stdio: "inherit" });
   browser = await chromium.launch({ executablePath: chromePath, args: ["--no-sandbox"] });
-  const port = await freePort();
-  devUrl = `http://127.0.0.1:${port}`;
-  dev = spawn(bin, ["dev", "--root", scratch, "--addr", `127.0.0.1:${port}`, "--poll", "50ms", "--debounce", "50ms"], { stdio: ["ignore", "ignore", "pipe"], cwd: scratch });
-  procs.push(dev);
-  dev.stderr.on("data", (d) => (devLog += d));
-  await until(async () => (await fetch(devUrl + "/healthz")).ok, "dev server healthy", 240000);
+  await startOnFreePort(async (port) => { // a port taken between the pick and the bind fails fast with "address already in use": pick again (flake-b216)
+    devLog = "";
+    devUrl = `http://127.0.0.1:${port}`;
+    dev = spawn(bin, ["dev", "--root", scratch, "--addr", `127.0.0.1:${port}`, "--poll", "50ms", "--debounce", "50ms"], { stdio: ["ignore", "ignore", "pipe"], cwd: scratch });
+    procs.push(dev);
+    dev.stderr.on("data", (d) => (devLog += d));
+    await waitHealthy(devUrl, dev, () => devLog, { tries: 2400 }); // 240 s: the dev server builds first
+  });
   // the hello extension is built by the dev loop; install and enable it
   await until(() => existsSync(join(scratch, "extensions/hello-ext/web/index.js")), "hello-ext build", 120000);
   const call = (m, p, b) => fetch(devUrl + p, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });
@@ -176,11 +173,15 @@ test("a build error on page load still shows the overlay (events replay to late 
 
 test("production server has no dev client, overlay or event stream", { skip, timeout: 120000 }, async () => {
   const dir = mkdtempSync(join(tmp, "prod-"));
-  const port = await freePort();
-  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir], { stdio: "ignore" });
-  procs.push(p);
-  const url = `http://127.0.0.1:${port}`;
-  await until(async () => (await fetch(url + "/healthz")).ok, "prod server");
+  let url, p;
+  await startOnFreePort(async (port) => {
+    let plog = "";
+    p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir], { stdio: ["ignore", "ignore", "pipe"] });
+    procs.push(p);
+    p.stderr.on("data", (d) => (plog += d));
+    url = `http://127.0.0.1:${port}`;
+    await waitHealthy(url, p, () => plog, { tries: 600 });
+  });
   const page = await browser.newPage();
   try {
     const reqs = [];

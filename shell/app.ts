@@ -371,6 +371,8 @@ const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => 
   return route(); // resolves once the page is mounted, so automation (nav.go) sees the new page when it returns
 };
 addEventListener("popstate", () => route());
+// X25.p52-1: a view that only rewrites its own address (replaceState, tab and filter) tells the shell, so the next route() call does not read the new query as another page and mount it again
+addEventListener("nebula:address", () => { if (mounted) { const [a, b] = mounted.key.split("|"); mounted.key = a + "|" + b + "|" + location.pathname + location.search; } });
 
 interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; adminOnly?: boolean; when?: unknown; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];

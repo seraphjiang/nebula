@@ -16,3 +16,27 @@ for (const [q, want] of [["revocations", "Revocations"], ["store", "Store"], ["a
     await context.close();
   });
 }
+
+// X25.p52-1: the address follows the tab and the Installed filter, so a reload or a shared link lands where the person was.
+test("choosing a tab updates the address, and a reload stays on it", async ({ browser }) => {
+  const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions?tab=revocations");
+  await page.getByRole("tab", { name: "Store" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("tab")).toBe("store");
+  // the shell must not read the rewritten address as another page: a later route() call (a popstate here) keeps the mounted view, so what was typed stays
+  await page.getByRole("searchbox", { name: "Search the store" }).fill("zzz");
+  await page.evaluate(() => dispatchEvent(new PopStateEvent("popstate")));
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("searchbox", { name: "Search the store" })).toHaveValue("zzz");
+  await page.reload();
+  await expect(selected(page)).toHaveText("Store");
+  await context.close();
+});
+
+test("a filter in the address is kept on Installed across a reload (the list itself is covered in tests/views/admin.spec.tsx)", async ({ browser }) => {
+  const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions?tab=installed&filter=nebula.search");
+  await expect(selected(page)).toHaveText("Installed");
+  await page.reload();
+  await expect(selected(page)).toHaveText("Installed");
+  expect(new URL(page.url()).searchParams.get("filter")).toBe("nebula.search");
+  await context.close();
+});

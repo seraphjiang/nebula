@@ -103,6 +103,14 @@ test.describe("Access: recipients of an email channel", () => {
     await box.getByTestId("recipient-add").click();
     await expect(box.getByTestId("recipients-count")).toHaveText("(2)");
     await expect(box.getByTestId("recipients-list")).toContainText("ops@example.com, until ");
+    // X25.p53-1: the earlier success line goes when a new add is tried (here a refused one), and the refusal keeps a gap to "Allowed for"
+    await expect(o.page.getByTestId("notify-note")).toContainText("ops@example.com can now receive mail");
+    await box.getByTestId("recipient-value").fill("not an address");
+    await box.getByTestId("recipient-add").click();
+    await expect(box).toContainText("@");
+    await expect(o.page.getByTestId("notify-note")).toHaveCount(0);
+    const gap = await box.evaluate((el) => { const inp = el.querySelector('[data-testid="recipient-value"]').closest(".nb-field, div"), sel = el.querySelector('[data-testid="recipient-days"]').closest(".nb-field, div"); return sel.getBoundingClientRect().left - inp.getBoundingClientRect().right; });
+    expect(gap).toBeGreaterThanOrEqual(12);
     await box.getByRole("button", { name: "Remove ops@example.com from Ops mail" }).click();
     await expect(box.getByTestId("recipients-count")).toHaveText("(1)");
     await box.getByRole("button", { name: "Remove example.com from Ops mail" }).click();

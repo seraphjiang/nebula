@@ -7,7 +7,7 @@ import { ApprovalCard } from "./approval";
 import { componentNames, makeBlockRenderers } from "./blocks";
 import type { ActionHost } from "./actions";
 import type { Controller } from "./controller";
-import { lastMessageText, type ContextEntry, type SentSummary } from "./context";
+import { contextSummary, lastMessageText, type ContextEntry, type SentSummary } from "./context";
 
 export interface Starter { text: string; /** The prompt is about what is on the page: it works best with Send page data on. */ needsData?: boolean }
 const S = (text: string, needsData?: boolean): Starter => (needsData ? { text, needsData } : { text });
@@ -24,13 +24,6 @@ export function suggestFor(path: string): Starter[] {
 /** X25.50: the starters as the chat draws them: one that needs the page's data says so while that data stays in the browser. */
 export const annotateStarters = (list: readonly Starter[], sendPageData: boolean): (string | { text: string; note: string })[] =>
   list.map((s) => (s.needsData && !sendPageData ? { text: s.text, note: "Needs page data: turn on Send page data (above) first." } : s.text));
-/** One line that names what the model gets and what stays back, instead of two counts. */
-export function contextSummary(entries: readonly ContextEntry[]): string {
-  const META = new Set(["frontendActions", "uiComponents", "howToUse", "note"]);
-  const names = (xs: readonly ContextEntry[]) => xs.map((e) => (e.id === "route" ? `page (${e.label})` : e.label.toLowerCase())).join(", ");
-  const sent = entries.filter((e) => e.sent && !META.has(e.id)), held = entries.filter((e) => !e.sent);
-  return `Sent to the model: ${sent.length ? names(sent) : "nothing about the page"}${held.length ? `. Withheld: ${names(held)}` : ""}`;
-}
 /** What went with the most recent message: labels of what was sent and of what stayed in the browser. */
 export type LastSent = SentSummary;
 export interface UiState { open: boolean; palette: boolean; extPanel: string | null; suggestion: string | null; /** who suggested it (an extension's title); null for core */ suggestionFrom?: string | null; /** bumps with every new draft so the same text can be prefilled again */ draftSeq?: number; maximized: boolean; width: number }

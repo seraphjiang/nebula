@@ -212,7 +212,7 @@ export function Settings(p: Props) {
   const [cur, setCur] = useState(initial);
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const sec = SECTIONS.find((s) => s.id === cur)!;
-  const pick = (id: string) => { setCur(id); try { const u = new URL(location.href); u.searchParams.set("tab", id); history.replaceState(history.state, "", u); } catch { /* no history */ } };
+  const pick = (id: string) => { setCur(id); try { const u = new URL(location.href); u.searchParams.set("tab", id); history.replaceState(history.state, "", u); dispatchEvent(new Event("nebula:address")); } catch { /* no history */ } };
   const onKey = (e: KeyboardEvent) => {
     const i = SECTIONS.findIndex((s) => s.id === cur), d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!d) return; e.preventDefault();

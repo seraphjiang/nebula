@@ -114,7 +114,7 @@ function UninstallDialog(p: { o: Ops; row: Row; onClose(): void; onDone(): void 
 
 type Dlg = { kind: "approve" | "update" | "rollback" | "uninstall" | "center-update"; row: Row };
 
-function InstalledTab(p: { o: Ops; version: number; changed(): void; focus?: string }) {
+function InstalledTab(p: { o: Ops; version: number; changed(): void; focus?: string; onFilter?(f: string): void }) {
   const { toast } = useToast();
   const list = useAsync<Row[]>(async () => {
     const items = await p.o.extensions();
@@ -173,7 +173,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void; focus?: str
     <div>
       {all.length > 0 && (
         <div class="nbv-bar" role="search">
-          <div class="nbv-grow"><Input aria-label="Filter installed extensions" type="search" data-testid="installed-search" value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} placeholder="Filter by name, id or publisher" /></div>
+          <div class="nbv-grow"><Input aria-label="Filter installed extensions" type="search" data-testid="installed-search" value={filter} onInput={(e) => { const v = (e.target as HTMLInputElement).value; setFilter(v); p.onFilter?.(v); }} placeholder="Filter by name, id or publisher" /></div>
           <Select aria-label="Status" data-testid="installed-status" value={chip} onChange={(e) => setChip((e.target as HTMLSelectElement).value as typeof chip)} options={chips.map(([k, text, n]) => ({ value: k, label: `${text} (${n})` }))} />
         </div>
       )}
@@ -436,10 +436,13 @@ function SettingsTab(p: { o: Ops }) {
 }
 
 
-export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
+export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api; initialTab?: string; /** The Installed filter the address asked for (`?filter=`). */ initialFilter?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const [tab, setTab] = useState(() => { let kept: string | undefined; try { kept = sessionStorage.getItem(TAB) ?? undefined; sessionStorage.removeItem(TAB); } catch { /* storage blocked */ } return p.initialTab ?? kept ?? "installed"; }); // R172-05: a tab the link asked for beats the one kept for a reload
-  const [version, setVersion] = useState(0), [focus, setFocus] = useState<string | undefined>();
+  const [version, setVersion] = useState(0), [focus, setFocus] = useState<string | undefined>(p.initialFilter);
+  // X25.p52-1: the address follows the tab and the Installed filter (replaceState, no new history entry), so a reload or a shared link lands where the person is
+  const address = (t: string, f?: string) => { if (p.embedded) return; try { const u = new URL(location.href); u.searchParams.set("tab", t); if (t === "installed" && f) u.searchParams.set("filter", f); else u.searchParams.delete("filter"); history.replaceState(history.state, "", u); dispatchEvent(new Event("nebula:address")); } catch { /* no history */ } };
+  const pick = (t: string) => { setTab(t); address(t, t === "installed" ? focus : undefined); };
   const [newNav, setNewNav] = useState(false); // an extension was turned on: its page joins the navigation at the next page load, which the person chooses
   // the scan mode is an operator setting; it is read once and shown above the Installed and Store tabs (the Trust tab shows it with the policy)
   const policy = useAsync(() => o.storePolicy(), []);
@@ -452,13 +455,13 @@ export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api;
         {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." actions={<ShellHelpLink help={p.help} topic="extensions" section="install" />} />}
         {modeNotice && tab !== "settings" && <ScanModeNotice text={modeNotice} testId="scan-mode-bar" />}
         {newNav && p.reload && <div data-testid="reload-for-nav"><UiAlert tone="info">The new extension joins the navigation after the page loads again. <Button size="sm" variant="outline" data-testid="reload-now" onClick={() => { try { sessionStorage.setItem(TAB, tab); } catch { /* storage blocked */ } p.reload!(); }}>Reload now</Button></UiAlert></div>}
-        <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
-          { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} focus={focus} /> },
+        <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={pick} tabs={[
+          { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} focus={focus} onFilter={(f) => { setFocus(f || undefined); address("installed", f); }} /> },
           { id: "store", label: "Store", content: <StoreTab scanMode={mode} o={o} version={version} onInstalled={(r) => {
             bump(); // stay on the Store tab: the row is marked Installed and the place in the list is kept (P10-10, P11-02: also after "Install and enable", no page load)
             if (r.ok && r.active && r.page !== false && p.reload) setNewNav(true); // X25.p12-06: no reload notice for an extension without a page
           }} /> },
-          { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} open={(id) => { setFocus(id); setTab("installed"); }} /> },
+          { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} open={(id) => { setFocus(id); setTab("installed"); address("installed", id); }} /> },
           { id: "audit", label: "Audit log", content: <AuditTab o={o} /> },
           { id: "settings", label: "Trust", content: <SettingsTab o={o} /> },
         ]} />

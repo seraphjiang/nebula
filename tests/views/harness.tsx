@@ -6,7 +6,7 @@ import { ApiError, type Api, type ReqOpts } from "../../shell/views/api";
 
 export const win = new Window({ url: "http://localhost/" });
 const g = globalThis as Record<string, unknown>;
-for (const k of ["document", "Node", "Element", "HTMLElement", "Event", "KeyboardEvent", "MouseEvent", "CSSStyleSheet", "requestAnimationFrame", "location", "sessionStorage"]) {
+for (const k of ["document", "Node", "Element", "HTMLElement", "Event", "KeyboardEvent", "MouseEvent", "CSSStyleSheet", "requestAnimationFrame", "location", "history", "sessionStorage"]) {
   try { g[k] = (win as unknown as Record<string, unknown>)[k]; } catch { /* read-only global */ }
 }
 g.window = win;

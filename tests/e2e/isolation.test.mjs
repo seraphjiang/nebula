@@ -6,7 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, cpSync, rmSync, existsSync, readdirSync } from "node:fs";
-import { createServer as netServer } from "node:net";
+import { startOnFreePort, waitHealthy } from "../harness/ports.mjs";
 import { createServer as httpServer } from "node:http";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -22,11 +22,6 @@ const chromePath = chromeDir && join(pw, chromeDir, "chrome-linux64/chrome");
 const skip = !chromePath || !existsSync(chromePath) ? "no Chromium found in ~/.cache/ms-playwright" : false;
 if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA_REQUIRE_BROWSER is set)");
 
-const freePort = () => new Promise((res, rej) => {
-  const s = netServer();
-  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
-  s.on("error", rej);
-});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let tmp, bin, browser, srv, attacker;
@@ -35,7 +30,6 @@ const procs = [];
 /** The attacker's server on another origin: records every request it receives. */
 async function startAttacker(shellUrl) {
   const hits = [];
-  const port = await freePort();
   const server = httpServer((req, res) => {
     hits.push(req.method + " " + req.url);
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -45,7 +39,8 @@ async function startAttacker(shellUrl) {
     res.end("x");
   });
   server.on("upgrade", (req, sock) => { hits.push("UPGRADE " + req.url); sock.destroy(); });
-  await new Promise((r) => server.listen(port, "127.0.0.1", r));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r)); // port 0: the kernel hands out a free one, no pick-then-bind race
+  const port = server.address().port;
   return { url: `http://127.0.0.1:${port}`, hits, stop: () => server.close() };
 }
 
@@ -64,18 +59,18 @@ before(async () => {
   cpSync(join(root, "tests/e2e/fixtures/evil-ext"), join(extDir, "evil-ext"), { recursive: true });
   cpSync(join(root, "extensions/feedback"), join(extDir, "feedback"), { recursive: true });
   cpSync(join(root, "tests/e2e/fixtures/panel-sbx-hostile"), join(extDir, "panel-sbx-hostile"), { recursive: true }); // G3.1 slice 3: a hostile framed panel
-  const port = await freePort();
   // The static scan (X29.3) refuses this deliberately hostile fixture at install in its default mode, which is the point of
   // the scan (core/secscan TestScannerCatchesTheHostileFixture). The isolation assertions need it installed, so this server
   // runs the scan in warn mode; every other guard here is unchanged.
-  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", home, "--extensions", extDir], { stdio: "ignore", env: { ...process.env, NEBULA_EXTENSIONS_SCAN_MODE: "warn" } });
-  procs.push(p);
-  const url = `http://127.0.0.1:${port}`;
-  for (let i = 0; ; i++) {
-    try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* starting */ }
-    if (i > 600) throw new Error("server did not start");
-    await sleep(100);
-  }
+  let url;
+  await startOnFreePort(async (port) => {
+    let plog = "";
+    const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", home, "--extensions", extDir], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, NEBULA_EXTENSIONS_SCAN_MODE: "warn" } });
+    procs.push(p);
+    p.stderr.on("data", (d) => (plog += d));
+    url = `http://127.0.0.1:${port}`;
+    await waitHealthy(url, p, () => plog);
+  });
   const call = (m, path, b) => fetch(url + path, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });
   for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", ["page:capture", "page:context"]], ["nebula.feedback", ["page:capture", "page:context", "agent:contribute"]], ["acme.panel-sbx-hostile", ["kv"]]]) {
     let r = await call("POST", "/v1/extensions", { id, allowUnsigned: true });

@@ -7,7 +7,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, cpSync, rmSync, existsSync, readdirSync } from "node:fs";
-import { createServer } from "node:net";
+import { startOnFreePort, waitHealthy } from "../harness/ports.mjs";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,11 +23,6 @@ if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA
 
 // the visualization packs are extensions too (no type is built in): Dashboards panels are drawn by them
 const EXTS = ["explore", "dashboards", "search", "viz-basic", "viz-text", "viz-controls"];
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
-  s.on("error", rej);
-});
 const call = (url, token, method, path, body) =>
   fetch(url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
 
@@ -46,17 +41,16 @@ before(async () => {
   const dir = mkdtempSync(join(tmp, "srv-"));
   const extDir = join(dir, "extensions");
   for (const e of EXTS) cpSync(join(root, "extensions", e), join(extDir, e), { recursive: true, filter: (p) => !p.includes("/web/src") });
-  const port = await freePort();
+  const startOn = async (port) => {
   const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--agent-provider", "fake"], { stdio: ["ignore", "ignore", "pipe"] });
   procs.push(p);
   let log = "";
   p.stderr.on("data", (d) => (log += d));
   const url = `http://127.0.0.1:${port}`;
-  for (let i = 0; ; i++) {
-    try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log);
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  await waitHealthy(url, p, () => log);
+  return url;
+  };
+  const url = await startOnFreePort(startOn);
   srv = { url };
   // synthetic datasource through the API
   let r = await call(url, "dev-admin", "POST", "/v1/datasources", { name: "Demo data", type: "static", config: {} });
